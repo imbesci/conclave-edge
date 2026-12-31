@@ -32,45 +32,20 @@ import {
 import { cn } from "@/lib/utils";
 import "./agent-swimlane-card.css";
 
-/* ============================================================================
-   Public Types
-   ============================================================================ */
-
-export type SwimlaneTone =
-  | "blue"
-  | "purple"
-  | "emerald"
-  | "amber"
-  | "rose"
-  | "cyan"
-  | "indigo"
-  | "slate";
+export type SwimlaneTone = "blue" | "purple" | "emerald" | "amber" | "rose" | "cyan" | "indigo" | "slate";
 
 export type AgentGlyphPreset =
-  | "plus"
-  | "bridge"
-  | "funnel"
-  | "diamond"
-  | "corners"
-  | "grid"
-  | "bars"
-  | "spark";
+  "plus" | "bridge" | "funnel" | "diamond" | "corners" | "grid" | "bars" | "spark";
 
 export type SwimlaneAgentStatus = "idle" | "active" | "done" | "error";
 
 export type SwimlaneAgent = {
   id: string;
-  /** Display name shown in hover tooltip and collapsed active status. */
   name: string;
-  /** Optional secondary label shown in the tooltip. */
   role?: string;
-  /** Optional parent lane id for nested workflow hierarchies. */
   parentId?: string;
-  /** Lane accent color palette. Auto-assigned sequentially when omitted. */
   tone?: SwimlaneTone;
-  /** 3x3 pixel-matrix preset, custom 9-cell boolean pattern, or arbitrary ReactNode (including emoji/text). */
   glyph?: AgentGlyphPreset | readonly boolean[] | ReactNode;
-  /** Optional explicit status override; otherwise derived from tasks & currentTime. */
   status?: SwimlaneAgentStatus;
 };
 
@@ -78,45 +53,28 @@ export type SwimlaneTaskStatus = "pending" | "active" | "done" | "error" | "paus
 
 export type SwimlaneTask = {
   id: string;
-  /** Owning lane id. */
   laneId: string;
-  /** Concise task pill label, e.g. "Build pricing page". */
   label: string;
-  /** Start offset in seconds on the swimlane timeline. */
   start: number;
-  /** End offset in seconds on the swimlane timeline (`Infinity` treats task as open-ended up to playhead). */
   end: number;
-  /** Optional explicit status override; otherwise derived from `currentTime`. */
   status?: SwimlaneTaskStatus;
-  /** Optional explicit 0..1 fill ratio override (for non-clock telemetry). */
   progress?: number;
-  /** Optional per-task accent tone override (defaults to owning lane tone, or rose on error). */
   tone?: SwimlaneTone;
-  /** Optional custom leading icon inside the task pill. */
   icon?: ReactNode;
-  /** Optional brand/tool identifier (built-in inline SVGs for github/figma/vercel, Lucide fallbacks, or custom via `renderSource`). */
   source?: string;
-  /** Optional secondary metadata shown in accessible description. */
   meta?: string;
 };
 
 export type SwimlaneHandoffAnchor = "auto" | "end" | "bottom" | "top";
-/** `"edge"` joins the target pill from below or above, where the source ends, instead of running to its start. */
 export type SwimlaneHandoffTargetAnchor = "start" | "edge";
 
 export type SwimlaneHandoff = {
   id?: string;
-  /** Source task id. */
   fromTaskId: string;
-  /** Target task id. */
   toTaskId: string;
-  /** Where the connector leaves the source task pill. `"auto"` routes mid-task parallel spawns from bottom/top and sequential/fan-in handoffs from the right edge. */
   sourceAnchor?: SwimlaneHandoffAnchor;
-  /** Optional exact timestamp (seconds) where a mid-task spawn branches off the source pill. */
   atTime?: number;
-  /** Where the connector enters the target pill. Defaults to `"start"` (its left edge). */
   targetAnchor?: SwimlaneHandoffTargetAnchor;
-  /** Optional explicit connector state override. */
   status?: "pending" | "active" | "done" | "error";
 };
 
@@ -126,7 +84,6 @@ export type SwimlanePriorityConfig =
   | SwimlanePriorityLevel
   | {
       label: string;
-      /** 0–4 filled signal bars. Defaults to 4. */
       level?: 0 | 1 | 2 | 3 | 4;
       tone?: SwimlaneTone;
     };
@@ -137,11 +94,9 @@ export type SwimlaneMetric = {
   value: ReactNode;
   icon?: ReactNode;
   tone?: SwimlaneTone;
-  /** Marks this metric as the runtime value that morphs into the collapsed card row. */
   isRuntime?: boolean;
 };
 
-/** The metrics of the default footer grid. */
 export type SwimlaneDefaultMetricId = "priority" | "handoffs" | "runtime" | "steps";
 
 export type SwimlaneMenuItem = {
@@ -172,130 +127,67 @@ export type SwimlaneCardStatus = "idle" | "running" | "paused" | "done" | "error
 export type SwimlaneProgressVariant = "spectrum" | "accent" | "tone";
 
 export type AgentSwimlaneCardProps = {
-  /** Card header title (e.g. "Pricing Page"). */
   title: string;
-  /** Optional subtitle below the title when needed. */
   subtitle?: string;
-  /** Custom leading icon inside the rounded header emblem tile. */
   icon?: ReactNode;
-  /** Accent tint for the header emblem tile. Defaults to `"blue"`. */
   iconTone?: SwimlaneTone;
-  /** Overall run status. Defaults to `"running"`. */
   status?: SwimlaneCardStatus;
-  /** Ordered swimlanes (`1..N`). */
   lanes: SwimlaneAgent[];
-  /** Tasks placed along the swimlanes. */
   tasks: SwimlaneTask[];
-  /** Cross-lane or same-lane handoff connectors (sequential, parallel spawn, fan-out, fan-in). */
   handoffs?: SwimlaneHandoff[];
-  /** Current timeline playhead time in seconds. Controlled externally or driven live when `live` is enabled. */
   currentTime?: number;
-  /** Total timeline horizon in seconds. Auto-inferred from finite task ends when omitted. */
   totalDuration?: number;
-  /** Start timestamp (epoch ms or ISO string) for wall-clock live progression when `live` is true. */
   startedAt?: number | string;
-  /** When `true` and `status === "running"`, advances the playhead smoothly via wall clock / RAF. */
   live?: boolean;
-  /** Playback speed multiplier when `live` is true. Defaults to `1`. */
   playbackRate?: number;
-  /** Loop playback back to `loopStart` when reaching `totalDuration`. */
   loop?: boolean;
-  /** Start timestamp in seconds when looping back. Defaults to `0`. */
   loopStart?: number;
-  /** Explicit 0–100 progress percentage override. Auto-derived when omitted. */
   progress?: number;
-  /** Progress bar fill style: `"spectrum"` (red->orange->yellow->green), `"accent"` (brand blue), or `"tone"` (matches `iconTone`). */
   progressVariant?: SwimlaneProgressVariant;
-  /** Show the progress bar in the header. Defaults to `true`. */
   showProgress?: boolean;
-  /** Show the numeric `%` readout in the header. Defaults to `true`. */
   showPercentage?: boolean;
-  /** Show the built-in "Paused" / "Idle" badge beside the title. Defaults to `true`. */
   showStatusBadge?: boolean;
-  /** Built-in dropdown items for the `...` menu button (rendered in a Radix portal). */
   menuItems?: SwimlaneMenuItem[];
-  /** Direct callback when clicking the `...` button (if no `menuItems` are passed). */
   onMenuClick?: () => void;
-  /** Show the `...` overflow button. Defaults to showing only when `menuItems` or `onMenuClick` is provided. */
   showMenu?: boolean;
-  /** Optional extra header actions rendered beside the menu button. */
   headerActions?: ReactNode;
-  /** Allow toggling between expanded swimlane view and compact summary row via header. Defaults to `true`. */
   collapsible?: boolean;
-  /** Initial expanded state (uncontrolled). Defaults to `true`. */
   defaultExpanded?: boolean;
-  /** Controlled expanded state. */
   expanded?: boolean;
-  /** Called whenever expanded/collapsed state toggles. */
   onExpandedChange?: (expanded: boolean) => void;
-  /** Explicit active lane id shown on the left of the compact row. Auto-inferred when omitted. */
   activeLaneId?: string;
-  /** Max overlapping circular avatars in compact mode before `+N` overflow badge. Defaults to `4`. */
   maxCompactAvatars?: number;
-  /** Max visible swimlane rows before vertical scroll engages (time axis stays pinned). */
   maxVisibleLanes?: number;
-  /** Horizontal timeline scale in pixels per second (ignored when `fitToWidth` is true). Defaults to `22`. */
   pixelsPerSecond?: number;
-  /** Fit the entire timeline inside the card width with no horizontal scroll. Defaults to `false`. */
   fitToWidth?: boolean;
-  /** Interval in seconds between vertical time-axis ticks. Auto-selected when omitted. */
   tickInterval?: number;
-  /** Formatter for time-axis tick labels. Defaults to `m:ss` (e.g. `0:05`, `0:10`). */
   formatTick?: (seconds: number) => string;
-  /** Show the vertical playhead cursor line and dot. Defaults to `true`. */
   showPlayhead?: boolean;
-  /** Automatically pan the viewport to keep the playhead in the focal zone (~68% width). Defaults to `true`. */
   autoFollowPlayhead?: boolean;
-  /** Allow pointer drag & horizontal scroll across the timeline. Defaults to `true`. */
   interactiveTimeline?: boolean;
-  /** Allow clicking, dragging, or keyboard scrubbing the time axis to seek. Requires `onSeek`. */
   scrubbable?: boolean;
-  /** Called when the user scrubs/seeks the timeline axis. */
   onSeek?: (seconds: number) => void;
-  /** Row height per swimlane track in px. Defaults to `44`. */
   laneHeight?: number;
-  /** Priority value for the default footer grid (omit to hide Priority or pass custom `metrics`). */
   priority?: SwimlanePriorityConfig;
-  /** Explicit runtime seconds override for the footer & compact row. Defaults to floored `currentTime`. */
   runtimeSeconds?: number;
-  /** Formatter for the runtime value. Defaults to `"13 s"` / `"1m 05s"`. */
   formatRuntime?: (seconds: number) => string;
-  /** Explicit override for the Handoffs fraction (`completed/total`). Auto-computed when omitted. */
   handoffsMetric?: { completed: number; total: number } | string;
-  /** Explicit override for the Steps fraction (`completed/total`). Auto-computed when omitted. */
   stepsMetric?: { completed: number; total: number } | string;
-  /** Custom metadata items replacing the default footer grid. */
   metrics?: SwimlaneMetric[];
-  /** Default footer metrics to leave out (ignored when custom `metrics` are passed). */
   hiddenMetrics?: readonly SwimlaneDefaultMetricId[];
-  /** Show the footer metadata section in expanded mode. Defaults to `true`. */
   showFooter?: boolean;
-  /** Optional custom footer content rendered instead of the default metrics grid. */
   footer?: ReactNode;
-  /** Optional custom renderer for `task.source` icons (lets host apps plug in their own brand registry). */
   renderSource?: (source: string, state: { muted: boolean }) => ReactNode;
-  /** Optional UI string overrides for localization or domain terminology. */
   labels?: Partial<SwimlaneLabels>;
-  /** Card surface style. Defaults to `"elevated"`. */
   variant?: SwimlaneCardVariant;
-  /** Optional local theme override (`"auto"` follows ancestor `.dark`). Defaults to `"auto"`. */
   theme?: "auto" | "light" | "dark";
-  /** Optional controlled hovered/highlighted lane id (e.g. synced with an external list). */
   hoveredLaneId?: string | null;
-  /** Click callback when a task pill is clicked. */
   onTaskClick?: (task: SwimlaneTask) => void;
-  /** Hover callback when a task pill is hovered/unhovered. */
   onTaskHover?: (task: SwimlaneTask | null) => void;
-  /** Click callback when a lane icon is clicked. */
   onLaneClick?: (lane: SwimlaneAgent) => void;
-  /** Hover callback when a lane icon is hovered/unhovered. */
   onLaneHover?: (lane: SwimlaneAgent | null) => void;
   className?: string;
 };
-
-/* ============================================================================
-   Constants & Built-in Presets
-   ============================================================================ */
 
 const EMPTY_HANDOFFS: SwimlaneHandoff[] = [];
 
@@ -305,21 +197,13 @@ const PILL_HEIGHT = 32;
 const LEFT_ORIGIN_PAD = 26;
 const RIGHT_END_PAD = 64;
 const SUBTRACK_STEP = 38;
-/** Breathing room between two pills that follow each other on the same track. */
 const PILL_GAP = 3;
-/** The least a pill is squeezed to when the next one on its track starts before its minimum width ends. */
 const MIN_SQUEEZED_WIDTH = 6;
-/** About how wide a label is drawn, per character: a pill scrolled off to the left keeps all of it in view while it can. */
 const LABEL_CHAR_WIDTH = 7.2;
-/** A pill shows its label only if it has room for a few letters of it: otherwise its mark alone, or nothing. */
 const MIN_LABEL_ROOM = 34;
-/** An open-ended pill is never drawn as finished. */
 const OPEN_FILL_MAX = 0.999;
-/** Horizontal pointer travel (px) before a press on a task pill becomes a timeline pan drag. */
 const DRAG_PAN_THRESHOLD = 4;
-/** Horizontal room the card itself takes beside the time line: its padding and the lane rail. */
 export const SWIMLANE_CHROME_WIDTH = 2 * 18 + 36;
-/** Room a fitted time line leaves before 0:00 and after its end. */
 export const SWIMLANE_FIT_INSET = LEFT_ORIGIN_PAD + 24;
 
 const DEFAULT_LABELS: SwimlaneLabels = {
@@ -397,10 +281,6 @@ const MORPH_SPRING = {
   mass: 0.88,
 };
 
-/* ============================================================================
-   Pure Computation, Packing & Geometry Helpers (Exported for Reuse & Testing)
-   ============================================================================ */
-
 function clampValue(val: number, min: number, max: number): number {
   if (!Number.isFinite(val)) return min;
   return Math.min(max, Math.max(min, val));
@@ -477,7 +357,6 @@ export function computeTaskFillRatio(
     return now <= start ? 0 : 0.65;
   }
   if (task.openEnded) {
-    // Normalized: `end` is the horizon, so the seam sits on the playhead and the rest stays upcoming.
     if (now <= start) return 0;
     const horizon = Number.isFinite(task.end) ? Math.max(start, task.end) : start;
     if (horizon <= start) return 0.65;
@@ -522,7 +401,7 @@ export function computeSwimlaneMetrics(
   for (const h of handoffs) {
     const from = taskMap.get(h.fromTaskId);
     const target = taskMap.get(h.toTaskId);
-    if (!from || !target) continue; // exclude dangling handoffs from numerator & denominator
+    if (!from || !target) continue;
     handoffsTotal += 1;
 
     if (h.status === "done") {
@@ -531,7 +410,7 @@ export function computeSwimlaneMetrics(
     }
     if (h.status === "pending") continue;
     const targetStatus = resolveTaskEffectiveStatus(target, now);
-    if (targetStatus === "pending") continue; // explicit pending target never counts as handed off
+    if (targetStatus === "pending") continue;
     if (targetStatus === "active" || targetStatus === "done" || targetStatus === "error") {
       handoffsCompleted += 1;
     }
@@ -575,33 +454,19 @@ export function resolveActiveLaneId(
 }
 
 export type PackedLaneLayout = {
-  /** Sub-track index (0..N-1) assigned to each task id. */
   taskSubTrack: Map<string, number>;
-  /** Number of stacked sub-tracks needed for each lane id (minimum 1). */
   laneTrackCount: Map<string, number>;
-  /** Vertical top offset (from top of lane area, excluding AXIS_HEIGHT) per lane index. */
   laneTops: number[];
-  /** Total height per lane index. */
   laneHeights: number[];
-  /** Center Y of each lane's left rail icon (from top of lane area). */
   laneIconCenters: number[];
-  /** Center Y of each task id (from top of lane area). */
   taskCenterY: Map<string, number>;
-  /** Total height of all lanes combined (excluding AXIS_HEIGHT). */
   totalLanesHeight: number;
 };
 
-/**
- * Greedily packs tasks of the same lane that genuinely overlap in time into stacked sub-tracks,
- * while single-track lanes preserve the exact compact `baseLaneHeight`. Tasks that only follow each
- * other closely stay on one track: the renderer squeezes a short pill rather than dropping the next
- * one a row down (see `computePillRightLimits`).
- */
 export function packLaneSubTracks(
   lanes: SwimlaneAgent[],
   tasks: NormalizedSwimlaneTask[],
   baseLaneHeight: number,
-  /** Kept for callers of the earlier signature: the scale no longer decides the track. */
   _effectivePps?: number,
 ): PackedLaneLayout {
   const taskSubTrack = new Map<string, number>();
@@ -621,7 +486,6 @@ export function packLaneSubTracks(
     for (const task of laneTasks) {
       let placed = -1;
       for (let i = 0; i < trackEnds.length; i++) {
-        // Small 0.05s tolerance so back-to-back sequential tasks stay on the same track
         if (task.start >= trackEnds[i]! - 0.05) {
           placed = i;
           trackEnds[i] = task.end;
@@ -637,10 +501,7 @@ export function packLaneSubTracks(
 
     const count = Math.max(1, trackEnds.length);
     laneTrackCount.set(lane.id, count);
-    const height =
-      count === 1
-        ? baseLaneHeight
-        : baseLaneHeight + (count - 1) * SUBTRACK_STEP;
+    const height = count === 1 ? baseLaneHeight : baseLaneHeight + (count - 1) * SUBTRACK_STEP;
 
     laneTops.push(yCursor);
     laneHeights.push(height);
@@ -649,9 +510,7 @@ export function packLaneSubTracks(
     for (const task of laneTasks) {
       const subIdx = taskSubTrack.get(task.id) ?? 0;
       const center =
-        count === 1
-          ? yCursor + height / 2
-          : yCursor + baseLaneHeight / 2 + subIdx * SUBTRACK_STEP;
+        count === 1 ? yCursor + height / 2 : yCursor + baseLaneHeight / 2 + subIdx * SUBTRACK_STEP;
       taskCenterY.set(task.id, center);
     }
 
@@ -669,10 +528,6 @@ export function packLaneSubTracks(
   };
 }
 
-/**
- * Where each pill has to stop so that it leaves `PILL_GAP` before the next pill on its own track:
- * the x of that pill's start, less the gap. Pills without a follower have no limit.
- */
 export function computePillRightLimits(
   tasks: NormalizedSwimlaneTask[],
   taskSubTrack: Map<string, number>,
@@ -695,7 +550,6 @@ export function computePillRightLimits(
   return limits;
 }
 
-/** The drawn width of a pill: at least `MIN_TASK_WIDTH`, unless the next pill on its track needs the room. */
 export function resolvePillWidth(left: number, naturalRight: number, rightLimit?: number): number {
   const width = Math.max(MIN_TASK_WIDTH, naturalRight - left);
   if (rightLimit === undefined) return width;
@@ -710,10 +564,6 @@ function chooseAutoTickInterval(pixelsPerSecond: number): number {
   }
   return Math.max(3600, Math.ceil(minTickPx / Math.max(pixelsPerSecond, 0.001)));
 }
-
-/* ============================================================================
-   Orthogonal Handoff Geometry Builder (Exported for Direct Testing)
-   ============================================================================ */
 
 export type ComputedConnector = {
   key: string;
@@ -773,7 +623,6 @@ export function computeConnectors({
   taskCenterY: Map<string, number>;
   timeToX: (t: number) => number;
   pillHeight?: number;
-  /** The drawn right edge of each pill, where that differs from its end time (squeezed or minimum-width pills). */
   taskRightX?: Map<string, number>;
 }): ComputedConnector[] {
   const taskMap = new Map(tasks.map((t) => [t.id, t]));
@@ -793,10 +642,7 @@ export function computeConnectors({
     const isMidTask =
       h.sourceAnchor === "bottom" ||
       h.sourceAnchor === "top" ||
-      ((h.sourceAnchor ?? "auto") === "auto" &&
-        !sameRow &&
-        to.start < from.end &&
-        to.start > from.start);
+      ((h.sourceAnchor ?? "auto") === "auto" && !sameRow && to.start < from.end && to.start > from.start);
     if (!isMidTask && !sameRow && to.start >= from.end - 0.05) {
       const list = incomingEndHandoffs.get(to.id) ?? [];
       list.push(h);
@@ -830,15 +676,12 @@ export function computeConnectors({
       const anchorOnBottom = mode === "bottom" || (mode !== "top" && toY > fromY);
       const anchorY = anchorOnBottom ? fromY + halfPill : fromY - halfPill;
       const desiredX = h.atTime != null && Number.isFinite(h.atTime) ? timeToX(h.atTime) : toStartX - 18;
-      // Never right of where the target begins, if the source has room: the branch drops, then runs into its start.
       const anchorX = clampValue(
         Math.min(desiredX, toStartX - 14),
         fromStartX + 14,
         Math.max(fromStartX + 14, fromEndX - 12),
       );
 
-      // If anchor is on the opposite edge from the target (e.g. bottom anchor with target above),
-      // step outward slightly before routing past the pill instead of cutting through it.
       const oppositeSide = (anchorOnBottom && toY < fromY) || (!anchorOnBottom && toY > fromY);
       if (oppositeSide) {
         const clearY = anchorOnBottom ? anchorY + 10 : anchorY - 10;
@@ -870,7 +713,6 @@ export function computeConnectors({
         return;
       }
 
-      // Target starts left of the branch point: route cleanly down to corridor then left to entry
       const midY = (anchorY + toY) / 2;
       const entryX = toStartX - 10;
       const path = buildRoundedOrthoPath(
@@ -887,7 +729,6 @@ export function computeConnectors({
       return;
     }
 
-    // Same-row direct horizontal handoff
     if (sameRow) {
       const anchorX = fromEndX;
       const anchorY = fromY;
@@ -900,7 +741,6 @@ export function computeConnectors({
           statusOverride: h.status,
         });
       } else {
-        // Reverse/overlapping same-row: short overhead arc cleanly outside pill
         const clearY = anchorY - halfPill - 8;
         const entryX = toStartX - 10;
         const path = buildRoundedOrthoPath(
@@ -919,11 +759,9 @@ export function computeConnectors({
       return;
     }
 
-    // Cross-lane end-to-start handoff
     const anchorX = fromEndX;
     const anchorY = fromY;
 
-    // Join into the near edge of a pill that is under way where the source ends: no long run to its start.
     if (h.targetAnchor === "edge") {
       const lo = toStartX + 12;
       const hi = Math.max(lo, rightOf(to) - 12);
@@ -941,8 +779,6 @@ export function computeConnectors({
         out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
         return;
       }
-      // The target ends right where the source does: a short step out, then back in under its last corner,
-      // rather than a run all the way round to its start.
       if (rightOf(to) >= anchorX - 2) {
         const outX = anchorX + 8;
         const midY = entryY + (toY < fromY ? 6 : -6);
@@ -961,7 +797,6 @@ export function computeConnectors({
       }
     }
 
-    // Degenerate reverse-order (target starts before source finishes): route cleanly via mid-corridor without passing through target pill
     if (toStartX < anchorX + 6) {
       const midY = (anchorY + toY) / 2;
       const outX = anchorX + 10;
@@ -1011,15 +846,8 @@ export function computeConnectors({
   return out;
 }
 
-/* ============================================================================
-   Sub-Primitives (Exported for Composition)
-   ============================================================================ */
-
 const GLYPH_DELAYS = [0.0, 0.14, 0.28, 0.12, 0.24, 0.38, 0.24, 0.36, 0.5];
 
-/**
- * 3x3 pixel/dot-matrix identity glyph (preset or custom 9-cell boolean pattern).
- */
 export function AgentMatrixGlyph({
   pattern = "plus",
   color,
@@ -1034,9 +862,7 @@ export function AgentMatrixGlyph({
   className?: string;
 }) {
   const cells =
-    typeof pattern === "string"
-      ? AGENT_GLYPH_MATRICES[pattern] ?? AGENT_GLYPH_MATRICES.plus
-      : pattern;
+    typeof pattern === "string" ? (AGENT_GLYPH_MATRICES[pattern] ?? AGENT_GLYPH_MATRICES.plus) : pattern;
 
   return (
     <svg
@@ -1072,7 +898,6 @@ export function AgentMatrixGlyph({
   );
 }
 
-/** Default hexagon-nut workflow emblem matching the reference header badge. */
 export function SwimlaneHexEmblem({ size = 16, className }: { size?: number; className?: string }) {
   return (
     <svg
@@ -1093,7 +918,6 @@ export function SwimlaneHexEmblem({ size = 16, className }: { size?: number; cla
   );
 }
 
-/** Ascending 4-bar signal icon for Priority levels (0..4). */
 export function PriorityBarsIcon({
   level = 4,
   color,
@@ -1197,17 +1021,7 @@ export function StepsChecklistIcon({ size = 15, className }: { size?: number; cl
   );
 }
 
-/**
- * Self-contained source glyph renderer (zero external asset imports so the component
- * stays 100% standalone). Callers can pass `renderSource` to plug in custom brand icons.
- */
-function DefaultTaskSourceGlyph({
-  source,
-  muted,
-}: {
-  source: string;
-  muted: boolean;
-}) {
+function DefaultTaskSourceGlyph({ source, muted }: { source: string; muted: boolean }) {
   const key = source.trim().toLowerCase();
 
   if (key === "github") {
@@ -1270,7 +1084,13 @@ function DefaultTaskSourceGlyph({
 
   const iconProps = { size: 13.5, strokeWidth: 1.9, "aria-hidden": true as const, className: "shrink-0" };
   let node: ReactNode;
-  if (key === "snowflake" || key === "postgresql" || key === "postgres" || key === "sql" || key === "databricks") {
+  if (
+    key === "snowflake" ||
+    key === "postgresql" ||
+    key === "postgres" ||
+    key === "sql" ||
+    key === "databricks"
+  ) {
     node = <Database {...iconProps} />;
   } else if (key === "excel" || key === "google-sheets" || key === "csv") {
     node = <FileSpreadsheet {...iconProps} />;
@@ -1299,21 +1119,12 @@ function DefaultTaskSourceGlyph({
   }
 
   return (
-    <span
-      className="inline-flex shrink-0 items-center"
-      style={muted ? { opacity: 0.55 } : undefined}
-    >
+    <span className="inline-flex shrink-0 items-center" style={muted ? { opacity: 0.55 } : undefined}>
       {node}
     </span>
   );
 }
 
-/**
- * Full-track progress pill clipped smoothly at `value%`.
- * - `"spectrum"`: red -> orange -> amber -> green gradient revealed proportionally
- * - `"accent"`: brand accent color
- * - `"tone"`: matches card `iconTone`
- */
 export function SwimlaneProgressBar({
   value,
   variant = "spectrum",
@@ -1363,19 +1174,6 @@ export function SwimlaneProgressBar({
   );
 }
 
-/* ============================================================================
-   Main Abstract Component: AgentSwimlaneCard
-   ============================================================================ */
-
-/**
- * Standalone, abstract multi-agent & subagent swimlane card.
- *
- * - Pure CSS light/dark + 8 tone palettes (zero JS theme flash)
- * - Explicit non-scaling height morph + scoped shared-element `layoutId` glyphs & runtime
- * - Native `scrollLeft` timeline viewport (keyboard-focus safe, touch & trackpad friendly, drag-to-pan, scrubbable slider)
- * - Automatic same-lane overlap packing, windowed tick virtualization, and all DAG handoff topologies
- * - Radix Portal overflow menu with full keyboard navigation and WCAG AA focus/contrast
- */
 export function AgentSwimlaneCard({
   title,
   subtitle,
@@ -1457,17 +1255,12 @@ export function AgentSwimlaneCard({
   );
 
   const safeRate =
-    typeof playbackRate === "number" && Number.isFinite(playbackRate) && playbackRate > 0
-      ? playbackRate
-      : 1;
+    typeof playbackRate === "number" && Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1;
   const safeLoopStart =
     typeof loopStart === "number" && Number.isFinite(loopStart) && loopStart >= 0 ? loopStart : 0;
   const safeLaneHeight =
-    typeof laneHeight === "number" && Number.isFinite(laneHeight) && laneHeight >= 32
-      ? laneHeight
-      : 44;
+    typeof laneHeight === "number" && Number.isFinite(laneHeight) && laneHeight >= 32 ? laneHeight : 44;
 
-  /* ---- Total timeline duration (immune to NaN / Infinity task ends) ---- */
   const totalDuration = useMemo(() => {
     if (
       typeof totalDurationProp === "number" &&
@@ -1484,7 +1277,6 @@ export function AgentSwimlaneCard({
     return maxEnd > 0 ? maxEnd : 25;
   }, [totalDurationProp, tasks]);
 
-  /* ---- Expanded / Collapsed State & Height Morph Tracking ---- */
   const [expandedState, setExpandedState] = useState(defaultExpanded);
   const isExpanded = collapsible ? (expandedProp ?? expandedState) : true;
   const [isMorphing, setIsMorphing] = useState(false);
@@ -1497,7 +1289,6 @@ export function AgentSwimlaneCard({
     onExpandedChange?.(next);
   }, [collapsible, isExpanded, expandedProp, onExpandedChange]);
 
-  /* ---- Live vs Controlled Playhead Time (Wall-Clock Synced) ---- */
   const parsedStartMs = parseTimestampMs(startedAt);
   const [liveTime, setLiveTime] = useState<number>(() => {
     if (typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)) {
@@ -1510,7 +1301,6 @@ export function AgentSwimlaneCard({
     return 0;
   });
 
-  // Sync controlled currentTime or explicit startedAt / status="done" transitions
   useEffect(() => {
     if (typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)) {
       setLiveTime(Math.max(0, currentTimeProp));
@@ -1540,11 +1330,8 @@ export function AgentSwimlaneCard({
     if (!live || status !== "running" || currentTimeProp !== undefined) return;
     const nowWall = Date.now();
     liveAnchorRef.current =
-      parsedStartMs !== null
-        ? { wallMs: parsedStartMs, baseSec: 0 }
-        : { wallMs: nowWall, baseSec: liveTime };
+      parsedStartMs !== null ? { wallMs: parsedStartMs, baseSec: 0 } : { wallMs: nowWall, baseSec: liveTime };
 
-    // When collapsed, throttle updates to 250ms so we never re-render 60fps unnecessarily
     if (!isExpanded) {
       const id = window.setInterval(() => {
         const anchor = liveAnchorRef.current;
@@ -1575,7 +1362,6 @@ export function AgentSwimlaneCard({
           rafId = window.requestAnimationFrame(step);
         } else {
           setLiveTime(totalDuration);
-          // Stop frame loop cleanly upon completion
         }
         return;
       }
@@ -1585,9 +1371,17 @@ export function AgentSwimlaneCard({
 
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-    // Intentionally exclude liveTime to keep a stable wall-clock anchor during the run
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, status, currentTimeProp, parsedStartMs, safeRate, totalDuration, loop, safeLoopStart, isExpanded]);
+  }, [
+    live,
+    status,
+    currentTimeProp,
+    parsedStartMs,
+    safeRate,
+    totalDuration,
+    loop,
+    safeLoopStart,
+    isExpanded,
+  ]);
 
   const currentTime =
     typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)
@@ -1596,13 +1390,11 @@ export function AgentSwimlaneCard({
         ? Math.max(liveTime, totalDuration)
         : liveTime;
 
-  /* ---- Normalized Tasks ---- */
   const normalizedTasks = useMemo(
     () => normalizeSwimlaneTasks(tasks, Math.max(totalDuration, currentTime)),
     [tasks, totalDuration, currentTime],
   );
 
-  /* ---- Lane Hover / Focus Tooltip State (Clears on Collapse) ---- */
   const [hoveredLaneState, setHoveredLaneState] = useState<string | null>(null);
   const hoveredLaneId = hoveredLaneIdProp !== undefined ? hoveredLaneIdProp : hoveredLaneState;
   const onLaneHoverRef = useRef(onLaneHover);
@@ -1635,7 +1427,6 @@ export function AgentSwimlaneCard({
     onLaneHover?.(null);
   };
 
-  /* ---- Non-Scaling Explicit Height Measurement (Fixes H2 & H3) ---- */
   const bodyMeasureRef = useRef<HTMLDivElement>(null);
   const [measuredBodyHeight, setMeasuredBodyHeight] = useState<number | "auto">("auto");
 
@@ -1653,7 +1444,6 @@ export function AgentSwimlaneCard({
     return () => ro.disconnect();
   }, [isExpanded, lanes.length, tasks.length, showFooter]);
 
-  /* ---- Overflow Menu Popover State ---- */
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContentRef = useRef<HTMLDivElement>(null);
   const hasMenuAction = Boolean((menuItems && menuItems.length > 0) || onMenuClick);
@@ -1661,8 +1451,7 @@ export function AgentSwimlaneCard({
 
   const focusMenuItemAt = (index: number) => {
     const buttons = Array.from(
-      menuContentRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ??
-        [],
+      menuContentRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
     );
     if (buttons.length === 0) return;
     const wrapped = ((index % buttons.length) + buttons.length) % buttons.length;
@@ -1671,8 +1460,7 @@ export function AgentSwimlaneCard({
 
   const handleMenuKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const buttons = Array.from(
-      menuContentRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ??
-        [],
+      menuContentRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
     );
     if (buttons.length === 0) return;
     const currentIdx = buttons.findIndex((b) => b === document.activeElement);
@@ -1691,7 +1479,6 @@ export function AgentSwimlaneCard({
     }
   };
 
-  /* ---- Native Scroll Viewport & Axis Refs (Fixes H4, M1, M2, M3, M11) ---- */
   const viewportRef = useRef<HTMLDivElement>(null);
   const axisScrollRef = useRef<HTMLDivElement>(null);
   const verticalScrollRef = useRef<HTMLDivElement>(null);
@@ -1717,7 +1504,6 @@ export function AgentSwimlaneCard({
     return () => ro.disconnect();
   }, [isExpanded]);
 
-  /* ---- Scale, Canvas Width & Sub-Track Layout ---- */
   const safePps =
     typeof pixelsPerSecond === "number" && Number.isFinite(pixelsPerSecond) && pixelsPerSecond > 0
       ? pixelsPerSecond
@@ -1729,10 +1515,7 @@ export function AgentSwimlaneCard({
     return usable / Math.max(totalDuration, 1);
   }, [fitToWidth, safePps, viewportWidth, totalDuration]);
 
-  const timeToX = useCallback(
-    (t: number) => LEFT_ORIGIN_PAD + t * effectivePps,
-    [effectivePps],
-  );
+  const timeToX = useCallback((t: number) => LEFT_ORIGIN_PAD + t * effectivePps, [effectivePps]);
 
   const canvasWidth = useMemo(() => {
     const contentEnd = timeToX(totalDuration) + (fitToWidth ? 24 : RIGHT_END_PAD);
@@ -1797,7 +1580,6 @@ export function AgentSwimlaneCard({
     };
   }, [detachWindowDragListeners]);
 
-  // Reset manual pan & active drag on fitToWidth, collapse, or loop wrap-around
   useEffect(() => {
     if (fitToWidth || !isExpanded) {
       setUserPanned(false);
@@ -1814,7 +1596,6 @@ export function AgentSwimlaneCard({
     prevTimeForLoopRef.current = currentTime;
   }, [currentTime]);
 
-  // Sync native scrollLeft to targetFollowScroll when auto-following
   useLayoutEffect(() => {
     if (!isExpanded) return;
     const vp = viewportRef.current;
@@ -1849,7 +1630,6 @@ export function AgentSwimlaneCard({
       if (matchesDrag) return;
     }
     if (autoFollowPlayhead && !fitToWidth) {
-      // Re-lock automatically if user scrolled back within 24px of live focal position
       if (Math.abs(sl - targetFollowScroll) <= 24) {
         setUserPanned(false);
       } else {
@@ -1895,7 +1675,6 @@ export function AgentSwimlaneCard({
     programmaticScrollRef.current = false;
   }, [targetFollowScroll, syncAxisScrollLeft]);
 
-  /* ---- Primary-Button Pointer Drag-to-Pan Across Full Timeline Stage (Fixes M2) ---- */
   const finishPanDrag = useCallback(
     (pointerId?: number) => {
       const drag = dragRef.current;
@@ -1911,9 +1690,7 @@ export function AgentSwimlaneCard({
           if (drag.captureEl.hasPointerCapture?.(drag.pointerId)) {
             drag.captureEl.releasePointerCapture(drag.pointerId);
           }
-        } catch {
-          // Ignore synthetic/expired pointer capture errors
-        }
+        } catch {}
       }
 
       if (drag.moved && drag.fromPill) {
@@ -1927,7 +1704,6 @@ export function AgentSwimlaneCard({
         }, 0);
       }
 
-      // Resume live auto-follow if the user was panned away and dragged back onto the focal zone.
       const vp = viewportRef.current;
       if (
         vp &&
@@ -1959,7 +1735,6 @@ export function AgentSwimlaneCard({
       if (!drag.moved) {
         if (Math.abs(dx) < threshold) return;
         drag.moved = true;
-        // Rebase on the current scroll position so live auto-follow during a press-and-hold doesn't jump.
         drag.startScrollLeft = vp.scrollLeft;
         drag.startClientX += Math.sign(dx) * threshold;
         dx = clientX - drag.startClientX;
@@ -1970,9 +1745,7 @@ export function AgentSwimlaneCard({
             drag.captureEl.setPointerCapture(drag.pointerId);
             drag.captured = true;
             detachWindowDragListeners();
-          } catch {
-            // Keep window listeners active if OS pointer capture is unavailable
-          }
+          } catch {}
         }
       }
 
@@ -1997,8 +1770,8 @@ export function AgentSwimlaneCard({
       suppressClickTimerRef.current = null;
     }
     if (!canPanTimeline) return;
-    if (e.button !== 0 || e.pointerType === "touch") return; // touch uses native scroll smoothly
-    if (e.target === verticalScrollRef.current) return; // ignore presses on the vertical lane scrollbar
+    if (e.button !== 0 || e.pointerType === "touch") return;
+    if (e.target === verticalScrollRef.current) return;
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest("[data-lane-rail],[data-scrub-axis],[data-jump-live]")) {
       return;
@@ -2010,14 +1783,11 @@ export function AgentSwimlaneCard({
     const captureEl = e.currentTarget;
     let captured = false;
 
-    // Delay pointer capture when pressing on a task pill so plain clicks still target the pill.
     if (!fromPill && typeof captureEl.setPointerCapture === "function") {
       try {
         captureEl.setPointerCapture(e.pointerId);
         captured = true;
-      } catch {
-        // Ignore synthetic pointer ids without OS capture
-      }
+      } catch {}
     }
 
     dragRef.current = {
@@ -2077,7 +1847,6 @@ export function AgentSwimlaneCard({
     }
   };
 
-  /* ---- Continuous Pointer & Keyboard Scrubbing (Fixes M3) ---- */
   const isScrubActive = Boolean(scrubbable && onSeek);
   const scrubPointerIdRef = useRef<number | null>(null);
 
@@ -2101,9 +1870,7 @@ export function AgentSwimlaneCard({
     scrubPointerIdRef.current = e.pointerId;
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId);
-    } catch {
-      // Ignore synthetic pointer ids without OS capture
-    }
+    } catch {}
     seekFromClientX(e.clientX);
   };
 
@@ -2123,9 +1890,7 @@ export function AgentSwimlaneCard({
         if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
           e.currentTarget.releasePointerCapture(e.pointerId);
         }
-      } catch {
-        // Ignore synthetic/expired pointer capture errors
-      }
+      } catch {}
     }
   };
 
@@ -2152,7 +1917,6 @@ export function AgentSwimlaneCard({
   const fadeLeft = !fitToWidth && scrollLeft > 2;
   const fadeRight = !fitToWidth && maxScrollLeft - scrollLeft > 2;
 
-  /* ---- Lane Sub-Track Packing & Connector Geometry ---- */
   const packed = useMemo(
     () => packLaneSubTracks(lanes, normalizedTasks, safeLaneHeight, effectivePps),
     [lanes, normalizedTasks, safeLaneHeight, effectivePps],
@@ -2160,7 +1924,6 @@ export function AgentSwimlaneCard({
 
   const laneIndexMap = useMemo(() => new Map(lanes.map((l, i) => [l.id, i])), [lanes]);
 
-  /** Drawn left edge and width of every pill: squeezed where the next one on its track needs the room. */
   const pillBoxes = useMemo(() => {
     const limits = computePillRightLimits(normalizedTasks, packed.taskSubTrack, timeToX);
     const boxes = new Map<string, { left: number; width: number }>();
@@ -2184,12 +1947,9 @@ export function AgentSwimlaneCard({
     [handoffs, normalizedTasks, packed.taskCenterY, timeToX, pillBoxes],
   );
 
-  /* ---- Windowed Time-Axis Ticks (Fixes M5) ---- */
   const tickInterval = useMemo(
     () =>
-      typeof tickIntervalProp === "number" &&
-      Number.isFinite(tickIntervalProp) &&
-      tickIntervalProp > 0
+      typeof tickIntervalProp === "number" && Number.isFinite(tickIntervalProp) && tickIntervalProp > 0
         ? tickIntervalProp
         : chooseAutoTickInterval(effectivePps),
     [tickIntervalProp, effectivePps],
@@ -2203,16 +1963,14 @@ export function AgentSwimlaneCard({
       totalDuration + safeInterval,
       (scrollLeft + viewportWidth - LEFT_ORIGIN_PAD) / effectivePps + safeInterval,
     );
-    // From 0:00, so that the line visibly starts where the run did.
     const firstTick = Math.max(0, Math.floor(minSec / safeInterval) * safeInterval);
-    const maxCount = 60; // hard upper safety bound against degenerate props
+    const maxCount = 60;
     for (let t = firstTick, n = 0; t <= maxSec && n < maxCount; t += safeInterval, n += 1) {
       if (timeToX(t) <= canvasWidth - 10) out.push(t);
     }
     return out;
   }, [tickInterval, scrollLeft, viewportWidth, effectivePps, totalDuration, timeToX, canvasWidth]);
 
-  /* ---- Derived Metrics, Progress & Active Lane ---- */
   const derivedMetrics = useMemo(
     () => computeSwimlaneMetrics(normalizedTasks, handoffs, currentTime),
     [normalizedTasks, handoffs, currentTime],
@@ -2260,7 +2018,6 @@ export function AgentSwimlaneCard({
     [status, normalizedTasks, currentTime],
   );
 
-  /* ---- Render Lane Glyph (Handles Presets, Boolean Matrices, Emoji/Strings, ReactNodes) ---- */
   const renderLaneGlyph = (
     lane: SwimlaneAgent,
     index: number,
@@ -2301,7 +2058,6 @@ export function AgentSwimlaneCard({
     );
   };
 
-  /* ---- Default Footer Metrics ---- */
   const resolvedFooterMetrics = useMemo<SwimlaneMetric[]>(() => {
     if (metrics) return metrics;
     const list: SwimlaneMetric[] = [];
@@ -2368,12 +2124,10 @@ export function AgentSwimlaneCard({
     return hidden.size ? list.filter((m) => !hidden.has(m.id)) : list;
   }, [metrics, hiddenMetrics, priority, handoffsMetric, stepsMetric, derivedMetrics, runtimeLabel, labels]);
 
-  /* ---- Compact Mode Avatar Stack ---- */
   const safeMaxAvatars = Math.max(1, Math.floor(maxCompactAvatars));
   const compactAvatars = lanes.slice(0, safeMaxAvatars);
   const overflowAvatarCount = Math.max(0, lanes.length - compactAvatars.length);
 
-  /* ---- Playhead Color Based on Overall Card Status ---- */
   const playheadDotColor =
     status === "error"
       ? "var(--asc-playhead-error)"
@@ -2381,7 +2135,6 @@ export function AgentSwimlaneCard({
         ? "var(--asc-playhead-paused)"
         : "var(--asc-playhead)";
 
-  /* ---- Surface Styles by Variant ---- */
   const surfaceStyle =
     variant === "elevated"
       ? {
@@ -2398,11 +2151,7 @@ export function AgentSwimlaneCard({
             border: "1px solid var(--asc-border)",
           };
 
-  const sharedTransition = reducedMotion
-    ? { duration: 0 }
-    : isMorphing
-      ? MORPH_SPRING
-      : { duration: 0 };
+  const sharedTransition = reducedMotion ? { duration: 0 } : isMorphing ? MORPH_SPRING : { duration: 0 };
   const layoutDep = `${isExpanded ? "e" : "c"}-${activeLaneId ?? ""}`;
 
   const hoveredLane = hoveredLaneId ? lanes.find((l) => l.id === hoveredLaneId) : null;
@@ -2415,9 +2164,7 @@ export function AgentSwimlaneCard({
       : undefined;
 
   const tooltipTop =
-    hoveredLaneIdx >= 0
-      ? AXIS_HEIGHT + (packed.laneIconCenters[hoveredLaneIdx] ?? 0) - verticalScrollTop
-      : 0;
+    hoveredLaneIdx >= 0 ? AXIS_HEIGHT + (packed.laneIconCenters[hoveredLaneIdx] ?? 0) - verticalScrollTop : 0;
   const tooltipVisible =
     Boolean(hoveredLane && hoveredLaneIdx >= 0) &&
     (!lanesScrollMaxHeight ||
@@ -2442,9 +2189,7 @@ export function AgentSwimlaneCard({
         }}
       >
         <div className="px-[18px] py-[16px]">
-          {/* ================= Header Row (ARIA-clean: button and progressbar are siblings) ================= */}
           <div className="flex items-center justify-between gap-2">
-            {/* Left primary toggle button covering badge + title + flexible hit area */}
             {collapsible ? (
               <button
                 type="button"
@@ -2529,7 +2274,6 @@ export function AgentSwimlaneCard({
               </div>
             )}
 
-            {/* Right sibling: Progress bar + percentage (click delegates to collapse without nesting role="progressbar" inside role="button") */}
             {(showProgress || showPercentage) && (
               <div
                 onClick={collapsible ? toggleExpanded : undefined}
@@ -2557,7 +2301,6 @@ export function AgentSwimlaneCard({
               </div>
             )}
 
-            {/* Trailing custom actions & Radix Portal overflow menu button */}
             {(headerActions || shouldShowMenu) && (
               <div className="relative flex shrink-0 items-center gap-1 select-none">
                 {headerActions}
@@ -2646,14 +2389,11 @@ export function AgentSwimlaneCard({
             )}
           </div>
 
-          {/* ================= Height-Animated Body Container (Zero Scale Transform!) ================= */}
           <motion.div
             id={bodyId}
             className="relative"
             animate={
-              reducedMotion || measuredBodyHeight === "auto"
-                ? undefined
-                : { height: measuredBodyHeight }
+              reducedMotion || measuredBodyHeight === "auto" ? undefined : { height: measuredBodyHeight }
             }
             transition={reducedMotion ? { duration: 0 } : MORPH_SPRING}
             style={{
@@ -2671,7 +2411,6 @@ export function AgentSwimlaneCard({
                     transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                     className="pt-[14px]"
                   >
-                    {/* ---- Swimlane Stage: Pinned Axis + Scrollable Lanes + Unclipped Tooltip Overlay ---- */}
                     <div
                       data-testid="swimlane-stage"
                       data-panning={isPanning ? "true" : undefined}
@@ -2688,7 +2427,6 @@ export function AgentSwimlaneCard({
                         isPanning && "ui-asc-panning",
                       )}
                     >
-                      {/* Extended invisible grab buffers around the timeline without shifting layout */}
                       {isScrubActive ? (
                         <div
                           aria-hidden="true"
@@ -2722,13 +2460,8 @@ export function AgentSwimlaneCard({
                         </>
                       )}
 
-                      {/* 1. Pinned Time Axis Row (never scrolls vertically when maxVisibleLanes is set) */}
                       <div className="flex items-stretch" style={{ height: AXIS_HEIGHT }}>
-                        <div
-                          className="w-[36px] shrink-0"
-                          aria-hidden="true"
-                          data-lane-rail="true"
-                        />
+                        <div className="w-[36px] shrink-0" aria-hidden="true" data-lane-rail="true" />
                         <div
                           ref={axisScrollRef}
                           data-testid="swimlane-axis"
@@ -2740,9 +2473,7 @@ export function AgentSwimlaneCard({
                           aria-label={isScrubActive ? labels.timelineScrubber : undefined}
                           aria-valuemin={isScrubActive ? 0 : undefined}
                           aria-valuemax={isScrubActive ? totalDuration : undefined}
-                          aria-valuenow={
-                            isScrubActive ? Math.round(currentTime * 10) / 10 : undefined
-                          }
+                          aria-valuenow={isScrubActive ? Math.round(currentTime * 10) / 10 : undefined}
                           aria-valuetext={isScrubActive ? formatTick(currentTime) : undefined}
                           onScroll={handleAxisScroll}
                           onPointerDown={isScrubActive ? handleAxisPointerDown : undefined}
@@ -2783,7 +2514,6 @@ export function AgentSwimlaneCard({
                               );
                             })}
 
-                            {/* Playhead Top Dot (pinned to axis row so it never scrolls vertically out of sight) */}
                             {showPlayhead && (
                               <div
                                 aria-hidden="true"
@@ -2804,7 +2534,6 @@ export function AgentSwimlaneCard({
                         </div>
                       </div>
 
-                      {/* 2. Scrollable Swimlanes Area (Left Rail + Native Horizontal Scroll Timeline) */}
                       <div
                         ref={verticalScrollRef}
                         onScroll={(e) => setVerticalScrollTop(e.currentTarget.scrollTop)}
@@ -2815,7 +2544,6 @@ export function AgentSwimlaneCard({
                             : undefined
                         }
                       >
-                        {/* Left Lane Rail */}
                         <div
                           role="group"
                           aria-label={labels.lanesGroup}
@@ -2851,9 +2579,7 @@ export function AgentSwimlaneCard({
                                   }}
                                 >
                                   <motion.span
-                                    layoutId={
-                                      reducedMotion ? undefined : `${uid}-lane-icon-${lane.id}`
-                                    }
+                                    layoutId={reducedMotion ? undefined : `${uid}-lane-icon-${lane.id}`}
                                     layoutDependency={layoutDep}
                                     transition={sharedTransition}
                                     className="inline-flex items-center justify-center"
@@ -2866,7 +2592,6 @@ export function AgentSwimlaneCard({
                           })}
                         </div>
 
-                        {/* Right Native-Scrolling Timeline Viewport */}
                         <div
                           ref={viewportRef}
                           data-testid="swimlane-timeline-viewport"
@@ -2880,7 +2605,6 @@ export function AgentSwimlaneCard({
                           style={{ height: lanesBodyHeight }}
                         >
                           <div className="relative h-full" style={{ width: canvasWidth }}>
-                            {/* Vertical Gridlines */}
                             {visibleTicks.map((t) => (
                               <div
                                 key={`grid-${t}`}
@@ -2893,7 +2617,6 @@ export function AgentSwimlaneCard({
                               />
                             ))}
 
-                            {/* 2a. Orthogonal Handoff Connector Lines (z-5 behind pills) */}
                             <svg
                               aria-hidden="true"
                               width={canvasWidth}
@@ -2902,12 +2625,7 @@ export function AgentSwimlaneCard({
                             >
                               <defs>
                                 <clipPath id={clipId}>
-                                  <rect
-                                    x="0"
-                                    y="0"
-                                    width={Math.max(0, playheadX)}
-                                    height={lanesBodyHeight}
-                                  />
+                                  <rect x="0" y="0" width={Math.max(0, playheadX)} height={lanesBodyHeight} />
                                 </clipPath>
                               </defs>
 
@@ -2931,10 +2649,7 @@ export function AgentSwimlaneCard({
 
                               <g clipPath={`url(#${clipId})`}>
                                 {connectors.map((c) => {
-                                  if (
-                                    c.statusOverride === "pending" ||
-                                    c.statusOverride === "error"
-                                  ) {
+                                  if (c.statusOverride === "pending" || c.statusOverride === "error") {
                                     return null;
                                   }
                                   return (
@@ -2971,7 +2686,6 @@ export function AgentSwimlaneCard({
                               </g>
                             </svg>
 
-                            {/* 2b. Hollow Anchor Rings (z-9 cleanly atop pill borders) */}
                             <svg
                               aria-hidden="true"
                               width={canvasWidth}
@@ -2980,12 +2694,7 @@ export function AgentSwimlaneCard({
                             >
                               <defs>
                                 <clipPath id={`${clipId}-dots`}>
-                                  <rect
-                                    x="0"
-                                    y="0"
-                                    width={Math.max(0, playheadX)}
-                                    height={lanesBodyHeight}
-                                  />
+                                  <rect x="0" y="0" width={Math.max(0, playheadX)} height={lanesBodyHeight} />
                                 </clipPath>
                               </defs>
 
@@ -3009,10 +2718,7 @@ export function AgentSwimlaneCard({
 
                               <g clipPath={`url(#${clipId}-dots)`}>
                                 {connectors.map((c) => {
-                                  if (
-                                    c.statusOverride === "pending" ||
-                                    c.statusOverride === "error"
-                                  ) {
+                                  if (c.statusOverride === "pending" || c.statusOverride === "error") {
                                     return null;
                                   }
                                   return (
@@ -3049,7 +2755,6 @@ export function AgentSwimlaneCard({
                               </g>
                             </svg>
 
-                            {/* 3. Task Pills (Neutral Base + Pixel-Clipped Colored Overlay + Leading Cap) */}
                             {normalizedTasks.map((task) => {
                               const rowIdx = laneIndexMap.get(task.laneId);
                               const centerY = packed.taskCenterY.get(task.id);
@@ -3064,24 +2769,14 @@ export function AgentSwimlaneCard({
 
                               const box = pillBoxes.get(task.id);
                               const left = box?.left ?? timeToX(task.start);
-                              const width =
-                                box?.width ?? Math.max(MIN_TASK_WIDTH, timeToX(task.end) - left);
+                              const width = box?.width ?? Math.max(MIN_TASK_WIDTH, timeToX(task.end) - left);
                               const top = centerY - PILL_HEIGHT / 2;
-                              // A long pill whose start has scrolled away keeps its label in view, for as
-                              // long as all of the label fits what is left of it. After that the label leaves
-                              // with the pill, under the fade, rather than being cut down to a stub.
-                              const hiddenLeft = fitToWidth
-                                ? 0
-                                : scrollLeft + (fadeLeft ? 22 : 0) - left;
+                              const hiddenLeft = fitToWidth ? 0 : scrollLeft + (fadeLeft ? 22 : 0) - left;
                               const labelRoom =
                                 30 +
                                 (task.icon || task.source ? 21 : 0) +
                                 task.label.length * LABEL_CHAR_WIDTH;
-                              const labelShift = clampValue(
-                                hiddenLeft,
-                                0,
-                                Math.max(0, width - labelRoom),
-                              );
+                              const labelShift = clampValue(hiddenLeft, 0, Math.max(0, width - labelRoom));
                               const isInProgress = fillRatio > 0.005 && fillRatio < 0.995;
                               const clipRightPct = (1 - fillRatio) * 100;
                               const statusWord = labels.statusSuffix[effStatus];
@@ -3089,7 +2784,6 @@ export function AgentSwimlaneCard({
                                 ? `${task.label}, ${statusWord} — ${task.meta}`
                                 : `${task.label}, ${statusWord}`;
 
-                              // A pill too narrow for a few letters shows its mark alone, never a stub of text.
                               const hasMark = Boolean(task.icon || task.source);
                               const showLabel = width - 20 - (hasMark ? 21 : 0) >= MIN_LABEL_ROOM;
                               const showMark = hasMark && (showLabel || width >= MIN_TASK_WIDTH);
@@ -3105,27 +2799,17 @@ export function AgentSwimlaneCard({
                                     <span
                                       aria-hidden="true"
                                       className="inline-flex shrink-0 items-center"
-                                      style={
-                                        muted
-                                          ? { filter: "grayscale(1)", opacity: 0.5 }
-                                          : undefined
-                                      }
+                                      style={muted ? { filter: "grayscale(1)", opacity: 0.5 } : undefined}
                                     >
                                       {task.icon}
                                     </span>
                                   ) : task.source ? (
                                     renderSource ? (
-                                      <span
-                                        aria-hidden="true"
-                                        className="inline-flex shrink-0 items-center"
-                                      >
+                                      <span aria-hidden="true" className="inline-flex shrink-0 items-center">
                                         {renderSource(task.source, { muted })}
                                       </span>
                                     ) : (
-                                      <DefaultTaskSourceGlyph
-                                        source={task.source}
-                                        muted={muted}
-                                      />
+                                      <DefaultTaskSourceGlyph source={task.source} muted={muted} />
                                     )
                                   ) : null}
                                   <span
@@ -3140,8 +2824,7 @@ export function AgentSwimlaneCard({
                               );
 
                               const interactive = Boolean(onTaskClick);
-                              const originalTask =
-                                tasks.find((orig) => orig.id === task.id) ?? task;
+                              const originalTask = tasks.find((orig) => orig.id === task.id) ?? task;
 
                               return (
                                 <div
@@ -3154,9 +2837,7 @@ export function AgentSwimlaneCard({
                                   role={interactive ? "button" : undefined}
                                   tabIndex={interactive ? 0 : undefined}
                                   aria-label={interactive ? accessibleTaskName : undefined}
-                                  onClick={
-                                    interactive ? () => onTaskClick?.(originalTask) : undefined
-                                  }
+                                  onClick={interactive ? () => onTaskClick?.(originalTask) : undefined}
                                   onKeyDown={
                                     interactive
                                       ? (e) => {
@@ -3167,17 +2848,13 @@ export function AgentSwimlaneCard({
                                         }
                                       : undefined
                                   }
-                                  onMouseEnter={
-                                    onTaskHover ? () => onTaskHover(originalTask) : undefined
-                                  }
+                                  onMouseEnter={onTaskHover ? () => onTaskHover(originalTask) : undefined}
                                   onMouseLeave={onTaskHover ? () => onTaskHover(null) : undefined}
                                   className={cn(
                                     "ui-asc-focus absolute z-[6] rounded-[9px]",
                                     interactive &&
                                       "ui-asc-pill-btn cursor-pointer transition-[filter] duration-150",
-                                    !interactive &&
-                                      canPanTimeline &&
-                                      "cursor-grab active:cursor-grabbing",
+                                    !interactive && canPanTimeline && "cursor-grab active:cursor-grabbing",
                                   )}
                                   style={{ left, top, width, height: PILL_HEIGHT }}
                                 >
@@ -3188,7 +2865,6 @@ export function AgentSwimlaneCard({
                                     </span>
                                   )}
 
-                                  {/* Neutral / upcoming base pill (accessible text source when non-interactive) */}
                                   <div
                                     aria-hidden={interactive ? "true" : undefined}
                                     className="absolute inset-0 rounded-[9px]"
@@ -3201,7 +2877,6 @@ export function AgentSwimlaneCard({
                                     {renderPillInner(true)}
                                   </div>
 
-                                  {/* Colored progress overlay (always aria-hidden to prevent duplicate text announcement) */}
                                   {fillRatio > 0 && (
                                     <div
                                       aria-hidden="true"
@@ -3220,7 +2895,6 @@ export function AgentSwimlaneCard({
                                     </div>
                                   )}
 
-                                  {/* Crisp vertical accent bar at the active progress seam */}
                                   {isInProgress && (
                                     <span
                                       aria-hidden="true"
@@ -3238,7 +2912,6 @@ export function AgentSwimlaneCard({
                               );
                             })}
 
-                            {/* 4. Vertical Playhead Line */}
                             {showPlayhead && (
                               <div
                                 aria-hidden="true"
@@ -3266,7 +2939,6 @@ export function AgentSwimlaneCard({
                         </div>
                       </div>
 
-                      {/* Jump-to-Live Pill (appears when user manually panned away from live playhead) */}
                       <AnimatePresence>
                         {autoFollowPlayhead && userPanned && showPlayhead && !fitToWidth && (
                           <motion.button
@@ -3294,7 +2966,6 @@ export function AgentSwimlaneCard({
                         )}
                       </AnimatePresence>
 
-                      {/* Floating Lane Tooltip (outside vertical & horizontal scroll containers so it never clips or triggers scrollbars) */}
                       <AnimatePresence>
                         {hoveredLane && tooltipVisible && (
                           <motion.div
@@ -3337,7 +3008,6 @@ export function AgentSwimlaneCard({
                       </AnimatePresence>
                     </div>
 
-                    {/* ---- Footer Metadata Section ---- */}
                     {showFooter && (footer || resolvedFooterMetrics.length > 0) && (
                       <div data-testid="swimlane-footer" className="mt-[14px]">
                         {footer ?? (
@@ -3375,7 +3045,6 @@ export function AgentSwimlaneCard({
                     )}
                   </motion.div>
                 ) : (
-                  /* ================= Collapsed / Compact Row ================= */
                   <motion.div
                     key="compact-body"
                     data-testid="swimlane-compact-row"
@@ -3385,7 +3054,6 @@ export function AgentSwimlaneCard({
                     transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                     className="flex items-center justify-between gap-3 pt-[13px]"
                   >
-                    {/* Left: Active Lane Icon + Shimmering Name */}
                     <div className="flex min-w-0 items-center gap-[10px]">
                       {activeLane && (
                         <AnimatePresence mode="wait" initial={false}>
@@ -3411,9 +3079,7 @@ export function AgentSwimlaneCard({
                           >
                             <span className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center">
                               <motion.span
-                                layoutId={
-                                  reducedMotion ? undefined : `${uid}-lane-icon-${activeLane.id}`
-                                }
+                                layoutId={reducedMotion ? undefined : `${uid}-lane-icon-${activeLane.id}`}
                                 layoutDependency={layoutDep}
                                 transition={sharedTransition}
                                 className="inline-flex items-center justify-center"
@@ -3429,9 +3095,7 @@ export function AgentSwimlaneCard({
                               data-testid="swimlane-compact-active-agent"
                               className={cn(
                                 "truncate text-[14.5px] font-[480] leading-none tracking-[-0.01em]",
-                                status === "running"
-                                  ? "ui-asc-shimmer"
-                                  : "text-[var(--asc-ink)]",
+                                status === "running" ? "ui-asc-shimmer" : "text-[var(--asc-ink)]",
                               )}
                             >
                               {activeLane.name}
@@ -3441,7 +3105,6 @@ export function AgentSwimlaneCard({
                       )}
                     </div>
 
-                    {/* Right: Shared-element Runtime + Overlapping Circular Avatar Stack */}
                     <div className="flex shrink-0 items-center gap-[12px]">
                       <motion.span
                         layoutId={reducedMotion ? undefined : `${uid}-runtime`}
@@ -3478,9 +3141,7 @@ export function AgentSwimlaneCard({
                                 {isThisActive ? (
                                   <motion.span
                                     initial={
-                                      reducedMotion || !isMorphing
-                                        ? false
-                                        : { opacity: 0, scale: 0.72 }
+                                      reducedMotion || !isMorphing ? false : { opacity: 0, scale: 0.72 }
                                     }
                                     animate={{ opacity: 1, scale: 1 }}
                                     transition={{ duration: 0.2 }}
@@ -3490,9 +3151,7 @@ export function AgentSwimlaneCard({
                                   </motion.span>
                                 ) : (
                                   <motion.span
-                                    layoutId={
-                                      reducedMotion ? undefined : `${uid}-lane-icon-${lane.id}`
-                                    }
+                                    layoutId={reducedMotion ? undefined : `${uid}-lane-icon-${lane.id}`}
                                     layoutDependency={layoutDep}
                                     transition={sharedTransition}
                                     className="inline-flex items-center justify-center"
@@ -3516,9 +3175,7 @@ export function AgentSwimlaneCard({
                             }}
                           >
                             <span aria-hidden="true">+{overflowAvatarCount}</span>
-                            <span className="sr-only">
-                              {overflowAvatarCount} additional lanes
-                            </span>
+                            <span className="sr-only">{overflowAvatarCount} additional lanes</span>
                           </div>
                         )}
                       </div>

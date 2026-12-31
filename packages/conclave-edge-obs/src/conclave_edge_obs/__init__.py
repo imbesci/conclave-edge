@@ -255,7 +255,9 @@ _W3C_TRACEPARENT_RE = re.compile(r"^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0
 _URL_ATTR_KEYS = frozenset({"http.url", "url.full"})
 _PATH_ATTR_KEYS = frozenset({"url.path", "http.target"})
 _ALLOWED_GEN_AI_KEYS = frozenset({"gen_ai.tool.name"})
-_DROP_SPAN_ATTR_KEYS = frozenset({"url.query", "db.statement", "db.query.text", "http.request.body", "http.response.body"})
+_DROP_SPAN_ATTR_KEYS = frozenset(
+    {"url.query", "db.statement", "db.query.text", "http.request.body", "http.response.body"}
+)
 _DROP_EVENT_ATTR_KEYS = frozenset({"exception.message", "exception.stacktrace"})
 _SAFE_STATUS_DESC_RE = re.compile(r"^(?:HTTP \d{3}|[A-Za-z_][A-Za-z0-9_.]*)$")
 _EXC_TYPE_PREFIX_RE = re.compile(
@@ -348,7 +350,11 @@ def normalize_path(path: str) -> str:
             or bool(_NUMERIC_SEG_RE.match(seg))
             or bool(_HEX_OR_OPAQUE_ID_RE.match(seg))
             or seg.startswith("p:")
-            or (prev_seg in _COLLECTION_SEGMENTS and seg.lower() not in _STATIC_SUBACTIONS and not seg.startswith("{"))
+            or (
+                prev_seg in _COLLECTION_SEGMENTS
+                and seg.lower() not in _STATIC_SUBACTIONS
+                and not seg.startswith("{")
+            )
         )
         out.append(":id" if is_id else seg)
         prev_seg = ":id" if is_id else seg.lower()
@@ -417,15 +423,17 @@ def safe_error_summary(exc: BaseException) -> str:
             parts.append(scrub_text(primary))
         return " ".join(parts) or type(exc).__name__
 
-    if type(exc).__name__ in ("ValidationError", "RequestValidationError", "ResponseValidationError") and callable(
-        getattr(exc, "errors", None)
-    ):
+    if type(exc).__name__ in (
+        "ValidationError",
+        "RequestValidationError",
+        "ResponseValidationError",
+    ) and callable(getattr(exc, "errors", None)):
         try:
-            errs = exc.errors()  # type: ignore[attr-defined]
+            errs = exc.errors()
             locs = [".".join(str(p) for p in (e.get("loc") or ())) for e in errs[:5] if isinstance(e, dict)]
             loc_str = f" at {', '.join(loc for loc in locs if loc)}" if any(locs) else ""
             return f"{type(exc).__name__} ({len(errs)} error(s){loc_str})"
-        except Exception:  # noqa: BLE001
+        except Exception:
             return type(exc).__name__
 
     try:
@@ -486,7 +494,9 @@ def sanitize_readable_span(span: ReadableSpan) -> ReadableSpan:
         cleaned = scrub_value(v, k)
         if isinstance(cleaned, (bool, int, float, str)):
             clean_attrs[k] = cleaned
-        elif isinstance(cleaned, (list, tuple)) and all(isinstance(x, (bool, int, float, str)) for x in cleaned):
+        elif isinstance(cleaned, (list, tuple)) and all(
+            isinstance(x, (bool, int, float, str)) for x in cleaned
+        ):
             clean_attrs[k] = tuple(cleaned)
 
     clean_events: list[Event] = []
@@ -562,7 +572,9 @@ def bind_log_context(**fields: Any) -> dict[str, Any]:
         clean = scrub_value(v, k)
         current[k] = clean
         if recording and k != "service":
-            span.set_attribute(f"conclave.{k}", clean if isinstance(clean, (bool, int, float, str)) else str(clean))
+            span.set_attribute(
+                f"conclave.{k}", clean if isinstance(clean, (bool, int, float, str)) else str(clean)
+            )
     _LOG_CONTEXT.set(current)
     return current
 
@@ -604,7 +616,10 @@ def _active_trace_fields() -> dict[str, str]:
 
 
 def _build_record_dict(record: logging.LogRecord, default_service: str) -> dict[str, Any]:
-    ts = datetime.datetime.fromtimestamp(record.created, tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    ts = (
+        datetime.datetime.fromtimestamp(record.created, tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]
+        + "Z"
+    )
     ctx = getattr(record, "_conclave_ctx", None)
     if ctx is None:
         ctx = _LOG_CONTEXT.get() or {}
@@ -653,7 +668,12 @@ class ConclaveJsonFormatter(logging.Formatter):
         self.service_name = service_name
 
     def format(self, record: logging.LogRecord) -> str:
-        return json.dumps(_build_record_dict(record, self.service_name), ensure_ascii=False, separators=(",", ":"), default=str)
+        return json.dumps(
+            _build_record_dict(record, self.service_name),
+            ensure_ascii=False,
+            separators=(",", ":"),
+            default=str,
+        )
 
 
 def _install_record_factory() -> None:
@@ -666,9 +686,9 @@ def _install_record_factory() -> None:
         record = prev(*args, **kwargs)
         existing_ctx = getattr(record, "_conclave_ctx", None) or {}
         mine = _LOG_CONTEXT.get() or {}
-        record._conclave_ctx = {**existing_ctx, **mine}  # type: ignore[attr-defined]
+        record._conclave_ctx = {**existing_ctx, **mine}
         if not getattr(record, "_conclave_trace", None):
-            record._conclave_trace = _active_trace_fields()  # type: ignore[attr-defined]
+            record._conclave_trace = _active_trace_fields()
         return record
 
     logging.setLogRecordFactory(_factory)
@@ -765,7 +785,9 @@ def current_trace_id() -> str | None:
 
 def traceparent_for_span(span: Span | None) -> str | None:
     sc = span.get_span_context() if span else None
-    return f"00-{sc.trace_id:032x}-{sc.span_id:016x}-{int(sc.trace_flags):02x}" if sc and sc.is_valid else None
+    return (
+        f"00-{sc.trace_id:032x}-{sc.span_id:016x}-{int(sc.trace_flags):02x}" if sc and sc.is_valid else None
+    )
 
 
 def current_trace_headers() -> dict[str, str]:
@@ -846,7 +868,9 @@ def start_span(
     if not isinstance(span_kind, SpanKind):
         raise TypeError(f"span_kind must be an opentelemetry.trace.SpanKind, got {type(span_kind).__name__}")
     tracer = trace.get_tracer(tracer_name)
-    base_ctx = extract_trace_context(parent_carrier) if parent_carrier is not None else otel_context.get_current()
+    base_ctx = (
+        extract_trace_context(parent_carrier) if parent_carrier is not None else otel_context.get_current()
+    )
     ctx = otel_context.set_value(_SUPPRESS_INSTRUMENTATION_KEY, False, base_ctx)
     safe_attrs: dict[str, Any] = {}
     if attributes:
@@ -889,7 +913,7 @@ def _sanitize_httpx_span(span: Span, request: Any) -> None:
             span.set_attribute("url.full", clean)
             norm_path = normalize_path(urlsplit(raw_url).path or "/")
             span.update_name(f"{method} {norm_path}")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         _log.debug("httpx span sanitization skipped: %s", type(exc).__name__)
 
 
@@ -922,11 +946,11 @@ def shutdown_telemetry(timeout_millis: int = 1500) -> None:
     if provider is not None:
         try:
             provider.force_flush(timeout_millis=timeout_millis)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             _log.debug("telemetry flush skipped: %s", type(exc).__name__)
         try:
             provider.shutdown()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             _log.debug("telemetry shutdown skipped: %s", type(exc).__name__)
 
 
@@ -987,7 +1011,7 @@ def setup_telemetry(
                 _HTTPX_INSTRUMENTED = True
             except ModuleNotFoundError:
                 _log.debug("httpx instrumentation unavailable (module not installed)")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 _log.warning("httpx instrumentation failed: %s: %s", type(exc).__name__, exc)
         if instrument_botocore and not _BOTOCORE_INSTRUMENTED:
             try:
@@ -999,7 +1023,7 @@ def setup_telemetry(
                 _BOTOCORE_INSTRUMENTED = True
             except ModuleNotFoundError:
                 _log.debug("botocore instrumentation unavailable (module not installed)")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 _log.warning("botocore instrumentation failed: %s: %s", type(exc).__name__, exc)
     if setup_logging:
         configure_logging(service_name, level=log_level)
@@ -1070,7 +1094,6 @@ class ObservabilityMiddleware:
         norm_path = normalize_path(str(scope.get("path", "/")))
         t0 = time.perf_counter()
 
-        # Short fixed-name server-minted connect span; detach before entering the long-lived WS loop.
         with (
             self._tracer.start_as_current_span(
                 "WS <connect>",
@@ -1086,7 +1109,10 @@ class ObservabilityMiddleware:
             if self.log_requests:
                 _http_log.info(
                     f"WS {norm_path}",
-                    extra={"event": "ws.connect", "http": {"method": "WS", "path": norm_path, "peer_ip": _peer_ip(scope)}},
+                    extra={
+                        "event": "ws.connect",
+                        "http": {"method": "WS", "path": norm_path, "peer_ip": _peer_ip(scope)},
+                    },
                 )
 
         clean_token = otel_context.attach(Context())
@@ -1098,7 +1124,10 @@ class ObservabilityMiddleware:
                 dur = round((time.perf_counter() - t0) * 1000.0, 2)
                 _http_log.info(
                     f"WS {norm_path} closed ({dur}ms)",
-                    extra={"event": "ws.disconnect", "http": {"method": "WS", "path": norm_path, "duration_ms": dur}},
+                    extra={
+                        "event": "ws.disconnect",
+                        "http": {"method": "WS", "path": norm_path, "duration_ms": dur},
+                    },
                 )
             otel_context.detach(clean_token)
 
@@ -1114,7 +1143,9 @@ class ObservabilityMiddleware:
         cancelled = False
 
         if skip_span:
-            clean_token = otel_context.attach(otel_context.set_value(_SUPPRESS_INSTRUMENTATION_KEY, True, Context()))
+            clean_token = otel_context.attach(
+                otel_context.set_value(_SUPPRESS_INSTRUMENTATION_KEY, True, Context())
+            )
 
             async def _send_pass(msg: dict[str, Any]) -> None:
                 nonlocal status_code
@@ -1133,13 +1164,17 @@ class ObservabilityMiddleware:
                 raise
             finally:
                 dur = round((time.perf_counter() - t0) * 1000.0, 2)
-                effective_status = status_code if status_code is not None else (500 if exc_raised is not None else None)
+                effective_status = (
+                    status_code if status_code is not None else (500 if exc_raised is not None else None)
+                )
                 if self.log_requests and (
                     path not in self.quiet_log_paths
                     or (effective_status is not None and effective_status >= 400)
                     or exc_raised is not None
                 ):
-                    self._emit_log(scope, method, norm_path, effective_status, dur, exc_raised, cancelled=cancelled)
+                    self._emit_log(
+                        scope, method, norm_path, effective_status, dur, exc_raised, cancelled=cancelled
+                    )
                 otel_context.detach(clean_token)
             return
 
@@ -1160,7 +1195,10 @@ class ObservabilityMiddleware:
                 nonlocal status_code
                 if msg.get("type") == "http.response.start":
                     status_code = int(msg.get("status", 200))
-                    msg = {**msg, "headers": _inject_response_trace_headers(list(msg.get("headers") or ()), tid, tp)}
+                    msg = {
+                        **msg,
+                        "headers": _inject_response_trace_headers(list(msg.get("headers") or ()), tid, tp),
+                    }
                 await send(msg)
 
             with domain_context(service=self.service_name):
@@ -1183,7 +1221,9 @@ class ObservabilityMiddleware:
                         span.update_name(f"{method} {route}")
                     else:
                         span.update_name(f"{method} <unrouted>")
-                    effective_status = status_code if status_code is not None else (500 if exc_raised is not None else None)
+                    effective_status = (
+                        status_code if status_code is not None else (500 if exc_raised is not None else None)
+                    )
                     if effective_status is not None:
                         span.set_attribute("http.response.status_code", effective_status)
                         if effective_status >= 500 and exc_raised is None and not cancelled:
@@ -1240,7 +1280,11 @@ class ObservabilityMiddleware:
             return
 
         code = status_code if status_code is not None else 500
-        lvl = logging.ERROR if (exc_raised or code >= 500) else (logging.WARNING if code >= 400 or dur_ms >= 2000.0 else logging.INFO)
+        lvl = (
+            logging.ERROR
+            if (exc_raised or code >= 500)
+            else (logging.WARNING if code >= 400 or dur_ms >= 2000.0 else logging.INFO)
+        )
         http_info = {"method": method, "path": logged_path, "status": code, "duration_ms": dur_ms}
         if route:
             http_info["route"] = route
@@ -1269,9 +1313,7 @@ def instrument_asgi_app(app: Any, *, service_name: str, log_requests: bool = Tru
         orig_build = app.build_middleware_stack
 
         def _wrapped_build() -> Any:
-            return ObservabilityMiddleware(
-                orig_build(), service_name=service_name, log_requests=log_requests
-            )
+            return ObservabilityMiddleware(orig_build(), service_name=service_name, log_requests=log_requests)
 
         app.build_middleware_stack = _wrapped_build
         app.middleware_stack = None

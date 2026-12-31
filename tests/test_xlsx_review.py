@@ -63,7 +63,11 @@ def _with_results(data: bytes) -> bytes:
         for n in src.namelist():
             raw = src.read(n)
             if n.startswith("xl/worksheets/"):
-                raw = raw.replace(b"<v />", b"<v>77</v>").replace(b"<v></v>", b"<v>77</v>").replace(b"<v/>", b"<v>77</v>")
+                raw = (
+                    raw.replace(b"<v />", b"<v>77</v>")
+                    .replace(b"<v></v>", b"<v>77</v>")
+                    .replace(b"<v/>", b"<v>77</v>")
+                )
             zf.writestr(n, raw)
     return out.getvalue()
 
@@ -71,18 +75,32 @@ def _with_results(data: bytes) -> bytes:
 def test_cells_are_listed_as_a_person_would_type_them(model):
     blocks, partial = xr.list_blocks(model)
     got = {b["ref"]: b["text"] for b in blocks}
-    assert not partial and got["Model!B2"] == "25" and got["Model!C2"] == "0.18" and got["Model!D2"] == "=B2-10"
-    assert got["Model!E2"] == "2026-03-31" and got["Model!A8"] == "TRUE" and got["It's a summary!A1"] == "=Model!B4*2"
+    assert (
+        not partial and got["Model!B2"] == "25" and got["Model!C2"] == "0.18" and got["Model!D2"] == "=B2-10"
+    )
+    assert (
+        got["Model!E2"] == "2026-03-31"
+        and got["Model!A8"] == "TRUE"
+        and got["It's a summary!A1"] == "=Model!B4*2"
+    )
     assert not [r for r in got if r.startswith("Secret")]
 
 
 def test_edits_keep_kinds_and_formats_and_clear_only_results_that_changed(model):
     data = _with_results(model)
-    new, out = xr.apply_edits(data, [
-        _edit("Model!B2", "25.0", "$27.5"), _edit("Model!C3", "22%", "24%"), _edit("Model!E3", "2026-04-30", "2026-05-15"),
-        _edit("Model!A7", "leverage at close", "leverage at year end"), _edit("Model!D3", "=B3-5", "=ROUND(B3-6,1)"),
-        _edit("Model!A8", "TRUE", "FALSE"), _edit("Model!F2", "", "12"), _edit("Model!A20", "", "Added below"),
-    ])  # fmt: skip
+    new, out = xr.apply_edits(
+        data,
+        [
+            _edit("Model!B2", "25.0", "$27.5"),
+            _edit("Model!C3", "22%", "24%"),
+            _edit("Model!E3", "2026-04-30", "2026-05-15"),
+            _edit("Model!A7", "leverage at close", "leverage at year end"),
+            _edit("Model!D3", "=B3-5", "=ROUND(B3-6,1)"),
+            _edit("Model!A8", "TRUE", "FALSE"),
+            _edit("Model!F2", "", "12"),
+            _edit("Model!A20", "", "Added below"),
+        ],
+    )
     assert [o["status"] for o in out] == ["applied"] * 8, out
     ws = _load(new)["Model"]
     assert ws["B2"].value == 27.5 and ws["B2"].number_format == "#,##0.0" and ws["B2"].font.bold
@@ -91,13 +109,16 @@ def test_edits_keep_kinds_and_formats_and_clear_only_results_that_changed(model)
     assert ws["A7"].value == "A long note about leverage at year end." and ws["A8"].value is False
     assert ws["D3"].value == "=ROUND(B3-6,1)" and ws["F2"].value == 12 and ws["A20"].value == "Added below"
     assert ws.dimensions.endswith("20") and out[4]["before"] == "=B3-5 (gave 77)"
-    # Saved results: gone where an edit reaches, kept where it doesn't.
     held = _load(new, data_only=True)
-    assert [held["Model"][c].value for c in ("D2", "B4", "D4")] == [None] * 3 and held["It's a summary"]["A1"].value is None
+    assert [held["Model"][c].value for c in ("D2", "B4", "D4")] == [None] * 3 and held["It's a summary"][
+        "A1"
+    ].value is None
     assert held["It's a summary"]["A2"].value == 77
     assert _load(new).calculation.fullCalcOnLoad
     before, after = zipfile.ZipFile(io.BytesIO(data)), zipfile.ZipFile(io.BytesIO(new))
-    assert before.read("xl/styles.xml") == after.read("xl/styles.xml") and before.read("xl/worksheets/sheet3.xml") == after.read("xl/worksheets/sheet3.xml")
+    assert before.read("xl/styles.xml") == after.read("xl/styles.xml") and before.read(
+        "xl/worksheets/sheet3.xml"
+    ) == after.read("xl/worksheets/sheet3.xml")
 
 
 def test_edits_that_must_not_go_in(model):
@@ -121,13 +142,40 @@ def test_edits_that_must_not_go_in(model):
         same, (o,) = xr.apply_edits(model, [edit])
         assert o["status"] == "refused" and why in o["reason"], (edit, o)
         assert same is model
-    _new, out = xr.apply_edits(model, [_edit("Model!B2", "25", "26"), _edit("Model!B2", "25", "27"), _edit("Model!D2", "=B2-10", "=B2-Limit")])
+    _new, out = xr.apply_edits(
+        model,
+        [
+            _edit("Model!B2", "25", "26"),
+            _edit("Model!B2", "25", "27"),
+            _edit("Model!D2", "=B2-10", "=B2-Limit"),
+        ],
+    )
     assert [o["status"] for o in out] == ["applied", "refused", "applied"]
 
 
 def test_formula_rules():
-    ok = ["=SUM(B2:B10)", "=IFERROR(B7/C7,0)", "=_xlfn.XLOOKUP(A1,B:B,C:C)", "=NPV(0.08,'My Sheet'!B2:B6)", '=IF(A1>0,"a|b","[c]")', "=50%*A1", "=-A1", "=LET(x,A1,x*2)"]
-    bad = ["=EXEC(1)", "=CALL(\"k\",\"w\")", "=RTD(\"a\",,\"b\")", "=INDIRECT(A1)", "=IMAGE(\"https://x\")", "=Table1[Col]", "=", "=)", "=A1 B(", "=SUM(" * 80]
+    ok = [
+        "=SUM(B2:B10)",
+        "=IFERROR(B7/C7,0)",
+        "=_xlfn.XLOOKUP(A1,B:B,C:C)",
+        "=NPV(0.08,'My Sheet'!B2:B6)",
+        '=IF(A1>0,"a|b","[c]")',
+        "=50%*A1",
+        "=-A1",
+        "=LET(x,A1,x*2)",
+    ]
+    bad = [
+        "=EXEC(1)",
+        '=CALL("k","w")',
+        '=RTD("a",,"b")',
+        "=INDIRECT(A1)",
+        '=IMAGE("https://x")',
+        "=Table1[Col]",
+        "=",
+        "=)",
+        "=A1 B(",
+        "=SUM(" * 80,
+    ]
     assert [f for f in ok if xf.problem(f, {"My Sheet"}, set())] == []
     assert [f for f in bad if not xf.problem(f, {"My Sheet"}, set())] == []
 
@@ -144,14 +192,26 @@ def test_shared_and_array_formulas():
         for n in src.namelist():
             x = src.read(n).decode()
             if n.endswith("sheet1.xml"):
-                x = x.replace('<c r="A1" t="n"><v>1</v></c>', '<c r="A1"><v>1</v></c><c r="B1"><f t="shared" ref="B1:B3" si="0">A1*$A$4</f><v>4</v></c><c r="D1"><f t="array" ref="D1:D2">A1:A2*2</f><v>2</v></c>')
-                x = x.replace('<c r="A2" t="n"><v>2</v></c>', '<c r="A2"><v>2</v></c><c r="B2"><f t="shared" si="0"/><v>8</v></c><c r="D2"><v>4</v></c>')
-                x = x.replace('<c r="A3" t="n"><v>3</v></c>', '<c r="A3"><v>3</v></c><c r="B3"><f t="shared" si="0"/><v>12</v></c>')
+                x = x.replace(
+                    '<c r="A1" t="n"><v>1</v></c>',
+                    '<c r="A1"><v>1</v></c><c r="B1"><f t="shared" ref="B1:B3" si="0">A1*$A$4</f><v>4</v></c><c r="D1"><f t="array" ref="D1:D2">A1:A2*2</f><v>2</v></c>',
+                )
+                x = x.replace(
+                    '<c r="A2" t="n"><v>2</v></c>',
+                    '<c r="A2"><v>2</v></c><c r="B2"><f t="shared" si="0"/><v>8</v></c><c r="D2"><v>4</v></c>',
+                )
+                x = x.replace(
+                    '<c r="A3" t="n"><v>3</v></c>',
+                    '<c r="A3"><v>3</v></c><c r="B3"><f t="shared" si="0"/><v>12</v></c>',
+                )
             zf.writestr(n, x)
     data = out.getvalue()
     got = {b["ref"]: b["text"] for b in xr.list_blocks(data)[0]}
     assert got["Sheet!B2"] == "=A2*$A$4" and got["Sheet!B3"] == "=A3*$A$4"
-    new, res = xr.apply_edits(data, [_edit("Sheet!B1", "=A1*$A$4", "=A1*5"), _edit("Sheet!D2", "4", "5"), _edit("Sheet!A1", "1", "9")])
+    new, res = xr.apply_edits(
+        data,
+        [_edit("Sheet!B1", "=A1*$A$4", "=A1*5"), _edit("Sheet!D2", "4", "5"), _edit("Sheet!A1", "1", "9")],
+    )
     assert [o["status"] for o in res] == ["applied", "refused", "applied"]
     ws, held = _load(new)["Sheet"], _load(new, data_only=True)["Sheet"]
     assert (ws["B1"].value, ws["B2"].value, ws["B3"].value) == ("=A1*5", "=A2*$A$4", "=A3*$A$4")
@@ -169,7 +229,15 @@ def test_protected_sheets_and_table_headings():
     locked["A2"].protection = Protection(locked=False)
     locked.protection.sheet = True
     data = _save(wb)
-    _new, out = xr.apply_edits(data, [_edit("Sheet!B1", "Value", "Amount"), _edit("Sheet!B2", "1", "3"), _edit("Locked!A1", "1", "3"), _edit("Locked!A2", "2", "3")])
+    _new, out = xr.apply_edits(
+        data,
+        [
+            _edit("Sheet!B1", "Value", "Amount"),
+            _edit("Sheet!B2", "1", "3"),
+            _edit("Locked!A1", "1", "3"),
+            _edit("Locked!A2", "2", "3"),
+        ],
+    )
     assert [o["status"] for o in out] == ["refused", "applied", "refused", "applied"]
 
 
@@ -188,7 +256,9 @@ def test_files_from_the_office_tool_and_damaged_files():
     data = FIXTURE.read_bytes()
     blocks, _ = xr.list_blocks(data)
     texts = {b["text"]: b["ref"] for b in blocks}
-    new, out = xr.apply_edits(data, [_edit(texts["25"], "25.0", "30"), _edit(texts["=B7-10"], "=B7-10", "=B7-12")])
+    new, out = xr.apply_edits(
+        data, [_edit(texts["25"], "25.0", "30"), _edit(texts["=B7-10"], "=B7-10", "=B7-12")]
+    )
     assert {o["status"] for o in out} == {"applied"}
     sheet, ref = texts["25"].split("!")
     assert _load(new)[sheet][ref].value == 30
@@ -215,7 +285,7 @@ def test_overflow_number_and_bad_edits_do_not_sink_the_batch(model):
             {"comment_id": "cmt_2", "ref": "Model!B3", "old": "40", "new": "42"},
             {"comment_id": "cmt_3", "ref": "Model!B4", "old": "10", "new": "1e20"},
             {"comment_id": "cmt_4", "ref": "Model!B4", "old": "10", "new": "9", "action": "bogus"},
-            "not-a-dict",  # type: ignore[list-item]
+            "not-a-dict",
             {"ref": "Model!A5", "old": "note", "new": "updated note"},
         ],
     )
@@ -232,7 +302,6 @@ def test_overflow_number_and_bad_edits_do_not_sink_the_batch(model):
     assert ws_after["B4"].value == pytest.approx(1e20)
     assert ws_after["A5"].value == "updated note"
 
-    # A workbook with a single overflowing float edit returns the unchanged bytes and refuses the edit.
     same, (single,) = xr.apply_edits(model, [_edit("Model!B2", "25", "-1e500")])
     assert same is model and single["status"] == "refused" and single["reason"]
     assert xr.parse_number("1e500") is None and xr.parse_number("-1e309") is None

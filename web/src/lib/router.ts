@@ -47,17 +47,14 @@ export type AppRoute =
   | { view: "calculator-builder"; calcId?: string; scenarioId?: string; fromCalcId?: string }
   | { view: "diagrams" }
   | { view: "diagram"; diagramId: string }
-  /** The page people start on: their widgets. */
-  | { view: "board"; /** One to scroll to. */ widgetId?: string; /** One somebody shared, to add. */ shareId?: string; /** A team's board instead of one's own Home. */ boardId?: string }
+  | { view: "board"; widgetId?: string; shareId?: string; boardId?: string }
   | { view: "pages" }
-  /** A published page. With `shareId`, somebody checks it before it is shared. */
   | { view: "page"; pageId: string; shareId?: string }
   | { view: "digest" }
   | { view: "workflows"; workflowId?: string }
   | { view: "compliance" }
   | { view: "preferences" }
   | { view: "admin"; tab: AdminTab }
-  /** Where Microsoft sends people back to after they sign in to SharePoint or OneDrive. */
   | { view: "connect-files"; code?: string; state?: string; problem?: string }
   | { view: "root" };
 
@@ -91,8 +88,7 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   if (head === "spaces") {
     if (segs[1] === "new" && segs.length === 2) return { view: "new-room" };
     if (segs[1]) {
-      const artifactId =
-        segs[2] === "artifacts" && segs[3] ? segs[3] : undefined;
+      const artifactId = segs[2] === "artifacts" && segs[3] ? segs[3] : undefined;
       const messageId = segs[2] === "messages" && segs[3] ? segs[3] : undefined;
       const noteId = segs[2] === "notes" && segs[3] ? segs[3] : undefined;
       let artifactPage: number | undefined;
@@ -139,15 +135,17 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
     const sp = search ? new URLSearchParams(search) : new URLSearchParams();
     return { view: "memories", memoryId: segs[1], tab: sp.get("tab") || undefined };
   }
-  if (head === "grids") return segs[1] ? { view: "grid", gridId: segs[1], ...(segs[2] === "review" ? { review: true } : {}) } : { view: "grids" };
+  if (head === "grids")
+    return segs[1]
+      ? { view: "grid", gridId: segs[1], ...(segs[2] === "review" ? { review: true } : {}) }
+      : { view: "grids" };
   if (head === "monitors") return { view: "monitors", monitorId: segs[1] };
   if (head === "notifications") {
     const sub = segs[1];
-    const tab: NotificationTab =
-      sub === "settings" ? "settings" : sub === "brief" ? "brief" : "list";
+    const tab: NotificationTab = sub === "settings" ? "settings" : sub === "brief" ? "brief" : "list";
     return { view: "notifications", tab, settings: tab === "settings" };
   }
-  if (head === "connect" && (segs[1] === "teams")) {
+  if (head === "connect" && segs[1] === "teams") {
     return { view: "connect-chat", provider: segs[1] };
   }
   if (head === "connect" && segs[1] === "files") {
@@ -159,7 +157,8 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
       problem: q.get("error_description") ?? q.get("error") ?? undefined,
     };
   }
-  if (head === "scenarios") return segs[1] ? { view: "scenario", scenarioId: segs[1] } : { view: "scenarios" };
+  if (head === "scenarios")
+    return segs[1] ? { view: "scenario", scenarioId: segs[1] } : { view: "scenarios" };
   if (head === "calculators") {
     const sp = search ? new URLSearchParams(search) : new URLSearchParams();
     if (segs[1] === "new") {
@@ -216,7 +215,6 @@ export function routePath(route: AppRoute): string {
       }
       return `/spaces/${encodeURIComponent(route.spaceId)}`;
     case "search": {
-      // Keep filters in the URL fragment so query text is never sent in HTTP URLs or logs.
       const hp = new URLSearchParams();
       if (route.initialPersonId) hp.set("from", route.initialPersonId);
       if (route.initialSpaceId) hp.set("in", route.initialSpaceId);
@@ -228,9 +226,7 @@ export function routePath(route: AppRoute): string {
     case "task":
       return `/tasks/${encodeURIComponent(route.taskId)}`;
     case "inbox":
-      return route.approvalId
-        ? `/inbox/${encodeURIComponent(route.approvalId)}`
-        : "/inbox";
+      return route.approvalId ? `/inbox/${encodeURIComponent(route.approvalId)}` : "/inbox";
     case "skills":
       return route.skillId ? `/skills/${encodeURIComponent(route.skillId)}` : "/skills";
     case "memories": {
@@ -252,7 +248,7 @@ export function routePath(route: AppRoute): string {
     case "connect-chat":
       return `/connect/${route.provider}`;
     case "connect-files":
-      return "/connect/files"; // never with the code in it
+      return "/connect/files";
     case "scenarios":
       return "/scenarios";
     case "scenario":

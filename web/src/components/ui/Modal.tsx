@@ -5,7 +5,12 @@ import { useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./primitives";
 
-const SIZE = { sm: "!max-w-[440px]", md: "!max-w-[560px]", lg: "!max-w-[660px]", xl: "!max-w-[680px]" } as const;
+const SIZE = {
+  sm: "!max-w-[440px]",
+  md: "!max-w-[560px]",
+  lg: "!max-w-[660px]",
+  xl: "!max-w-[680px]",
+} as const;
 
 const EXEMPT_OUTSIDE_SELECTOR = [
   "[data-sonner-toaster]",
@@ -21,7 +26,6 @@ const EXEMPT_OUTSIDE_SELECTOR = [
 let evidencePanelCount = 0;
 const evidenceListeners = new Set<() => void>();
 
-/** Called by EvidenceProvider while the side evidence drawer is open so Radix modals yield focus/pointer lock to it. */
 export function setEvidencePanelOpen(open: boolean): void {
   const next = open ? 1 : 0;
   if (evidencePanelCount === next) return;
@@ -41,13 +45,16 @@ export function useEvidencePanelOpen(): boolean {
 }
 
 export function isExemptOutsideTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && (!target.isConnected || Boolean(target.closest(EXEMPT_OUTSIDE_SELECTOR)));
+  return (
+    target instanceof Element && (!target.isConnected || Boolean(target.closest(EXEMPT_OUTSIDE_SELECTOR)))
+  );
 }
 
-/** True when any Radix dialog/alertdialog is currently open in the document. */
 export function hasOpenRadixDialog(): boolean {
   if (typeof document === "undefined") return false;
-  return Boolean(document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'));
+  return Boolean(
+    document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'),
+  );
 }
 
 type RadixOutsideEvent = {
@@ -56,16 +63,8 @@ type RadixOutsideEvent = {
   preventDefault: () => void;
 };
 
-/**
- * Shared Radix Dialog layering props used by all modal wrappers (`Modal`, `GridDialog`,
- * `MonitorDialog`, `ScDialog`, `CommandPalette`, `FileSourcePicker`).
- * Keeps dialogs modal (never toggling `modal`, which would unmount Radix's Overlay/Content)
- * while exempting toasts, evidence panel, confirm dialogs, re-auth overlay, and nested pickers
- * from dismissing an underlying modal on outside click or Escape.
- */
 export function useDialogLayerProps(opts?: {
   dismissOnOutside?: boolean;
-  /** Set true for top-level overlays like CommandPalette that open above the evidence panel. */
   aboveEvidence?: boolean;
   onEscapeKeyDown?: (e: KeyboardEvent) => void;
 }) {
@@ -112,14 +111,11 @@ export type ModalProps = {
   overlayClassName?: string;
   bodyClassName?: string;
   footerClassName?: string;
-  /** Set false to render inside the caller's DOM subtree (preserving scoped selectors). Defaults to true. */
   portal?: boolean;
-  /** Set false to prevent dismissing the modal when clicking outside it. Defaults to true. */
   dismissOnOutside?: boolean;
   children: ReactNode;
 };
 
-/** Shared Radix Dialog modal preserving `.overlay` and `.dialog` for E2E and global z-index rules. */
 export function Modal({
   open,
   onOpenChange,
@@ -145,7 +141,12 @@ export function Modal({
     </div>
   );
   const foot = footer && (
-    <div className={cn("flex flex-none flex-wrap items-center justify-end gap-2 border-t border-[var(--line)] bg-[var(--surface-subtle)] px-5 py-3", footerClassName)}>
+    <div
+      className={cn(
+        "flex flex-none flex-wrap items-center justify-end gap-2 border-t border-[var(--line)] bg-[var(--surface-subtle)] px-5 py-3",
+        footerClassName,
+      )}
+    >
       {footer}
     </div>
   );
@@ -156,7 +157,11 @@ export function Modal({
         aria-label={ariaLabel}
         aria-describedby={undefined}
         {...contentProps}
-        className={cn("dialog !gap-0 !overflow-hidden !p-0 !max-h-[90vh] max-[740px]:!max-h-[92dvh]", SIZE[size], className)}
+        className={cn(
+          "dialog !gap-0 !overflow-hidden !p-0 !max-h-[90vh] max-[740px]:!max-h-[92dvh]",
+          SIZE[size],
+          className,
+        )}
       >
         <div className="flex flex-none items-center justify-between gap-2.5 border-b border-[var(--line)] px-5 py-[15px]">
           <Dialog.Title className="!m-0 !text-[16px] font-semibold tracking-[-0.02em] text-[var(--text)]">

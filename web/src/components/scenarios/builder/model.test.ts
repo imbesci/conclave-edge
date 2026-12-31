@@ -3,12 +3,34 @@ import { describe, expect, it } from "vitest";
 import type { CalculatorTestCase } from "@/lib/scenarios";
 
 import {
-  addStep, adoptYesNo, cleanName, coerceDocument, followingNames, inputOfType, layoutMap, lostWith, nameFromLabel, patchItem, placeIssues,
-  removeItem, renameItem, setPeriodCount, setPerPeriod, setResult, starterDocument, toIdentifier, uniqueName, usedBy,
+  addStep,
+  adoptYesNo,
+  cleanName,
+  coerceDocument,
+  followingNames,
+  inputOfType,
+  layoutMap,
+  lostWith,
+  nameFromLabel,
+  patchItem,
+  placeIssues,
+  removeItem,
+  renameItem,
+  setPeriodCount,
+  setPerPeriod,
+  setResult,
+  starterDocument,
+  toIdentifier,
+  uniqueName,
+  usedBy,
 } from "./model";
 
 const tests = (): CalculatorTestCase[] => [
-  { name: "Base", inputs: { gross_return: 14 }, expect: { net_lp_return: { value: 11.6 }, carry_drag: { value: 0.9 } } },
+  {
+    name: "Base",
+    inputs: { gross_return: 14 },
+    expect: { net_lp_return: { value: 11.6 }, carry_drag: { value: 0.9 } },
+  },
 ];
 const draft = () => ({ doc: starterDocument(), tests: tests() });
 
@@ -28,7 +50,11 @@ describe("names", () => {
   it("renames everywhere: formulas, results, tests, charts and the two-way table", () => {
     const start = draft();
     start.doc.charts = [{ title: "c", type: "line", over: "gross_return", show: ["carry_drag"] }];
-    start.doc.sensitivity = { output: "carry_drag", rows: { input: "gross_return", values: [] }, columns: { input: "carry_rate", values: [] } };
+    start.doc.sensitivity = {
+      output: "carry_drag",
+      rows: { input: "gross_return", values: [] },
+      columns: { input: "carry_rate", values: [] },
+    };
     const a = renameItem(start, "carry_drag", "carry_cost");
     expect(a.doc.formulas.map((f) => f.formula)[2]).toBe("return_after_fee - carry_cost");
     expect(a.doc.outputs.map((o) => o.name)).toEqual(["net_lp_return", "carry_cost"]);
@@ -38,7 +64,11 @@ describe("names", () => {
     expect(b.doc.formulas[0]!.formula).toBe("gross - management_fee");
     expect(b.tests[0]!.inputs).toEqual({ gross: 14 });
     expect(b.doc.charts![0]!.over).toBe("gross");
-    expect(b.doc.sensitivity).toEqual({ output: "carry_cost", rows: { input: "gross", values: [] }, columns: { input: "carry_rate", values: [] } });
+    expect(b.doc.sensitivity).toEqual({
+      output: "carry_cost",
+      rows: { input: "gross", values: [] },
+      columns: { input: "carry_rate", values: [] },
+    });
   });
 
   it("makes the formula name from a finished label", () => {
@@ -47,7 +77,6 @@ describe("names", () => {
     const followed = labelled("Mgmt fee");
     expect(followed.doc.inputs[1]).toMatchObject({ label: "Mgmt fee", name: "mgmt_fee" });
     expect(followed.doc.formulas[0]!.formula).toBe("gross_return - mgmt_fee");
-    // A label that would collide gets a number, and an empty one keeps the name.
     expect(labelled("Carry rate").doc.inputs[1]!.name).toBe("carry_rate_2");
     expect(labelled("").doc.inputs[1]!.name).toBe("management_fee");
   });
@@ -64,8 +93,11 @@ describe("steps and results", () => {
   it("keeps a result's look in step with its step, and drops its targets when the format changes", () => {
     const ref = { kind: "step", index: 2 } as const;
     const relabelled = patchItem(draft(), ref, { label: "Net return", decimals: 1 });
-    expect(relabelled.doc.outputs[0]).toMatchObject({ label: "Net return", decimals: 1, good: { op: ">=", value: 10 } });
-    // How the number is written follows the step even when the result had its own.
+    expect(relabelled.doc.outputs[0]).toMatchObject({
+      label: "Net return",
+      decimals: 1,
+      good: { op: ">=", value: 10 },
+    });
     const own = draft();
     own.doc.outputs[0]!.decimals = 4;
     expect(patchItem(own, ref, { decimals: 0 }).doc.outputs[0]!.decimals).toBe(0);
@@ -77,7 +109,10 @@ describe("steps and results", () => {
 
   it("marks a step yes/no when the server says its formula is a test, and drops number targets", () => {
     const start = draft();
-    const checked = { ...start.doc, formulas: start.doc.formulas.map((f, k) => (k === 2 ? { ...f, format: "yes_no" as const } : f)) };
+    const checked = {
+      ...start.doc,
+      formulas: start.doc.formulas.map((f, k) => (k === 2 ? { ...f, format: "yes_no" as const } : f)),
+    };
     const after = adoptYesNo(start, checked);
     expect(after.doc.formulas[2]!.format).toBe("yes_no");
     expect(after.doc.outputs[0]).toMatchObject({ format: "yes_no" });
@@ -88,13 +123,20 @@ describe("steps and results", () => {
   it("leaves a result's own wording alone", () => {
     const start = draft();
     start.doc.outputs[0]!.label = "Net to LPs";
-    expect(patchItem(start, { kind: "step", index: 2 }, { label: "Net return" }).doc.outputs[0]!.label).toBe("Net to LPs");
+    expect(patchItem(start, { kind: "step", index: 2 }, { label: "Net return" }).doc.outputs[0]!.label).toBe(
+      "Net to LPs",
+    );
   });
 
   it("shows a step as a result and stops showing it", () => {
     const { doc } = draft();
     const on = setResult(doc, doc.formulas[0]!, true);
-    expect(on.outputs[2]).toEqual({ name: "return_after_fee", label: "Return after fee", format: "percent", decimals: 2 });
+    expect(on.outputs[2]).toEqual({
+      name: "return_after_fee",
+      label: "Return after fee",
+      format: "percent",
+      decimals: 2,
+    });
     expect(setResult(on, doc.formulas[0]!, false).outputs).toHaveLength(2);
     const first = setResult({ ...doc, outputs: [] }, doc.formulas[0]!, true);
     expect(first.outputs[0]!.headline).toBe(true);
@@ -114,9 +156,22 @@ describe("steps and results", () => {
     const start = draft();
     start.tests.push({ name: "Drag only", inputs: {}, expect: { carry_drag: { value: 0.9 } } });
     start.doc.charts = [{ title: "c", type: "line", over: "gross_return", show: ["carry_drag"] }];
-    start.doc.sensitivity = { output: "carry_drag", rows: { input: "gross_return", values: [] }, columns: { input: "carry_rate", values: [] } };
-    expect(lostWith(start, { kind: "step", index: 1 })).toEqual(["1 test that checks only this", "1 test check", "1 chart", "the two-way table"]);
-    expect(lostWith(start, { kind: "input", index: 0 })).toEqual(["1 value set in a test", "1 chart", "the two-way table"]);
+    start.doc.sensitivity = {
+      output: "carry_drag",
+      rows: { input: "gross_return", values: [] },
+      columns: { input: "carry_rate", values: [] },
+    };
+    expect(lostWith(start, { kind: "step", index: 1 })).toEqual([
+      "1 test that checks only this",
+      "1 test check",
+      "1 chart",
+      "the two-way table",
+    ]);
+    expect(lostWith(start, { kind: "input", index: 0 })).toEqual([
+      "1 value set in a test",
+      "1 chart",
+      "the two-way table",
+    ]);
     expect(lostWith(start, { kind: "step", index: 0 })).toEqual([]);
   });
 
@@ -133,7 +188,9 @@ describe("inputs and periods", () => {
     expect(inputOfType(input, "switch", 0)).toMatchObject({ type: "switch", default: false });
     expect(inputOfType(input, "switch", 0).max).toBeUndefined();
     expect(inputOfType(input, "choice", 0).options).toEqual(["Option A", "Option B"]);
-    expect(inputOfType({ ...input, per_period: true, default: [1, 2] }, "currency", 2).default).toEqual([0, 0]);
+    expect(inputOfType({ ...input, per_period: true, default: [1, 2] }, "currency", 2).default).toEqual([
+      0, 0,
+    ]);
   });
 
   it("stretches and flattens per-period values with the number of periods", () => {
@@ -157,7 +214,6 @@ describe("the map", () => {
     expect(nodes.find((n) => n.name === "net_lp_return")).toMatchObject({ isResult: true, headline: true });
     expect(edges).toContainEqual({ from: "return_after_fee", to: "carry_drag" });
     expect(edges).toHaveLength(7);
-    // Level with the middle of what it reads: between the first two inputs, not on top of the third.
     expect(nodes.find((n) => n.name === "return_after_fee")!.row).toBe(0.5);
     const rows = nodes.filter((n) => n.column === 0).map((n) => n.row);
     expect(rows).toEqual([0, 1, 2, 3]);
@@ -165,8 +221,17 @@ describe("the map", () => {
 
   it("keeps steps of one column apart", () => {
     const doc = starterDocument();
-    doc.formulas = [1, 2, 3].map((k) => ({ name: `s${k}`, label: `S${k}`, formula: "gross_return", format: "number" }));
-    expect(layoutMap(doc).nodes.filter((n) => n.column === 1).map((n) => n.row)).toEqual([0, 1, 2]);
+    doc.formulas = [1, 2, 3].map((k) => ({
+      name: `s${k}`,
+      label: `S${k}`,
+      formula: "gross_return",
+      format: "number",
+    }));
+    expect(
+      layoutMap(doc)
+        .nodes.filter((n) => n.column === 1)
+        .map((n) => n.row),
+    ).toEqual([0, 1, 2]);
   });
 
   it("survives a circle and a name nothing defines", () => {
@@ -192,7 +257,10 @@ describe("problems", () => {
       ],
       doc,
     );
-    expect(byItem.get("step:1")).toEqual(["there is no carry_rat; did you mean carry_rate?", "x is not one of the formulas"]);
+    expect(byItem.get("step:1")).toEqual([
+      "there is no carry_rat; did you mean carry_rate?",
+      "x is not one of the formulas",
+    ]);
     expect(byItem.get("input:1")).toEqual(["needs a name in lower case letters"]);
     expect(byItem.get("input:0")).toEqual(["max: must be a number"]);
     expect(byItem.get("step:2")).toEqual(["good: is too large"]);
@@ -204,7 +272,14 @@ describe("an imported document", () => {
   it("is refused only when it is not an object", () => {
     expect(coerceDocument([])).toBeNull();
     expect(coerceDocument("x")).toBeNull();
-    expect(coerceDocument({ title: 3, tables: "x" })).toEqual({ format: 1, title: "Untitled calculator", description: "", inputs: [], formulas: [], outputs: [] });
+    expect(coerceDocument({ title: 3, tables: "x" })).toEqual({
+      format: 1,
+      title: "Untitled calculator",
+      description: "",
+      inputs: [],
+      formulas: [],
+      outputs: [],
+    });
   });
 
   it("gets everything the screens read, however little it says", () => {
@@ -223,7 +298,12 @@ describe("an imported document", () => {
       { name: "debt", label: "Debt", type: "number", default: 0 },
       { name: "rating", label: "Rating", type: "choice", options: ["A", "B"], default: "A" },
     ]);
-    expect(doc.tables![0]).toMatchObject({ label: "Spreads", type: "number", keys: ["A", "B"], values: [1, 0] });
+    expect(doc.tables![0]).toMatchObject({
+      label: "Spreads",
+      type: "number",
+      keys: ["A", "B"],
+      values: [1, 0],
+    });
     expect(doc.formulas[1]).toEqual({ name: "empty", label: "Empty", formula: "", format: "number" });
     expect(doc.outputs).toEqual([
       { name: "interest_cost", label: "Interest cost", format: "number" },
@@ -231,7 +311,6 @@ describe("an imported document", () => {
     ]);
     expect(doc.charts).toEqual([{ title: "", type: "line", over: "periods", show: [] }]);
     expect(doc.sensitivity).toBeUndefined();
-    // Every screen's own reading of it holds up.
     expect(layoutMap(doc).nodes).toHaveLength(5);
   });
 

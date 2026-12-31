@@ -3,28 +3,19 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { api, observeServerTime, onClearClientCaches, type RunState } from "./api";
 
 const TERMINAL = ["done", "completed", "failed", "cancelled", "canceled"];
-/** Whether a run with this status has ended. */
 export const isRunOver = (status?: string | null): boolean => Boolean(status && TERMINAL.includes(status));
 
 export const POLL_MS = 2500;
-/** While the answer streams, only for the steps that the live answer no longer lists. */
 export const STREAMING_POLL_MS = 8000;
-/** How often to ask for a run that just ended, until it is saved as ended. */
 export const SETTLE_TRIES = 4;
 const BACKOFF_MS = [4000, 8000, 16_000, 30_000];
-/** Signed out, not allowed, or not there: asking again gives the same answer. */
 const PERMANENT = [401, 403, 404];
-/** How many runs that nobody looks at now are kept. */
 export const MAX_IDLE_RUNS = 64;
 
 export type RunInterest = {
-  /** The run goes on, or may. */
   active?: boolean;
-  /** Its live answer is there too. */
   streaming?: boolean;
-  /** It is over, but may not be saved as such yet. */
   settle?: boolean;
-  /** Wait this long before the first question, so that scrolling through a room doesn't ask for every run in it. */
   initialDelayMs?: number;
 };
 
@@ -32,20 +23,15 @@ type Subscriber = { notify: () => void; interest: RunInterest; tries: number };
 type Entry = {
   id: string;
   state?: RunState;
-  /** It can't be had: nobody asks again before the caches are cleared or `retryRun`. */
   unavailable: boolean;
   subscribers: Set<Subscriber>;
-  /** The request on its way. Its answer counts only while it is still this one. */
   request?: Promise<void>;
   failures: number;
-  /** When to ask next. Kept while the tab is hidden, when there is no timer. */
   dueAt?: number;
   timer?: number;
 };
 
-/** Least recently used first. */
 const entries = new Map<string, Entry>();
-/** Historical terminal runs whose steps were explicitly expanded (persists across virtualised remounts). */
 const requestedHistoricalRuns = new Set<string>();
 const MAX_REQUESTED_HISTORICAL = 512;
 let watchingTab = false;
@@ -53,13 +39,17 @@ let watchingTab = false;
 const isHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
 
 function entryOf(id: string): Entry {
-  const entry = entries.get(id) ?? { id, unavailable: false, subscribers: new Set<Subscriber>(), failures: 0 };
+  const entry = entries.get(id) ?? {
+    id,
+    unavailable: false,
+    subscribers: new Set<Subscriber>(),
+    failures: 0,
+  };
   entries.delete(id);
   entries.set(id, entry);
   return entry;
 }
 
-/** Somebody no longer needs a run. Its answer may still come, and is kept for whoever is next. */
 function leave(entry: Entry, subscriber: Subscriber) {
   entry.subscribers.delete(subscriber);
   if (entry.subscribers.size === 0) {
@@ -87,7 +77,6 @@ function unschedule(entry: Entry) {
   entry.timer = entry.dueAt = undefined;
 }
 
-/** Ask in `ms`, or sooner if that was the plan already. */
 function schedule(entry: Entry, ms: number) {
   const dueAt = Date.now() + ms;
   if (entry.dueAt !== undefined && entry.dueAt <= dueAt) return;
@@ -96,14 +85,12 @@ function schedule(entry: Entry, ms: number) {
   entry.timer = isHidden() ? undefined : window.setTimeout(() => ask(entry), ms);
 }
 
-/** How long to wait before the next question, going by who wants to know most; undefined if there is none. */
 function pace(entry: Entry): number | undefined {
   if (isSettled(entry) || entry.subscribers.size === 0) return undefined;
   if (entry.failures > 0) return BACKOFF_MS[Math.min(entry.failures, BACKOFF_MS.length) - 1];
   if (isRunOver(entry.state?.status)) {
-    // An ended run arrived without workflow details (e.g. agents service errored): retry up to SETTLE_TRIES.
-    const wantsRetry = [...entry.subscribers].some(({ interest, tries }) =>
-      (interest.active || interest.settle) && tries < SETTLE_TRIES,
+    const wantsRetry = [...entry.subscribers].some(
+      ({ interest, tries }) => (interest.active || interest.settle) && tries < SETTLE_TRIES,
     );
     return wantsRetry ? POLL_MS : undefined;
   }
@@ -161,7 +148,6 @@ function watchTab() {
   else document.removeEventListener("visibilitychange", onTabChange);
 }
 
-/** Remember that a user explicitly expanded a historical run's steps so virtualised remounts keep it visible. */
 export function markRunStepsRequested(taskId: string): void {
   if (requestedHistoricalRuns.has(taskId)) return;
   if (requestedHistoricalRuns.size >= MAX_REQUESTED_HISTORICAL) {
@@ -171,16 +157,12 @@ export function markRunStepsRequested(taskId: string): void {
   requestedHistoricalRuns.add(taskId);
 }
 
-/** Whether the user already expanded this historical run's steps in the current session. */
 export const wereRunStepsRequested = (taskId: string): boolean => requestedHistoricalRuns.has(taskId);
 
-/** What was last heard of a run. Asks nothing. */
 export const getRunSnapshot = (taskId: string): RunState | undefined => entries.get(taskId)?.state;
 
-/** Whether this person can't have this run: it isn't there, or not for them. */
 export const isRunUnavailable = (taskId: string): boolean => entries.get(taskId)?.unavailable ?? false;
 
-/** Ask again for a run that couldn't be had. */
 export function retryRun(taskId: string): void {
   const entry = entries.get(taskId);
   if (!entry) return;
@@ -189,14 +171,12 @@ export function retryRun(taskId: string): void {
   ask(entry);
 }
 
-/** Keep up with a run for as long as somebody needs it. All who do share the same requests. */
 export function subscribeRunState(taskId: string, interest: RunInterest, onChange: () => void): () => void {
   const entry = entryOf(taskId);
   const subscriber: Subscriber = { notify: onChange, interest, tries: 0 };
   entry.subscribers.add(subscriber);
   watchTab();
   if (!isSettled(entry) && !entry.request) {
-    // One more who asks doesn't make a server that is down answer sooner.
     if (entry.failures > 0) schedule(entry, pace(entry)!);
     else if (interest.initialDelayMs) schedule(entry, interest.initialDelayMs);
     else ask(entry);
@@ -204,7 +184,6 @@ export function subscribeRunState(taskId: string, interest: RunInterest, onChang
   return () => leave(entry, subscriber);
 }
 
-/** Forget every run, e.g. because someone else signed in. Those on screen are asked for again. */
 export function clearRunStore(): void {
   requestedHistoricalRuns.clear();
   for (const entry of [...entries.values()]) {
@@ -215,14 +194,13 @@ export function clearRunStore(): void {
     if (entry.subscribers.size === 0) entries.delete(entry.id);
     else {
       notify(entry);
-      schedule(entry, 0); // not at once: the new sign-in is set only after this
+      schedule(entry, 0);
     }
   }
   watchTab();
 }
 onClearClientCaches(clearRunStore);
 
-/** Whether a run failed permanently (401/403/404), updating reactively when observed by the store. */
 export function useRunUnavailable(taskId: string | undefined): boolean {
   const listen = useCallback(
     (onChange: () => void) => {
@@ -237,10 +215,8 @@ export function useRunUnavailable(taskId: string | undefined): boolean {
   return useSyncExternalStore(listen, () => (taskId ? isRunUnavailable(taskId) : false));
 }
 
-/** The saved run, kept up to date while this is on screen. Undefined until it is there. */
 export function useRunState(taskId: string | undefined, interest: RunInterest): RunState | undefined {
   const { active = false, streaming = false, settle = false, initialDelayMs } = interest;
-  // Reading and asking are apart: the run stays on screen while what is asked of it changes.
   const listen = useCallback(
     (onChange: () => void) => {
       if (!taskId) return () => {};

@@ -18,9 +18,7 @@ from ..deps import svc
 log = logging.getLogger("conclave.edge.admin_runs")
 router = APIRouter()
 
-# A run changes hands between workers within a minute or two, and a retry waits for up to two.
 LOST_SECONDS = 5 * 60
-# Few steps take this long. It may be a long calculation, or an agent that hangs.
 QUIET_SECONDS = 10 * 60
 
 
@@ -59,8 +57,11 @@ async def running(user: str = Depends(current_user)) -> dict:
     for r in got["runs"]:
         seen = activity.get(r["task_id"], {"held": False, "steps": 0}) if activity is not None else None
         state, quiet = _state(r, seen, now)
-        # Only the tool's name: what it was called with is what the room is about.
-        doing = {"steps": seen["steps"], "tool": seen.get("tool"), "tool_status": seen.get("toolStatus")} if seen else {}
+        doing = (
+            {"steps": seen["steps"], "tool": seen.get("tool"), "tool_status": seen.get("toolStatus")}
+            if seen
+            else {}
+        )
         age = max(0, int((now - datetime.fromisoformat(r["created_at"])).total_seconds()))
         runs.append({**r, **doing, "state": state, "quiet_seconds": quiet, "age_seconds": age})
     return {"runs": runs, "more": got["more"], "agents_reachable": activity is not None}

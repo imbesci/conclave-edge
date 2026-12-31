@@ -63,7 +63,12 @@ export function RoomFilePicker({
         const found = new Map<string, RoomFileItem>();
         let all = 0;
         for (let offset = 0; offset < Math.min(count, MAX_FILES); offset += PAGE) {
-          const res = await gridsApi.listRoomFiles(spaceId, { q: q || undefined, usable: true, limit: PAGE, offset });
+          const res = await gridsApi.listRoomFiles(spaceId, {
+            q: q || undefined,
+            usable: true,
+            limit: PAGE,
+            offset,
+          });
           if (runRef.current !== run) return null;
           for (const f of res.files) found.set(f.artifact_id, f);
           all = res.total;
@@ -92,13 +97,15 @@ export function RoomFilePicker({
 
   useEffect(() => {
     if (reloadKey > 0) void load(trimmed, Math.max(PAGE, filesRef.current.length), true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadKey]);
 
   const stillReading = files.some((f) => f.text_state === "waiting" || f.text_state === "reading");
   useEffect(() => {
     if (!stillReading) return;
-    return startVisibleInterval(() => void load(trimmed, Math.max(PAGE, filesRef.current.length), true), 2500);
+    return startVisibleInterval(
+      () => void load(trimmed, Math.max(PAGE, filesRef.current.length), true),
+      2500,
+    );
   }, [stillReading, load, trimmed]);
 
   const offered = useMemo(() => files.filter((f) => !exclude.has(f.artifact_id)), [files, exclude]);
@@ -126,14 +133,25 @@ export function RoomFilePicker({
           {heading} ({selected.length.toLocaleString()} selected)
         </div>
         <div className="flex gap-1.5">
-          <Button size="sm" variant="ghost" disabled={selectingAll || offered.length === 0} onClick={() => void selectAll()}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={selectingAll || offered.length === 0}
+            onClick={() => void selectAll()}
+          >
             {selectingAll ? "Selecting…" : trimmed ? "Select all found" : "Select all"}
           </Button>
-          <Button size="sm" variant="ghost" disabled={selected.length === 0} onClick={() => onChange([])}>Clear</Button>
+          <Button size="sm" variant="ghost" disabled={selected.length === 0} onClick={() => onChange([])}>
+            Clear
+          </Button>
         </div>
       </div>
       <label className="relative block">
-        <Search size={13} aria-hidden className="absolute left-[9px] top-1/2 -translate-y-1/2 text-[var(--muted-text)] pointer-events-none" />
+        <Search
+          size={13}
+          aria-hidden
+          className="absolute left-[9px] top-1/2 -translate-y-1/2 text-[var(--muted-text)] pointer-events-none"
+        />
         <input
           className={cn(GRID_INPUT, "pl-7")}
           type="search"
@@ -161,12 +179,16 @@ export function RoomFilePicker({
                 checked={chosen.has(f.artifact_id)}
                 onChange={() =>
                   onChange((prev) =>
-                    prev.includes(f.artifact_id) ? prev.filter((id) => id !== f.artifact_id) : [...prev, f.artifact_id],
+                    prev.includes(f.artifact_id)
+                      ? prev.filter((id) => id !== f.artifact_id)
+                      : [...prev, f.artifact_id],
                   )
                 }
               />
               <FileText size={13} className="shrink-0 text-[var(--muted-text)]" />
-              <span className="min-w-0 flex-1 truncate text-[var(--text)]" title={f.name}>{f.name}</span>
+              <span className="min-w-0 flex-1 truncate text-[var(--text)]" title={f.name}>
+                {f.name}
+              </span>
             </label>
             <div className="inline-flex items-center gap-1.5 shrink-0">
               {f.page_count ? <span className="lbl">{f.page_count}p</span> : null}
@@ -202,10 +224,17 @@ export function RoomFilePicker({
         )}
         {more && offered.length > 0 && (
           <div className={QUEUE_ROW}>
-            <Button size="sm" variant="ghost" disabled={loading} onClick={() => void load(trimmed, files.length + PAGE)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={loading}
+              onClick={() => void load(trimmed, files.length + PAGE)}
+            >
               Show more files
             </Button>
-            <span className="lbl">{files.length.toLocaleString()} of {total.toLocaleString()}</span>
+            <span className="lbl">
+              {files.length.toLocaleString()} of {total.toLocaleString()}
+            </span>
           </div>
         )}
       </div>

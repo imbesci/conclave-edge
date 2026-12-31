@@ -53,7 +53,6 @@ type SearchViewProps = {
   initialQuery?: string;
   initialPersonId?: string;
   initialSpaceId?: string;
-  /** Goes up each time a new search is opened from the palette, so that one doesn't bring the old search back. */
   openedCount?: number;
   navigate: (route: AppRoute, replace?: boolean) => void;
   onAskAgent?: (prompt: string) => void;
@@ -125,7 +124,6 @@ type SearchMemory = SearchFilters & {
   groups: SearchGroup[];
 };
 
-/** The last search on this page, so Back from a result returns to it. In memory only: never in the address or on disk. */
 let lastSearch: SearchMemory | null = null;
 
 export function SearchView({
@@ -176,7 +174,15 @@ export function SearchView({
   const [hasSearched, setHasSearched] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
 
-  const { query, kind: selectedKind, spaceId, personId, after: afterDate, before: beforeDate, sort } = filters;
+  const {
+    query,
+    kind: selectedKind,
+    spaceId,
+    personId,
+    after: afterDate,
+    before: beforeDate,
+    sort,
+  } = filters;
 
   useEffect(() => {
     lastSearch = { key: openedAs, owner: me.principal_id, ...filters, groups };
@@ -189,8 +195,14 @@ export function SearchView({
   useEffect(() => {
     setAllSpaces(spaces);
     let alive = true;
-    void api.spaces(true).then((list) => alive && setAllSpaces(list)).catch(() => undefined);
-    void searchApi.suggestPeople("", 20).then((list) => alive && setPeopleOptions(list)).catch(() => undefined);
+    void api
+      .spaces(true)
+      .then((list) => alive && setAllSpaces(list))
+      .catch(() => undefined);
+    void searchApi
+      .suggestPeople("", 20)
+      .then((list) => alive && setPeopleOptions(list))
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
@@ -219,7 +231,10 @@ export function SearchView({
   }, [activeFilter?.op, activeFilter?.prefix]);
 
   const suggestions: FilterSuggestion[] = useMemo(
-    () => (activeFilter && suggestOpen ? buildLocalFilterSuggestions(activeFilter, memberSpaces, inlinePeople) : []),
+    () =>
+      activeFilter && suggestOpen
+        ? buildLocalFilterSuggestions(activeFilter, memberSpaces, inlinePeople)
+        : [],
     [activeFilter, suggestOpen, memberSpaces, inlinePeople],
   );
 
@@ -241,7 +256,6 @@ export function SearchView({
     [trimmed, spaceId, personId, afterDate, beforeDate, sort],
   );
 
-  // Debounced, abortable search whenever query or filters change
   useEffect(() => {
     const seq = ++seqRef.current;
     setLoadingMoreKind(null);
@@ -269,7 +283,10 @@ export function SearchView({
 
     const timer = window.setTimeout(() => {
       void searchApi
-        .search(buildPayload({ kinds: selectedKind ? [selectedKind] : undefined, limit: selectedKind ? 20 : 8 }), ctrl.signal)
+        .search(
+          buildPayload({ kinds: selectedKind ? [selectedKind] : undefined, limit: selectedKind ? 20 : 8 }),
+          ctrl.signal,
+        )
         .then((res) => {
           if (seqRef.current !== seq) return;
           setGroups(res.groups);
@@ -303,7 +320,18 @@ export function SearchView({
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [hasAnyCriteria, trimmed, selectedKind, spaceId, personId, afterDate, beforeDate, buildPayload, retryTick, onAuthExpired]);
+  }, [
+    hasAnyCriteria,
+    trimmed,
+    selectedKind,
+    spaceId,
+    personId,
+    afterDate,
+    beforeDate,
+    buildPayload,
+    retryTick,
+    onAuthExpired,
+  ]);
 
   const loadMore = useCallback(
     async (group: SearchGroup) => {
@@ -312,7 +340,9 @@ export function SearchView({
       setLoadingMoreKind(group.kind);
       setError(null);
       try {
-        const res = await searchApi.search(buildPayload({ kinds: [group.kind], limit: 20, cursor: group.next }));
+        const res = await searchApi.search(
+          buildPayload({ kinds: [group.kind], limit: 20, cursor: group.next }),
+        );
         if (seqRef.current !== seq) return;
         const nextGroup = res.groups.find((g) => g.kind === group.kind);
         setGroups((prev) =>
@@ -346,12 +376,22 @@ export function SearchView({
   );
 
   const clearAllFilters = () => {
-    setFilters((prev) => ({ query: prev.query, kind: "", spaceId: "", personId: "", after: "", before: "", sort: "best" }));
+    setFilters((prev) => ({
+      query: prev.query,
+      kind: "",
+      spaceId: "",
+      personId: "",
+      after: "",
+      before: "",
+      sort: "best",
+    }));
     setPermissionLost(null);
     setError(null);
   };
 
-  const hasActiveFilters = Boolean(selectedKind || spaceId || personId || afterDate || beforeDate || sort !== "best");
+  const hasActiveFilters = Boolean(
+    selectedKind || spaceId || personId || afterDate || beforeDate || sort !== "best",
+  );
 
   const openHit = (e: React.MouseEvent, hit: SearchHit) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
@@ -365,7 +405,10 @@ export function SearchView({
 
   const pickSuggestion = (sug: FilterSuggestion) => {
     if (!activeFilter) return;
-    setFilters((prev) => ({ ...prev, query: applyFilterSuggestion(prev.query, activeFilter, sug.insertValue) }));
+    setFilters((prev) => ({
+      ...prev,
+      query: applyFilterSuggestion(prev.query, activeFilter, sug.insertValue),
+    }));
     setSuggestOpen(false);
     inputRef.current?.focus();
   };
@@ -374,7 +417,9 @@ export function SearchView({
     if (e.nativeEvent.isComposing || suggestions.length === 0) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      setSuggestIdx((i) => (e.key === "ArrowDown" ? (i + 1) % suggestions.length : i <= 0 ? suggestions.length - 1 : i - 1));
+      setSuggestIdx((i) =>
+        e.key === "ArrowDown" ? (i + 1) % suggestions.length : i <= 0 ? suggestions.length - 1 : i - 1,
+      );
     } else if (e.key === "Tab" || e.key === "Enter") {
       e.preventDefault();
       pickSuggestion(suggestions[suggestIdx] ?? suggestions[0]!);
@@ -393,7 +438,12 @@ export function SearchView({
       actions={
         plainQuery &&
         onAskAgent && (
-          <Button size="sm" variant="outline" className="max-w-full min-w-0" onClick={() => onAskAgent(plainQuery)}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="max-w-full min-w-0"
+            onClick={() => onAskAgent(plainQuery)}
+          >
             <Sparkles size={13} className="shrink-0" />
             <span className="truncate">
               Ask agent about “{plainQuery.slice(0, 32)}
@@ -403,7 +453,6 @@ export function SearchView({
         )
       }
     >
-      {/* Search input with filter autocomplete */}
       <div className="relative">
         <form
           className="flex items-center gap-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--card)] px-3.5 py-2.5 shadow-[var(--shadow-card)] focus-within:border-[var(--brand-accent)] focus-within:shadow-[0_0_0_3px_var(--accent-bg)]"
@@ -430,7 +479,9 @@ export function SearchView({
             className="min-w-0 flex-1 border-0 bg-transparent text-[15px] text-[var(--text)] outline-none"
             maxLength={300}
           />
-          {loading && groups.length > 0 && <Loader2 size={15} className="animate-spin text-muted-foreground shrink-0" />}
+          {loading && groups.length > 0 && (
+            <Loader2 size={15} className="animate-spin text-muted-foreground shrink-0" />
+          )}
           {query && (
             <button
               type="button"
@@ -480,7 +531,6 @@ export function SearchView({
         )}
       </div>
 
-      {/* Filters */}
       <div className="flex flex-col gap-2.5">
         <div
           className="-ml-0.5 flex flex-wrap items-center gap-0.5 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[-webkit-overflow-scrolling:touch] max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden max-sm:pb-0.5"
@@ -607,7 +657,6 @@ export function SearchView({
         )}
       </div>
 
-      {/* Permission-lost / error / warning banners */}
       {error && (
         <div className="alert-box flex flex-wrap items-center justify-between gap-2.5" role="alert">
           <span className="inline-flex items-center gap-[7px]">
@@ -646,18 +695,19 @@ export function SearchView({
       {!error && incomplete && (
         <div className={WARN_BANNER_CLS} role="status">
           <span>
-            Some sources took too long to finish. Narrow your search by space, type, or date for complete results.
+            Some sources took too long to finish. Narrow your search by space, type, or date for complete
+            results.
           </span>
         </div>
       )}
 
-      {/* Initial empty state */}
       {!hasAnyCriteria && !loading && (
         <div className="page-empty">
           <Search size={22} />
           <h2>Search everything you can open</h2>
           <p>
-            Messages, answers, files, notes, skills and people. Put exact phrases in quotes, or start with one of these.
+            Messages, answers, files, notes, skills and people. Put exact phrases in quotes, or start with one
+            of these.
           </p>
           <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
             {EXAMPLE_QUERIES.map((ex) => (
@@ -685,7 +735,14 @@ export function SearchView({
             title="Searching"
             showTimer={false}
             collapsible={false}
-            steps={[{ id: "search-all", kind: "search", label: "Searching across your spaces and files", status: "active" }]}
+            steps={[
+              {
+                id: "search-all",
+                kind: "search",
+                label: "Searching across your spaces and files",
+                status: "active",
+              },
+            ]}
           />
         </div>
       )}
@@ -710,7 +767,6 @@ export function SearchView({
         </div>
       )}
 
-      {/* Result groups */}
       <div className={cn("flex flex-col gap-5 transition-opacity duration-150", loading && "opacity-65")}>
         {groups.map((group) => (
           <section key={group.kind} className="flex flex-col gap-2" aria-label={group.label}>
@@ -731,7 +787,11 @@ export function SearchView({
             </div>
 
             {group.items.map((hit) => {
-              const authorLabel = hit.author ? (hit.author.agent ? "Agent" : hit.author.name || hit.author.id) : null;
+              const authorLabel = hit.author
+                ? hit.author.agent
+                  ? "Agent"
+                  : hit.author.name || hit.author.id
+                : null;
               const dateLabel = searchDate(hit.created_at);
               const titleNode = hit.title ? (
                 <HighlightText text={hit.title} ranges={hit.title_ranges} />

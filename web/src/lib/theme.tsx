@@ -1,12 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ThemePreference } from "./api";
 
@@ -54,23 +46,17 @@ function applyThemeDom(next: ThemeMode): void {
 function writeLocalTheme(next: ThemePreference): void {
   try {
     localStorage.setItem(STORAGE_KEY, next);
-  } catch {
-    /* ignore */
-  }
+  } catch {}
 }
 
 type ThemeContextValue = {
-  /** Resolved active visual mode (`light` or `dark`). */
   mode: ThemeMode;
-  /** User's chosen preference (`light`, `dark`, or `system`). */
   preference: ThemePreference;
   isDark: boolean;
   setMode: (next: ThemeMode) => void;
   setPreference: (next: ThemePreference) => void;
   toggle: () => void;
-  /** Hydrate from server-backed preferences without triggering a save round-trip. */
   applyFromServer: (next: ThemePreference) => void;
-  /** Register/clear the server persistence hook (called by App when signed in). */
   setPersistHandler: (fn: ((next: ThemePreference) => void) | null) => void;
 };
 
@@ -152,11 +138,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setModeState(r);
       applyThemeDom(r);
     };
-    if (
-      preference === "system" &&
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function"
-    ) {
+    if (preference === "system" && typeof window !== "undefined" && typeof window.matchMedia === "function") {
       mq = window.matchMedia("(prefers-color-scheme: dark)");
       mq.addEventListener?.("change", onSystemChange);
     }

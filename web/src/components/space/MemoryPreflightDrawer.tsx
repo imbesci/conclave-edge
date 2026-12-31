@@ -122,8 +122,6 @@ function MemoryCard({
   );
 }
 
-/** Pre-flight task inspector ("What could this task source?"). Calls the exact same server-side
- * eligibility query in dry-run mode (writes zero read_log rows) and never leaks teammates' personal memories. */
 export function MemoryPreflightDrawer({
   open = true,
   spaceId,
@@ -238,7 +236,6 @@ export function MemoryPreflightDrawer({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Fixed header */}
         <div
           style={{
             flex: "none",
@@ -269,7 +266,15 @@ export function MemoryPreflightDrawer({
                 <Brain size={15} />
               </span>
               <div style={{ minWidth: 0 }}>
-                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em", color: "var(--text)" }}>
+                <h2
+                  style={{
+                    margin: 0,
+                    fontSize: 15,
+                    fontWeight: 600,
+                    letterSpacing: "-0.01em",
+                    color: "var(--text)",
+                  }}
+                >
                   What this task can source
                 </h2>
               </div>
@@ -291,7 +296,8 @@ export function MemoryPreflightDrawer({
           </div>
 
           <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45, color: "var(--muted-text)" }}>
-            Dry-run preview using the exact same eligibility rules the agent runtime uses. Nothing is read or logged.
+            Dry-run preview using the exact same eligibility rules the agent runtime uses. Nothing is read or
+            logged.
           </p>
 
           {data && (
@@ -309,7 +315,6 @@ export function MemoryPreflightDrawer({
           )}
         </div>
 
-        {/* Scrollable body */}
         <div
           style={{
             flex: 1,
@@ -452,7 +457,9 @@ export function MemoryPreflightDrawer({
                     />
                   </button>
                   {exclusionsOpen && (
-                    <div style={{ borderTop: "1px solid var(--line)", display: "flex", flexDirection: "column" }}>
+                    <div
+                      style={{ borderTop: "1px solid var(--line)", display: "flex", flexDirection: "column" }}
+                    >
                       {data.exclusions.map((ex, idx) => {
                         const sc = memoryScopeMeta(ex.scope);
                         return (
@@ -467,8 +474,22 @@ export function MemoryPreflightDrawer({
                               background: "var(--surface-subtle)",
                             }}
                           >
-                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                              <span style={{ fontSize: 12.5, fontWeight: 550, color: "var(--text)", overflowWrap: "anywhere" }}>
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: 12.5,
+                                  fontWeight: 550,
+                                  color: "var(--text)",
+                                  overflowWrap: "anywhere",
+                                }}
+                              >
                                 {ex.title}
                               </span>
                               <Badge variant={sc.variant}>{sc.label}</Badge>

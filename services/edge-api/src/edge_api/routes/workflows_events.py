@@ -75,7 +75,9 @@ register_proxy_routes(
         ProxySpec("GET", "/api/event-sources", user_key="viewer", response_model=list[dict]),
         ProxySpec("POST", "/api/event-sources", body=dict, user_key="actor"),
         ProxySpec("DELETE", "/api/event-sources/{source_id}", user_key="actor"),
-        ProxySpec("PUT", "/api/event-sources/{source_id}/secret", body=EventSourceSecretBody, user_key="actor"),
+        ProxySpec(
+            "PUT", "/api/event-sources/{source_id}/secret", body=EventSourceSecretBody, user_key="actor"
+        ),
         ProxySpec("DELETE", "/api/event-sources/{source_id}/secret", user_key="actor"),
         ProxySpec(
             "GET",
@@ -97,7 +99,9 @@ register_proxy_routes(
         ProxySpec("POST", "/api/workflows", status_code=201, body=dict, user_key="actor"),
         ProxySpec("PATCH", "/api/workflows/{workflow_id}", body=dict, user_key="actor"),
         ProxySpec("DELETE", "/api/workflows/{workflow_id}", user_key="actor"),
-        ProxySpec("POST", "/api/workflows/{workflow_id}/instantiate", status_code=201, body=dict, user_key="actor"),
+        ProxySpec(
+            "POST", "/api/workflows/{workflow_id}/instantiate", status_code=201, body=dict, user_key="actor"
+        ),
         ProxySpec("POST", "/api/workflows/{workflow_id}/run", status_code=201, body=dict, user_key="actor"),
         ProxySpec(
             "GET",

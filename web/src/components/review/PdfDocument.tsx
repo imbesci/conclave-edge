@@ -22,31 +22,23 @@ import "./pdf-document.css";
 
 type PdfJs = PdfJsModule;
 
-/** A passage to show on the pages. The one that is `active` is scrolled to. */
 export type PdfQuote = { quote: string; page?: number | null; active?: boolean };
 export type PdfSelection = { text: string; page: number };
 export type PdfDocumentHandle = { goToPage: (page: number) => void; find: (words?: string) => void };
 
 type PdfDocumentProps = {
   url: string;
-  /** Which file it is, so the words read from its scanned pages can be found, marked and selected too. */
   spaceId?: string;
   artifactId?: string;
-  /** The page to show. A new `target` shows it again, even when nothing else changed. */
   page?: number | null;
   target?: string | number;
   quotes?: PdfQuote[];
   onPageCount?: (n: number) => void;
   onPageChange?: (page: number) => void;
-  /** Says whether the active quote was found, once the file has been searched for it. */
   onQuoteFound?: (found: boolean) => void;
-  /** Fired if the PDF stream could not be opened or parsed. */
   onLoadError?: () => void;
-  /** What to offer beside words the person selected. */
   selectionAction?: (selection: PdfSelection, done: () => void) => ReactNode;
-  /** Lies over exactly the page, so shares of its width and height mean the same place for everyone. */
   overlay?: (page: number) => ReactNode;
-  /** More buttons for the bar above the pages. */
   tools?: ReactNode;
 };
 
@@ -59,12 +51,10 @@ type Opened = {
   pdfjs: PdfJs;
   doc: PDFDocumentProxy;
   url: string;
-  /** What was read from a scanned page, or null for a page with its own text. */
   linesOf: (page: number) => Promise<ScannedLine[] | null>;
 };
 type Size = { width: number; height: number };
 
-/** Which pages of the file were scanned, and their lines, each fetched once. */
 function scanReader(spaceId?: string, artifactId?: string): Opened["linesOf"] {
   if (!spaceId || !artifactId) return async () => null;
   const scanned = api.scannedPages(spaceId, artifactId).then(
@@ -84,13 +74,11 @@ function scanReader(spaceId?: string, artifactId?: string): Opened["linesOf"] {
   };
 }
 
-/** Lays the lines of a scanned page over its picture, unseen, the way pdf.js lays a page's own text. */
 function layLines(into: HTMLElement, lines: ScannedLine[], width: number, height: number): HTMLElement[] {
   const spans = lines.map(([str, x, y, w, h]) => {
     const span = document.createElement("span");
     span.textContent = str;
     span.className = "scan-line";
-    // A line that runs down the page belongs to a sheet scanned on its side.
     const down = h * height > 1.5 * w * width && str.length > 2;
     if (down) span.style.writingMode = "vertical-rl";
     span.style.left = `${x * width}px`;
@@ -98,7 +86,6 @@ function layLines(into: HTMLElement, lines: ScannedLine[], width: number, height
     span.style.fontSize = `${down ? w * width : h * height}px`;
     return { span, down, long: down ? h * height : w * width };
   });
-  // A break after each line, as pdf.js has, or the words of two lines are copied as one.
   into.append(...spans.flatMap((s) => [s.span, document.createElement("br")]));
   const natural = spans.map((s) => (s.down ? s.span.offsetHeight : s.span.offsetWidth));
   spans.forEach((s, i) => {
@@ -107,9 +94,22 @@ function layLines(into: HTMLElement, lines: ScannedLine[], width: number, height
   return spans.map((s) => s.span);
 }
 
-/** A PDF as one long scroll of pages, drawn by the app itself: text can be searched and selected, and passages marked. */
 export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(function PdfDocument(
-  { url, spaceId, artifactId, page = null, target = "", quotes = [], onPageCount, onPageChange, onQuoteFound, onLoadError, selectionAction, overlay, tools },
+  {
+    url,
+    spaceId,
+    artifactId,
+    page = null,
+    target = "",
+    quotes = [],
+    onPageCount,
+    onPageChange,
+    onQuoteFound,
+    onLoadError,
+    selectionAction,
+    overlay,
+    tools,
+  },
   ref,
 ) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -119,7 +119,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   const [sizes, setSizes] = useState<Record<number, Size>>({});
   const [fallbackSize, setFallbackSize] = useState<Size | null>(null);
   const [room, setRoom] = useState(0);
-  /** Null fits the width; a number is a share of the page's own size. */
   const [zoom, setZoom] = useState<number | null>(null);
   const [current, setCurrent] = useState(1);
   const [pageInput, setPageInput] = useState<string | null>(null);
@@ -149,7 +148,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     setSelection(null);
     textsRef.current = new Map();
     (async () => {
-      const linesOf = scanReader(spaceId, artifactId); // asked for while the file opens
+      const linesOf = scanReader(spaceId, artifactId);
       const pdfjs = await preloadPdfViewer();
       if (!live) return;
       const isRemote = !url.startsWith("blob:") && !url.startsWith("data:");
@@ -190,8 +189,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
       live = false;
       void (doc?.loadingTask ?? loadingTask)?.destroy();
     };
-    // The names of the file come with its address and never change without it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
 
   useEffect(() => {
@@ -221,7 +218,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     return out;
   }, [count, sizes, first, scale]);
 
-  // Zooming, or learning the real height of a page above, keeps the same words in view.
   const placeRef = useRef<{ page: number; share: number } | null>(null);
   const topsRef = useRef(tops);
   useLayoutEffect(() => {
@@ -251,7 +247,10 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     };
     const height = el.clientHeight || 800;
     const top = at(el.scrollTop);
-    placeRef.current = { page: top, share: (el.scrollTop - all[top - 1]!) / Math.max(1, all[top]! - all[top - 1]!) };
+    placeRef.current = {
+      page: top,
+      share: (el.scrollTop - all[top - 1]!) / Math.max(1, all[top]! - all[top - 1]!),
+    };
     setView({ from: at(el.scrollTop - height), to: at(el.scrollTop + 2 * height) });
     const middle = at(el.scrollTop + height * 0.4);
     setCurrent((p) => (p === middle ? p : middle));
@@ -261,14 +260,17 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     if (count) callbacks.current.onPageChange?.(current);
   }, [current, count]);
 
-  const goToPage = useCallback((p: number) => {
-    const el = scrollRef.current;
-    const all = topsRef.current;
-    if (!el || all.length < 2) return;
-    const n = Math.max(1, Math.min(all.length - 1, Math.floor(p)));
-    el.scrollTop = Math.max(0, all[n - 1]! - GAP / 2);
-    onScroll();
-  }, [onScroll]);
+  const goToPage = useCallback(
+    (p: number) => {
+      const el = scrollRef.current;
+      const all = topsRef.current;
+      if (!el || all.length < 2) return;
+      const n = Math.max(1, Math.min(all.length - 1, Math.floor(p)));
+      el.scrollTop = Math.max(0, all[n - 1]! - GAP / 2);
+      onScroll();
+    },
+    [onScroll],
+  );
 
   const textOf = useCallback(async (from: Opened, p: number): Promise<string[]> => {
     const known = textsRef.current.get(p);
@@ -276,12 +278,13 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     const lines = await from.linesOf(p);
     const items = lines
       ? lines.map((l) => l[0])
-      : (await (await from.doc.getPage(p)).getTextContent()).items.flatMap((i) => ("str" in i ? [i.str] : []));
+      : (await (await from.doc.getPage(p)).getTextContent()).items.flatMap((i) =>
+          "str" in i ? [i.str] : [],
+        );
     textsRef.current.set(p, items);
     return items;
   }, []);
 
-  // Find each quote: on the page it was said to be on, otherwise anywhere in the file.
   const quotesKey = JSON.stringify(quotes);
   useEffect(() => {
     if (!opened || opened.url !== url) return;
@@ -318,10 +321,8 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, url, page, target, quotesKey]);
 
-  // Find words anywhere in the file.
   useEffect(() => {
     if (!opened || !finding || !query.trim()) {
       setHits(null);
@@ -343,7 +344,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
       live = false;
       window.clearTimeout(wait);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, finding, query, textOf]);
 
   const showHit = (all: { page: number; nth: number }[], i: number) => {
@@ -370,7 +370,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     setQuery("");
   };
 
-  /** A page has marked its passages: bring the wanted one into view, once. */
   const onMarked = useCallback((p: number, kind: "quote" | "hit", top: number, height: number) => {
     const goal = goalRef.current;
     const el = scrollRef.current;
@@ -396,7 +395,9 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     const text = sel?.toString().replace(/\s+/g, " ").trim() ?? "";
     const el = scrollRef.current;
     const node = sel?.anchorNode;
-    const holder = (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>("[data-pdf-page]");
+    const holder = (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(
+      "[data-pdf-page]",
+    );
     if (!sel?.rangeCount || !text || !el || !holder || !el.contains(holder)) return setSelection(null);
     const box = sel.getRangeAt(0).getBoundingClientRect();
     const outer = el.getBoundingClientRect();
@@ -421,7 +422,8 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   }, [selection]);
 
   const zoomBy = (dir: 1 | -1) => {
-    const next = dir > 0 ? ZOOMS.find((z) => z > scale + 0.01) : [...ZOOMS].reverse().find((z) => z < scale - 0.01);
+    const next =
+      dir > 0 ? ZOOMS.find((z) => z > scale + 0.01) : [...ZOOMS].reverse().find((z) => z < scale - 0.01);
     if (next) setZoom(next);
   };
 
@@ -450,16 +452,36 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
               onBlur={() => setPageInput(null)}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-            {count > 0 && <span><span className="max-sm:hidden">of </span><span className="hidden max-sm:inline">/</span>{count}</span>}
+            {count > 0 && (
+              <span>
+                <span className="max-sm:hidden">of </span>
+                <span className="hidden max-sm:inline">/</span>
+                {count}
+              </span>
+            )}
           </label>
           <span className="inline-flex items-center gap-0.5">
-            <Button size="icon" variant="ghost" className="max-sm:h-7 max-sm:w-7" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(-1)}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="max-sm:h-7 max-sm:w-7"
+              aria-label="Zoom out"
+              title="Zoom out"
+              onClick={() => zoomBy(-1)}
+            >
               <Minus size={14} />
             </Button>
             <span className="lbl min-w-[40px] max-sm:min-w-[34px] text-center tabular-nums" aria-label="Zoom">
               {scale ? `${Math.round(scale * 100)}%` : ""}
             </span>
-            <Button size="icon" variant="ghost" className="max-sm:h-7 max-sm:w-7" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1)}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="max-sm:h-7 max-sm:w-7"
+              aria-label="Zoom in"
+              title="Zoom in"
+              onClick={() => zoomBy(1)}
+            >
               <Plus size={14} />
             </Button>
             <Button
@@ -503,10 +525,20 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
               <span className="lbl whitespace-nowrap tabular-nums" role="status">
                 {query.trim() && hits ? (hits.length ? `${hit + 1} of ${hits.length}` : "None") : ""}
               </span>
-              <button type="button" aria-label="Previous match" disabled={!hits?.length} onClick={() => hits && showHit(hits, hit - 1)}>
+              <button
+                type="button"
+                aria-label="Previous match"
+                disabled={!hits?.length}
+                onClick={() => hits && showHit(hits, hit - 1)}
+              >
                 <ChevronUp size={14} />
               </button>
-              <button type="button" aria-label="Next match" disabled={!hits?.length} onClick={() => hits && showHit(hits, hit + 1)}>
+              <button
+                type="button"
+                aria-label="Next match"
+                disabled={!hits?.length}
+                onClick={() => hits && showHit(hits, hit + 1)}
+              >
                 <ChevronDown size={14} />
               </button>
               <button type="button" aria-label="Close find" onClick={stopFinding}>
@@ -514,7 +546,14 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
               </button>
             </span>
           ) : (
-            <Button size="icon" variant="ghost" className="max-sm:h-7 max-sm:w-7" aria-label="Find in this file" title="Find in this file" onClick={() => openFind()}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="max-sm:h-7 max-sm:w-7"
+              aria-label="Find in this file"
+              title="Find in this file"
+              onClick={() => openFind()}
+            >
               <Search size={14} />
             </Button>
           )}
@@ -572,7 +611,13 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   );
 });
 
-type Mark = { left: number; top: number; width: number; height: number; kind: "quote" | "active" | "hit" | "hit-now" };
+type Mark = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  kind: "quote" | "active" | "hit" | "hit-now";
+};
 
 function PdfPageView({
   opened,
@@ -612,7 +657,6 @@ function PdfPageView({
     if (!canvas || !holder) return;
     let live = true;
     let draw: RenderTask | null = null;
-    // Flying past pages, or dragging the divider, shouldn't draw every step on the way.
     const wait = window.setTimeout(async () => {
       try {
         const p = await opened.doc.getPage(page);
@@ -620,8 +664,11 @@ function PdfPageView({
         const plain = p.getViewport({ scale: 1 });
         onSize(page, { width: plain.width, height: plain.height });
         const viewport = p.getViewport({ scale });
-        const sharp = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(16_000_000 / (viewport.width * viewport.height)));
-        // Drawn aside first, so the page doesn't go blank while it is drawn again at another size.
+        const sharp = Math.min(
+          window.devicePixelRatio || 1,
+          2,
+          Math.sqrt(16_000_000 / (viewport.width * viewport.height)),
+        );
         const aside = document.createElement("canvas");
         aside.width = Math.round(viewport.width * sharp);
         aside.height = Math.round(viewport.height * sharp);
@@ -679,8 +726,12 @@ function PdfPageView({
           const top = b.top - origin.top;
           const left = b.left - origin.left;
           if (b.width < 0.5) continue;
-          // Words of one line join up, so a quote reads as one stroke of the marker. Wide gaps, as in tables, stay open.
-          if (last && Math.abs(last.top - top) < b.height / 2 && left >= last.left && left - (last.left + last.width) < b.height * 1.2) {
+          if (
+            last &&
+            Math.abs(last.top - top) < b.height / 2 &&
+            left >= last.left &&
+            left - (last.left + last.width) < b.height * 1.2
+          ) {
             last.width = Math.max(last.width, left + b.width - last.left);
             last.height = Math.max(last.height, b.height);
           } else {
@@ -705,7 +756,6 @@ function PdfPageView({
       });
     }
     setMarks(all);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, scale, quotesKey, query, nth, page, onMarked]);
 
   return (
@@ -741,7 +791,6 @@ function PdfPageView({
           />
         ))}
       </div>
-      {/* The marker disappears on dark backgrounds; its outline doesn't. */}
       {marks
         .filter((m) => m.kind === "active" || m.kind === "hit-now")
         .map((m, i) => (

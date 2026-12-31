@@ -68,20 +68,20 @@ MAX_SHEET_TEXT = 50_000_000
 SHEET_ROWS_PER_CHUNK = 40
 MAX_CSV_ROWS = 50_000
 MAX_CSV_COLS = 64
-CSV_SAMPLE_CHARS = 65_536  # read to tell what separates the fields
+CSV_SAMPLE_CHARS = 65_536
 MAX_DOCX_PARAGRAPHS = 50_000
 MAX_PPTX_SLIDES = 500
 MAX_PDF_PAGES = 2_000
-PDF_TABLE_SECONDS = 20.0  # for one file: lining up tables with blank cells, then the rest keep their plain text
-SCAN_TEXT_CHARS = 400  # a page with less text than this may be a scan with a stamp, an envelope ID or a page number on it
+PDF_TABLE_SECONDS = 20.0
+SCAN_TEXT_CHARS = 400
 MAX_TEXT_CHARS = 20_000_000
-MAX_PRETTY_JSON_BYTES = 4 * 1024 * 1024  # a larger JSON file is read as it is written: parsing takes many times its size
+MAX_PRETTY_JSON_BYTES = 4 * 1024 * 1024
 
 MAX_INLINE_SECTIONS = 2_000
 MAX_SECTIONS = 60_000
-MAX_CHUNKS = MAX_SECTIONS  # kept for backwards compatibility
+MAX_CHUNKS = MAX_SECTIONS
 MAX_CHUNK_CHARS = 2_000
-MAX_SECTION_CHARS = 7_500  # core caps each section at 8,000 chars
+MAX_SECTION_CHARS = 7_500
 
 ALLOWED_EXTENSIONS: dict[str, str] = {
     ".pdf": "pdf",
@@ -95,7 +95,7 @@ ALLOWED_EXTENSIONS: dict[str, str] = {
     ".json": "json",
 }
 
-MAX_NAME_CHARS, MAX_NAME_BYTES = 160, 200  # a file system allows 255 bytes, and an id goes in front
+MAX_NAME_CHARS, MAX_NAME_BYTES = 160, 200
 _CELL_COL_RE = re.compile(r"^([A-Za-z]+)")
 _MSIP_PROP_RE = re.compile(r"^MSIP_Label_([0-9a-fA-F-]+)_(Enabled|Name)$", re.IGNORECASE)
 MAX_PDF_XMP_BYTES = 1_048_576
@@ -216,9 +216,7 @@ def _find_ooxml_label_info_member(
 ) -> str | None:
     """Resolve the modern Purview ``docMetadata/LabelInfo.xml`` part via OPC ``_rels/.rels`` (P2-H8)."""
     if "_rels/.rels" in names:
-        for event, tag, attrs, _text in _iter_zip_xml(
-            zf, "_rels/.rels", budget, label, max_elements=10_000
-        ):
+        for event, tag, attrs, _text in _iter_zip_xml(zf, "_rels/.rels", budget, label, max_elements=10_000):
             if event != "start" or tag.lower() != "relationship":
                 continue
             rel_type = (attrs.get("Type") or attrs.get("type") or "").strip().lower()
@@ -275,7 +273,7 @@ def _extract_ooxml_sensitivity_labels(zf: zipfile.ZipFile, budget: list[int], la
                     nm = low_attrs.get("name", "")
                     if nm:
                         li_names[guid] = nm
-    except Exception:  # noqa: BLE001
+    except Exception:
         return [UNREADABLE_MIP_SENTINEL]
 
     custom_enabled: dict[str, bool] = {}
@@ -313,7 +311,7 @@ def _extract_ooxml_sensitivity_labels(zf: zipfile.ZipFile, budget: list[int], la
                             custom_extras.append(val)
                         cur_prop = None
                         cur_val_parts.clear()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return [UNREADABLE_MIP_SENTINEL]
 
     if has_label_info:
@@ -326,7 +324,6 @@ def _extract_ooxml_sensitivity_labels(zf: zipfile.ZipFile, budget: list[int], la
             nm = li_names.get(guid) or custom_names.get(guid) or ""
             if nm:
                 merged_names[guid] = nm
-        # P2-N14: Also keep any active custom.xml label not explicitly removed/disabled in LabelInfo.xml.
         for guid, is_en in custom_enabled.items():
             if not is_en or guid in li_removed or li_enabled.get(guid) is False:
                 continue
@@ -349,8 +346,7 @@ def _decode_xmp_to_utf8(raw_xmp: bytes) -> bytes | None:
     elif raw_xmp.startswith(b"\xfe\xff"):
         out = raw_xmp.decode("utf-16-be", errors="strict").lstrip("\ufeff").encode("utf-8")
     elif b"\x00" in raw_xmp:
-        # BOM-less UTF-32/UTF-16: require exact code-unit alignment (4-byte for UTF-32, 2-byte for UTF-16)
-        # so leading whitespace in UTF-16LE never loses a tie to an odd-offset UTF-16BE pattern (R3-7, R4-N6).
+
         def _find_aligned(pat: bytes, width: int) -> int:
             pos = raw_xmp.find(pat)
             while pos != -1:
@@ -401,15 +397,12 @@ def _parse_xmp_msip_linear(
         return False
     if not norm_xmp.strip():
         return True
-    # Allow an empty XMP <?xpacket ...?> wrapper with zero payload without false-failing closed.
     if not re.sub(rb"<\?xpacket\b[^?]*\?>", b"", norm_xmp).strip():
         return True
-    # Trim optional XMP <?xpacket ...?> padding wrapper outside root XML element cleanly.
     start_idx = norm_xmp.find(b"<x:xmpmeta")
     if start_idx == -1:
         start_idx = norm_xmp.find(b"<rdf:RDF")
     if start_idx == -1:
-        # R4-N6: Fail closed when non-empty decoded XMP has no recognizable XML root element!
         return False
     end_tag = b"</x:xmpmeta>" if norm_xmp[start_idx : start_idx + 10] == b"<x:xmpmeta" else b"</rdf:RDF>"
     end_idx = norm_xmp.find(end_tag, start_idx)
@@ -484,7 +477,7 @@ def _parse_xmp_msip_linear(
     parser.EndElementHandler = _end
     try:
         parser.Parse(xml_bytes, True)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
     return True
 
@@ -509,7 +502,7 @@ def _extract_pdf_sensitivity_labels(reader: Any) -> list[str]:
                     name_map[guid] = v
             elif k.casefold() == "sensitivity" and v:
                 extras.append(v)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return [UNREADABLE_MIP_SENTINEL]
     try:
         root = reader.trailer.get("/Root")
@@ -525,7 +518,7 @@ def _extract_pdf_sensitivity_labels(reader: Any) -> list[str]:
                     and not _parse_xmp_msip_linear(bytes(raw_xmp), enabled_map, name_map, extras)
                 ):
                     return [UNREADABLE_MIP_SENTINEL]
-    except Exception:  # noqa: BLE001
+    except Exception:
         return [UNREADABLE_MIP_SENTINEL]
     return _combine_msip_pairs(enabled_map, name_map, extras)
 
@@ -538,7 +531,7 @@ def extract_sensitivity_labels(path: Path, kind: str) -> list[str]:
             budget = [min(MAX_OOXML_UNCOMPRESSED, 8 * 1024 * 1024)]
             with zf:
                 return _extract_ooxml_sensitivity_labels(zf, budget, kind.upper())
-        except Exception:  # noqa: BLE001
+        except Exception:
             return [UNREADABLE_MIP_SENTINEL]
     if kind == "pdf":
         from pypdf import PdfReader
@@ -549,10 +542,10 @@ def extract_sensitivity_labels(path: Path, kind: str) -> list[str]:
                 try:
                     if not bool(reader.decrypt("")):
                         return [UNREADABLE_MIP_SENTINEL]
-                except Exception:  # noqa: BLE001
+                except Exception:
                     return [UNREADABLE_MIP_SENTINEL]
             return _extract_pdf_sensitivity_labels(reader)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return [UNREADABLE_MIP_SENTINEL]
     return []
 
@@ -595,7 +588,7 @@ class _SectionSink:
         self._buf_start = 0
         self.collected: list[dict[str, Any]] = []
         self.leave_scans = leave_scans
-        self.stop_at_scan = stop_at_scan  # True only for inline handoff to background reader
+        self.stop_at_scan = stop_at_scan
         self.met_scan = False
         self._layouts: list[dict[str, Any]] = []
 
@@ -884,7 +877,7 @@ def _may_be_scan(page: Any, text: str) -> bool:
             return bool(len(page.images))
         content = page.get_contents()
         return content is not None and len(content.get_data()) > 20
-    except Exception:  # noqa: BLE001 - a damaged page is still worth a look
+    except Exception:
         return True
 
 
@@ -917,7 +910,9 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
     if total_pages == 0:
         raise ValueError("PDF has no pages")
 
-    scans = scanned_pages.PageReader(source) if isinstance(source, Path) and scanned_pages.available() else None
+    scans = (
+        scanned_pages.PageReader(source) if isinstance(source, Path) and scanned_pages.available() else None
+    )
     try:
         return _read_pdf_pages(reader, total_pages, sink, scans)
     finally:
@@ -947,25 +942,22 @@ def _read_pdf_pages(
             txt = (page.extract_text() or "").strip()
             may_scan = _may_be_scan(page, txt)
             look = scans is not None and may_scan
-        except Exception:  # noqa: BLE001
+        except Exception:
             txt, failed, may_scan, look = "", True, False, scans is not None
         if look and sink.leave_scans:
             if sink.stop_at_scan:
-                # Inline upload handoff: let the background reader handle scanned pages.
                 sink.met_scan = True
                 break
-            # R3-2: Background reader with ocr_scans disabled must NOT drop remaining pages OR mark file ready.
             unscanned_pages.append(idx)
             look = False
         if scans is None and may_scan and not failed:
-            # R3-2: When OCR is not installed, scanned pages must be flagged (not silently treated as blank).
             unscanned_pages.append(idx)
         if look and scans.out_of_time:
             left_scans.append(idx)
             look = failed = False
         if look:
             seen = scans.read(idx, unless_text=bool(txt))
-            if seen and len(seen.text) > 1.2 * len(txt):  # a scan that already has its words keeps them
+            if seen and len(seen.text) > 1.2 * len(txt):
                 txt, failed = seen.text, False
                 recognized.append(idx)
                 sink.layout(idx, seen.lines)
@@ -987,7 +979,7 @@ def _read_pdf_pages(
                     lined_up, unclear = pdf_tables.keep_columns(page, txt)
                 if len(lined_up) > MAX_SECTION_CHARS:
                     lined_up, unclear = txt, True
-                if lined_up != txt:  # in one section, so that the rows stay under their column names
+                if lined_up != txt:
                     sections = [{"page": idx, "heading": f"Page {idx}", "text": lined_up.strip("\r\n")}]
                 if unclear:
                     unclear_tables.append(idx)
@@ -1020,16 +1012,28 @@ def _read_pdf_pages(
     if not sink.capped and total_pages > MAX_PDF_PAGES:
         notices.append(f"Pages {MAX_PDF_PAGES + 1:,} to {total_pages:,} were not read.")
     if recognized:
-        what = "All pages are scans." if len(recognized) == page_limit > 1 else (
-            f"{_format_page_ranges(recognized).capitalize()} {'is a scan' if len(recognized) == 1 else 'are scans'}."
+        what = (
+            "All pages are scans."
+            if len(recognized) == page_limit > 1
+            else (
+                f"{_format_page_ranges(recognized).capitalize()} {'is a scan' if len(recognized) == 1 else 'are scans'}."
+            )
         )
-        notices.append(f"{what} The words were recognized from the picture, so check figures against the page.")
+        notices.append(
+            f"{what} The words were recognized from the picture, so check figures against the page."
+        )
     if extracted_pages == 0 and not unreadable_pages and not left_scans:
         notices.append(
             f"This PDF has {total_pages:,} {'page' if total_pages == 1 else 'pages'} with no readable text."
             " It may be photos, drawings or a very faint scan."
         )
-    truncated = total_pages > MAX_PDF_PAGES or sink.capped or bool(left_scans) or bool(unscanned_pages) or sink.met_scan
+    truncated = (
+        total_pages > MAX_PDF_PAGES
+        or sink.capped
+        or bool(left_scans)
+        or bool(unscanned_pages)
+        or sink.met_scan
+    )
     notice = " ".join(dict.fromkeys(notices))[:600]
     meta: dict[str, Any] = {
         "total_pages": total_pages,
@@ -1053,7 +1057,9 @@ def _read_pdf_pages(
     return total_pages, meta, notice
 
 
-def _docx_notes(zf: zipfile.ZipFile, member: str, budget: list[int], name: str, order: list[str]) -> list[str]:
+def _docx_notes(
+    zf: zipfile.ZipFile, member: str, budget: list[int], name: str, order: list[str]
+) -> list[str]:
     """``Footnote 3: …`` for each note the text refers to, numbered in the order they appear, as Word does."""
     element, texts, note, fallback = name.lower(), {}, None, 0
     for event, tag, attrs, text in _iter_zip_xml(zf, member, budget, "DOCX", text_tags=frozenset({"t"})):
@@ -1062,9 +1068,15 @@ def _docx_notes(zf: zipfile.ZipFile, member: str, budget: list[int], name: str, 
         elif fallback:
             continue
         elif tag == element:
-            note = next((v for k, v in attrs.items() if k.rsplit(":", 1)[-1] == "id"), None) if event == "start" else None
+            note = (
+                next((v for k, v in attrs.items() if k.rsplit(":", 1)[-1] == "id"), None)
+                if event == "start"
+                else None
+            )
         elif note is not None and (event == "end") == (tag in ("t", "p")):
-            texts.setdefault(note, []).append(text if tag == "t" else " " if tag in ("p", "tab", "br", "cr") else "")
+            texts.setdefault(note, []).append(
+                text if tag == "t" else " " if tag in ("p", "tab", "br", "cr") else ""
+            )
     out = []
     for i, ref in enumerate(dict.fromkeys(order), start=1):
         if body := re.sub(r"\s+", " ", "".join(texts.get(ref, []))).strip():
@@ -1115,7 +1127,7 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
             fallback_depth = 0
             cur_p_style = ""
             cur_p_parts: list[str] = []
-            notes: dict[str, list[str]] = {"footnoteReference": [], "endnoteReference": []}  # ids in the order they appear
+            notes: dict[str, list[str]] = {"footnoteReference": [], "endnoteReference": []}
 
             for event, tag, attrs, text in _iter_zip_xml(
                 zf, "word/document.xml", budget, "DOCX", text_tags=frozenset({"t"})
@@ -1170,7 +1182,9 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                     elif tag == "noBreakHyphen" and p_depth > 0:
                         cur_p_parts.append("-")
                     elif tag in notes:
-                        notes[tag].append(next((v for k, v in attrs.items() if k.rsplit(":", 1)[-1] == "id"), ""))
+                        notes[tag].append(
+                            next((v for k, v in attrs.items() if k.rsplit(":", 1)[-1] == "id"), "")
+                        )
                 else:
                     if tag == "t" and p_depth > 0 and text:
                         cur_p_parts.append(text)
@@ -1185,14 +1199,19 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                                 elif not tbl_stack:
                                     paragraphs += 1
                                     if paragraphs <= MAX_DOCX_PARAGRAPHS:
-                                        if cur_p_style.lower().startswith("heading") or cur_p_style.lower() == "title":
+                                        if (
+                                            cur_p_style.lower().startswith("heading")
+                                            or cur_p_style.lower() == "title"
+                                        ):
                                             flush()
                                             cur_heading = txt[:120]
                                             cur_page = page
                                         push_line(txt)
                                     else:
                                         truncated = True
-                                        notices.append(f"Only the first {MAX_DOCX_PARAGRAPHS:,} paragraphs were read.")
+                                        notices.append(
+                                            f"Only the first {MAX_DOCX_PARAGRAPHS:,} paragraphs were read."
+                                        )
                                         break
                         elif cur_p_parts and cur_p_parts[-1] != "\n":
                             cur_p_parts.append("\n")
@@ -1239,7 +1258,6 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                     for line in _docx_notes(zf, member, budget, heading[:-1], notes[tag]):
                         push_line(line)
                     flush()
-            # R3-10: Also extract DOCX headers, footers, and comments so deal terms there are always DLP-screened.
             extra_word_parts = sorted(
                 n
                 for n in names
@@ -1259,7 +1277,9 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                 cur_heading, cur_page = part_label, page
                 part_parts: list[str] = []
                 fb_depth = 0
-                for ev, tg, _at, tx in _iter_zip_xml(zf, extra_member, budget, "DOCX", text_tags=frozenset({"t"})):
+                for ev, tg, _at, tx in _iter_zip_xml(
+                    zf, extra_member, budget, "DOCX", text_tags=frozenset({"t"})
+                ):
                     if tg == "Fallback":
                         fb_depth += 1 if ev == "start" else -1
                     elif fb_depth:
@@ -1354,7 +1374,7 @@ def _presentation_slide_order(zf: zipfile.ZipFile, names: set[str], budget: list
         return ordered
     return sorted(
         (n for n in names if re.match(r"^ppt/slides/slide\d+\.xml$", n)),
-        key=lambda n: int(re.search(r"slide(\d+)\.xml$", n).group(1)),  # type: ignore[union-attr]
+        key=lambda n: int(re.search(r"slide(\d+)\.xml$", n).group(1)),
     )
 
 
@@ -1381,7 +1401,9 @@ def _slide_notes_target(zf: zipfile.ZipFile, names: set[str], sfile: str, budget
 def _pptx_has_template_content_type(zf: zipfile.ZipFile, names: set[str], budget: list[int]) -> bool:
     if "[Content_Types].xml" not in names:
         return False
-    for event, tag, attrs, _txt in _iter_zip_xml(zf, "[Content_Types].xml", budget, "PPTX", text_tags=frozenset()):
+    for event, tag, attrs, _txt in _iter_zip_xml(
+        zf, "[Content_Types].xml", budget, "PPTX", text_tags=frozenset()
+    ):
         if event == "start" and tag == "Override":
             ct = (attrs.get("ContentType") or "").lower()
             if "presentationml.template.main+xml" in ct or "powerpoint.template.macroenabled.main+xml" in ct:
@@ -1389,12 +1411,10 @@ def _pptx_has_template_content_type(zf: zipfile.ZipFile, names: set[str], budget
     return False
 
 
-def _pptx_template_summary(
-    zf: zipfile.ZipFile, names: set[str], budget: list[int]
-) -> tuple[list[str], str]:
+def _pptx_template_summary(zf: zipfile.ZipFile, names: set[str], budget: list[int]) -> tuple[list[str], str]:
     layout_files = sorted(
         (n for n in names if re.match(r"^ppt/slideLayouts/slideLayout\d+\.xml$", n)),
-        key=lambda n: int(re.search(r"slideLayout(\d+)\.xml$", n).group(1)),  # type: ignore[union-attr]
+        key=lambda n: int(re.search(r"slideLayout(\d+)\.xml$", n).group(1)),
     )
     layout_names: list[str] = []
     for lf in layout_files[:40]:
@@ -1407,7 +1427,9 @@ def _pptx_template_summary(
     theme_name = ""
     theme_files = sorted(n for n in names if re.match(r"^ppt/theme/theme\d+\.xml$", n))
     if theme_files:
-        for event, tag, attrs, _txt in _iter_zip_xml(zf, theme_files[0], budget, "PPTX", text_tags=frozenset()):
+        for event, tag, attrs, _txt in _iter_zip_xml(
+            zf, theme_files[0], budget, "PPTX", text_tags=frozenset()
+        ):
             if event == "start" and tag == "theme":
                 theme_name = (attrs.get("name") or "").strip()[:80]
                 break
@@ -1427,7 +1449,7 @@ def _stream_pptx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
             if not slide_files:
                 layout_files = sorted(
                     (n for n in names if re.match(r"^ppt/slideLayouts/slideLayout\d+\.xml$", n)),
-                    key=lambda n: int(re.search(r"slideLayout(\d+)\.xml$", n).group(1)),  # type: ignore[union-attr]
+                    key=lambda n: int(re.search(r"slideLayout(\d+)\.xml$", n).group(1)),
                 )
                 if "ppt/presentation.xml" not in names or not layout_files:
                     raise ValueError("PPTX archive has no slides")
@@ -1461,7 +1483,9 @@ def _stream_pptx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                 note_file = _slide_notes_target(zf, names, sfile, budget)
                 if note_file:
                     note_clean = [
-                        ln for ln in _extract_a_paragraphs_streaming(zf, note_file, budget) if not ln.isdigit()
+                        ln
+                        for ln in _extract_a_paragraphs_streaming(zf, note_file, budget)
+                        if not ln.isdigit()
                     ]
                     if note_clean:
                         lines.append("Notes: " + " ".join(note_clean))
@@ -1472,7 +1496,9 @@ def _stream_pptx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                             truncated = True
                             break
                 if sink.capped:
-                    notices.append(f"Only the first {idx:,} of {len(slide_files):,} slides fit in the text limit.")
+                    notices.append(
+                        f"Only the first {idx:,} of {len(slide_files):,} slides fit in the text limit."
+                    )
                     break
             notice = " ".join(dict.fromkeys(notices))[:600]
             meta: dict[str, Any] = {"slides": len(slide_files), "truncated": truncated}
@@ -1528,8 +1554,10 @@ def _classify_xlsx_format_code(code: str) -> tuple[int, int, int]:
             return (_XLSX_FMT_PERCENT, frac.count("0"), min(len(frac), 10))
         return (_XLSX_FMT_PERCENT, 0, 0)
     has_time = has_duration or "h" in plain or "s" in plain or "am/pm" in plain or "a/p" in plain
-    has_date = "y" in plain or "d" in plain or (
-        "m" in plain and not has_time and "#" not in plain and "0" not in plain
+    has_date = (
+        "y" in plain
+        or "d" in plain
+        or ("m" in plain and not has_time and "#" not in plain and "0" not in plain)
     )
     if has_date and has_time:
         return (_XLSX_FMT_DATETIME, 0, 0)
@@ -1708,7 +1736,12 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                 rph_depth = 0
                 si_parts: list[str] = []
                 for event, tag, _attrs, text in _iter_zip_xml(
-                    zf, "xl/sharedStrings.xml", budget, "XLSX", max_elements=MAX_XML_ELEMENTS, text_tags=frozenset({"t"})
+                    zf,
+                    "xl/sharedStrings.xml",
+                    budget,
+                    "XLSX",
+                    max_elements=MAX_XML_ELEMENTS,
+                    text_tags=frozenset({"t"}),
                 ):
                     if event == "start":
                         if tag == "si":
@@ -1733,7 +1766,9 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                             si_parts.clear()
                             if len(shared_strings) >= MAX_SHARED_STRINGS:
                                 truncated = True
-                                notices.append("Some repeated text values were left out because the workbook is very large.")
+                                notices.append(
+                                    "Some repeated text values were left out because the workbook is very large."
+                                )
                                 break
 
             sheet_meta: list[tuple[str, str]] = []
@@ -1762,7 +1797,9 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                             if tgt in names:
                                 sheet_meta.append((sname, tgt))
             if not sheet_meta:
-                for nm in sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")):
+                for nm in sorted(
+                    n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")
+                ):
                     sheet_meta.append((Path(nm).stem, nm))
             if not sheet_meta:
                 raise ValueError("XLSX workbook has no worksheets")
@@ -1799,9 +1836,7 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                 chunk_first_row = 0
                 chunk_last_row = 0
 
-                def flush_sheet_chunk(
-                    _lines=chunk_lines, _s_idx=s_idx, _sname=sname
-                ) -> bool:
+                def flush_sheet_chunk(_lines=chunk_lines, _s_idx=s_idx, _sname=sname) -> bool:
                     nonlocal chunk_chars, chunk_first_row, chunk_last_row, truncated
                     if not _lines:
                         return True
@@ -1823,7 +1858,12 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                     return ok
 
                 for event, tag, attrs, text in _iter_zip_xml(
-                    zf, path, budget, "XLSX", max_elements=MAX_XML_ELEMENTS, text_tags=frozenset({"t", "v", "f"})
+                    zf,
+                    path,
+                    budget,
+                    "XLSX",
+                    max_elements=MAX_XML_ELEMENTS,
+                    text_tags=frozenset({"t", "v", "f"}),
                 ):
                     if event == "start":
                         if tag == "row":
@@ -1834,7 +1874,9 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                             row_count += 1
                             in_row = True
                             r_attr = attrs.get("r", "")
-                            cur_row_num = int(r_attr) if r_attr.isdigit() and int(r_attr) >= 1 else (cur_row_num + 1)
+                            cur_row_num = (
+                                int(r_attr) if r_attr.isdigit() and int(r_attr) >= 1 else (cur_row_num + 1)
+                            )
                             row_cells.clear()
                             row_max_col = -1
                             next_col = 0
@@ -1867,10 +1909,11 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                                 if text.isdigit() and int(text) < len(shared_strings):
                                     cell_val = shared_strings[int(text)]
                                 else:
-                                    # B2: Never emit an out-of-range sharedStrings index as a bogus number!
                                     cell_val = ""
                                     truncated = True
-                                    notices.append("Some text references in the workbook could not be resolved.")
+                                    notices.append(
+                                        "Some text references in the workbook could not be resolved."
+                                    )
                             elif cell_type == "b":
                                 cell_val = "TRUE" if text.strip().lower() in ("1", "true") else "FALSE"
                             elif cell_type in ("", "n"):
@@ -1881,7 +1924,9 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                             cell_formula = f"={text}"
                         elif tag == "c" and in_cell:
                             in_cell = False
-                            cell_txt = (cell_val or cell_formula).replace("\r", " ").replace("\n", " ").strip()
+                            cell_txt = (
+                                (cell_val or cell_formula).replace("\r", " ").replace("\n", " ").strip()
+                            )
                             if len(cell_txt) > MAX_CELL_CHARS:
                                 cell_txt = cell_txt[:MAX_CELL_CHARS]
                                 truncated = True
@@ -1902,7 +1947,6 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                                 if len(line) > MAX_SECTION_CHARS:
                                     line = line[:MAX_SECTION_CHARS]
                                     truncated = True
-                                # Keep contiguous row runs so cell_of() computes exact Excel row numbers.
                                 if (
                                     chunk_lines
                                     and (
@@ -1930,10 +1974,7 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                     notices.append(f"Only the first {sink.max_sections:,} sections were read.")
                     break
 
-            # R3-10: Also extract XLSX cell comments (xl/comments*.xml) so deal terms in comments are DLP-screened.
-            comment_parts = sorted(
-                n for n in names if n.startswith("xl/comments") and n.endswith(".xml")
-            )
+            comment_parts = sorted(n for n in names if n.startswith("xl/comments") and n.endswith(".xml"))
             for cm in comment_parts:
                 if sink.capped:
                     break
@@ -1996,7 +2037,6 @@ def _text_encoding(blocks: Iterable[bytes], what: str) -> str:
             broken += decoder.decode(blk).count("\ufffd")
         else:
             decoder.reset()
-    # A stray damaged byte in a UTF-8 file is one thing; when a good part of the special characters is broken, it isn't UTF-8.
     return "cp1252" if broken * 3 > high else "utf-8-sig"
 
 
@@ -2011,7 +2051,7 @@ def _csv_separator(sample: str) -> str:
         except csv.Error:
             return False
         if len(rows) < 21 and len(sample) >= CSV_SAMPLE_CHARS:
-            rows = rows[:-1]  # the sample ends partway through this one
+            rows = rows[:-1]
         rows = rows[:20]
         return len(rows) > 1 and len(rows[0]) > 1 and all(len(r) == len(rows[0]) for r in rows)
 
@@ -2037,7 +2077,9 @@ def _stream_csv_reader(fh, sink: _SectionSink) -> tuple[int, dict[str, Any], str
             if chunk_last_row > chunk_first_row
             else f"rows {chunk_first_row}"
         )
-        ok = sink.add({"page": 1, "heading": f"CSV Table · {span}", "text": "\n".join(chunk_lines)}, pages_read=1)
+        ok = sink.add(
+            {"page": 1, "heading": f"CSV Table · {span}", "text": "\n".join(chunk_lines)}, pages_read=1
+        )
         chunk_lines.clear()
         chunk_chars = 0
         chunk_first_row = 0
@@ -2066,7 +2108,6 @@ def _stream_csv_reader(fh, sink: _SectionSink) -> tuple[int, dict[str, Any], str
             for c in row[:MAX_CSV_COLS]:
                 cleaned = c.replace("\r", " ").replace("\n", " ").strip()
                 if len(cleaned) > MAX_CELL_CHARS:
-                    # R3-2 / R4-N9: Never silently drop cell text past MAX_CELL_CHARS without marking truncated & noting it!
                     truncated = True
                     notices.append(f"Cells longer than {MAX_CELL_CHARS:,} characters were shortened.")
                     cleaned = cleaned[:MAX_CELL_CHARS]
@@ -2138,7 +2179,6 @@ def _stream_text(source: Path | io.BytesIO, kind: str, sink: _SectionSink) -> tu
         encoding = _text_encoding(iter(lambda: raw.read(262_144), b""), "text file")
         size = raw.tell()
         raw.seek(0)
-        # One more character than is kept tells whether there was more.
         text = io.TextIOWrapper(raw, encoding=encoding, errors="replace", newline="").read(MAX_TEXT_CHARS + 1)
     notices: list[str] = []
     truncated = False
@@ -2165,11 +2205,13 @@ def _stream_text(source: Path | io.BytesIO, kind: str, sink: _SectionSink) -> tu
     return 1, meta, notice
 
 
-_PARSE_UPLOAD_SEM = threading.Semaphore(2)  # files somebody is waiting for
-_BACKGROUND_SEM = threading.Semaphore(2)  # large files, which take minutes and may not hold those up
+_PARSE_UPLOAD_SEM = threading.Semaphore(2)
+_BACKGROUND_SEM = threading.Semaphore(2)
 
 
-def _dispatch_parse(source: Path | io.BytesIO, kind: str, sink: _SectionSink) -> tuple[int | None, dict[str, Any], str]:
+def _dispatch_parse(
+    source: Path | io.BytesIO, kind: str, sink: _SectionSink
+) -> tuple[int | None, dict[str, Any], str]:
     if kind == "pdf":
         return _stream_pdf(source, sink)
     if kind == "docx":
@@ -2198,7 +2240,9 @@ def extract_file_streaming(
     resolved_kind = kind or ALLOWED_EXTENSIONS.get(Path(clean).suffix.lower())
     if not resolved_kind:
         raise ValueError(f"unsupported file type for '{clean}'")
-    sink = _SectionSink(on_batch=on_batch, batch_size=batch_size, max_sections=max_sections, leave_scans=leave_scans)
+    sink = _SectionSink(
+        on_batch=on_batch, batch_size=batch_size, max_sections=max_sections, leave_scans=leave_scans
+    )
     with _BACKGROUND_SEM:
         page_count, meta, notice = _dispatch_parse(path, resolved_kind, sink)
         sink.flush()
@@ -2226,7 +2270,9 @@ def parse_upload_path(
     kind = ALLOWED_EXTENSIONS.get(Path(clean).suffix.lower())
     if not kind:
         allowed = ", ".join(sorted(ALLOWED_EXTENSIONS))
-        raise ValueError(f"unsupported file type '{Path(clean).suffix.lower() or '(none)'}'; allowed: {allowed}")
+        raise ValueError(
+            f"unsupported file type '{Path(clean).suffix.lower() or '(none)'}'; allowed: {allowed}"
+        )
     sink = _SectionSink(on_batch=None, max_sections=max_sections, leave_scans=True, stop_at_scan=True)
     with _PARSE_UPLOAD_SEM:
         page_count, meta, notice = _dispatch_parse(path, kind, sink)

@@ -47,12 +47,10 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Expanded pack detail (layouts & searchable corporate icons)
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, SlidePackDetail>>({});
   const [iconQuery, setIconQuery] = useState("");
 
-  // Upload / create form state
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -105,7 +103,8 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
     return packs.filter((p) => {
       if (scopeFilter !== "all" && p.scope !== scopeFilter) return false;
       if (!q) return true;
-      const hay = `${p.name} ${p.slug} ${p.scope_label} ${p.when_to_use} ${p.description} ${p.icon_categories.join(" ")}`.toLowerCase();
+      const hay =
+        `${p.name} ${p.slug} ${p.scope_label} ${p.when_to_use} ${p.description} ${p.icon_categories.join(" ")}`.toLowerCase();
       return hay.includes(q);
     });
   }, [packs, scopeFilter, query]);
@@ -123,9 +122,9 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
 
   const canCreate = Boolean(
     res?.can_manage_global ||
-      (res?.manageable_divisions.length ?? 0) > 0 ||
-      (res?.manageable_groups.length ?? 0) > 0 ||
-      spaces.length > 0,
+    (res?.manageable_divisions.length ?? 0) > 0 ||
+    (res?.manageable_groups.length ?? 0) > 0 ||
+    spaces.length > 0,
   );
 
   async function toggleExpand(packId: string) {
@@ -150,7 +149,10 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
     setError(null);
     setNotice(null);
     try {
-      await slidePacksApi.patchJson(pack.pack_id, { is_default: nextDefault, ...(nextDefault ? { enabled: true } : {}) });
+      await slidePacksApi.patchJson(pack.pack_id, {
+        is_default: nextDefault,
+        ...(nextDefault ? { enabled: true } : {}),
+      });
       setNotice(
         nextDefault
           ? `"${pack.name}" is now the active default for ${pack.scope_label}.`
@@ -259,9 +261,10 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
         <div className="max-w-[680px]">
           <h2 className="m-0 text-[15px] font-semibold text-[var(--text)]">Corporate Slide Packs</h2>
           <p className="mt-1 mb-0 text-[13px] text-[var(--muted-text)]">
-            Upload your company&apos;s official <code>.pptx</code> or <code>.potx</code> slide packs once. Conclave automatically indexes
-            their Slide Masters, layouts, theme colors, fonts, and accessibility-labeled corporate icons — and applies the active default
-            (Space &gt; Group &gt; Division &gt; Firm) whenever an agent creates a PowerPoint deck.
+            Upload your company&apos;s official <code>.pptx</code> or <code>.potx</code> slide packs once.
+            Conclave automatically indexes their Slide Masters, layouts, theme colors, fonts, and
+            accessibility-labeled corporate icons — and applies the active default (Space &gt; Group &gt;
+            Division &gt; Firm) whenever an agent creates a PowerPoint deck.
           </p>
         </div>
         {canCreate && (
@@ -337,7 +340,12 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
               {scope === "division" && (
                 <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
                   <span>Division *</span>
-                  <select className="inp" required value={divisionId} onChange={(e) => setDivisionId(e.target.value)}>
+                  <select
+                    className="inp"
+                    required
+                    value={divisionId}
+                    onChange={(e) => setDivisionId(e.target.value)}
+                  >
                     <option value="">Select division…</option>
                     {(res?.manageable_divisions ?? []).map((d) => (
                       <option key={d.division_id} value={d.division_id}>
@@ -351,7 +359,12 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
               {scope === "group" && (
                 <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
                   <span>Group *</span>
-                  <select className="inp" required value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+                  <select
+                    className="inp"
+                    required
+                    value={groupId}
+                    onChange={(e) => setGroupId(e.target.value)}
+                  >
                     <option value="">Select group…</option>
                     {(res?.manageable_groups ?? []).map((g) => (
                       <option key={g.group_id} value={g.group_id}>
@@ -365,7 +378,12 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
               {scope === "space" && (
                 <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
                   <span>Space *</span>
-                  <select className="inp" required value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
+                  <select
+                    className="inp"
+                    required
+                    value={spaceId}
+                    onChange={(e) => setSpaceId(e.target.value)}
+                  >
                     <option value="">Select space…</option>
                     {spaces.map((s) => (
                       <option key={s.space_id} value={s.space_id}>
@@ -388,7 +406,12 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
 
               <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
                 <span>Brand name (optional)</span>
-                <input className="inp" placeholder="e.g. Acme Capital" value={brandName} onChange={(e) => setBrandName(e.target.value)} />
+                <input
+                  className="inp"
+                  placeholder="e.g. Acme Capital"
+                  value={brandName}
+                  onChange={(e) => setBrandName(e.target.value)}
+                />
               </label>
               <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
                 <span>Default slide footer (optional)</span>
@@ -412,16 +435,28 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
 
               <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
                 <span>Light-background logo (.png / .jpg, optional)</span>
-                <input type="file" accept=".png,.jpg,.jpeg" onChange={(e) => setLogoLightFile(e.target.files?.[0] ?? null)} />
+                <input
+                  type="file"
+                  accept=".png,.jpg,.jpeg"
+                  onChange={(e) => setLogoLightFile(e.target.files?.[0] ?? null)}
+                />
               </label>
               <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
                 <span>Dark-background logo (.png / .jpg, optional)</span>
-                <input type="file" accept=".png,.jpg,.jpeg" onChange={(e) => setLogoDarkFile(e.target.files?.[0] ?? null)} />
+                <input
+                  type="file"
+                  accept=".png,.jpg,.jpeg"
+                  onChange={(e) => setLogoDarkFile(e.target.files?.[0] ?? null)}
+                />
               </label>
 
               <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
                 <span>Logo placement</span>
-                <select className="inp" value={logoPosition} onChange={(e) => setLogoPosition(e.target.value as LogoPosition)}>
+                <select
+                  className="inp"
+                  value={logoPosition}
+                  onChange={(e) => setLogoPosition(e.target.value as LogoPosition)}
+                >
                   <option value="top_right">Top right</option>
                   <option value="top_left">Top left</option>
                   <option value="bottom_right">Bottom right</option>
@@ -442,7 +477,9 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
 
             <label className="flex items-center gap-2 text-[13px] text-[var(--text)]">
               <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />
-              <span>Set as default corporate slide pack for this scope (agents will use it automatically)</span>
+              <span>
+                Set as default corporate slide pack for this scope (agents will use it automatically)
+              </span>
             </label>
 
             <div className="flex justify-end gap-2 pt-1">
@@ -503,7 +540,10 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
             return (
               <div
                 key={pack.pack_id}
-                className={cn("rounded-xl border border-[var(--line)] bg-[var(--card)] p-3.5", !pack.enabled && "opacity-70")}
+                className={cn(
+                  "rounded-xl border border-[var(--line)] bg-[var(--card)] p-3.5",
+                  !pack.enabled && "opacity-70",
+                )}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
@@ -527,7 +567,10 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
                         </Badge>
                       )}
                       {pack.epoch_restricted && (
-                        <Badge variant="warning" title="A new member joined after this room pack was uploaded; re-upload or re-confirm Default to restore it for room tasks">
+                        <Badge
+                          variant="warning"
+                          title="A new member joined after this room pack was uploaded; re-upload or re-confirm Default to restore it for room tasks"
+                        >
                           Epoch-restricted
                         </Badge>
                       )}
@@ -541,7 +584,9 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
                     )}
 
                     <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-[var(--muted-text)]">
-                      <span>{pack.template_filename} ({formatBytes(pack.template_size_bytes)})</span>
+                      <span>
+                        {pack.template_filename} ({formatBytes(pack.template_size_bytes)})
+                      </span>
                       <span>· {pack.layout_count} layouts</span>
                       <span>· {pack.sample_slide_count} sample slides</span>
                       <span className="inline-flex items-center gap-1 text-[var(--text)]">
@@ -551,13 +596,17 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
                       {pack.theme_summary?.heading_font && (
                         <span>
                           · {pack.theme_summary.heading_font}
-                          {pack.theme_summary.body_font && pack.theme_summary.body_font !== pack.theme_summary.heading_font
+                          {pack.theme_summary.body_font &&
+                          pack.theme_summary.body_font !== pack.theme_summary.heading_font
                             ? ` / ${pack.theme_summary.body_font}`
                             : ""}
                         </span>
                       )}
                       {swatches.length > 0 && (
-                        <span className="inline-flex items-center gap-1" title="Extracted corporate theme palette">
+                        <span
+                          className="inline-flex items-center gap-1"
+                          title="Extracted corporate theme palette"
+                        >
                           {swatches.map(([slot, hex]) => (
                             <span
                               key={slot}
@@ -615,7 +664,9 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
                 {expanded && (
                   <div className="mt-3 flex flex-col gap-3 border-t border-[var(--line)] pt-3">
                     {!detail ? (
-                      <div className="text-[12px] text-[var(--muted-text)]">Loading indexed layouts and corporate icons…</div>
+                      <div className="text-[12px] text-[var(--muted-text)]">
+                        Loading indexed layouts and corporate icons…
+                      </div>
                     ) : (
                       <>
                         <div className="flex flex-wrap gap-2 text-[12px]">
@@ -651,7 +702,8 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
                           </div>
                           {allIcons.length === 0 ? (
                             <div className="text-[12px] text-[var(--muted-text)]">
-                              No labeled icon shapes were detected in this pack (agents will use Conclave&apos;s built-in vector icon library).
+                              No labeled icon shapes were detected in this pack (agents will use
+                              Conclave&apos;s built-in vector icon library).
                             </div>
                           ) : (
                             <div className="flex max-h-[180px] flex-wrap gap-1.5 overflow-y-auto">

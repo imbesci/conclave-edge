@@ -23,7 +23,14 @@ def u(who: str) -> dict:
 
 
 def _file(i: str, name: str, size: int, drive: str = "b!one") -> dict:
-    return {"id": i, "name": name, "size": size, "file": {}, "parentReference": {"driveId": drive}, "lastModifiedDateTime": "2027-01-05T10:00:00Z"}
+    return {
+        "id": i,
+        "name": name,
+        "size": size,
+        "file": {},
+        "parentReference": {"driveId": drive},
+        "lastModifiedDateTime": "2027-01-05T10:00:00Z",
+    }
 
 
 def _folder(i: str, name: str) -> dict:
@@ -49,7 +56,11 @@ def fake_microsoft() -> tuple[FastAPI, dict]:
                 return JSONResponse({"error": "invalid_grant"}, 400)
             return tokens(form["refresh_token"].removeprefix("rt-"))
         code = seen["codes"].pop(form["code"], None)
-        want = base64.urlsafe_b64encode(hashlib.sha256(form["code_verifier"].encode()).digest()).rstrip(b"=").decode()
+        want = (
+            base64.urlsafe_b64encode(hashlib.sha256(form["code_verifier"].encode()).digest())
+            .rstrip(b"=")
+            .decode()
+        )
         if not code or code["challenge"] != want or code["redirect_uri"] != form["redirect_uri"]:
             return JSONResponse({"error": "invalid_grant"}, 400)
         return tokens(code["user"])
@@ -63,7 +74,12 @@ def fake_microsoft() -> tuple[FastAPI, dict]:
         if path == "me":
             return {"mail": "ana@firm.example"}
         if path == "sites":
-            return {"value": [{"id": SITE, "displayName": "Falcon deal"}, {"id": "../../evil", "displayName": "Bad"}]}
+            return {
+                "value": [
+                    {"id": SITE, "displayName": "Falcon deal"},
+                    {"id": "../../evil", "displayName": "Bad"},
+                ]
+            }
         if path == f"sites/{SITE}/drives":
             return {"value": [{"id": "b!one", "name": "Documents"}]}
         if path == "drives/b!one/root/children":
@@ -71,15 +87,26 @@ def fake_microsoft() -> tuple[FastAPI, dict]:
                 return {"value": [_file("f9", "Last.pdf", 5)]}
             onward = f"{request.base_url}v1.0/drives/b!one/root/children?$skiptoken=p2"
             return {
-                "value": [_file("f1", "Terms 10.md", 20), _folder("d1", "Legal"), _file("f2", "Terms 2.md", 20), _file("v1", "Call.mp4", 9), {"id": "n", "name": "Notebook", "package": {}, "parentReference": {"driveId": "b!one"}}],
+                "value": [
+                    _file("f1", "Terms 10.md", 20),
+                    _folder("d1", "Legal"),
+                    _file("f2", "Terms 2.md", 20),
+                    _file("v1", "Call.mp4", 9),
+                    {"id": "n", "name": "Notebook", "package": {}, "parentReference": {"driveId": "b!one"}},
+                ],
                 "@odata.nextLink": onward,
             }
         if path.startswith("drives/b!one/root/search("):
             return {"value": [_file("f1", "Terms 10.md", 20)]}
         if path == "search/query":
-            hit = {**_file("f1", "Terms 10.md", 20), "webUrl": "https://firm.sharepoint.com/sites/falcon/Shared%20Documents/Legal/Terms.md"}
+            hit = {
+                **_file("f1", "Terms 10.md", 20),
+                "webUrl": "https://firm.sharepoint.com/sites/falcon/Shared%20Documents/Legal/Terms.md",
+            }
             hit.pop("file")
-            return {"value": [{"hitsContainers": [{"hits": [{"resource": hit}], "moreResultsAvailable": False}]}]}
+            return {
+                "value": [{"hitsContainers": [{"hits": [{"resource": hit}], "moreResultsAvailable": False}]}]
+            }
         if path == "drives/b!one/items/f1":
             return _file("f1", "Terms 10.md", 20)
         if path == "drives/b!one/items/f1/extractSensitivityLabels":
@@ -100,13 +127,19 @@ def fake_microsoft() -> tuple[FastAPI, dict]:
 
 @pytest.fixture
 def microsoft(stack, client, monkeypatch):
-    from edge_api import file_sources  # after the stack has said where core is
+    from edge_api import file_sources
 
     app, seen = fake_microsoft()
     served = Served(app, "microsoft")
     monkeypatch.setattr(file_sources, "LOGIN", served.url)
     monkeypatch.setattr(file_sources, "GRAPH", f"{served.url}/v1.0")
-    body = {"kind": "microsoft", "name": "Microsoft 365", "tenant_id": "firm.example", "client_id": CLIENT, "client_secret": "app-secret"}
+    body = {
+        "kind": "microsoft",
+        "name": "Microsoft 365",
+        "tenant_id": "firm.example",
+        "client_id": CLIENT,
+        "client_secret": "app-secret",
+    }
     assert client.post("/api/admin/file-sources", json=body, headers=u("ana")).status_code == 403
     r = client.post("/api/admin/file-sources", json=body, headers=u("frank"))
     assert r.status_code == 201, r.text
@@ -120,7 +153,11 @@ def _sign_in(client, seen, who="ana"):
     ask = {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
     assert ask["code_challenge_method"] == "S256" and "app-secret" not in url
     assert ask["redirect_uri"] == "http://testserver/connect/files"
-    seen["codes"]["c1"] = {"user": who, "challenge": ask["code_challenge"], "redirect_uri": ask["redirect_uri"]}
+    seen["codes"]["c1"] = {
+        "user": who,
+        "challenge": ask["code_challenge"],
+        "redirect_uri": ask["redirect_uri"],
+    }
     return ask["state"]
 
 
@@ -128,10 +165,19 @@ def test_microsoft_files_are_browsed_as_the_person_and_copied_in(microsoft, clie
     src = f"/api/file-sources/{microsoft['id']}"
     assert client.get(f"{src}/items", headers=u("ana")).status_code == 409, "not signed in yet"
     state = _sign_in(client, microsoft)
-    assert client.post("/api/file-sources/finish", json={"state": state, "code": "c1"}, headers=u("ben")).status_code == 400
+    assert (
+        client.post(
+            "/api/file-sources/finish", json={"state": state, "code": "c1"}, headers=u("ben")
+        ).status_code
+        == 400
+    )
     done = client.post("/api/file-sources/finish", json={"state": state, "code": "c1"}, headers=u("ana"))
     assert done.status_code == 200, done.text
-    mine = next(s for s in client.get("/api/file-sources", headers=u("ana")).json() if s["source_id"] == microsoft["id"])
+    mine = next(
+        s
+        for s in client.get("/api/file-sources", headers=u("ana")).json()
+        if s["source_id"] == microsoft["id"]
+    )
     assert mine["connected"] and mine["account"] == "ana@firm.example"
 
     def look(at="", **params):
@@ -147,34 +193,62 @@ def test_microsoft_files_are_browsed_as_the_person_and_copied_in(microsoft, clie
     assert first["items"][1]["problem"] and not first["items"][2]["problem"]
     assert [i["name"] for i in look(library["at"], more=first["more"])["items"]] == ["Last.pdf"]
     look(library["at"], q="o'brien & co")
-    assert "search(q='o''brien%20%26%20co')" in microsoft["asked"][-1].replace("%27", "'") or "o''brien & co" in microsoft["asked"][-1]
+    assert (
+        "search(q='o''brien%20%26%20co')" in microsoft["asked"][-1].replace("%27", "'")
+        or "o''brien & co" in microsoft["asked"][-1]
+    )
     [hit] = look(q="terms")["items"]
     assert hit["where"] == "Shared Documents / Legal"
     for bad in ("drive:../x:root", "site:../../me", "elsewhere", "drive:b!one:../f1"):
         assert client.get(f"{src}/items", params={"at": bad}, headers=u("ana")).status_code == 404
 
-    got = client.post("/api/spaces/div-credit/files/from-source", json={"source_id": microsoft["id"], "at": hit["at"]}, headers=u("ana"))
+    got = client.post(
+        "/api/spaces/div-credit/files/from-source",
+        json={"source_id": microsoft["id"], "at": hit["at"]},
+        headers=u("ana"),
+    )
     assert got.status_code == 201, got.text
-    assert client.get(f"/api/artifacts/{got.json()['artifact_id']}", headers=u("ana")).text.startswith("# Terms")
+    assert client.get(f"/api/artifacts/{got.json()['artifact_id']}", headers=u("ana")).text.startswith(
+        "# Terms"
+    )
     assert microsoft["downloads"] == [None], "the sign-in is never sent to the download address"
-    folder = client.post("/api/spaces/div-credit/files/from-source", json={"source_id": microsoft["id"], "at": "drive:b!one:d1"}, headers=u("ana"))
+    folder = client.post(
+        "/api/spaces/div-credit/files/from-source",
+        json={"source_id": microsoft["id"], "at": "drive:b!one:d1"},
+        headers=u("ana"),
+    )
     assert folder.status_code == 400
-    assert client.post(
-        "/api/spaces/div-eq/files/from-source", json={"source_id": microsoft["id"], "at": hit["at"]}, headers=u("ana")
-    ).status_code == 404
+    assert (
+        client.post(
+            "/api/spaces/div-eq/files/from-source",
+            json={"source_id": microsoft["id"], "at": hit["at"]},
+            headers=u("ana"),
+        ).status_code
+        == 404
+    )
 
-    microsoft["valid"].clear()  # the short sign-in ran out: it is renewed without bothering anybody
+    microsoft["valid"].clear()
     assert look("sites")["items"]
     microsoft["valid"].clear()
     microsoft["refresh_ok"] = False
     r = client.get(f"{src}/items", params={"at": "sites"}, headers=u("ana"))
     assert r.status_code == 409 and "Sign in again" in r.json()["detail"]
     client.delete(f"{src}/connection", headers=u("ana")).raise_for_status()
-    assert not next(s for s in client.get("/api/file-sources", headers=u("ana")).json() if s["source_id"] == microsoft["id"])["connected"]
+    assert not next(
+        s
+        for s in client.get("/api/file-sources", headers=u("ana")).json()
+        if s["source_id"] == microsoft["id"]
+    )["connected"]
 
 
 def test_a_wrong_app_secret_is_explained(microsoft, client):
-    body = {"kind": "microsoft", "name": "Microsoft 365", "tenant_id": "firm.example", "client_id": CLIENT, "client_secret": "stale"}
+    body = {
+        "kind": "microsoft",
+        "name": "Microsoft 365",
+        "tenant_id": "firm.example",
+        "client_id": CLIENT,
+        "client_secret": "stale",
+    }
     client.put(f"/api/admin/file-sources/{microsoft['id']}", json=body, headers=u("frank")).raise_for_status()
     state = _sign_in(client, microsoft)
     r = client.post("/api/file-sources/finish", json={"state": state, "code": "c1"}, headers=u("ana"))
@@ -209,7 +283,9 @@ def test_a_network_folder_never_gives_anything_outside_it(stack, client, tmp_pat
     assert (note["at"], note["where"]) == ("Falcon/Notes.md", "Falcon")
     for bad in ("../secret.md", "way-out.md", ".hidden", "/etc/passwd", "Falcon/../../../secret.md"):
         assert client.get(items, params={"at": bad}, headers=u("ana")).status_code == 404, bad
-        assert client.post(bring, json={"source_id": sid, "at": bad}, headers=u("ana")).status_code == 404, bad
+        assert client.post(bring, json={"source_id": sid, "at": bad}, headers=u("ana")).status_code == 404, (
+            bad
+        )
     r = client.post(bring, json={"source_id": sid, "at": note["at"]}, headers=u("ana"))
     assert r.status_code == 201, r.text
     assert "Price is 12" in client.get(f"/api/artifacts/{r.json()['artifact_id']}", headers=u("ana")).text

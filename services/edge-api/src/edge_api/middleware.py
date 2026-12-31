@@ -21,7 +21,7 @@ _UPLOAD_PATH_RE = re.compile(
 _SLIDE_PACK_UPLOAD_RE = re.compile(r"^/api/slide-packs(?:/[^/]+)?$")
 _MAX_UPLOAD_HTTP_BYTES = MAX_UPLOAD_BYTES + 262_144
 _MAX_ZIP_HTTP_BYTES = MAX_ZIP_UPLOAD_BYTES + 262_144
-_MAX_SLIDE_PACK_HTTP_BYTES = 25 * 1024 * 1024  # M10: slide packs have a 9.5 MB asset cap + multipart headroom
+_MAX_SLIDE_PACK_HTTP_BYTES = 25 * 1024 * 1024
 
 
 _GZIP_CONTENT_TYPES = (
@@ -80,7 +80,11 @@ class _SafeGZipMiddleware:
         req_headers = {k.lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         ae = req_headers.get(b"accept-encoding", "")
         path = scope.get("path", "")
-        if not accepts_encoding(ae, "gzip") or b"range" in req_headers or _ARTIFACT_BYTES_PATH_RE.fullmatch(path):
+        if (
+            not accepts_encoding(ae, "gzip")
+            or b"range" in req_headers
+            or _ARTIFACT_BYTES_PATH_RE.fullmatch(path)
+        ):
             await self.app(scope, receive, send)
             return
 
@@ -117,11 +121,12 @@ class _SafeGZipMiddleware:
                 if chunk:
                     body_chunks.append(chunk)
                 if message.get("more_body", False):
-                    # Avoid buffering large streaming bodies (> 4 MB); flush uncompressed if streamed.
                     if sum(len(c) for c in body_chunks) > 4 * 1024 * 1024:
                         passthrough = True
                         await send(start_message)
-                        await send({"type": "http.response.body", "body": b"".join(body_chunks), "more_body": True})
+                        await send(
+                            {"type": "http.response.body", "body": b"".join(body_chunks), "more_body": True}
+                        )
                         body_chunks.clear()
                     return
 
@@ -176,7 +181,11 @@ class _UploadSizeLimitMiddleware:
 
     async def __call__(self, scope, receive, send) -> None:
         path = scope.get("path", "")
-        if scope["type"] != "http" or scope.get("method") not in ("POST", "PATCH") or not _UPLOAD_PATH_RE.match(path):
+        if (
+            scope["type"] != "http"
+            or scope.get("method") not in ("POST", "PATCH")
+            or not _UPLOAD_PATH_RE.match(path)
+        ):
             await self.app(scope, receive, send)
             return
         is_zip = path.endswith("/files/zip")
@@ -233,7 +242,6 @@ class _UploadTooLargeError(Exception):
 
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-# Called from outside the app on purpose; each carries its own proof (a signature, or the token in the email).
 _CROSS_SITE_RE = re.compile(r"^/api/(?:bridges/[^/]+/webhook|events/ingest/[^/]+|notifications/unsubscribe)$")
 
 
@@ -345,7 +353,7 @@ def _validate_json_tree(value: Any, *, check_strings: bool = True) -> str | None
                         stack.append((v, nd))
                 else:
                     for v in cur.values():
-                        steps += 1  # key
+                        steps += 1
                         if isinstance(v, (dict, list, float)):
                             stack.append((v, nd))
                         else:
@@ -383,14 +391,14 @@ class _JsonSafetyMiddleware:
         raw_path = unquote(scope.get("path", ""))
         raw_qs = unquote(scope.get("query_string", b"").decode("latin-1"))
         if "\x00" in raw_path or "\x00" in raw_qs:
-            resp = JSONResponse({"detail": "NUL bytes are not permitted in request path or query"}, status_code=400)
+            resp = JSONResponse(
+                {"detail": "NUL bytes are not permitted in request path or query"}, status_code=400
+            )
             await resp(scope, receive, send)
             return
         if scope.get("method") not in ("POST", "PUT", "PATCH"):
             await self.app(scope, receive, send)
             return
-        # Public webhook ingest enforces its own 256 KB streaming cap and parses JSON in core only AFTER
-        # cryptographic HMAC/bearer authentication (L3: avoid unauthenticated 8 MB JSON parsing pre-auth).
         if scope.get("path", "").startswith("/api/events/ingest/"):
             await self.app(scope, receive, send)
             return
@@ -427,8 +435,6 @@ class _JsonSafetyMiddleware:
                     await resp(scope, receive, send)
                     return
             else:
-                # Include b"\xed" because json.loads(bytes) uses surrogatepass (raw UTF-8 surrogates start with 0xED),
-                # and b"\x00" also covers UTF-16/UTF-32 JSON payloads.
                 needs_str_check = (b"\x00" in raw) or (b"\\u" in raw) or (b"\xed" in raw)
                 err = _validate_json_tree(parsed, check_strings=needs_str_check)
                 if err:
@@ -448,8 +454,6 @@ class _JsonSafetyMiddleware:
         await self.app(scope, _replay_receive, send)
 
 
-
-
 def _scrub_surrogates(val: Any) -> Any:
     if isinstance(val, str):
         return val.encode("utf-8", errors="backslashreplace").decode("utf-8")
@@ -463,7 +467,15 @@ def _scrub_surrogates(val: Any) -> Any:
 
 
 _SENSITIVE_FIELDS = frozenset({"api_key", "secret", "password", "token", "signing_secret"})
-_SENSITIVE_PATH_PARTS = ("provider-secrets", "/auth/", "/scim/", "channel-bindings", "event-sources", "my-token", "/secret")
+_SENSITIVE_PATH_PARTS = (
+    "provider-secrets",
+    "/auth/",
+    "/scim/",
+    "channel-bindings",
+    "event-sources",
+    "my-token",
+    "/secret",
+)
 
 
 def _redact_validation_errors(errs: Any, path: str = "") -> Any:
@@ -475,11 +487,7 @@ def _redact_validation_errors(errs: Any, path: str = "") -> Any:
         if isinstance(err, dict):
             loc = err.get("loc") or ()
             is_body_root = tuple(str(p).lower() for p in loc) == ("body",)
-            if (
-                sensitive_route
-                or is_body_root
-                or any(str(part).lower() in _SENSITIVE_FIELDS for part in loc)
-            ):
+            if sensitive_route or is_body_root or any(str(part).lower() in _SENSITIVE_FIELDS for part in loc):
                 err = {k: ("[REDACTED]" if k == "input" else v) for k, v in err.items()}
             elif isinstance(err.get("input"), dict):
                 err = {

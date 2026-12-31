@@ -82,13 +82,11 @@ def test_isolated_worker_round_trips_workbook_large_xlsx_and_batch_headers(tmp_p
     bad_p = tmp_path / "bad.xlsx"
     bad_p.write_bytes(b"not-a-zip")
 
-    # H1: workbook with >5,000 filled cells (3,000 rows x 2 cols = 6,000 cells > MAX_BLOCKS=5000)
     big_xlsx = _sample_xlsx(rows=3000)
 
     async def _run():
         await doc_worker.validate_ooxml_header_isolated(p, "xlsx")
 
-        # M4: batch validation validates valid + invalid in one worker process
         batch_errs = await doc_worker.validate_ooxml_headers_batch_isolated([(p, "xlsx"), (bad_p, "xlsx")])
         assert 0 not in batch_errs
         assert 1 in batch_errs
@@ -108,7 +106,6 @@ def test_isolated_worker_round_trips_workbook_large_xlsx_and_batch_headers(tmp_p
         assert not partial
         assert any("Revenue" in b["text"] for b in blocks)
 
-        # H1: >5000 cells with near=None and near=[] must NOT crash with TypeError!
         big_blocks, big_partial = await doc_worker.review_list_blocks_isolated("xlsx", big_xlsx, None)
         assert big_partial is True and len(big_blocks) > 0
         big_blocks2, big_partial2 = await doc_worker.review_list_blocks_isolated("xlsx", big_xlsx, [])
@@ -123,20 +120,20 @@ def test_isolated_worker_round_trips_workbook_large_xlsx_and_batch_headers(tmp_p
         assert summary.kind == "xlsx"
         assert sum(batches) == summary.sections
 
-        # Genuine corrupt bytes preserve CannotEdit / ValueError.
         with pytest.raises(CannotEdit):
             await doc_worker.review_list_blocks_isolated("docx", b"not-a-zip")
         with pytest.raises(ValueError):
             await doc_worker.analyze_workbook_isolated(b"not-a-zip")
 
-        # Missing file raises OSError (not ValueError) so file_reader never treats transient storage I/O as corrupt!
         with pytest.raises(OSError):
             await doc_worker.extract_file_streaming_isolated(tmp_path / "missing.csv", "missing.csv")
 
     asyncio.run(_run())
 
 
-def test_file_reader_never_discards_bytes_on_worker_crash_timeout_or_core_timeout(client, tmp_path, monkeypatch):
+def test_file_reader_never_discards_bytes_on_worker_crash_timeout_or_core_timeout(
+    client, tmp_path, monkeypatch
+):
     """C1: transient core TimeoutError, worker DocWorkerError (timeout/SIGKILL), and OSError must set retry=True, discard=False."""
     from edge_api import doc_worker, file_reader
 
@@ -180,25 +177,33 @@ def test_file_reader_never_discards_bytes_on_worker_crash_timeout_or_core_timeou
         monkeypatch.setattr(file_reader, "delete_artifact", _fake_delete)
 
         if mode == "worker_sigkill":
+
             async def _sigkill(*_a, **_kw):
                 raise doc_worker.DocWorkerError("worker killed by OOM")
 
             monkeypatch.setattr(file_reader, "extract_file_streaming_isolated", _sigkill)
         elif mode == "os_error":
+
             async def _io_err(*_a, **_kw):
                 raise FileNotFoundError("/mnt/storage/missing")
 
             monkeypatch.setattr(file_reader, "extract_file_streaming_isolated", _io_err)
         elif mode == "worker_timeout":
             monkeypatch.setattr(doc_worker, "_default_stream_timeout", lambda: 0.0001)
-            monkeypatch.setattr(file_reader, "extract_file_streaming_isolated", doc_worker.extract_file_streaming_isolated)
+            monkeypatch.setattr(
+                file_reader, "extract_file_streaming_isolated", doc_worker.extract_file_streaming_isolated
+            )
         else:
-            monkeypatch.setattr(file_reader, "extract_file_streaming_isolated", doc_worker.extract_file_streaming_isolated)
+            monkeypatch.setattr(
+                file_reader, "extract_file_streaming_isolated", doc_worker.extract_file_streaming_isolated
+            )
 
         assert await file_reader.process_one_file() is True
         fail_calls = [payload for path, payload in calls if path.endswith("/fail")]
         assert len(fail_calls) == 1, f"{mode}: expected 1 /fail call, got {calls}"
-        assert fail_calls[0]["retry"] is True and fail_calls[0]["discard"] is False, f"{mode}: {fail_calls[0]}"
+        assert fail_calls[0]["retry"] is True and fail_calls[0]["discard"] is False, (
+            f"{mode}: {fail_calls[0]}"
+        )
         assert deleted == [], f"{mode}: uploaded bytes were deleted!"
 
     for case in ("core_timeout", "worker_sigkill", "os_error", "worker_timeout"):
@@ -235,26 +240,27 @@ def test_review_worker_retries_on_doc_worker_error_and_hides_os_error_paths(clie
     monkeypatch.setattr(rw, "svc", _FakeCore())
     monkeypatch.setattr(rw, "read_artifact", _read)
 
-    # M-A: DocWorkerError propagates for core lease retry instead of calling /applied with permanent failure
     async def _busy(*_a, **_kw):
         raise doc_worker.DocWorkerError("busy")
 
     monkeypatch.setattr(rw, "review_apply_edits_isolated", _busy)
     with pytest.raises(doc_worker.DocWorkerError):
-        asyncio.run(rw.process_review_job({"review_id": "rvw_1", "attempt": 1, "render_mode": "docx", "uri": "x"}))
+        asyncio.run(
+            rw.process_review_job({"review_id": "rvw_1", "attempt": 1, "render_mode": "docx", "uri": "x"})
+        )
     assert reported == []
 
-    # L-C: OSError hides temp path from user-facing error
     async def _os_err(*_a, **_kw):
         raise OSError("/tmp/conclave-docw-secret/out.bin permission denied")
 
     monkeypatch.setattr(rw, "review_apply_edits_isolated", _os_err)
-    asyncio.run(rw.process_review_job({"review_id": "rvw_2", "attempt": 1, "render_mode": "docx", "uri": "x"}))
+    asyncio.run(
+        rw.process_review_job({"review_id": "rvw_2", "attempt": 1, "render_mode": "docx", "uri": "x"})
+    )
     assert len(reported) == 1
     assert "/tmp/conclave-docw" not in reported[0]["error"]
     assert "couldn't be written" in reported[0]["error"]
 
-    # M-B: export_workbook_response still returns the finished workbook download on DocWorkerError
     async def _save_boom(**_kw):
         raise doc_worker.DocWorkerError("worker overloaded")
 

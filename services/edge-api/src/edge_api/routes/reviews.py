@@ -40,8 +40,6 @@ from .artifacts_files import _authorized_artifact, _load_authorized_artifact_byt
 
 router = APIRouter()
 
-# Bounded LRU + byte-budget + TTL cache for parsed blocks / tracked-changes of immutable artifacts.
-# Always checked strictly AFTER authentication, space membership, and policy flow-check succeed.
 _REVIEW_PARSE_CACHE_MAX = 256
 _REVIEW_PARSE_CACHE_MAX_BYTES = 32 * 1024 * 1024
 _REVIEW_PARSE_CACHE_MAX_ENTRY_BYTES = 2 * 1024 * 1024
@@ -116,6 +114,7 @@ def clear_review_parse_cache() -> None:
     global _REVIEW_PARSE_CACHE_BYTES
     _REVIEW_PARSE_CACHE.clear()
     _REVIEW_PARSE_CACHE_BYTES = 0
+
 
 _RVW_ID_RE = re.compile(r"^rvw_[a-z0-9]+$")
 _MSG_ID_RE = re.compile(r"^msg_[a-z0-9]+$")
@@ -255,8 +254,20 @@ register_proxy_routes(
             user_key="viewer",
             response_model=list[dict],
         ),
-        ProxySpec("GET", "/api/spaces/{space_id}/reviews/{review_id}", guard="space", id_checks=_RVW_CHK, user_key="viewer"),
-        ProxySpec("POST", "/api/spaces/{space_id}/reviews/{review_id}/cancel", guard="space", id_checks=_RVW_CHK, user_key="actor"),
+        ProxySpec(
+            "GET",
+            "/api/spaces/{space_id}/reviews/{review_id}",
+            guard="space",
+            id_checks=_RVW_CHK,
+            user_key="viewer",
+        ),
+        ProxySpec(
+            "POST",
+            "/api/spaces/{space_id}/reviews/{review_id}/cancel",
+            guard="space",
+            id_checks=_RVW_CHK,
+            user_key="actor",
+        ),
         ProxySpec(
             "POST",
             "/api/spaces/{space_id}/reviews/{review_id}/reapply",
@@ -281,7 +292,13 @@ register_proxy_routes(
             body=CompareDraftIn,
             user_key="viewer",
         ),
-        ProxySpec("GET", "/api/spaces/{space_id}/messages/{message_id}", guard="space", id_checks=_MSG_CHK, user_key="viewer"),
+        ProxySpec(
+            "GET",
+            "/api/spaces/{space_id}/messages/{message_id}",
+            guard="space",
+            id_checks=_MSG_CHK,
+            user_key="viewer",
+        ),
     ],
 )
 
@@ -304,7 +321,11 @@ async def create_artifact_comment(
 
 @router.patch("/api/spaces/{space_id}/artifacts/{artifact_id}/comments/{comment_id}")
 async def patch_artifact_comment(
-    space_id: str, artifact_id: str, comment_id: str, body: ArtifactCommentPatchIn, user: str = Depends(current_user)
+    space_id: str,
+    artifact_id: str,
+    comment_id: str,
+    body: ArtifactCommentPatchIn,
+    user: str = Depends(current_user),
 ) -> dict:
     if not _ART_ID_RE.fullmatch(artifact_id) or not _CMT_ID_RE.fullmatch(comment_id):
         raise HTTPException(400, "invalid artifact or comment id")
@@ -408,7 +429,9 @@ async def settle_tracked_changes(
 
     if counts["accepted"] == 0 and counts["rejected"] == 0:
         if body.all is not None and counts["unsupported"]:
-            raise HTTPException(400, "The changes left in this document can only be accepted or rejected in Word.")
+            raise HTTPException(
+                400, "The changes left in this document can only be accepted or rejected in Word."
+            )
         raise HTTPException(400, "No tracked changes were selected.")
 
     note = body.note.strip()
@@ -431,7 +454,11 @@ async def settle_tracked_changes(
     )
     try:
         uri, file_payload, text_pending = await store_file_payload(
-            space_id=space_id, epoch=store_epoch, filename=str(art["name"]), data=new_bytes, fallback_kind="docx"
+            space_id=space_id,
+            epoch=store_epoch,
+            filename=str(art["name"]),
+            data=new_bytes,
+            fallback_kind="docx",
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -444,7 +471,10 @@ async def settle_tracked_changes(
             f"/v1/spaces/{space_id}/artifacts/{artifact_id}/versions",
             json={
                 "uploaded_by": user,
-                **{k: file_payload[k] for k in ("uri", "name", "kind", "size_bytes", "page_count", "meta", "chunks", "notice")},
+                **{
+                    k: file_payload[k]
+                    for k in ("uri", "name", "kind", "size_bytes", "page_count", "meta", "chunks", "notice")
+                },
                 "text_pending": text_pending,
                 "note": note[:500],
                 "post_message": True,
@@ -461,16 +491,16 @@ async def settle_tracked_changes(
 
 
 async def _detail_with_flow_check(space_id: str, artifact_id: str, user: str) -> tuple[dict, dict]:
-    detail = await svc.core("GET", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/detail", params={"viewer": user})
+    detail = await svc.core(
+        "GET", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/detail", params={"viewer": user}
+    )
     art = detail.get("artifact") or {}
     label_ids = art.get("label_ids") or []
     allowed = (
         True
         if not label_ids
         else (
-            await svc.policy_call(
-                "POST", "/v1/flow-check", json={"label_ids": label_ids, "readers": [user]}
-            )
+            await svc.policy_call("POST", "/v1/flow-check", json={"label_ids": label_ids, "readers": [user]})
         )["allowed"]
     )
     if not allowed:
@@ -539,7 +569,9 @@ async def apply_comments_review(
             try:
                 text = data.decode("utf-8-sig")
             except UnicodeDecodeError as exc:
-                raise HTTPException(400, "This file isn't valid UTF-8 text and can't be edited here.") from exc
+                raise HTTPException(
+                    400, "This file isn't valid UTF-8 text and can't be edited here."
+                ) from exc
             if len(text) > 200_000:
                 raise HTTPException(400, "This text file is too large to apply comments to here.")
             payload["content"] = text
@@ -637,7 +669,12 @@ async def send_message(space_id: str, body: SendIn, user: str = Depends(current_
             can_ask=body.can_ask,
             space=sp,
         )
-        return {"to": "agent", "role": decision.get("role") or "lead", "mentions": decision.get("mentions") or [], "run": run}
+        return {
+            "to": "agent",
+            "role": decision.get("role") or "lead",
+            "mentions": decision.get("mentions") or [],
+            "run": run,
+        }
 
     msg_payload: dict = {"author": user, "kind": "chat", "body": {"text": body.text}}
     if body.artifact_ids:

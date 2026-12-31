@@ -30,18 +30,32 @@ const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] = [
   { value: "map", label: "Map", icon: <Workflow size={13} /> },
 ];
 
-/** Where calculators are made and changed: a worksheet or a map of the same steps, with tests and details beside them. */
-export function CalculatorBuilderView({ calcId, scenarioId, fromCalcId, spaces, navigate }: FeatureViewProps & BuilderSource) {
+export function CalculatorBuilderView({
+  calcId,
+  scenarioId,
+  fromCalcId,
+  spaces,
+  navigate,
+}: FeatureViewProps & BuilderSource) {
   const canAuthor = useFeature("calculators");
   const agentsOn = useFeature("calculators");
   const draft = useCalculatorDraft({ calcId, scenarioId, fromCalcId }, navigate);
   const [tab, setTab] = useState<Tab>("build");
-  const [layout, setLayout] = useState<Layout>(() => (window.localStorage.getItem(LAYOUT_KEY) === "map" ? "map" : "worksheet"));
+  const [layout, setLayout] = useState<Layout>(() =>
+    window.localStorage.getItem(LAYOUT_KEY) === "map" ? "map" : "worksheet",
+  );
   const [selected, setSelected] = useState<ItemRef | null>(null);
   const [targets, setTargets] = useState<CalculatorTargetsResponse | null>(null);
   const [promoting, setPromoting] = useState(false);
 
-  useEffect(() => void calculatorLibraryApi.targets().then(setTargets).catch(() => undefined), []);
+  useEffect(
+    () =>
+      void calculatorLibraryApi
+        .targets()
+        .then(setTargets)
+        .catch(() => undefined),
+    [],
+  );
   useEffect(() => window.localStorage.setItem(LAYOUT_KEY, layout), [layout]);
 
   const { mode, calc, doc } = draft;
@@ -50,30 +64,44 @@ export function CalculatorBuilderView({ calcId, scenarioId, fromCalcId, spaces, 
     setTab("build");
     setSelected(ref);
   }, []);
-  // Another calculator starts closed, on the first tab.
   useEffect(() => {
     if (!draft.loading) return;
     setSelected(null);
     setTab("build");
   }, [draft.loading]);
-  const builder: Builder = { ...draft, selected: selected && itemAt(doc, selected) ? selected : null, select: setSelected, reveal, inRoom };
+  const builder: Builder = {
+    ...draft,
+    selected: selected && itemAt(doc, selected) ? selected : null,
+    select: setSelected,
+    reveal,
+    inRoom,
+  };
 
   const back = inRoom
-    ? { label: "Back to the calculator", onClick: () => navigate({ view: "scenario", scenarioId: scenarioId! }) }
+    ? {
+        label: "Back to the calculator",
+        onClick: () => navigate({ view: "scenario", scenarioId: scenarioId! }),
+      }
     : { label: "Calculators", onClick: () => navigate({ view: "scenarios" }) };
 
   if (!canAuthor) {
     return (
       <Page title="Calculators can’t be built here" back={back} width="text" testId="calculator-builder-view">
         <p className="m-0 text-[13.5px] leading-relaxed text-[var(--muted-text)]">
-          Your administrator has switched off building calculators. You can still use the approved ones in the library.
+          Your administrator has switched off building calculators. You can still use the approved ones in the
+          library.
         </p>
       </Page>
     );
   }
   if (draft.loading || draft.failed) {
     return (
-      <Page title={draft.failed ? "This calculator could not be opened" : "Calculator"} back={back} busy={draft.loading} testId="calculator-builder-view">
+      <Page
+        title={draft.failed ? "This calculator could not be opened" : "Calculator"}
+        back={back}
+        busy={draft.loading}
+        testId="calculator-builder-view"
+      >
         {draft.failed && <div className="alert-box">{draft.failed}</div>}
       </Page>
     );
@@ -113,7 +141,14 @@ export function CalculatorBuilderView({ calcId, scenarioId, fromCalcId, spaces, 
         actions={
           <>
             {mode === "personal" && calc && (
-              <Button data-testid="builder-promote-btn" onClick={() => (draft.isDirty ? toast.error("Save your changes first, so what you share includes them.") : setPromoting(true))}>
+              <Button
+                data-testid="builder-promote-btn"
+                onClick={() =>
+                  draft.isDirty
+                    ? toast.error("Save your changes first, so what you share includes them.")
+                    : setPromoting(true)
+                }
+              >
                 <Send size={13} /> Share
               </Button>
             )}
@@ -123,10 +158,23 @@ export function CalculatorBuilderView({ calcId, scenarioId, fromCalcId, spaces, 
               </Button>
             )}
             {inRoom ? (
-              <SaveButton label="Save to the room" askNote disabled={blocked} saving={draft.saving} testId="builder-save-room-btn" onSave={(note) => void draft.saveRoom(note)} />
+              <SaveButton
+                label="Save to the room"
+                askNote
+                disabled={blocked}
+                saving={draft.saving}
+                testId="builder-save-room-btn"
+                onSave={(note) => void draft.saveRoom(note)}
+              />
             ) : (
               <SaveButton
-                label={mode === "personal" && calc ? `Save version ${calc.active_version + 1}` : mode === "copy" ? "Save my copy" : "Save"}
+                label={
+                  mode === "personal" && calc
+                    ? `Save version ${calc.active_version + 1}`
+                    : mode === "copy"
+                      ? "Save my copy"
+                      : "Save"
+                }
                 askNote={mode === "personal"}
                 disabled={blocked}
                 saving={draft.saving}
@@ -142,7 +190,13 @@ export function CalculatorBuilderView({ calcId, scenarioId, fromCalcId, spaces, 
           <div className="flex min-w-0 flex-col gap-4">
             {tab === "build" && (
               <>
-                <SegmentedControl<Layout> className="self-start" aria-label="How to show the calculator" options={LAYOUTS} value={layout} onChange={setLayout} />
+                <SegmentedControl<Layout>
+                  className="self-start"
+                  aria-label="How to show the calculator"
+                  options={LAYOUTS}
+                  value={layout}
+                  onChange={setLayout}
+                />
                 {layout === "map" ? <FlowMap /> : <Worksheet />}
               </>
             )}

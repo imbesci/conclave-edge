@@ -1,5 +1,3 @@
-/** Shared HTTP, auth, multipart upload, download, query-string, cache-epoch, and WebSocket helpers. */
-
 import { extractTraceId } from "./telemetry";
 
 const USER_KEY = "conclave.user";
@@ -13,7 +11,6 @@ export function getCacheEpoch(): number {
   return cacheEpoch;
 }
 
-/** Register a module cache clearer to run whenever client caches are cleared. */
 export function onClearClientCaches(clear: () => void): void {
   cacheClearers.add(clear);
 }
@@ -26,10 +23,6 @@ export function clearClientCaches(): void {
 
 let serverClock: { offsetMs: number; exact: boolean } | undefined;
 
-/**
- * Take note of what time the server says it is. Small differences are only the way the answer took, so they don't move
- * what is known. A `Date` header isn't `exact`: it has whole seconds. Returns the offset as it is known now.
- */
 export function observeServerTime(
   said: string | null | undefined,
   clientNowMs = Date.now(),
@@ -45,18 +38,21 @@ export function observeServerTime(
   return serverClock.offsetMs;
 }
 
-/** How far the server's clock is ahead of this computer's (less than 0 if behind), or undefined before it has said. */
 export const getServerClockOffsetMs = (): number | undefined => serverClock?.offsetMs;
 
 const sessionGet = (key: string) => {
-  try { return sessionStorage.getItem(key); } catch { return null; }
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
 };
 const sessionSet = (key: string, val: string | null) => {
   try {
     const clean = val?.trim() || null;
     if (clean) sessionStorage.setItem(key, clean);
     else sessionStorage.removeItem(key);
-  } catch { /* ignore storage errors */ }
+  } catch {}
 };
 
 export const signedInAs = () => localStorage.getItem(USER_KEY);
@@ -66,7 +62,10 @@ export const signInAs = (who: string | null) => {
   else localStorage.removeItem(USER_KEY);
 };
 export const bearerToken = () => sessionGet(BEARER_KEY);
-export const setBearerToken = (tok: string | null) => { clearClientCaches(); sessionSet(BEARER_KEY, tok); };
+export const setBearerToken = (tok: string | null) => {
+  clearClientCaches();
+  sessionSet(BEARER_KEY, tok);
+};
 export const graphToken = () => sessionGet(GRAPH_TOKEN_KEY);
 export const setGraphToken = (tok: string | null) => sessionSet(GRAPH_TOKEN_KEY, tok);
 
@@ -74,7 +73,9 @@ export function wsAuthProtocols(): string[] | null {
   const tok = bearerToken();
   if (!tok) return null;
   const gtok = graphToken();
-  return gtok ? ["conclave-v1", `conclave-bearer.${tok}`, `conclave-graph.${gtok}`] : ["conclave-v1", `conclave-bearer.${tok}`];
+  return gtok
+    ? ["conclave-v1", `conclave-bearer.${tok}`, `conclave-graph.${gtok}`]
+    : ["conclave-v1", `conclave-bearer.${tok}`];
 }
 
 export function authHeaders(): Record<string, string> {
@@ -93,7 +94,6 @@ export function authHeaders(): Record<string, string> {
 
 export const enc = encodeURIComponent;
 
-/** Build a query string ("?a=1&b=2" or "") omitting null, undefined, and empty-string values. */
 export function qs(params?: Record<string, string | number | boolean | null | undefined>): string {
   if (!params) return "";
   const sp = new URLSearchParams();
@@ -131,11 +131,10 @@ export async function parseApiError(r: Response): Promise<ApiError> {
     } else if (d.detail !== undefined) {
       message = d.detail?.reason ?? JSON.stringify(d.detail);
     }
-  } catch { /* keep statusText */ }
+  } catch {}
   return new ApiError(r.status, message, rawDetail, traceId);
 }
 
-/** One JSON call to the edge API with sign-in and error handling. */
 export async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers = authHeaders();
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -145,13 +144,11 @@ export async function req<T>(method: string, path: string, body?: unknown, signa
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   });
-  // One from a cache on the way says when it was made, not what time it is.
   if (!r.headers?.get("age")) observeServerTime(r.headers?.get("date"), Date.now(), { exact: false });
   if (!r.ok) throw await parseApiError(r);
   return (r.status === 204 ? undefined : await r.json()) as T;
 }
 
-/** Multipart POST upload to the edge API with sign-in and ApiError parsing. */
 export async function reqForm<T>(
   path: string,
   formData: FormData,
@@ -177,8 +174,11 @@ export type ExcelExportResult = {
   saveReason: string;
 };
 
-/** POST an Excel export endpoint, parse Conclave save headers, and trigger browser download. */
-export async function exportExcelFile(path: string, defaultFilename: string, body?: unknown): Promise<ExcelExportResult> {
+export async function exportExcelFile(
+  path: string,
+  defaultFilename: string,
+  body?: unknown,
+): Promise<ExcelExportResult> {
   const headers = authHeaders();
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const r = await fetch(path, {
@@ -187,7 +187,8 @@ export async function exportExcelFile(path: string, defaultFilename: string, bod
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!r.ok) throw await parseApiError(r);
-  const filename = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? defaultFilename;
+  const filename =
+    /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? defaultFilename;
   const savedArtifactId = r.headers.get("x-conclave-artifact-id");
   const saved = r.headers.get("x-conclave-saved") === "true" || Boolean(savedArtifactId);
   const saveReason = r.headers.get("x-conclave-save-reason") ?? "";
@@ -199,7 +200,6 @@ export type WsStreamHandlers = {
   onBeforeOpen?: (retrying: boolean) => void;
   onOpen?: (reconnected: boolean) => void;
   onMessage: (data: any) => void;
-  /** Return true to stop retrying (terminal close codes). */
   onClose?: (code: number) => boolean | void;
   retryMs?: number;
   backoffFactor?: number;
@@ -214,7 +214,6 @@ export type WsStreamHandle = {
   isConnected?: () => boolean;
 };
 
-/** Shared reconnecting WebSocket engine with auth subprotocols / dev `?as=`, backoff, and resume ping-pong. */
 export function openWsStream(pathOrGetter: string | (() => string), h: WsStreamHandlers): WsStreamHandle {
   const baseRetry = h.retryMs ?? 2000;
   const factor = h.backoffFactor ?? 1;
@@ -228,7 +227,12 @@ export function openWsStream(pathOrGetter: string | (() => string), h: WsStreamH
 
   const send = (payload: unknown): boolean => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-    try { ws.send(JSON.stringify(payload)); return true; } catch { return false; }
+    try {
+      ws.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const open = () => {
@@ -258,7 +262,7 @@ export function openWsStream(pathOrGetter: string | (() => string), h: WsStreamH
         const parsed = JSON.parse(e.data);
         if (h.pingOnResume && parsed?.pong) return;
         h.onMessage(parsed);
-      } catch { /* ignore malformed ws frame */ }
+      } catch {}
     };
     sock.onclose = (e) => {
       if (ws !== sock) return;
@@ -300,7 +304,9 @@ export function openWsStream(pathOrGetter: string | (() => string), h: WsStreamH
       }
       window.clearTimeout(retry);
       window.clearTimeout(unanswered);
-      try { ws?.close(); } catch { /* ignore */ }
+      try {
+        ws?.close();
+      } catch {}
       ws = undefined;
     },
     reconnect() {
@@ -308,7 +314,9 @@ export function openWsStream(pathOrGetter: string | (() => string), h: WsStreamH
       window.clearTimeout(retry);
       const prev = ws;
       ws = undefined;
-      try { prev?.close(); } catch { /* ignore */ }
+      try {
+        prev?.close();
+      } catch {}
       open();
     },
   };

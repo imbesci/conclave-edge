@@ -64,12 +64,10 @@ function collectOfficeAssets(rootDir: string): CopyEntry[] {
     if (fs.existsSync(src)) entries.push({ src, relDest });
   };
 
-  // DOCX
   const docxDist = path.join(nm, "@extend-ai/react-docx/dist");
   addIfExists(path.join(docxDist, "docx_wasm_bg.wasm"), "assets/office-wasm/docx_wasm_bg.wasm");
   addIfExists(path.join(docxDist, "docx-import-worker.js"), "docx-import-worker.js");
 
-  // XLSX
   const xlsxDist = path.join(nm, "@extend-ai/react-xlsx/dist");
   if (fs.existsSync(xlsxDist)) {
     const ignoreJs = new Set(["index.js", "internal.js", "vanilla.js"]);
@@ -85,20 +83,17 @@ function collectOfficeAssets(rootDir: string): CopyEntry[] {
     }
   }
 
-  // PPTX
   const pptxDist = path.join(nm, "@extend-ai/react-pptx/dist");
   addIfExists(path.join(pptxDist, "pptx_wasm_bg.wasm"), "assets/office-wasm/pptx_wasm_bg.wasm");
   addIfExists(path.join(pptxDist, "native-parser-worker.js"), "native-parser-worker.js");
   addIfExists(path.join(pptxDist, "index.css"), "assets/office-wasm/pptx/index.css");
 
-  // PDF: decoders for scanned pages, and the fonts and character maps a file may leave out.
   for (const dir of ["wasm", "cmaps", "standard_fonts", "iccs"]) {
     const from = path.join(nm, "pdfjs-dist", dir);
     if (!fs.existsSync(from)) continue;
     for (const file of fs.readdirSync(from)) addIfExists(path.join(from, file), `assets/pdf/${dir}/${file}`);
   }
 
-  // Excalidraw: self-hosted fonts so diagrams work 100% air-gapped under Conclave's strict CSP.
   const excalFontsRoot = path.join(nm, "@excalidraw/excalidraw/dist/prod/fonts");
   if (fs.existsSync(excalFontsRoot)) {
     for (const family of fs.readdirSync(excalFontsRoot)) {
@@ -127,9 +122,7 @@ function officeWasmAssetsPlugin(): Plugin {
       outDir = path.resolve(cfg.root, cfg.build.outDir);
     },
     configureServer(server) {
-      const assets = new Map(
-        collectOfficeAssets(rootDir).map((e) => [`/${e.relDest}`, e.src]),
-      );
+      const assets = new Map(collectOfficeAssets(rootDir).map((e) => [`/${e.relDest}`, e.src]));
       server.middlewares.use((req, res, next) => {
         const urlPath = (req.url || "").split("?")[0] || "";
         const filePath = assets.get(urlPath);
@@ -187,9 +180,6 @@ export default defineConfig({
           const nmIdx = id.lastIndexOf("node_modules/");
           if (nmIdx === -1) return undefined;
           const pkgPath = id.slice(nmIdx + "node_modules/".length);
-          // Only pin genuinely entry-loaded vendor chunks here; forcing lazy-only libraries
-          // (@excalidraw, recharts, @xyflow) into manualChunks causes Rollup to absorb shared
-          // UI/React helpers into them and preload all 5+ MB in index.html on initial load.
           if (pkgPath.startsWith("lucide-react/")) {
             return "vendor-icons";
           }

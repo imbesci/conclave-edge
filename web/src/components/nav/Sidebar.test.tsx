@@ -81,7 +81,6 @@ describe("Whisper Rail Sidebar", () => {
     expect(screen.getByText("Q4 Covenant Analysis")).toBeTruthy();
     expect(screen.getByText("Northwind Credit Desk")).toBeTruthy();
 
-    // Clicking Chats while already on a space view toggles the collapsible chat drawer
     fireEvent.click(screen.getByRole("button", { name: "Chats and spaces" }));
     expect(onCollapse).toHaveBeenCalledWith(true);
   });
@@ -95,7 +94,6 @@ describe("Whisper Rail Sidebar", () => {
     });
     expect(container.querySelector("nav.nav.is-whisper.is-rail")).toBeTruthy();
     expect(container.querySelector(".whisper-drawer")).toBeNull();
-    // Inbox count badge is visible on the rail and .me still includes display_name for screen readers / E2E
     expect(container.querySelector(".nav-rail-badge")?.textContent).toBe("2");
     expect(container.querySelector(".me")?.textContent).toContain("Ana Reyes");
 
@@ -115,12 +113,10 @@ describe("Whisper Rail Sidebar", () => {
     const { onShowArchived } = renderSidebar({
       spaces: [...sampleSpaces, archivedSpace],
     });
-    // Collapse the Chats section first
     const chatsHeader = screen.getByRole("button", { name: "Chats" });
     fireEvent.click(chatsHeader);
     expect(screen.queryByText("Q4 Covenant Analysis")).toBeNull();
 
-    // Clicking Archived in the drawer footer forces Chats open and displays archived rows
     const archivedBtn = screen.getByRole("button", { name: "Archived" });
     fireEvent.click(archivedBtn);
     expect(onShowArchived).toHaveBeenCalledWith(true);

@@ -18,11 +18,12 @@ describe("artifact client byte & detail caches", () => {
   it("caches artifact bytes with short TTL, returns isolated copies, and clears on epoch/sign-out", async () => {
     vi.useFakeTimers();
     const payload = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
-    const fetchMock = vi.fn(async () =>
-      new Response(payload, {
-        status: 200,
-        headers: { "Content-Type": "application/octet-stream" },
-      }),
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(payload, {
+          status: 200,
+          headers: { "Content-Type": "application/octet-stream" },
+        }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -30,19 +31,16 @@ describe("artifact client byte & detail caches", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(new Uint8Array(first.bytes)).toEqual(payload);
 
-    // Mutate returned buffer to verify cache isolation (simulating transfer/mutation)
     new Uint8Array(first.bytes)[0] = 99;
 
     const second = await api.artifactBytes("art_cache_test_1");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(new Uint8Array(second.bytes)).toEqual(payload);
 
-    // Expires after 60s TTL so revoked permissions cannot linger
     vi.advanceTimersByTime(65_000);
     await api.artifactBytes("art_cache_test_1");
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
-    // Explicit clear on room epoch / eviction works immediately
     clearArtifactBytesCache();
     await api.artifactBytes("art_cache_test_1");
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -59,15 +57,24 @@ describe("artifact client byte & detail caches", () => {
     const fetchMock = vi.fn((url: string) => {
       call += 1;
       if (url.includes("/content")) {
-        if (call === 1) return new Promise<Response>((res) => { resolveBytes = res; });
+        if (call === 1)
+          return new Promise<Response>((res) => {
+            resolveBytes = res;
+          });
         return Promise.resolve(new Response(new Uint8Array([9, 9]), { status: 200 }));
       }
-      if (call === 2) return new Promise<Response>((res) => { resolveDetail = res; });
+      if (call === 2)
+        return new Promise<Response>((res) => {
+          resolveDetail = res;
+        });
       return Promise.resolve(
-        new Response(JSON.stringify({ artifact: { artifact_id: "art_m2" }, comments: [{ comment_id: "c2" }] }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
+        new Response(
+          JSON.stringify({ artifact: { artifact_id: "art_m2" }, comments: [{ comment_id: "c2" }] }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
       );
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -75,20 +82,21 @@ describe("artifact client byte & detail caches", () => {
     const pBytes = api.artifactBytes("art_m2");
     const pDetail = api.artifactDetail("sp_1", "art_m2");
 
-    // Invalidate while both requests are still in flight
     clearArtifactBytesCache();
     invalidateArtifactDetail("art_m2");
 
     resolveBytes(new Response(new Uint8Array([1, 1]), { status: 200 }));
     resolveDetail(
-      new Response(JSON.stringify({ artifact: { artifact_id: "art_m2" }, comments: [{ comment_id: "c1" }] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
+      new Response(
+        JSON.stringify({ artifact: { artifact_id: "art_m2" }, comments: [{ comment_id: "c1" }] }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
     );
     await Promise.all([pBytes, pDetail]);
 
-    // Subsequent loads MUST NOT see the stale pre-invalidation responses
     const freshBytes = await api.artifactBytes("art_m2");
     expect(new Uint8Array(freshBytes.bytes)).toEqual(new Uint8Array([9, 9]));
     const freshDetail = await api.artifactDetail("sp_1", "art_m2");
@@ -105,10 +113,13 @@ describe("artifact client byte & detail caches", () => {
         });
       }
       n += 1;
-      return new Response(JSON.stringify({ artifact: { artifact_id: "art_h1" }, comments: [{ comment_id: `c${n}` }] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({ artifact: { artifact_id: "art_h1" }, comments: [{ comment_id: `c${n}` }] }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -125,18 +136,21 @@ describe("artifact client byte & detail caches", () => {
 
   it("adopts an in-flight hover prefetch on click instead of aborting or double-fetching (L4)", async () => {
     let resolveFetch!: (r: Response) => void;
-    const fetchMock = vi.fn(() => new Promise<Response>((res) => { resolveFetch = res; }));
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((res) => {
+          resolveFetch = res;
+        }),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const ctrl = new AbortController();
     prefetchArtifactBytes("art_l4", ctrl.signal);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // User clicks while hover prefetch is in flight -> adopts the same request
     const openPromise = api.artifactBytes("art_l4");
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // Even if the pointer leaves right after, the adopted fetch is not aborted
     ctrl.abort();
     resolveFetch(new Response(new Uint8Array([7, 8, 9]), { status: 200 }));
     const res = await openPromise;
@@ -159,20 +173,25 @@ describe("artifact client byte & detail caches", () => {
     const pStale = api.artifactDetail("sp_race", "art_race");
     const pFresh = api.artifactDetail("sp_race", "art_race", { fresh: true });
     resolveFresh(
-      new Response(JSON.stringify({ artifact: { artifact_id: "art_race" }, comments: [{ comment_id: "new" }] }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
+      new Response(
+        JSON.stringify({ artifact: { artifact_id: "art_race" }, comments: [{ comment_id: "new" }] }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
     );
     const freshRes = await pFresh;
     expect(freshRes.comments).toEqual([{ comment_id: "new" }]);
 
-    // Older non-fresh request arrives AFTER the fresh response -> must NOT clobber the cached fresh result.
     resolveStale(
-      new Response(JSON.stringify({ artifact: { artifact_id: "art_race" }, comments: [{ comment_id: "old" }] }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
+      new Response(
+        JSON.stringify({ artifact: { artifact_id: "art_race" }, comments: [{ comment_id: "old" }] }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
     );
     await pStale;
     const next = await api.artifactDetail("sp_race", "art_race");

@@ -115,7 +115,6 @@ export type KnownSourceProvider =
   | "csv"
   | "web";
 
-/** Any known provider key or arbitrary platform / MCP server identifier. */
 export type SourceProviderId = KnownSourceProvider | (string & {});
 
 type BrandAssetEntry = {
@@ -164,7 +163,6 @@ const BRAND_ASSETS = new Map<KnownSourceProvider, BrandAssetEntry>([
   ["pdf", { src: pdfSvg, label: "PDF", tile: "light" }],
 ]);
 
-/** Normalized alias keys (lowercase, words separated by single hyphen). */
 const PROVIDER_ALIASES = new Map<string, KnownSourceProvider>([
   ["slack", "slack"],
   ["x", "x"],
@@ -262,13 +260,25 @@ const PROVIDER_ALIASES = new Map<string, KnownSourceProvider>([
   ["web", "web"],
 ]);
 
-/** Providers so broad that a specific URL/domain or filename match should win over them. */
 const GENERIC_PROVIDERS = new Set<KnownSourceProvider>(["web", "google"]);
 
-/** Single-token words that are too ambiguous to match inside compound identifiers (e.g. "linear_regression"). */
-const AMBIGUOUS_IN_COMPOUND = new Set<string>(["linear", "word", "box", "drive", "wiki", "calendar", "grid", "docs", "doc", "sql", "pg", "py", "gh", "x"]);
+const AMBIGUOUS_IN_COMPOUND = new Set<string>([
+  "linear",
+  "word",
+  "box",
+  "drive",
+  "wiki",
+  "calendar",
+  "grid",
+  "docs",
+  "doc",
+  "sql",
+  "pg",
+  "py",
+  "gh",
+  "x",
+]);
 
-/** Valid public Google search / root hostnames (prevents spoofing like google.evil.com or google.com.attacker.io). */
 const GOOGLE_HOST_RE =
   /^(?:(?:www|news|scholar|cloud|search|maps|books|patents)\.)?google\.(?:com|co\.(?:uk|jp|in|kr|za|nz|id|il|th)|com\.(?:au|br|mx|ar|tr|sg|hk|tw|my|ph|vn|ua|co|pe|eg|sa|ng|pk|bd)|ca|de|fr|es|it|nl|be|ch|at|se|no|dk|fi|pl|pt|ie|cz|gr|hu|ro|sk|bg|hr|si|lt|lv|ee|is|lu|ae|cl|ru)$/i;
 
@@ -359,22 +369,18 @@ function resolveFromProviderString(rawProvider: string): KnownSourceProvider | n
   const trimmed = rawProvider.trim().toLowerCase();
   if (!trimmed) return null;
 
-  // Normalize separators to hyphens for exact match first (e.g. "google_docs" -> "google-docs")
   const normalized = trimmed.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const exact = PROVIDER_ALIASES.get(normalized);
   if (exact) return exact;
 
-  // Handle Conclave tool prefixes like "store1.search" or "bloomberg_mcp.quote"
   const headRaw = trimmed.split(/[.:/]/)[0] ?? "";
   const headNorm = headRaw.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const headMatch = PROVIDER_ALIASES.get(headNorm);
   if (headMatch) return headMatch;
 
-  // Whole-token matching on contiguous token spans, preferring the longest/most specific alias
   const tokens = headNorm.split("-").filter(Boolean);
   if (tokens.length === 0) return null;
 
-  // 1) Multi-token phrases first (longest span wins, e.g. "acme-microsoft-excel-mcp" -> "microsoft-excel")
   for (let len = Math.min(tokens.length, 3); len >= 2; len--) {
     for (let i = 0; i <= tokens.length - len; i++) {
       const span = tokens.slice(i, i + len).join("-");
@@ -383,13 +389,11 @@ function resolveFromProviderString(rawProvider: string): KnownSourceProvider | n
     }
   }
 
-  // 2) Single non-ambiguous whole token (e.g. "onedrive_business" -> "onedrive", "confluence_wiki" -> "confluence")
   let bestHit: { provider: KnownSourceProvider; score: number } | null = null;
   for (const tok of tokens) {
     if (tokens.length > 1 && AMBIGUOUS_IN_COMPOUND.has(tok)) continue;
     const hit = PROVIDER_ALIASES.get(tok);
     if (!hit) continue;
-    // Specific brand tokens outrank broad parent vendors (e.g. "microsoft")
     const score = (hit === "microsoft" || hit === "google" ? 1 : 10) * 100 + tok.length;
     if (!bestHit || score > bestHit.score) {
       bestHit = { provider: hit, score };
@@ -412,7 +416,6 @@ function resolveFromUrlOrDomain(url?: string, domain?: string): KnownSourceProvi
   const pathname = parsedUrl?.pathname ?? "";
 
   if (host) {
-    // Disambiguate Atlassian Jira vs Confluence strictly from URL pathname
     if ((host === "atlassian.net" || host.endsWith(".atlassian.net")) && /^\/wiki(?:\/|$)/i.test(pathname)) {
       return "confluence";
     }
@@ -424,7 +427,6 @@ function resolveFromUrlOrDomain(url?: string, domain?: string): KnownSourceProvi
     }
   }
 
-  // Fallback to file extension in URL pathname (e.g. https://example.org/reports/q4.pdf)
   if (pathname) {
     const extHit = resolveFromExtension(pathname);
     if (extHit) return extHit;
@@ -446,10 +448,6 @@ function resolveFromMime(mimeType?: string): KnownSourceProvider | null {
   return null;
 }
 
-/**
- * Resolves a canonical provider id from an explicit provider/server key, URL/domain,
- * filename extension, or MIME type so any view on the platform gets a rich badge automatically.
- */
 export function resolveSourceProvider(input: ResolveSourceInput): KnownSourceProvider {
   const fromProvider = input.provider ? resolveFromProviderString(input.provider) : null;
   if (fromProvider && !GENERIC_PROVIDERS.has(fromProvider)) {
@@ -470,35 +468,47 @@ export function resolveSourceProvider(input: ResolveSourceInput): KnownSourcePro
   return fromProvider ?? "web";
 }
 
-/** Human-readable provider display name (aligned with Conclave platform naming). */
 export function sourceProviderLabel(provider: KnownSourceProvider): string {
   const brand = BRAND_ASSETS.get(provider);
   if (brand) return brand.label;
   switch (provider) {
-    case "bloomberg": return "Bloomberg";
-    case "sec": return "SEC EDGAR";
-    case "store1": return "Warehouse";
-    case "docs": return "Research";
-    case "crm": return "Client Notes";
-    case "room_files": return "Room File";
-    case "memory": return "Pinned Memory";
-    case "grids": return "Review Grid";
-    case "conclave": return "Conclave";
-    case "artifacts": return "Artifact";
-    case "sandbox": return "Sandbox";
-    case "diagrams": return "Diagram";
-    case "actions": return "Actions";
-    case "email": return "Email";
-    case "folder": return "Folder";
-    case "csv": return "CSV";
-    default: return "Web";
+    case "bloomberg":
+      return "Bloomberg";
+    case "sec":
+      return "SEC EDGAR";
+    case "store1":
+      return "Warehouse";
+    case "docs":
+      return "Research";
+    case "crm":
+      return "Client Notes";
+    case "room_files":
+      return "Room File";
+    case "memory":
+      return "Pinned Memory";
+    case "grids":
+      return "Review Grid";
+    case "conclave":
+      return "Conclave";
+    case "artifacts":
+      return "Artifact";
+    case "sandbox":
+      return "Sandbox";
+    case "diagrams":
+      return "Diagram";
+    case "actions":
+      return "Actions";
+    case "email":
+      return "Email";
+    case "folder":
+      return "Folder";
+    case "csv":
+      return "CSV";
+    default:
+      return "Web";
   }
 }
 
-/**
- * Restricts custom `imageUrl` values to safe, air-gap/CSP-compliant image sources.
- * Blocks remote URLs and authenticated same-origin API paths (e.g. `/api/...`).
- */
 export function safeImageUrl(raw?: string): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
@@ -523,7 +533,10 @@ const FALLBACK_ICON_PX: Record<SourceBadgeSize, number> = {
   md: 13.5,
 };
 
-function renderNativeGlyph(provider: KnownSourceProvider, size: SourceBadgeSize): {
+function renderNativeGlyph(
+  provider: KnownSourceProvider,
+  size: SourceBadgeSize,
+): {
   node: ReactNode;
   tileClass: string;
 } {
@@ -552,7 +565,8 @@ function renderNativeGlyph(provider: KnownSourceProvider, size: SourceBadgeSize)
     case "crm":
       return {
         node: <Users size={px} strokeWidth={2.1} />,
-        tileClass: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-500/25",
+        tileClass:
+          "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-500/25",
       };
     case "room_files":
       return {
@@ -562,7 +576,8 @@ function renderNativeGlyph(provider: KnownSourceProvider, size: SourceBadgeSize)
     case "memory":
       return {
         node: <Sparkles size={px} strokeWidth={2.1} />,
-        tileClass: "bg-violet-500/15 text-violet-700 dark:text-violet-300 ring-1 ring-inset ring-violet-500/25",
+        tileClass:
+          "bg-violet-500/15 text-violet-700 dark:text-violet-300 ring-1 ring-inset ring-violet-500/25",
       };
     case "conclave":
       return {
@@ -572,7 +587,8 @@ function renderNativeGlyph(provider: KnownSourceProvider, size: SourceBadgeSize)
     case "grids":
       return {
         node: <Table2 size={px} strokeWidth={2.1} />,
-        tileClass: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 ring-1 ring-inset ring-indigo-500/25",
+        tileClass:
+          "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 ring-1 ring-inset ring-indigo-500/25",
       };
     case "artifacts":
       return {
@@ -607,7 +623,8 @@ function renderNativeGlyph(provider: KnownSourceProvider, size: SourceBadgeSize)
     case "csv":
       return {
         node: <FileSpreadsheet size={px} strokeWidth={2.1} />,
-        tileClass: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-500/25",
+        tileClass:
+          "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-500/25",
       };
     default:
       return {
@@ -618,18 +635,12 @@ function renderNativeGlyph(provider: KnownSourceProvider, size: SourceBadgeSize)
 }
 
 export type SourceBadgeProps = ResolveSourceInput & {
-  /** Custom CSP-safe image URL (`data:image/...`, `blob:`, or `/assets/...`). Falls back cleanly if rejected or unavailable. */
   imageUrl?: string;
-  /** Custom React icon node; overrides automatic lookup. */
   icon?: ReactNode;
   size?: SourceBadgeSize;
   className?: string;
 };
 
-/**
- * Rich, self-hosted square icon badge for any web, enterprise connector, file type, or Conclave source.
- * 100% air-gapped & compatible with Conclave's strict `img-src 'self' data: blob:` CSP.
- */
 export function SourceBadge({
   provider,
   url,
@@ -700,12 +711,7 @@ export function SourceBadge({
           className,
         )}
       >
-        <img
-          src={asset.src}
-          alt=""
-          draggable={false}
-          className="h-full w-full object-contain"
-        />
+        <img src={asset.src} alt="" draggable={false} className="h-full w-full object-contain" />
       </span>
     );
   }
@@ -727,45 +733,64 @@ export function SourceBadge({
   );
 }
 
-/** Single-colour marks: drawn in the surrounding text colour, so they read on any surface, light or dark. */
 const MONOCHROME_MARKS = new Set<KnownSourceProvider>(["github", "x", "notion", "wikipedia", "linear"]);
 
 function nativeGlyphIcon(provider: KnownSourceProvider, px: number): ReactNode {
   const props = { size: px, strokeWidth: 1.9, "aria-hidden": true as const };
   switch (provider) {
-    case "bloomberg": return <BarChart3 {...props} />;
-    case "sec": return <Landmark {...props} />;
-    case "store1": return <Database {...props} />;
-    case "docs": return <BookOpen {...props} />;
-    case "crm": return <Users {...props} />;
-    case "room_files": return <FileText {...props} />;
-    case "memory": return <Sparkles {...props} />;
-    case "grids": return <Table2 {...props} />;
-    case "conclave": return <Search {...props} />;
-    case "artifacts": return <FileCode2 {...props} />;
-    case "sandbox": return <Terminal {...props} />;
-    case "diagrams": return <Shapes {...props} />;
-    case "actions": return <ShieldCheck {...props} />;
-    case "email": return <Mail {...props} />;
-    case "folder": return <Folder {...props} />;
-    case "csv": return <FileSpreadsheet {...props} />;
-    default: return <Globe {...props} />;
+    case "bloomberg":
+      return <BarChart3 {...props} />;
+    case "sec":
+      return <Landmark {...props} />;
+    case "store1":
+      return <Database {...props} />;
+    case "docs":
+      return <BookOpen {...props} />;
+    case "crm":
+      return <Users {...props} />;
+    case "room_files":
+      return <FileText {...props} />;
+    case "memory":
+      return <Sparkles {...props} />;
+    case "grids":
+      return <Table2 {...props} />;
+    case "conclave":
+      return <Search {...props} />;
+    case "artifacts":
+      return <FileCode2 {...props} />;
+    case "sandbox":
+      return <Terminal {...props} />;
+    case "diagrams":
+      return <Shapes {...props} />;
+    case "actions":
+      return <ShieldCheck {...props} />;
+    case "email":
+      return <Mail {...props} />;
+    case "folder":
+      return <Folder {...props} />;
+    case "csv":
+      return <FileSpreadsheet {...props} />;
+    default:
+      return <Globe {...props} />;
   }
 }
 
 export type SourceGlyphProps = ResolveSourceInput & {
-  /** Edge of the glyph in px. Defaults to 14. */
   size?: number;
-  /** Upcoming or inactive: greyed out. */
   muted?: boolean;
   className?: string;
 };
 
-/**
- * Borderless inline mark for a source, for places that already are a surface of their own (a pill, a menu row):
- * the brand mark by itself, or a stroke icon in the surrounding text colour. No tile, no ring.
- */
-export function SourceGlyph({ provider, url, domain, filename, mimeType, size = 14, muted = false, className }: SourceGlyphProps) {
+export function SourceGlyph({
+  provider,
+  url,
+  domain,
+  filename,
+  mimeType,
+  size = 14,
+  muted = false,
+  className,
+}: SourceGlyphProps) {
   const resolved = resolveSourceProvider({ provider, url, domain, filename, mimeType });
   const asset = BRAND_ASSETS.get(resolved);
   const box = { width: size, height: size };
@@ -811,15 +836,10 @@ export function SourceGlyph({ provider, url, domain, filename, mimeType, size = 
 
 export type SourceChipItem = ResolveSourceInput & {
   id: string;
-  /** Primary title or target, e.g. "#team-offsite", "@lisbonguide", "Q4_Report.pdf". */
   title: string;
-  /** Optional provider prefix shown before an en-dash, e.g. "Slack" -> "Slack – #team-offsite". */
   providerName?: string;
-  /** Optional custom image URL (CSP-safe: `data:image/...`, `blob:`, or `/assets/...`). */
   imageUrl?: string;
-  /** Optional custom icon node. */
   icon?: ReactNode;
-  /** Optional secondary metadata shown in tooltip (e.g. page, snippet, URL). */
   meta?: string;
 };
 
@@ -836,10 +856,6 @@ function safeHref(url?: string): string | undefined {
   return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
 }
 
-/**
- * Minimal, rich source pill (`[BrandBadge] Provider – Title`) reusable across
- * ThinkingState, citations, search previews, and drawers.
- */
 export function SourceChip({ source, onClick, size = "sm", className }: SourceChipProps) {
   const resolved = resolveSourceProvider(source);
   const fullLabel = source.providerName ? `${source.providerName} – ${source.title}` : source.title;
@@ -874,7 +890,9 @@ export function SourceChip({ source, onClick, size = "sm", className }: SourceCh
         {source.providerName ? (
           <>
             <span>{source.providerName}</span>
-            <span aria-hidden="true" className="mx-[4px] opacity-45">–</span>
+            <span aria-hidden="true" className="mx-[4px] opacity-45">
+              –
+            </span>
             <span>{source.title}</span>
           </>
         ) : (
@@ -923,11 +941,9 @@ export type SourceStackProps = {
   className?: string;
 };
 
-/** Compact strip of unique-provider source badges for collapsed headers and summaries. */
 export function SourceStack({ sources, max = 4, size = "xs", className }: SourceStackProps) {
   if (!sources.length) return null;
   const limit = Number.isFinite(max) && max >= 1 ? Math.floor(max) : 4;
-  // Deduplicate by resolved provider so the compact stack highlights visual diversity first
   const unique: Array<{ source: SourceChipItem; provider: KnownSourceProvider }> = [];
   const seen = new Set<KnownSourceProvider>();
   for (const s of sources) {
@@ -941,10 +957,7 @@ export function SourceStack({ sources, max = 4, size = "xs", className }: Source
 
   const extra = Math.max(0, sources.length - unique.length);
   const providerNames = unique.map(({ provider }) => sourceProviderLabel(provider)).join(", ");
-  const srSummary =
-    extra > 0
-      ? `Sources: ${providerNames} and ${extra} more`
-      : `Sources: ${providerNames}`;
+  const srSummary = extra > 0 ? `Sources: ${providerNames} and ${extra} more` : `Sources: ${providerNames}`;
 
   return (
     <span className={cn("inline-flex items-center", className)}>
@@ -965,7 +978,10 @@ export function SourceStack({ sources, max = 4, size = "xs", className }: Source
         ))}
       </span>
       {extra > 0 && (
-        <span aria-hidden="true" className="ml-1.5 text-[11.5px] font-medium tabular-nums text-muted-foreground">
+        <span
+          aria-hidden="true"
+          className="ml-1.5 text-[11.5px] font-medium tabular-nums text-muted-foreground"
+        >
           +{extra}
         </span>
       )}

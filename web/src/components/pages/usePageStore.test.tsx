@@ -22,7 +22,8 @@ const open = (shareId?: string, on?: boolean, onRefused?: () => void) => {
   const { container } = render(<Host shareId={shareId} on={on} onRefused={onRefused} />);
   const page = container.querySelector("iframe")!.contentWindow!;
   const reply = vi.spyOn(page, "postMessage").mockImplementation(() => {});
-  const send = (data: unknown, source: Window = page) => window.dispatchEvent(new MessageEvent("message", { data, source }));
+  const send = (data: unknown, source: Window = page) =>
+    window.dispatchEvent(new MessageEvent("message", { data, source }));
   return { reply, send };
 };
 
@@ -43,7 +44,10 @@ it("listens to nobody else, and saves nothing while a page is checked", async ()
   send({ conclave: 1, op: "save", key: "a", value: 1 }, window);
   send({ conclave: 2, op: "save", key: "a", value: 1 });
   await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
-  expect(reply.mock.calls[0]![0]).toMatchObject({ conclave: 2, error: expect.stringContaining("only checking") });
+  expect(reply.mock.calls[0]![0]).toMatchObject({
+    conclave: 2,
+    error: expect.stringContaining("only checking"),
+  });
   expect(pagesApi.saveItem).not.toHaveBeenCalled();
 });
 

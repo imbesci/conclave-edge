@@ -79,7 +79,6 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             )
             all_changes = outcomes + refused
         else:
-            # Stored text/chart file (Markdown, HTML, SVG, Mermaid, Chart, CSV, JSON, plain text): core computes the edits.
             if b"\x00" in data:
                 raise ValueError("This file looks damaged or binary and can't be edited as text.")
             try:
@@ -96,17 +95,21 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             new_bytes = str(applied_res["content"]).encode("utf-8")
             all_changes = list(applied_res.get("changes") or [])
     except (CannotEdit, ValueError) as exc:
-        return await _report_applied(review_id, {"attempt": attempt, "changes": refused, "error": str(exc)[:600]})
+        return await _report_applied(
+            review_id, {"attempt": attempt, "changes": refused, "error": str(exc)[:600]}
+        )
     except DocWorkerError:
-        raise  # transient worker busy/timeout/crash: let core's lease + retry cap re-issue the job
+        raise
     except Upstream as exc:
         if exc.status == 409:
             return {"status": "cancelled", "artifact_id": None}
         if 400 <= exc.status < 500:
-            return await _report_applied(review_id, {"attempt": attempt, "changes": refused, "error": str(exc.detail)[:600]})
+            return await _report_applied(
+                review_id, {"attempt": attempt, "changes": refused, "error": str(exc.detail)[:600]}
+            )
         raise
     except httpx.HTTPError:
-        raise  # core or storage can't be reached just now: core hands the job out again
+        raise
     except Exception:
         log.exception("review %s: the changes could not be written into %s file", review_id, mode or "text")
         return await _report_applied(review_id, {"attempt": attempt, "changes": refused, "error": UNWRITABLE})
@@ -126,7 +129,9 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
         if mode == "chart":
             file_payload["kind"] = "chart"
     except ValueError as exc:
-        return await _report_applied(review_id, {"attempt": attempt, "changes": all_changes, "error": str(exc)[:600]})
+        return await _report_applied(
+            review_id, {"attempt": attempt, "changes": all_changes, "error": str(exc)[:600]}
+        )
     except DocWorkerError:
         raise
 
@@ -172,7 +177,7 @@ async def drain_reviews_once(limit: int = 4) -> int:
     for job in jobs:
         try:
             await process_review_job(job)
-        except Exception:  # one job never holds up the others
+        except Exception:
             log.exception("review worker failed for %s", job.get("review_id"))
     return len(jobs)
 
@@ -203,7 +208,7 @@ def start_review_worker() -> Callable[[], Awaitable[None]]:
                 pass
             except asyncio.CancelledError:
                 return
-            except Exception as exc:  # noqa: BLE001 - worker must stay alive
+            except Exception as exc:
                 log.warning("review worker tick error: %s", exc)
             if processed > 0:
                 idle_wait = base_wait

@@ -15,7 +15,13 @@ from lxml import etree
 
 W = dr.W
 NS = {"w": W}
-COMMENT = {"comment_id": "cmt_1", "author_name": "Bo Park", "body": "Should be 4.8x", "created_at": "2026-05-01T10:00:00+00:00", "replies": [{"author_name": "Ada", "body": "Agreed"}]}
+COMMENT = {
+    "comment_id": "cmt_1",
+    "author_name": "Bo Park",
+    "body": "Should be 4.8x",
+    "created_at": "2026-05-01T10:00:00+00:00",
+    "replies": [{"author_name": "Ada", "body": "Agreed"}],
+}
 
 
 def _edit(ref, old, new, cid="cmt_1", **kw):
@@ -38,18 +44,23 @@ def _all(data, accept, **kw):
     return dr.settle_changes(data, accept=lambda _i: accept, **kw)[0]
 
 
-# ---------------------------------------------------------------- is it a file Word opens without repairing it?
-_PPR = re.findall(r"\w+", """
+_PPR = re.findall(
+    r"\w+",
+    """
     pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs
     suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd snapToGrid
     spacing ind contextualSpacing mirrorIndents suppressOverlap jc textDirection textAlignment textboxTightWrap outlineLvl
     divId cnfStyle rPr sectPr pPrChange
-""")
-_RPR = re.findall(r"\w+", """
+""",
+)
+_RPR = re.findall(
+    r"\w+",
+    """
     ins del moveFrom moveTo rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof
     snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em
     lang eastAsianLayout specVanish oMath rPrChange
-""")
+""",
+)
 
 
 def check_word_rules(data: bytes) -> None:
@@ -66,11 +77,23 @@ def check_word_rules(data: bytes) -> None:
             at = [order.index(name(c)) for c in el if etree.QName(c).namespace == W and name(c) in order]
             assert at == sorted(at) and len(at) == len(set(at)), f"{tag}: {[name(c) for c in el]}"
     for el in root.iter(f"{{{W}}}p"):
-        assert [name(c) for c in el].count("pPr") <= 1 and (el.find("w:pPr", NS) is None or el[0].tag.endswith("}pPr"))
+        assert [name(c) for c in el].count("pPr") <= 1 and (
+            el.find("w:pPr", NS) is None or el[0].tag.endswith("}pPr")
+        )
     for el in root.iter(f"{{{W}}}r"):
         kids = [name(c) for c in el]
         assert kids.count("rPr") <= 1 and ("rPr" not in kids or kids[0] == "rPr")
-        assert name(el.getparent()) in {"p", "ins", "del", "hyperlink", "sdtContent", "smartTag", "fldSimple", "moveTo", "moveFrom"}
+        assert name(el.getparent()) in {
+            "p",
+            "ins",
+            "del",
+            "hyperlink",
+            "sdtContent",
+            "smartTag",
+            "fldSimple",
+            "moveTo",
+            "moveFrom",
+        }
     for el in root.iter(f"{{{W}}}t"):
         assert not [a for a in el.iterancestors() if name(a) == "del"], "live text inside a deletion"
     for el in root.iter(f"{{{W}}}delText"):
@@ -79,20 +102,26 @@ def check_word_rules(data: bytes) -> None:
     ids = [e.get(f"{{{W}}}id") for e in changes]
     assert len(ids) == len(set(ids)) and all(ids)
     for e in changes:
-        assert e.get(f"{{{W}}}author") and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", e.get(f"{{{W}}}date"))
+        assert e.get(f"{{{W}}}author") and re.fullmatch(
+            r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", e.get(f"{{{W}}}date")
+        )
         assert name(e.getparent()) in {"rPr", "trPr"} or len(e), "an empty change"
     for tc in root.iter(f"{{{W}}}tc"):
         assert name([c for c in tc if name(c) in ("p", "tbl")][-1]) == "p"
-    starts, ends, refs = ([e.get(f"{{{W}}}id") for e in root.iter(f"{{{W}}}{t}")] for t in ("commentRangeStart", "commentRangeEnd", "commentReference"))
+    starts, ends, refs = (
+        [e.get(f"{{{W}}}id") for e in root.iter(f"{{{W}}}{t}")]
+        for t in ("commentRangeStart", "commentRangeEnd", "commentReference")
+    )
     assert sorted(starts) == sorted(ends) == sorted(refs)
     if "word/comments.xml" in zf.namelist():
         known = [c.get(f"{{{W}}}id") for c in etree.fromstring(zf.read("word/comments.xml"))]
         assert set(refs) <= set(known) and len(known) == len(set(known))
-        assert b"/word/comments.xml" in zf.read("[Content_Types].xml") and b"comments.xml" in zf.read("word/_rels/document.xml.rels")
+        assert b"/word/comments.xml" in zf.read("[Content_Types].xml") and b"comments.xml" in zf.read(
+            "word/_rels/document.xml.rels"
+        )
     docx.Document(io.BytesIO(data))
 
 
-# ---------------------------------------------------------------- documents
 def _docx(build) -> bytes:
     d = docx.Document()
     build(d)
@@ -145,9 +174,8 @@ def test_a_change_across_split_runs_keeps_formatting_and_the_rest_of_the_file(me
     assert o["status"] == "applied" and o["place"] == "Paragraph 2"
     check_word_rules(data)
     p = _xml(data).findall(".//w:p", NS)[1]
-    assert "".join(p.xpath(".//w:delText/text()", namespaces=NS)) == "4.2x"  # only the word that changed
+    assert "".join(p.xpath(".//w:delText/text()", namespaces=NS)) == "4.2x"
     assert p.xpath(".//w:ins//w:t/text()", namespaces=NS) == ["4.8x"]
-    # The deleted pieces keep bold and italic, and the new word looks like the one it stands next to.
     deleted = p.findall(".//w:del/w:r", NS)
     assert deleted[0].find("w:rPr/w:b", NS) is not None and deleted[1].find("w:rPr/w:i", NS) is not None
     assert p.find(".//w:ins/w:r/w:rPr", NS) is not None
@@ -155,8 +183,14 @@ def test_a_change_across_split_runs_keeps_formatting_and_the_rest_of_the_file(me
     changed = {n for n in before.namelist() if before.read(n) != after.read(n)}
     assert changed == {"word/document.xml", "[Content_Types].xml", "word/_rels/document.xml.rels"}
     comment = _xml(data, "word/comments.xml")[0]
-    assert comment.get(f"{{{W}}}author") == "Bo Park" and "".join(comment.itertext()) == "Should be 4.8xAda: Agreed"
-    assert _all(data, True) != data and _texts(_all(data, True))[1] == "Net leverage was 4.8x at close, below the covenant."
+    assert (
+        comment.get(f"{{{W}}}author") == "Bo Park"
+        and "".join(comment.itertext()) == "Should be 4.8xAda: Agreed"
+    )
+    assert (
+        _all(data, True) != data
+        and _texts(_all(data, True))[1] == "Net leverage was 4.8x at close, below the covenant."
+    )
     assert _texts(_all(data, False)) == _texts(memo)
 
 
@@ -185,7 +219,9 @@ def test_several_edits_in_one_paragraph_tables_lists_and_new_paragraphs(memo):
         _edit("p1", "below the covenant", "above the covenant"),
         _edit("t4r1c1p0", "120.4", "121.0"),
         _edit("p3", "Second risk", "", "cmt_2"),
-        _edit("p0", "Credit memo", "The borrower sells parts.\nIt is rated B.", "cmt_2", action="insert_after"),
+        _edit(
+            "p0", "Credit memo", "The borrower sells parts.\nIt is rated B.", "cmt_2", action="insert_after"
+        ),
         comments=(COMMENT, second),
     )
     assert {o["status"] for o in out} == {"applied"}
@@ -193,31 +229,53 @@ def test_several_edits_in_one_paragraph_tables_lists_and_new_paragraphs(memo):
     assert len(_xml(data, "word/comments.xml")) == 2
     done = _texts(_all(data, True))
     assert done == [
-        "Credit memo", "The borrower sells parts.", "It is rated B.", "Senior leverage was 4.2x at close, above the covenant.",
-        "First risk", "Year", "EBITDA", "FY25", "121.0", "Closing words.",
+        "Credit memo",
+        "The borrower sells parts.",
+        "It is rated B.",
+        "Senior leverage was 4.2x at close, above the covenant.",
+        "First risk",
+        "Year",
+        "EBITDA",
+        "FY25",
+        "121.0",
+        "Closing words.",
     ]
     assert _texts(_all(data, False)) == _texts(memo)
-    # A paragraph added under a heading is body text, not another heading.
     added = _xml(data).findall(".//w:p", NS)[1]
     assert added.find("w:pPr/w:pStyle", NS) is None
     for clean in (_all(data, True), _all(data, False)):
         check_word_rules(clean)
-        assert dr.list_changes(clean) == [] and b"w:ins" not in zipfile.ZipFile(io.BytesIO(clean)).read("word/document.xml")
+        assert dr.list_changes(clean) == [] and b"w:ins" not in zipfile.ZipFile(io.BytesIO(clean)).read(
+            "word/document.xml"
+        )
 
 
 def test_changes_are_listed_in_their_sentence_and_settled_one_by_one(memo):
-    data, _ = _apply(memo, _edit("p1", "4.2x at close, below", "4.8x at close, above"), _edit("p5", "Closing words.", "Final words."))
+    data, _ = _apply(
+        memo,
+        _edit("p1", "4.2x at close, below", "4.8x at close, above"),
+        _edit("p5", "Closing words.", "Final words."),
+    )
     a, b = dr.list_changes(data)
-    assert (a["kind"], a["before"], a["after"], a["place"]) == ("replace", "4.2xbelow", "4.8xabove", "Paragraph 2")
+    assert (a["kind"], a["before"], a["after"], a["place"]) == (
+        "replace",
+        "4.2xbelow",
+        "4.8xabove",
+        "Paragraph 2",
+    )
     assert a["lead"].endswith("Net leverage was ") and b["lead"] == "" and "Ada Lovelace" in a["author"]
     one, counts = dr.settle_changes(data, accept=lambda i: {"c0": True}.get(i))
     assert counts == {"accepted": 1, "rejected": 0, "left": 1, "unsupported": 0}
     check_word_rules(one)
-    assert _texts(one)[1].startswith("Net leverage was 4.8x at close, above") and len(dr.list_changes(one)) == 1
+    assert (
+        _texts(one)[1].startswith("Net leverage was 4.8x at close, above") and len(dr.list_changes(one)) == 1
+    )
     final = _all(one, False, remove_comments=True)
     check_word_rules(final)
     names = zipfile.ZipFile(io.BytesIO(final)).namelist()
-    assert "word/comments.xml" not in names and b"comments" not in zipfile.ZipFile(io.BytesIO(final)).read("[Content_Types].xml")
+    assert "word/comments.xml" not in names and b"comments" not in zipfile.ZipFile(io.BytesIO(final)).read(
+        "[Content_Types].xml"
+    )
     assert _texts(final)[-1] == "Closing words."
 
 
@@ -229,7 +287,7 @@ def test_awkward_runs(memo):
         '<w:p><w:r><w:t xml:space="preserve">Rate is </w:t></w:r><w:ins w:id="7" w:author="Cy" w:date="2026-01-01T00:00:00Z"><w:r><w:t>about five percent</w:t></w:r></w:ins>'
         '<w:del w:id="8" w:author="Cy" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>six</w:delText></w:r></w:del><w:r><w:t xml:space="preserve"> today</w:t></w:r></w:p>'
         '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>12</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> pages</w:t></w:r></w:p>'
-        '<w:p><w:sdt><w:sdtContent><w:r><w:t>In a control</w:t></w:r></w:sdtContent></w:sdt></w:p>'
+        "<w:p><w:sdt><w:sdtContent><w:r><w:t>In a control</w:t></w:r></w:sdtContent></w:sdt></w:p>"
     )
     assert _texts(data)[:2] == ["Debt\twas 4.2x per lender", "Rate is about five percent today"]
     new, out = _apply(
@@ -243,16 +301,27 @@ def test_awkward_runs(memo):
     check_word_rules(new)
     root = _xml(new)
     ref = root.find(".//w:footnoteReference", NS)
-    assert not [a for a in ref.iterancestors() if a.tag == f"{{{W}}}del"]  # the footnote survives
-    assert not [f for f in root.iter(f"{{{W}}}fldChar") if [a for a in f.iterancestors() if a.tag == f"{{{W}}}del"]]
-    # The other person's changes are still theirs, and separate from ours.
+    assert not [a for a in ref.iterancestors() if a.tag == f"{{{W}}}del"]
+    assert not [
+        f for f in root.iter(f"{{{W}}}fldChar") if [a for a in f.iterancestors() if a.tag == f"{{{W}}}del"]
+    ]
     assert {c["author"] for c in dr.list_changes(new)} == {"Cy", "Conclave agent for Ada Lovelace"}
-    assert _texts(_all(new, True)) == ["Debt was 4.8x per bank", "Rate is about six percent today", "14 pages", "In the control"]
+    assert _texts(_all(new, True)) == [
+        "Debt was 4.8x per bank",
+        "Rate is about six percent today",
+        "14 pages",
+        "In the control",
+    ]
     ours = {c["id"] for c in dr.list_changes(new) if c["author"] != "Cy"}
     back, _ = dr.settle_changes(new, accept=lambda i: False if i in ours else None)
     check_word_rules(back)
     assert _texts(back) == _texts(data)
-    assert _texts(_all(new, False)) == ["Debt\twas 4.2x per lender", "Rate is six today", "12 pages", "In a control"]
+    assert _texts(_all(new, False)) == [
+        "Debt\twas 4.2x per lender",
+        "Rate is six today",
+        "12 pages",
+        "In a control",
+    ]
 
 
 def test_changes_other_people_tracked_in_word():
@@ -262,7 +331,7 @@ def test_changes_other_people_tracked_in_word():
         f'<w:p><w:moveFromRangeStart w:id="2" w:name="m1" {by}/><w:moveFrom w:id="3" {by}><w:r><w:t>Moved</w:t></w:r></w:moveFrom><w:moveFromRangeEnd w:id="2"/><w:r><w:t>here</w:t></w:r></w:p>'
         f'<w:p><w:moveToRangeStart w:id="4" w:name="m1" {by}/><w:moveTo w:id="5" {by}><w:r><w:t>Moved</w:t></w:r></w:moveTo><w:moveToRangeEnd w:id="4"/></w:p>'
         f'<w:p><w:r><w:rPr><w:b/><w:rPrChange w:id="6" {by}><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr><w:t>Styled</w:t></w:r></w:p>'
-        f'<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Row 1</w:t></w:r></w:p></w:tc></w:tr>'
+        f"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Row 1</w:t></w:r></w:p></w:tc></w:tr>"
         f'<w:tr><w:trPr><w:ins w:id="9" {by}/></w:trPr><w:tc><w:p><w:r><w:t>Row 2</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>'
     )
     assert [c["kind"] for c in dr.list_changes(data)] == ["delete", "replace", "format", "insert"]
@@ -272,7 +341,9 @@ def test_changes_other_people_tracked_in_word():
     assert _xml(yes).find(".//w:rPr/w:b", NS) is not None and _xml(no).find(".//w:rPr/w:i", NS) is not None
     for x in (yes, no):
         check_word_rules(x)
-        assert dr.list_changes(x) == [] and b"moveFromRange" not in zipfile.ZipFile(io.BytesIO(x)).read("word/document.xml")
+        assert dr.list_changes(x) == [] and b"moveFromRange" not in zipfile.ZipFile(io.BytesIO(x)).read(
+            "word/document.xml"
+        )
 
 
 BY = 'w:author="Cy" w:date="2026-01-01T00:00:00Z"'
@@ -281,7 +352,12 @@ BY = 'w:author="Cy" w:date="2026-01-01T00:00:00Z"'
 def _table(*rows: tuple, after: str = "<w:p/>") -> str:
     """A table from rows of (text, mark in the cell's properties)."""
     cells = "".join(
-        "<w:tr>" + "".join(f"<w:tc><w:tcPr>{mark}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>" for text, mark in row) + "</w:tr>"
+        "<w:tr>"
+        + "".join(
+            f"<w:tc><w:tcPr>{mark}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"
+            for text, mark in row
+        )
+        + "</w:tr>"
         for row in rows
     )
     return f"<w:tbl><w:tblPr/><w:tblGrid/>{cells}</w:tbl>{after}"
@@ -289,12 +365,13 @@ def _table(*rows: tuple, after: str = "<w:p/>") -> str:
 
 def test_a_tracked_table_column_is_one_change_that_can_be_settled():
     gone, new = f'<w:cellDel w:id="1" {BY}/>', f'<w:cellIns w:id="2" {BY}/>'
-    data = _raw(_table(
-        (("Fee", ""), ("Old", gone), ("New", new)), (("Agency", ""), ("1.25%", gone), ("1.50%", new))
-    ))
+    data = _raw(
+        _table((("Fee", ""), ("Old", gone), ("New", new)), (("Agency", ""), ("1.25%", gone), ("1.50%", new)))
+    )
     changes = dr.list_changes(data)
     assert [(c["kind"], c["place"], c["before"], c["after"]) for c in changes] == [
-        ("delete", "Table 1, column 2", "Old | 1.25%", ""), ("insert", "Table 1, column 3", "", "New | 1.50%"),
+        ("delete", "Table 1, column 2", "Old | 1.25%", ""),
+        ("insert", "Table 1, column 3", "", "New | 1.50%"),
     ]
     yes, counts = dr.settle_changes(data, accept=lambda _i: True)
     assert counts == {"accepted": 2, "rejected": 0, "left": 0, "unsupported": 0}
@@ -307,18 +384,29 @@ def test_a_tracked_table_column_is_one_change_that_can_be_settled():
 
 def test_a_table_goes_with_its_last_tracked_cell_even_when_its_row_was_deleted_too():
     gone = f'<w:cellDel w:id="1" {BY}/>'
-    inner = _table((("Inner", gone),), after="").replace("<w:tr>", f'<w:tr><w:trPr><w:del w:id="3" {BY}/></w:trPr>')
-    data = _raw(f"<w:tbl><w:tblPr/><w:tblGrid/><w:tr><w:tc>{inner}</w:tc></w:tr></w:tbl><w:p><w:r><w:t>End</w:t></w:r></w:p>")
+    inner = _table((("Inner", gone),), after="").replace(
+        "<w:tr>", f'<w:tr><w:trPr><w:del w:id="3" {BY}/></w:trPr>'
+    )
+    data = _raw(
+        f"<w:tbl><w:tblPr/><w:tblGrid/><w:tr><w:tc>{inner}</w:tc></w:tr></w:tbl><w:p><w:r><w:t>End</w:t></w:r></w:p>"
+    )
     out = _all(data, True)
     assert _texts(out) == ["End"] and _xml(out).find(".//w:tc/w:p", NS) is not None
 
 
 def test_changes_only_word_can_settle_are_counted():
     merge = f'<w:cellMerge w:id="1" {BY} w:vMerge="cont"/>'
-    data = _raw(_table((("One", merge),)) + f'<w:p><w:ins w:id="2" {BY}><w:r><w:t>New</w:t></w:r></w:ins></w:p>')
+    data = _raw(
+        _table((("One", merge),)) + f'<w:p><w:ins w:id="2" {BY}><w:r><w:t>New</w:t></w:r></w:ins></w:p>'
+    )
     changes, only_in_word = dr.read_changes(data)
     assert len(changes) == 1 and only_in_word == 1
-    assert dr.settle_changes(data, accept=lambda _i: True)[1] == {"accepted": 1, "rejected": 0, "left": 0, "unsupported": 1}
+    assert dr.settle_changes(data, accept=lambda _i: True)[1] == {
+        "accepted": 1,
+        "rejected": 0,
+        "left": 0,
+        "unsupported": 1,
+    }
 
 
 def test_rejecting_a_page_setup_change_keeps_the_header_and_footer(memo):
@@ -327,7 +415,12 @@ def test_rejecting_a_page_setup_change_keeps_the_header_and_footer(memo):
     with zipfile.ZipFile(out, "w") as zf:
         for n in src.namelist():
             part = src.read(n)
-            zf.writestr(n, part.replace(b"</w:sectPr>", change.encode() + b"</w:sectPr>") if n == "word/document.xml" else part)
+            zf.writestr(
+                n,
+                part.replace(b"</w:sectPr>", change.encode() + b"</w:sectPr>")
+                if n == "word/document.xml"
+                else part,
+            )
     after = _all(out.getvalue(), False)
     section = _xml(after).find("w:body/w:sectPr", NS)
     assert [etree.QName(n).localname for n in section] == ["headerReference", "pgSz"]
@@ -356,18 +449,27 @@ def test_hostile_and_unsupported_files_are_refused(memo):
         return out.getvalue()
 
     bomb = f'<!DOCTYPE d [<!ENTITY a "aaaa"><!ENTITY b SYSTEM "file:///etc/passwd">]><w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>&a;&b;</w:t></w:r></w:p></w:body></w:document>'
-    for bad in (b"", b"PK\x03\x04 nonsense", b"plain text", swap("word/document.xml", bomb), swap("word/document.xml", bomb.encode("utf-16")), swap("word/document.xml", "<w:oops"), swap("../evil.xml", "x")):
+    for bad in (
+        b"",
+        b"PK\x03\x04 nonsense",
+        b"plain text",
+        swap("word/document.xml", bomb),
+        swap("word/document.xml", bomb.encode("utf-16")),
+        swap("word/document.xml", "<w:oops"),
+        swap("../evil.xml", "x"),
+    ):
         with pytest.raises(CannotEdit):
             dr.list_blocks(bad)
     with pytest.raises(CannotEdit, match="signed"):
         _apply(swap("_xmlsignatures/sig1.xml", "<x/>"), _edit("p1", "4.2x", "4.8x"))
-    # Characters XML can't hold never reach the file, and markup in the new text is only text.
     data, _ = _apply(memo, _edit("p5", "Closing words.", "A \x07<w:b/> & B\ttab\nline"))
     check_word_rules(data)
     assert _texts(_all(data, True))[-1] == "A <w:b/> & B\ttab\nline"
 
 
-@pytest.mark.parametrize("path", sorted((Path(__file__).parent / "fixtures" / "office").glob("*.docx")), ids=lambda p: p.stem)
+@pytest.mark.parametrize(
+    "path", sorted((Path(__file__).parent / "fixtures" / "office").glob("*.docx")), ids=lambda p: p.stem
+)
 def test_documents_from_the_office_tools(path):
     """Files as the sandbox's Office tools and Word write them: every paragraph can be changed, then accepted or rejected."""
     data = path.read_bytes()
@@ -378,7 +480,9 @@ def test_documents_from_the_office_tools(path):
     assert {o["status"] for o in out} == {"applied"}
     check_word_rules(new)
     ours = {c["id"] for c in dr.list_changes(new) if c["author"].startswith(dr.AGENT)}
-    assert _texts(dr.settle_changes(new, accept=lambda i: False if i in ours else None)[0]) == [b["text"] for b in blocks]
+    assert _texts(dr.settle_changes(new, accept=lambda i: False if i in ours else None)[0]) == [
+        b["text"] for b in blocks
+    ]
     assert _texts(_all(new, True)) == [b["text"] + " (checked)" for b in blocks]
 
 
@@ -394,7 +498,7 @@ def test_bad_edit_in_word_batch_is_refused_without_sinking_the_rest(memo, monkey
     monkeypatch.setattr(dr, "_insert", flaky_insert)
     new, out = _apply(
         memo,
-        "not-a-dict",  # type: ignore[arg-type]
+        "not-a-dict",
         _edit("p1", "4.2x", "4.9x", action="unknown_action"),
         _edit("p2", "First risk", "First risk\x07"),
         _edit("p3", "Second risk", "x" * 100_001),
@@ -402,7 +506,15 @@ def test_bad_edit_in_word_batch_is_refused_without_sinking_the_rest(memo, monkey
         _edit("p1", "Net leverage", "Gross leverage"),
         _edit("p5", "Closing words.", "Final words."),
     )
-    assert [o["status"] for o in out] == ["refused", "refused", "refused", "refused", "refused", "applied", "applied"], out
+    assert [o["status"] for o in out] == [
+        "refused",
+        "refused",
+        "refused",
+        "refused",
+        "refused",
+        "applied",
+        "applied",
+    ], out
     assert all(o["reason"] for o in out[:5])
     check_word_rules(new)
     assert _texts(_all(new, True))[1] == "Gross leverage was 4.2x at close, below the covenant."
@@ -427,7 +539,11 @@ def _assert_no_dangling_comments(data: bytes) -> None:
     assert starts == ends == refs
     assert starts == with_content, f"Empty comment range left behind: {starts - with_content}"
     if "word/comments.xml" in zf.namelist():
-        known = {c.get(f"{{{W}}}id") for c in etree.fromstring(zf.read("word/comments.xml")) if c.tag == f"{{{W}}}comment"}
+        known = {
+            c.get(f"{{{W}}}id")
+            for c in etree.fromstring(zf.read("word/comments.xml"))
+            if c.tag == f"{{{W}}}comment"
+        }
         assert known == refs and len(known) > 0, f"Unreferenced comments left behind: {known - refs}"
     else:
         assert not refs
@@ -439,8 +555,23 @@ def test_rejecting_inserted_paragraph_with_comment_leaves_nothing_behind():
     blocks = dr.list_blocks(raw)
     edited, results = dr.apply_edits(
         raw,
-        [{"comment_id": "cmt_1", "ref": blocks[0]["ref"], "old": "First paragraph.", "new": "Inserted second paragraph.", "action": "insert_after"}],
-        [{"comment_id": "cmt_1", "author_name": "Bo Park", "body": "Add second paragraph", "created_at": "2026-05-01T10:00:00+00:00"}],
+        [
+            {
+                "comment_id": "cmt_1",
+                "ref": blocks[0]["ref"],
+                "old": "First paragraph.",
+                "new": "Inserted second paragraph.",
+                "action": "insert_after",
+            }
+        ],
+        [
+            {
+                "comment_id": "cmt_1",
+                "author_name": "Bo Park",
+                "body": "Add second paragraph",
+                "created_at": "2026-05-01T10:00:00+00:00",
+            }
+        ],
         asked_by="Ada Lovelace",
     )
     assert results[0]["status"] == "applied"
@@ -452,33 +583,28 @@ def test_rejecting_inserted_paragraph_with_comment_leaves_nothing_behind():
     assert "word/comments.xml" not in zipfile.ZipFile(io.BytesIO(rejected)).namelist()
 
     accepted, _counts = dr.settle_changes(edited, accept=lambda _i: True)
-    assert [p.text for p in docx.Document(io.BytesIO(accepted)).paragraphs] == ["First paragraph.", "Inserted second paragraph."]
+    assert [p.text for p in docx.Document(io.BytesIO(accepted)).paragraphs] == [
+        "First paragraph.",
+        "Inserted second paragraph.",
+    ]
     _assert_no_dangling_comments(accepted)
 
 
 def test_accept_and_reject_everything_leaves_exact_text_across_headings_lists_tables_and_comments(memo):
     """Accepting or rejecting all edits across headings, lists, tables, and multi-edit paragraphs leaves zero empty paragraphs or stray comment markers."""
     orig_body, orig_tables = _all_paragraphs(memo)
-    comments = [
-        {**COMMENT, "comment_id": f"cmt_{n}", "body": f"Review note {n}"}
-        for n in range(1, 9)
-    ]
+    comments = [{**COMMENT, "comment_id": f"cmt_{n}", "body": f"Review note {n}"} for n in range(1, 9)]
     edited, out = _apply(
         memo,
-        # Heading edit + multi-line insert_after heading
         _edit("p0", "Credit memo", "Q4 Credit memo", cid="cmt_1"),
         _edit("p0", "Credit memo", "Added intro one.\nAdded intro two.", cid="cmt_2", action="insert_after"),
-        # Several changes in one paragraph: replacement, pure insertion, and pure deletion
         _edit("p1", "Net leverage", "Senior leverage", cid="cmt_3"),
         _edit("p1", "4.2x", "4.2x (pro forma)", cid="cmt_4"),
         _edit("p1", "below the covenant.", "below covenant.", cid="cmt_5"),
-        # Lists: insert a bullet after first risk, delete second risk (which sits directly above a table!)
         _edit("p2", "First risk", "Middle risk", cid="cmt_6", action="insert_after"),
         _edit("p3", "Second risk", "", cid="cmt_7"),
-        # Table cell: edit a cell AND insert a second paragraph inside a cell
         _edit("t4r1c1p0", "120.4", "125.0", cid="cmt_8"),
         _edit("t4r1c0p0", "FY25", "Audited", cid="cmt_8", action="insert_after"),
-        # End-of-document insert_after
         _edit("p5", "Closing words.", "Postscript.", cid="cmt_2", action="insert_after"),
         comments=comments,
     )
@@ -508,7 +634,6 @@ def test_accept_and_reject_everything_leaves_exact_text_across_headings_lists_ta
     assert dr.list_changes(accepted) == []
     _assert_no_dangling_comments(accepted)
 
-    # Rejecting with remove_comments=True drops all comments cleanly as well.
     clean = _all(edited, False, remove_comments=True)
     assert _all_paragraphs(clean) == (orig_body, orig_tables)
     assert "word/comments.xml" not in zipfile.ZipFile(io.BytesIO(clean)).namelist()
@@ -521,11 +646,11 @@ def test_settling_cleans_orphaned_comment_markers_in_deleted_runs_and_table_rows
     base = _raw(
         f'<w:p><w:commentRangeStart w:id="0"/><w:r><w:t>Keep </w:t></w:r>'
         f'<w:ins w:id="1" {by}><w:r><w:t>extra</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:ins></w:p>'
-        f'<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid>'
-        f'<w:tr><w:tc><w:p><w:r><w:t>Row 1</w:t></w:r></w:p></w:tc></w:tr>'
+        f"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid>"
+        f"<w:tr><w:tc><w:p><w:r><w:t>Row 1</w:t></w:r></w:p></w:tc></w:tr>"
         f'<w:tr><w:trPr><w:ins w:id="2" {by}/></w:trPr><w:tc><w:p>'
         f'<w:commentRangeStart w:id="1"/><w:r><w:t>Row 2</w:t></w:r><w:commentRangeEnd w:id="1"/><w:r><w:commentReference w:id="1"/></w:r>'
-        f'</w:p></w:tc></w:tr></w:tbl><w:p/>'
+        f"</w:p></w:tc></w:tr></w:tbl><w:p/>"
     )
     pkg = dr.Package(base, "DOCX")
     croot = etree.Element(f"{{{W}}}comments", nsmap={"w": W})
@@ -536,7 +661,11 @@ def test_settling_cleans_orphaned_comment_markers_in_deleted_runs_and_table_rows
         c.set(f"{{{W}}}date", "2026-01-01T00:00:00Z")
         p = etree.SubElement(c, f"{{{W}}}p")
         etree.SubElement(etree.SubElement(p, f"{{{W}}}r"), f"{{{W}}}t").text = f"Note {cid}"
-    pkg.add("word/comments.xml", croot, "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml")
+    pkg.add(
+        "word/comments.xml",
+        croot,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml",
+    )
     pkg.relate(dr.MAIN, f"{dr._RID}/comments", "comments.xml")
     with_comments = pkg.save()
 
@@ -548,6 +677,7 @@ def test_settling_cleans_orphaned_comment_markers_in_deleted_runs_and_table_rows
 
 def test_accepting_deleted_final_paragraph_and_partial_settle_leave_no_blanks():
     """Deleting the last body paragraph (when not after a table) leaves no blank paragraph, and partial settling keeps surviving comments."""
+
     def build(d):
         d.add_paragraph("Keep this paragraph.")
         d.add_paragraph("Remove this final paragraph.")
@@ -565,19 +695,22 @@ def test_accepting_deleted_final_paragraph_and_partial_settle_leave_no_blanks():
     assert [o["status"] for o in out] == ["applied", "applied"]
     check_word_rules(edited)
 
-    # Accept all: inserted note stays (with cmt_1), deleted final paragraph and cmt_2 are gone without any blank paragraph.
     accepted = _all(edited, True)
-    assert [p.text for p in docx.Document(io.BytesIO(accepted)).paragraphs] == ["Keep this paragraph.", "Inserted note."]
+    assert [p.text for p in docx.Document(io.BytesIO(accepted)).paragraphs] == [
+        "Keep this paragraph.",
+        "Inserted note.",
+    ]
     _assert_no_dangling_comments(accepted)
     assert len(_xml(accepted, "word/comments.xml")) == 1
 
-    # Reject all: original two paragraphs intact, inserted note and cmt_1 are gone, cmt_2 still points at the surviving paragraph.
     rejected = _all(edited, False)
-    assert [p.text for p in docx.Document(io.BytesIO(rejected)).paragraphs] == ["Keep this paragraph.", "Remove this final paragraph."]
+    assert [p.text for p in docx.Document(io.BytesIO(rejected)).paragraphs] == [
+        "Keep this paragraph.",
+        "Remove this final paragraph.",
+    ]
     _assert_no_dangling_comments(rejected)
     assert len(_xml(rejected, "word/comments.xml")) == 1
 
-    # Mixed settle: reject the insertion, accept the deletion -> only the first paragraph remains and comments.xml is dropped.
     changes = dr.list_changes(edited)
     mixed, counts = dr.settle_changes(edited, accept=lambda cid: changes[int(cid[1:])]["kind"] == "delete")
     assert counts == {"accepted": 1, "rejected": 1, "left": 0, "unsupported": 0}

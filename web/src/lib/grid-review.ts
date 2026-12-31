@@ -1,5 +1,3 @@
-/** Working through a review grid answer by answer: what still needs a person, and what a selection in the document means. */
-
 import type { GridCellBrief, GridColumn, GridEvidenceItem, GridRow } from "./grids";
 
 export type CellProofTone = "signed" | "alert" | "warn" | "verified" | "context" | "pending";
@@ -11,7 +9,6 @@ export type CellProofInfo = {
   tip: string;
 };
 
-/** Unified calibrated trust summary shared by table cells, CellInspector, and GridReview. */
 export function describeCellProof(opts: {
   checkedByPerson?: "correction" | "confirmation" | "";
   createdByName?: string;
@@ -108,23 +105,26 @@ export function describeCellProof(opts: {
   return { tone: "pending", label: "", shortLabel: "", tip: "" };
 }
 
-/** A person has confirmed or corrected this answer. */
-export const isChecked = (row: GridRow, columnId: string): boolean => Boolean(row.cells[columnId]?.checked_by_person);
+export const isChecked = (row: GridRow, columnId: string): boolean =>
+  Boolean(row.cells[columnId]?.checked_by_person);
 
-/** Nobody has looked at it yet, and there is something to look at. */
 export function needsCheck(row: GridRow, columnId: string): boolean {
   const cell = row.cells[columnId];
   return Boolean(cell) && !cell!.checked_by_person && cell!.state !== "queued" && cell!.state !== "running";
 }
 
-/** Unchecked cell with a check failure, rule/agent flag, low confidence, or error. */
 export function needsAttention(row: GridRow, columnId: string): boolean {
   const cell = row.cells[columnId];
   if (!cell || cell.checked_by_person || cell.state === "queued" || cell.state === "running") return false;
-  return Boolean(cell.flag) || Boolean(cell.check_failed) || cell.confidence === "low" || cell.state === "failed" || Boolean(cell.error);
+  return (
+    Boolean(cell.flag) ||
+    Boolean(cell.check_failed) ||
+    cell.confidence === "low" ||
+    cell.state === "failed" ||
+    Boolean(cell.error)
+  );
 }
 
-/** True when an unchecked, settled cell failed deterministic verification or errored without an answer. */
 export function isAlertCell(row: GridRow, columnId: string): boolean {
   const cell = row.cells[columnId];
   if (!cell || cell.checked_by_person || cell.state === "queued" || cell.state === "running") return false;
@@ -139,21 +139,22 @@ export const checkedCount = (row: GridRow, columns: GridColumn[]): number =>
 export const attentionCount = (row: GridRow, columns: GridColumn[]): number =>
   columns.filter((c) => needsAttention(row, c.column_id)).length;
 
-/** The next answer in this file that needs a person, after the given one and then from the top. */
 export function nextInFile(row: GridRow, columns: GridColumn[], after: string | null): string | null {
   const from = after ? columns.findIndex((c) => c.column_id === after) : -1;
   const order = [...columns.slice(from + 1), ...columns.slice(0, Math.max(0, from))];
   return order.find((c) => needsCheck(row, c.column_id))?.column_id ?? null;
 }
 
-/** The next answer in this file that needs attention (excluding `after`), walking in column order and wrapping. */
-export function nextAttentionInFile(row: GridRow, columns: GridColumn[], after: string | null): string | null {
+export function nextAttentionInFile(
+  row: GridRow,
+  columns: GridColumn[],
+  after: string | null,
+): string | null {
   const from = after ? columns.findIndex((c) => c.column_id === after) : -1;
   const order = [...columns.slice(from + 1), ...columns.slice(0, Math.max(0, from))];
   return order.find((c) => needsAttention(row, c.column_id))?.column_id ?? null;
 }
 
-/** Step forward or backward in column order across unchecked items that need attention in this file. */
 export function stepAttentionInFile(
   row: GridRow,
   columns: GridColumn[],
@@ -174,14 +175,12 @@ export function stepAttentionInFile(
   return null;
 }
 
-/** The next file with something left to check, going around once. */
 export function nextFile(rows: GridRow[], columns: GridColumn[], rowId: string): GridRow | null {
   const from = rows.findIndex((r) => r.row_id === rowId);
   const order = [...rows.slice(from + 1), ...rows.slice(0, Math.max(0, from))];
   return order.find((r) => nextInFile(r, columns, null) !== null) ?? null;
 }
 
-/** An agent often quotes a table's heading before its row. Start with the passage that has the answer in it. */
 export function bestEvidence(evidence: GridEvidenceItem[], display: string): number {
   const flat = (s: string) => s.toLowerCase().replace(/[\s,]/g, "");
   const figure = /\d[\d,.]*/.exec(display)?.[0]?.replace(/[.,]+$/, "");
@@ -190,12 +189,14 @@ export function bestEvidence(evidence: GridEvidenceItem[], display: string): num
     const i = evidence.findIndex((e) => !e.missing && flat(e.quote ?? "").includes(w));
     if (i >= 0) return i;
   }
-  return Math.max(0, evidence.findIndex((e) => !e.missing));
+  return Math.max(
+    0,
+    evidence.findIndex((e) => !e.missing),
+  );
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
 
-/** The answer in words selected in the document, or null when the words only say where the answer is. */
 export function valueFromSelection(column: GridColumn, text: string): string | null {
   const said = text.trim();
   switch (column.answer_type) {
@@ -208,7 +209,6 @@ export function valueFromSelection(column: GridColumn, text: string): string | n
     case "date": {
       const iso = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(said);
       if (iso) return iso[0];
-      // Only a written-out month: 03/04/2027 means different days to different people.
       const words =
         /([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/i.exec(said) ??
         /(\d{1,2})(?:st|nd|rd|th)?\s+(?:day of\s+)?([a-z]{3,9})\.?,?\s+(\d{4})/i.exec(said);
@@ -228,7 +228,6 @@ export function valueFromSelection(column: GridColumn, text: string): string | n
   }
 }
 
-/** The page a short place such as "p. 12" names. */
 export function pageOfWhere(where?: string): number | null {
   const m = /^p\.\s*(\d+)$/i.exec((where ?? "").trim());
   return m ? Number(m[1]) : null;

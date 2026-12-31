@@ -100,7 +100,10 @@ const tasks: SpaceTaskSummary[] = [
   },
 ];
 
-function renderAside(overrides: Partial<Parameters<typeof SpaceAside>[0]> = {}, features: Record<string, boolean> = {}) {
+function renderAside(
+  overrides: Partial<Parameters<typeof SpaceAside>[0]> = {},
+  features: Record<string, boolean> = {},
+) {
   return render(
     <FeaturesProvider features={features}>
       <SpaceAside
@@ -130,7 +133,12 @@ function renderAside(overrides: Partial<Parameters<typeof SpaceAside>[0]> = {}, 
 it("lists open questions, and shows them in the chat", () => {
   const onShowMessage = vi.fn();
   const asked = {
-    message_id: "m_q", epoch: 1, author: "agent:lead", kind: "question" as const, task_id: "t_1", created_at: "2026-12-27T10:00:00Z",
+    message_id: "m_q",
+    epoch: 1,
+    author: "agent:lead",
+    kind: "question" as const,
+    task_id: "t_1",
+    created_at: "2026-12-27T10:00:00Z",
     body: { question_id: "q1", status: "pending", spec: { kind: "text", question: "Who is it for?" } },
   };
   renderAside({ questions: [asked], onShowMessage });
@@ -145,9 +153,10 @@ describe("Tabbed Floating Sidecard (SpaceAside)", () => {
     const onOpenTask = vi.fn();
     renderAside({ onOpenTask }, { "verification.answers": true });
 
-    // Overview shows files (with link-btn for E2E compatibility), calculators separately, pinned notes, and bottom-docked verification switch
     expect(screen.getByTestId("conclave-aside-files").textContent).toContain("Northwind_Credit_Agr.pdf");
-    expect(screen.getByTestId("conclave-aside-files").querySelector("button.aside-file-main.link-btn")).toBeTruthy();
+    expect(
+      screen.getByTestId("conclave-aside-files").querySelector("button.aside-file-main.link-btn"),
+    ).toBeTruthy();
     expect(screen.getByTestId("conclave-aside-files").textContent).not.toContain("Covenant Headroom");
     expect(screen.getByText("Covenant Headroom")).toBeTruthy();
     expect(screen.getByText("4.13x")).toBeTruthy();
@@ -155,7 +164,6 @@ describe("Tabbed Floating Sidecard (SpaceAside)", () => {
     expect(screen.getByTestId("conclave-room-verification-setting")).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Turn on automatic answer checking" })).toBeTruthy();
 
-    // Keyboard navigation across tablist (ArrowRight / End / Home)
     const overviewTab = screen.getByRole("tab", { name: /Overview/i });
     expect(overviewTab.getAttribute("aria-controls")).toBe("aside-panel-overview");
     fireEvent.keyDown(overviewTab, { key: "ArrowRight" });
@@ -163,12 +171,10 @@ describe("Tabbed Floating Sidecard (SpaceAside)", () => {
     fireEvent.keyDown(screen.getByRole("tab", { name: /Files/i }), { key: "End" });
     expect(screen.getByRole("tab", { name: /Runs/i }).getAttribute("aria-selected")).toBe("true");
 
-    // Open a run from Runs tab
     const runBtn = screen.getByText("Compare Q4 net leverage against maintenance covenant");
     fireEvent.click(runBtn);
     expect(onOpenTask).toHaveBeenCalledWith("t_1");
 
-    // Home returns to Overview
     fireEvent.keyDown(screen.getByRole("tab", { name: /Runs/i }), { key: "Home" });
     expect(screen.getByRole("tab", { name: /Overview/i }).getAttribute("aria-selected")).toBe("true");
   });
@@ -246,7 +252,6 @@ describe("Tabbed Floating Sidecard (SpaceAside)", () => {
       expect(onRemoveScenario).toHaveBeenCalledWith(expect.objectContaining({ artifact_id: "a2" }));
     });
 
-    // Hidden when can_remove is false or missing (L10 rollout safety)
     rerender(
       <FeaturesProvider features={{}}>
         <SpaceAside
@@ -297,7 +302,6 @@ describe("Tabbed Floating Sidecard (SpaceAside)", () => {
     );
     expect(screen.queryByRole("button", { name: "Remove Covenant Headroom from room" })).toBeNull();
 
-    // Hidden when room is closed
     rerender(
       <FeaturesProvider features={{}}>
         <SpaceAside

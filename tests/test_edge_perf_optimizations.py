@@ -45,9 +45,6 @@ def _make_docx_bytes(text: str = "Covenant leverage cap is 4.5x.") -> bytes:
     return buf.getvalue()
 
 
-# ---------------------------------------------------------------- 1. doc_worker single-use pre-warmed pool
-
-
 def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monkeypatch):
     from edge_api import doc_worker
 
@@ -61,7 +58,6 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
         monkeypatch.setenv("CONCLAVE_DOC_WORKER_POOL", "1")
         await doc_worker.shutdown_doc_worker_pool()
 
-        # Pre-warm 1 single-use worker before the first job arrives
         await doc_worker.warm_doc_worker_pool(1)
         pool = doc_worker._pool_for_loop()
         assert len(pool.idle) == 1
@@ -70,22 +66,19 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
         assert pool._spawn_count == 1
         assert pool._warm_hit_count == 0
 
-        # Job 1 consumes the pre-warmed worker (warm hit!), worker retires in background after 1 job,
-        # and a fresh replacement PID is pre-warmed in the background.
         labels = await doc_worker.validate_ooxml_header_and_labels_isolated(good_path, "xlsx")
         assert labels == []
         assert pool._warm_hit_count == 1
         if pool._retire_tasks:
             await asyncio.gather(*list(pool._retire_tasks), return_exceptions=True)
-        assert first_worker.proc.returncode is not None  # exited immediately after 1 job (single-use!)
+        assert first_worker.proc.returncode is not None
         if pool._replenish_tasks:
             await asyncio.gather(*list(pool._replenish_tasks), return_exceptions=True)
         assert len(pool.idle) == 1
         second_worker = pool.idle[0]
         second_pid = second_worker.proc.pid
-        assert second_pid != first_pid  # NEVER reused across jobs!
+        assert second_pid != first_pid
 
-        # Job 2 consumes the fresh pre-warmed worker (warm hit #2) and never shares a PID with Job 1
         blocks, partial = await doc_worker.review_list_blocks_isolated("xlsx", xlsx_bytes)
         assert not partial and any("EBITDA" in b["text"] for b in blocks)
         assert pool._warm_hit_count == 2
@@ -98,7 +91,6 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
         third_pid = pool.idle[0].proc.pid
         assert third_pid not in (first_pid, second_pid)
 
-        # Error job also exits immediately and replenishes with a fresh PID
         with pytest.raises(ValueError):
             await doc_worker.validate_ooxml_header_and_labels_isolated(bad_path, "xlsx")
         if pool._replenish_tasks:
@@ -107,23 +99,20 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
         fourth_pid = pool.idle[0].proc.pid
         assert fourth_pid not in (first_pid, second_pid, third_pid)
 
-        # Dead-before-send idle worker retries ONCE cleanly (spawns replacement and succeeds)
         dead_worker = pool.idle[0]
         dead_worker.proc.kill()
         await dead_worker.proc.wait()
-        # Even if a stale worker slips past is_alive and raises _WorkerDeadBeforeSendError on write, it retries once.
         fake_dead = doc_worker._PooledWorker(dead_worker.proc, dead_worker.env_hash)
         pool.idle.clear()
         pool.idle.append(fake_dead)
         orig_is_alive = fake_dead.is_alive
-        fake_dead.is_alive = lambda _eh: True  # force acquire() to hand out the dead worker to test write-time retry
+        fake_dead.is_alive = lambda _eh: True
         try:
             labels_after_dead = await doc_worker.validate_ooxml_header_and_labels_isolated(good_path, "xlsx")
             assert labels_after_dead == []
         finally:
             fake_dead.is_alive = orig_is_alive
 
-        # Crash AFTER sending the job (IncompleteReadError) MUST NOT retry!
         call_attempts = 0
         orig_acquire = pool.acquire
 
@@ -148,15 +137,14 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
         async def _acquire_crashing(_env, _eh):
             return _CrashAfterSendWorker(), True
 
-        pool.acquire = _acquire_crashing  # type: ignore[assignment]
+        pool.acquire = _acquire_crashing
         try:
             with pytest.raises(doc_worker.DocWorkerError, match="failed to process"):
                 await doc_worker._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
             assert call_attempts == 1, "crashing worker after send must NEVER be retried"
         finally:
-            pool.acquire = orig_acquire  # type: ignore[assignment]
+            pool.acquire = orig_acquire
 
-        # Exit code 3 (oversized output) MUST NOT retry and MUST report size limit error
         overflow_attempts = 0
 
         class _Exit3Worker:
@@ -181,26 +169,22 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
         async def _acquire_exit3(_env, _eh):
             return _Exit3Worker(), True
 
-        pool.acquire = _acquire_exit3  # type: ignore[assignment]
+        pool.acquire = _acquire_exit3
         try:
             with pytest.raises(doc_worker.DocWorkerError, match="exceeded size limit"):
                 await doc_worker._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
             assert overflow_attempts == 1, "exit-code-3 overflow must NEVER be retried"
         finally:
-            pool.acquire = orig_acquire  # type: ignore[assignment]
+            pool.acquire = orig_acquire
 
         await doc_worker.shutdown_doc_worker_pool()
 
-        # CONCLAVE_DOC_WORKER_POOL=0 escape hatch bypasses the pool completely
         monkeypatch.setenv("CONCLAVE_DOC_WORKER_POOL", "0")
         labels_oneshot = await doc_worker.validate_ooxml_header_and_labels_isolated(good_path, "xlsx")
         assert labels_oneshot == []
         assert len(doc_worker._pool_for_loop().idle) == 0
 
     asyncio.run(_run())
-
-
-# ---------------------------------------------------------------- 2. reviews.py LRU cache + auth/flow-check order
 
 
 def test_reviews_lru_cache_hits_after_auth_and_still_blocks_unauthorized(client, monkeypatch):
@@ -245,7 +229,6 @@ def test_reviews_lru_cache_hits_after_auth_and_still_blocks_unauthorized(client,
     monkeypatch.setattr(reviews, "review_list_blocks_isolated", _counted_blocks)
     monkeypatch.setattr(reviews, "docx_read_changes_isolated", _counted_tc)
 
-    # First call populates LRU cache; second call hits cache without invoking doc_worker again
     r1 = client.get(f"/api/spaces/{sid}/artifacts/{aid}/blocks", headers=ana)
     assert r1.status_code == 200 and block_calls == 1
     r2 = client.get(f"/api/spaces/{sid}/artifacts/{aid}/blocks", headers=ana)
@@ -256,12 +239,8 @@ def test_reviews_lru_cache_hits_after_auth_and_still_blocks_unauthorized(client,
     t2 = client.get(f"/api/spaces/{sid}/artifacts/{aid}/tracked-changes", headers=ana)
     assert t2.status_code == 200 and t2.json() == t1.json() and tc_calls == 1
 
-    # Non-member MUST still be blocked with 404 even while the LRU cache is warm!
     assert client.get(f"/api/spaces/{sid}/artifacts/{aid}/blocks", headers=chloe).status_code == 404
     assert client.get(f"/api/spaces/{sid}/artifacts/{aid}/tracked-changes", headers=chloe).status_code == 404
-
-
-# ---------------------------------------------------------------- 3. auth.py JWT cache + L1 entry_allowed
 
 
 def test_entra_jwt_cache_hits_eviction_and_l1_skips_group_remapping(monkeypatch):
@@ -336,7 +315,6 @@ def test_entra_jwt_cache_hits_eviction_and_l1_skips_group_remapping(monkeypatch)
         assert decode_calls == 1
         assert map_calls == 1
 
-        # Second call hits BOTH verified JWT cache and L1 cache (0 jwt.decode, 0 group remapping!)
         p2, _, _ = await inst.authenticate(hdrs, {}, _fake_core)
         assert p2 == "ana"
         assert decode_calls == 1
@@ -344,14 +322,12 @@ def test_entra_jwt_cache_hits_eviction_and_l1_skips_group_remapping(monkeypatch)
         assert inst.stats()["jwt_cache_hits"] == 1
         assert inst.stats()["l1_hits"] == 1
 
-        # evict_oid clears BOTH L1 and JWT cache
         inst.evict_oid(external_oid="oid-ana-1")
         p3, _, _ = await inst.authenticate(hdrs, {}, _fake_core)
         assert p3 == "ana"
         assert decode_calls == 2
         assert map_calls == 2
 
-        # evict_all clears BOTH L1 and JWT cache
         inst.evict_all()
         p4, _, _ = await inst.authenticate(hdrs, {}, _fake_core)
         assert p4 == "ana"
@@ -359,9 +335,6 @@ def test_entra_jwt_cache_hits_eviction_and_l1_skips_group_remapping(monkeypatch)
         assert map_calls == 3
 
     asyncio.run(_run())
-
-
-# ---------------------------------------------------------------- 4. conclave-edge-obs scrub_text parity
 
 
 def test_edge_obs_scrub_text_matches_unguarded_regex_parity():
@@ -409,9 +382,6 @@ def test_edge_obs_scrub_text_matches_unguarded_regex_parity():
             assert "[REDACTED]" in actual, f"expected redaction for {sample!r}, got {actual!r}"
 
 
-# ---------------------------------------------------------------- 5. WS delta handling in messages_live.py
-
-
 def test_messages_live_ws_sends_delta_only_on_plain_chat_message(monkeypatch):
     from edge_api.app import app
     from edge_api.deps import svc
@@ -441,7 +411,13 @@ def test_messages_live_ws_sends_delta_only_on_plain_chat_message(monkeypatch):
         if recording and method == "GET":
             calls_after_init.append(path)
         if path == f"/v1/spaces/{sid}":
-            return {"space_id": sid, "kind": "private", "name": "Delta Room", "current_epoch": 1, "members": ["ana", "ben"]}
+            return {
+                "space_id": sid,
+                "kind": "private",
+                "name": "Delta Room",
+                "current_epoch": 1,
+                "members": ["ana", "ben"],
+            }
         if path == f"/v1/spaces/{sid}/presence":
             return {"viewers": [{"principal_id": "ana", "display_name": "Ana"}], "every_seconds": 60.0}
         if path == f"/v1/spaces/{sid}/messages":
@@ -471,14 +447,18 @@ def test_messages_live_ws_sends_delta_only_on_plain_chat_message(monkeypatch):
         assert {"messages", "approvals", "files", "memories"} <= set(initial.keys())
         assert len(initial["messages"]) == 1
 
-        # Wait briefly for on_open wake to settle, then start recording GET calls
         time.sleep(0.1)
         calls_after_init.clear()
         recording = True
 
-        # 1. Plain chat message -> core only queried for /messages; WS payload omits unchanged approvals/files/memories
         state["messages"].append(
-            {"message_id": "msg_2", "epoch": 1, "author": "ben", "kind": "chat", "body": {"text": "Delta check!"}}
+            {
+                "message_id": "msg_2",
+                "epoch": 1,
+                "author": "ben",
+                "kind": "chat",
+                "body": {"text": "Delta check!"},
+            }
         )
         sse_queue.put_nowait({"type": "space_event", "kind": "message", "epoch": 1})
 
@@ -492,7 +472,6 @@ def test_messages_live_ws_sends_delta_only_on_plain_chat_message(monkeypatch):
         assert f"/v1/spaces/{sid}/artifacts" not in calls_after_init
         assert f"/v1/spaces/{sid}/memories" not in calls_after_init
 
-        # 2. Memory event -> core only queried for /memories; WS payload includes ONLY memories
         calls_after_init.clear()
         state["memories"].append(
             {"memory_id": "mem_2", "updated_at": "2026-12-29T00:01:00Z", "title": "Note 2"}
@@ -508,19 +487,17 @@ def test_messages_live_ws_sends_delta_only_on_plain_chat_message(monkeypatch):
         sse_queue.put_nowait({"type": "__stop__"})
 
 
-# ---------------------------------------------------------------- 6. Raw UTF-8 lone surrogate rejection (HTTP 400)
-
-
 def test_json_safety_middleware_rejects_raw_utf8_lone_surrogate(client):
     ana = {"X-Conclave-User": "ana", "Content-Type": "application/json"}
     resp = client.post("/api/spaces", headers=ana, content=b'{"a":"x\xed\xa0\x80y"}')
-    assert resp.status_code == 400, f"expected 400 for raw UTF-8 lone surrogate, got {resp.status_code}: {resp.text}"
+    assert resp.status_code == 400, (
+        f"expected 400 for raw UTF-8 lone surrogate, got {resp.status_code}: {resp.text}"
+    )
 
 
-# ---------------------------------------------------------------- 7. local_upload_path <8MB closed spool + CancelledError
-
-
-def test_local_upload_path_survives_s3_upload_fileobj_closing_spool_and_cleans_up_on_cancel(monkeypatch, tmp_path):
+def test_local_upload_path_survives_s3_upload_fileobj_closing_spool_and_cleans_up_on_cancel(
+    monkeypatch, tmp_path
+):
     from edge_api import clients
     from fastapi import UploadFile
     from starlette.datastructures import Headers
@@ -531,7 +508,6 @@ def test_local_upload_path_survives_s3_upload_fileobj_closing_spool_and_cleans_u
 
     class _FakeS3:
         def upload_fileobj(self, fileobj, bucket, key):
-            # Reproduce real s3transfer non-multipart (<8 MB) behavior: reads fileobj AND closes it!
             uploaded_blobs[(bucket, key)] = fileobj.read()
             fileobj.close()
 
@@ -547,7 +523,9 @@ def test_local_upload_path_survives_s3_upload_fileobj_closing_spool_and_cleans_u
 
     async def _run():
         spool = io.BytesIO(payload)
-        upload = UploadFile(file=spool, filename="report.pdf", headers=Headers({"content-type": "application/pdf"}))
+        upload = UploadFile(
+            file=spool, filename="report.pdf", headers=Headers({"content-type": "application/pdf"})
+        )
         uri, size, _sha, _head = await clients.stream_upload_to_storage(
             "sp_1", 1, "report.pdf", upload, max_bytes=10 * 1024 * 1024
         )
@@ -557,12 +535,15 @@ def test_local_upload_path_survives_s3_upload_fileobj_closing_spool_and_cleans_u
 
         async with clients.local_upload_path(uri, upload) as local_path:
             assert local_path.read_bytes() == payload
-        assert download_calls == 0, "local_upload_path must NOT fall back to S3 download_file for <8 MB uploads"
+        assert download_calls == 0, (
+            "local_upload_path must NOT fall back to S3 download_file for <8 MB uploads"
+        )
 
-        # CancelledError during copy must clean up temp directory without leaking files
         before_dirs = {p.name for p in tmp_path.iterdir()}
         real_mkdtemp = clients.tempfile.mkdtemp
-        monkeypatch.setattr(clients.tempfile, "mkdtemp", lambda prefix="": real_mkdtemp(prefix=prefix, dir=str(tmp_path)))
+        monkeypatch.setattr(
+            clients.tempfile, "mkdtemp", lambda prefix="": real_mkdtemp(prefix=prefix, dir=str(tmp_path))
+        )
 
         def _cancel_copy(_src, _dest):
             raise asyncio.CancelledError()
@@ -575,9 +556,6 @@ def test_local_upload_path_survives_s3_upload_fileobj_closing_spool_and_cleans_u
         assert after_dirs == before_dirs, f"temp dir leaked on CancelledError: {after_dirs - before_dirs}"
 
     asyncio.run(_run())
-
-
-# ---------------------------------------------------------------- 8. Teams outbox per-conversation ordering + return_exceptions
 
 
 def test_teams_outbox_preserves_per_conversation_order_and_runs_distinct_groups_concurrently(monkeypatch):
@@ -605,7 +583,7 @@ def test_teams_outbox_preserves_per_conversation_order_and_runs_distinct_groups_
         {"delivery_id": "a3", "attempt": 1, "to": {"conversation_id": "convA", "thread_ref": "t1"}},
     ]
 
-    adapter = TeamsAdapter(_FakeCore(items))  # type: ignore[arg-type]
+    adapter = TeamsAdapter(_FakeCore(items))
     adapter.enabled_in_core = True
 
     events: list[tuple[str, str]] = []
@@ -619,7 +597,6 @@ def test_teams_outbox_preserves_per_conversation_order_and_runs_distinct_groups_
         max_active = max(max_active, active)
         events.append(("start", did))
         try:
-            # Make a1 slower than a2/a3 so unordered concurrency would invert their order
             await asyncio.sleep(0.05 if did == "a1" else 0.02)
             if did == "c1":
                 raise RuntimeError("boom in convC")
@@ -627,13 +604,11 @@ def test_teams_outbox_preserves_per_conversation_order_and_runs_distinct_groups_
         finally:
             active -= 1
 
-    adapter._deliver_item = _fake_deliver  # type: ignore[method-assign]
+    adapter._deliver_item = _fake_deliver
 
     count = asyncio.run(adapter.drain_outbox())
     assert count == 5
-    # Distinct conversations ran concurrently (>1 in flight)
     assert max_active >= 2, f"expected concurrent delivery across conversations, saw max_active={max_active}"
-    # Items in convA/t1 executed strictly sequentially: start a1 -> end a1 -> start a2 -> end a2 -> start a3 -> end a3
     a_events = [e for e in events if e[1].startswith("a")]
     assert a_events == [
         ("start", "a1"),
@@ -643,11 +618,7 @@ def test_teams_outbox_preserves_per_conversation_order_and_runs_distinct_groups_
         ("start", "a3"),
         ("end", "a3"),
     ]
-    # Failure in convC did not abort convB or convA
     assert ("end", "b1") in events
-
-
-# ---------------------------------------------------------------- 9. runs_approvals IFC ordering + features gen + JWKS cache clear + file_sources cookies
 
 
 def test_runs_approvals_fetches_state_strictly_before_label_set(monkeypatch):
@@ -715,7 +686,6 @@ def test_feature_cache_generation_blocks_stale_in_flight_recache(monkeypatch):
         gate.set()
         first = await t1
         assert first == {"diagrams": True}
-        # Because invalidate_feature_cache() bumped generation mid-flight, stale True MUST NOT be cached
         second = await features.effective_features_for("ana")
         assert second == {"diagrams": False}
         assert calls == 2
@@ -760,12 +730,10 @@ def test_entra_load_jwks_clears_jwt_cache_on_key_rotation(monkeypatch):
 
     async def _run():
         await inst._load_jwks(force=False)
-        inst._jwt_cache["tokhash"] = (time.monotonic() + 300.0, object())  # type: ignore[assignment]
-        # Same key set -> cache preserved. The clock counts from when the machine started, so 0 is not always long ago.
+        inst._jwt_cache["tokhash"] = (time.monotonic() + 300.0, object())
         inst._jwks_fetched_at = float("-inf")
         await inst._load_jwks(force=False)
         assert "tokhash" in inst._jwt_cache
-        # Rotated key set -> _jwt_cache cleared immediately
         active_jwks["keys"] = [jwk2]
         inst._jwks_fetched_at = float("-inf")
         await inst._load_jwks(force=False)
@@ -780,7 +748,6 @@ def test_file_sources_pooled_client_rejects_cookies():
     async def _run():
         c = file_sources._client()
         try:
-            # Verify reject-all policy rejects Set-Cookie extraction
             import httpx
 
             req = httpx.Request("GET", "https://graph.microsoft.com/v1.0/me")
@@ -808,7 +775,14 @@ def test_messages_live_ws_refreshes_thread_approvals_and_full_row_digests(monkey
     sid = "sp_thread_apr_1"
     state = {
         "messages": [
-            {"message_id": "msg_1", "epoch": 1, "author": "ana", "kind": "task", "task_id": "tsk_1", "body": {"prompt": "Go"}}
+            {
+                "message_id": "msg_1",
+                "epoch": 1,
+                "author": "ana",
+                "kind": "task",
+                "task_id": "tsk_1",
+                "body": {"prompt": "Go"},
+            }
         ],
         "approvals": [
             {
@@ -837,7 +811,13 @@ def test_messages_live_ws_refreshes_thread_approvals_and_full_row_digests(monkey
 
     async def _fake_core(method: str, path: str, **kw):
         if path == f"/v1/spaces/{sid}":
-            return {"space_id": sid, "kind": "private", "name": "Thread Apr Room", "current_epoch": 1, "members": ["ana"]}
+            return {
+                "space_id": sid,
+                "kind": "private",
+                "name": "Thread Apr Room",
+                "current_epoch": 1,
+                "members": ["ana"],
+            }
         if path == f"/v1/spaces/{sid}/presence":
             return {"viewers": [{"principal_id": "ana", "display_name": "Ana"}], "every_seconds": 60.0}
         if path == f"/v1/spaces/{sid}/messages":
@@ -867,7 +847,6 @@ def test_messages_live_ws_refreshes_thread_approvals_and_full_row_digests(monkey
         assert len(initial["approvals"]) == 1
         time.sleep(0.1)
 
-        # 1. Message SSE event with task_id updates approval stages (even with same status/current_stage!)
         state["approvals"] = [
             {
                 "approval_id": "apr_1",
@@ -883,7 +862,6 @@ def test_messages_live_ws_refreshes_thread_approvals_and_full_row_digests(monkey
         assert "approvals" in delta
         assert delta["approvals"][0]["stages"][0]["status"] == "approved"
 
-        # 2. Artifact update to classification_state / label_ids / page_count propagates via full-row file digest
         state["files"] = [
             {
                 "artifact_id": "art_1",
@@ -912,7 +890,6 @@ def test_doc_worker_startup_errors_wrap_as_doc_worker_error_and_cancellation_pro
         monkeypatch.setenv("CONCLAVE_DOC_WORKER_POOL", "1")
         await doc_worker.shutdown_doc_worker_pool()
 
-        # M2: child dying during startup handshake raises DocWorkerError, not IncompleteReadError
         orig_exec = asyncio.create_subprocess_exec
 
         async def _dying_subprocess(*_a, **_kw):
@@ -930,7 +907,6 @@ def test_doc_worker_startup_errors_wrap_as_doc_worker_error_and_cancellation_pro
             await doc_worker._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
         monkeypatch.undo()
 
-        # L1: cancelling a task awaiting _finish_cleanup MUST propagate CancelledError
         never = asyncio.Event()
 
         class _FakeProc:
@@ -940,7 +916,7 @@ def test_doc_worker_startup_errors_wrap_as_doc_worker_error_and_cancellation_pro
             stdout = None
             stderr = None
 
-        w = doc_worker._PooledWorker(_FakeProc(), "hash")  # type: ignore[arg-type]
+        w = doc_worker._PooledWorker(_FakeProc(), "hash")
 
         async def _hang_stderr():
             await never.wait()
@@ -978,7 +954,13 @@ def test_messages_live_partial_syncs_do_not_starve_periodic_full_refresh(monkeyp
 
     async def _fake_core(method: str, path: str, **kw):
         if path == f"/v1/spaces/{sid}":
-            return {"space_id": sid, "kind": "private", "name": "Starve Room", "current_epoch": 1, "members": ["ana"]}
+            return {
+                "space_id": sid,
+                "kind": "private",
+                "name": "Starve Room",
+                "current_epoch": 1,
+                "members": ["ana"],
+            }
         if path == f"/v1/spaces/{sid}/presence":
             return {"viewers": [], "every_seconds": 60.0}
         if path == f"/v1/spaces/{sid}/messages":
@@ -1007,15 +989,18 @@ def test_messages_live_partial_syncs_do_not_starve_periodic_full_refresh(monkeyp
         initial = ws.receive_json()
         assert initial["approvals"][0]["status"] == "pending"
 
-        # Expire approval silently (no approval SSE event, just like core's 30s sweep)
         state["approvals"] = [{"approval_id": "apr_exp", "space_id": sid, "status": "expired"}]
 
-        # Flood frequent message-only SSE events faster than the 0.35s full interval.
-        # Partial message syncs MUST NOT push out next_full_read, so the periodic full refresh still delivers expiry.
         saw_expired = False
         for idx in range(6):
             state["messages"].append(
-                {"message_id": f"m_{idx}", "epoch": 1, "author": "ana", "kind": "chat", "body": {"text": f"hi {idx}"}}
+                {
+                    "message_id": f"m_{idx}",
+                    "epoch": 1,
+                    "author": "ana",
+                    "kind": "chat",
+                    "body": {"text": f"hi {idx}"},
+                }
             )
             sse_queue.put_nowait({"type": "space_event", "kind": "message", "epoch": 1})
             time.sleep(0.1)
@@ -1058,7 +1043,6 @@ def test_doc_worker_deep_json_releases_worker_and_startup_logs_stderr(monkeypatc
         monkeypatch.setenv("CONCLAVE_DOC_WORKER_POOL", "1")
         await doc_worker.shutdown_doc_worker_pool()
 
-        # L4: startup stderr is logged before raising DocWorkerError
         orig_exec = asyncio.create_subprocess_exec
 
         async def _stderr_dying_subprocess(*_a, **_kw):
@@ -1080,7 +1064,6 @@ def test_doc_worker_deep_json_releases_worker_and_startup_logs_stderr(monkeypatc
         assert any("ImportError: broken image" in rec.message for rec in caplog.records)
         monkeypatch.undo()
 
-        # L3: deeply nested JSON response (RecursionError) releases & kills worker cleanly and raises DocWorkerError
         pool = doc_worker._pool_for_loop()
         killed = False
 
@@ -1104,17 +1087,17 @@ def test_doc_worker_deep_json_releases_worker_and_startup_logs_stderr(monkeypatc
         orig_acquire = pool.acquire
 
         async def _acquire_deep(_env, _eh):
-            pool.active.add(deep_worker)  # type: ignore[arg-type]
+            pool.active.add(deep_worker)
             return deep_worker, True
 
-        pool.acquire = _acquire_deep  # type: ignore[assignment]
+        pool.acquire = _acquire_deep
         try:
             with pytest.raises(doc_worker.DocWorkerError, match="unreadable response"):
                 await doc_worker._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
             assert killed, "worker must be killed on RecursionError"
             assert deep_worker not in pool.active, "worker must be removed from pool.active on RecursionError"
         finally:
-            pool.acquire = orig_acquire  # type: ignore[assignment]
+            pool.acquire = orig_acquire
             await doc_worker.shutdown_doc_worker_pool()
 
     asyncio.run(_run())
@@ -1143,7 +1126,13 @@ def test_messages_live_access_reason_triggers_full_refresh_and_reconnect_marks_a
 
     async def _fake_core(method: str, path: str, **kw):
         if path == f"/v1/spaces/{sid}":
-            return {"space_id": sid, "kind": "division", "name": "Div Room", "current_epoch": 1, "members": ["ana"]}
+            return {
+                "space_id": sid,
+                "kind": "division",
+                "name": "Div Room",
+                "current_epoch": 1,
+                "members": ["ana"],
+            }
         if path == f"/v1/spaces/{sid}/presence":
             return {"viewers": [], "every_seconds": 60.0}
         if path == f"/v1/spaces/{sid}/messages":
@@ -1173,7 +1162,6 @@ def test_messages_live_access_reason_triggers_full_refresh_and_reconnect_marks_a
         assert len(initial["files"]) == 1 and len(initial["memories"]) == 1
         time.sleep(0.1)
 
-        # Viewer loses access to file & memory; core emits space_event kind=message, reason=access
         state["files"] = []
         state["memories"] = []
         sse_queue.put_nowait({"type": "space_event", "kind": "message", "reason": "access", "epoch": 1})

@@ -6,14 +6,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { Button } from "@/components/ui/primitives";
 
 export type ConfirmRequest = {
-  /** The question, e.g. `Archive “Q4 review”?` */
   title: string;
-  /** What happens next, or what stays safe. */
   body?: string;
-  /** The action itself, e.g. "Archive". Never "OK". */
   confirm: string;
   cancel?: string;
-  /** Something is deleted or lost: the button is red and the safe choice has focus. */
   danger?: boolean;
 };
 
@@ -50,10 +46,14 @@ function ConfirmDialog({
   };
   useEffect(() => {
     if (isOpen) focusDefault();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
   return (
-    <Dialog.Root open={isOpen} onOpenChange={(next) => { if (!next) answer(false); }}>
+    <Dialog.Root
+      open={isOpen}
+      onOpenChange={(next) => {
+        if (!next) answer(false);
+      }}
+    >
       <Dialog.Portal container={host ?? undefined}>
         <Dialog.Overlay
           className="overlay confirm-overlay"
@@ -106,14 +106,12 @@ function ConfirmDialog({
   );
 }
 
-/** Asks in the app's own dialog. Use this instead of `window.confirm`. A new question takes the place of an open one. */
 export function confirmDialog(request: ConfirmRequest): Promise<boolean> {
   const returnTo = open ? open.returnTo : document.activeElement;
   open?.answer(false, true);
   if (!host?.isConnected) {
     root?.unmount();
     host = document.body.appendChild(document.createElement("div"));
-    // Menus and panels close on a press outside them. Answering a question isn't one.
     for (const type of ["pointerdown", "mousedown"]) host.addEventListener(type, (e) => e.stopPropagation());
     root = createRoot(host);
   }
@@ -130,7 +128,6 @@ export function confirmDialog(request: ConfirmRequest): Promise<boolean> {
           resolve(yes);
           return;
         }
-        // Synchronously unmount the Radix FocusScope so its focusin trap disconnects before returning focus.
         const closeEl = (
           <ConfirmDialog
             key={id}
@@ -172,7 +169,6 @@ export function confirmDialog(request: ConfirmRequest): Promise<boolean> {
   });
 }
 
-// Added when this file loads, so it runs before every other shortcut. While a question is open, no other one works.
 window.addEventListener(
   "keydown",
   (e) => {

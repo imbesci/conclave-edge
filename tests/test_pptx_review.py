@@ -45,7 +45,9 @@ def _check_pptx_rules(data: bytes) -> None:
             for p in root.iter(f"{{{pr.A}}}p"):
                 tags = [etree.QName(c).localname for c in p]
                 assert tags.count("pPr") <= 1 and ("pPr" not in tags or tags[0] == "pPr"), tags
-                assert tags.count("endParaRPr") <= 1 and ("endParaRPr" not in tags or tags[-1] == "endParaRPr"), tags
+                assert tags.count("endParaRPr") <= 1 and (
+                    "endParaRPr" not in tags or tags[-1] == "endParaRPr"
+                ), tags
                 for r in p.findall(f"{{{pr.A}}}r"):
                     t = r.find(f"{{{pr.A}}}t")
                     assert t is not None and (t.text or "") != "", "empty run left in paragraph"
@@ -66,14 +68,12 @@ def test_lists_and_edits_tool_deck_fixture():
     assert [o["status"] for o in out] == ["applied"], out
     after = {b["ref"]: b["text"] for b in pr.list_blocks(new)}
     assert after[first["ref"]].startswith("Updated")
-    # Untouched parts stay identical
     before_zip, after_zip = zipfile.ZipFile(io.BytesIO(data)), zipfile.ZipFile(io.BytesIO(new))
     assert before_zip.read("ppt/presentation.xml") == after_zip.read("ppt/presentation.xml")
 
 
 def test_split_runs_insert_after_and_refusals():
     data = FIXTURE.read_bytes()
-    # Split a paragraph's text across two runs in slide1.xml
     src, buf = zipfile.ZipFile(io.BytesIO(data)), io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         for name in src.namelist():
@@ -141,7 +141,7 @@ def test_bad_edit_in_powerpoint_batch_is_refused_without_sinking_the_rest(monkey
     new, out = pr.apply_edits(
         data,
         [
-            "not-a-dict",  # type: ignore[list-item]
+            "not-a-dict",
             _edit(first["ref"], first["text"], "changed", action="unknown_action"),
             _edit(first["ref"], first["text"], first["text"] + "\x07"),
             _edit(first["ref"], first["text"], "x" * 100_001),
@@ -149,7 +149,9 @@ def test_bad_edit_in_powerpoint_batch_is_refused_without_sinking_the_rest(monkey
             _edit(second["ref"], second["text"], "Updated slide text"),
         ],
     )
-    assert [o["status"] for o in out] == ["refused", "refused", "refused", "refused", "refused", "applied"], out
+    assert [o["status"] for o in out] == ["refused", "refused", "refused", "refused", "refused", "applied"], (
+        out
+    )
     assert all(o["reason"] for o in out[:5])
     after = {b["ref"]: b["text"] for b in pr.list_blocks(new)}
     assert after[first["ref"]] == first["text"]
@@ -184,7 +186,6 @@ def test_damaged_hostile_and_corrupt_pptx_files_are_refused():
         with pytest.raises(CannotEdit):
             pr.apply_edits(bad, [_edit("s1p0", "a", "b")])
 
-    # Oversized slide XML (> MAX_PART_BYTES) is refused without blowing up memory.
     huge_slide = f'<p:sld xmlns:p="{pr.P}" xmlns:a="{pr.A}">' + (" " * (17 * 1024 * 1024)) + "</p:sld>"
     with pytest.raises(CannotEdit):
         pr.list_blocks(_swap(data, {"ppt/slides/slide1.xml": huge_slide}))
@@ -194,7 +195,6 @@ def test_unusual_slide_structures_rels_fallbacks_and_edge_cases():
     """Zero-slide decks, external/non-slide/dangling/duplicate rels, and mc:Fallback blocks behave safely."""
     data = FIXTURE.read_bytes()
 
-    # Deck with no sldIdLst / no rels returns no blocks cleanly.
     empty_pres = _swap(data, {"ppt/presentation.xml": f'<p:presentation xmlns:p="{pr.P}"/>'})
     assert pr.list_blocks(empty_pres) == []
     same, out = pr.apply_edits(empty_pres, [_edit("s1p0", "x", "y")])
@@ -202,7 +202,6 @@ def test_unusual_slide_structures_rels_fallbacks_and_edge_cases():
     no_rels = _swap(data, {"ppt/_rels/presentation.xml.rels": None})
     assert pr.list_blocks(no_rels) == []
 
-    # External slide target, non-slide relationship target, dangling slide id, and duplicate slide id.
     rels = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -226,20 +225,26 @@ def test_unusual_slide_structures_rels_fallbacks_and_edge_cases():
     blocks = pr.list_blocks(tricky)
     assert blocks and all(b["ref"].startswith("s4p") for b in blocks)
 
-    # mc:AlternateContent Choice vs Fallback: only Choice text is listed, never duplicate Fallback text.
     slide_root = etree.fromstring(zipfile.ZipFile(io.BytesIO(data)).read("ppt/slides/slide1.xml"))
     sp_tree = slide_root.find(f".//{{{pr.P}}}spTree")
     assert sp_tree is not None
     alt = etree.fromstring(
         f'<mc:AlternateContent xmlns:mc="{pr.MC}" xmlns:p="{pr.P}" xmlns:a="{pr.A}">'
         '<mc:Choice Requires="p14"><p:sp><p:nvSpPr><p:cNvPr id="900" name="ModernBox"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
-        '<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Choice only text</a:t></a:r></a:p></p:txBody></p:sp></mc:Choice>'
+        "<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Choice only text</a:t></a:r></a:p></p:txBody></p:sp></mc:Choice>"
         '<mc:Fallback><p:sp><p:nvSpPr><p:cNvPr id="901" name="FallbackBox"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
-        '<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Fallback duplicate text</a:t></a:r></a:p></p:txBody></p:sp></mc:Fallback>'
+        "<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Fallback duplicate text</a:t></a:r></a:p></p:txBody></p:sp></mc:Fallback>"
         "</mc:AlternateContent>"
     )
     sp_tree.append(alt)
-    with_alt = _swap(data, {"ppt/slides/slide1.xml": etree.tostring(slide_root, xml_declaration=True, encoding="UTF-8", standalone=True)})
+    with_alt = _swap(
+        data,
+        {
+            "ppt/slides/slide1.xml": etree.tostring(
+                slide_root, xml_declaration=True, encoding="UTF-8", standalone=True
+            )
+        },
+    )
     alt_texts = [b["text"] for b in pr.list_blocks(with_alt)]
     assert "Choice only text" in alt_texts and "Fallback duplicate text" not in alt_texts
 
@@ -248,8 +253,9 @@ def test_tables_groups_fields_line_breaks_and_run_formatting_preserved():
     """Tables, grouped shapes, fields, line breaks, multi-edits in one paragraph, deletions, and formatting all stay valid."""
     prs = pptx.Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    # Formatted multi-run paragraph with line break and endParaRPr
-    box = slide.shapes.add_textbox(pptx.util.Inches(1), pptx.util.Inches(1), pptx.util.Inches(6), pptx.util.Inches(2))
+    box = slide.shapes.add_textbox(
+        pptx.util.Inches(1), pptx.util.Inches(1), pptx.util.Inches(6), pptx.util.Inches(2)
+    )
     p = box.text_frame.paragraphs[0]
     r1 = p.add_run()
     r1.text = "Leverage is "
@@ -257,13 +263,13 @@ def test_tables_groups_fields_line_breaks_and_run_formatting_preserved():
     r2 = p.add_run()
     r2.text = "4.2x at close, below target."
     r2.font.italic = True
-    # Table cell
-    tbl = slide.shapes.add_table(2, 2, pptx.util.Inches(1), pptx.util.Inches(3), pptx.util.Inches(4), pptx.util.Inches(1)).table
+    tbl = slide.shapes.add_table(
+        2, 2, pptx.util.Inches(1), pptx.util.Inches(3), pptx.util.Inches(4), pptx.util.Inches(1)
+    ).table
     tbl.cell(0, 0).text = "Metric"
     tbl.cell(0, 1).text = "FY25"
     tbl.cell(1, 0).text = "EBITDA"
     tbl.cell(1, 1).text = "120.4"
-    # Second paragraph to delete completely, and third for control chars + XML escaping
     p_del = box.text_frame.add_paragraph()
     p_del.text = "Delete me completely."
     p_xml = box.text_frame.add_paragraph()
@@ -272,23 +278,29 @@ def test_tables_groups_fields_line_breaks_and_run_formatting_preserved():
     prs.save(buf)
     base = buf.getvalue()
 
-    # Inject a grouped shape with a dynamic <a:fld> and an <a:br/> line break into slide1.xml
     root = etree.fromstring(zipfile.ZipFile(io.BytesIO(base)).read("ppt/slides/slide1.xml"))
     sp_tree = root.find(f".//{{{pr.P}}}spTree")
     assert sp_tree is not None
     grp = etree.fromstring(
         f'<p:grpSp xmlns:p="{pr.P}" xmlns:a="{pr.A}">'
         '<p:nvGrpSpPr><p:cNvPr id="50" name="Group 1"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
-        '<p:grpSpPr/>'
+        "<p:grpSpPr/>"
         '<p:sp><p:nvSpPr><p:cNvPr id="51" name="FieldBox"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
-        '<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>'
+        "<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>"
         '<a:p><a:r><a:rPr b="1"/><a:t>As of </a:t></a:r>'
         '<a:fld id="{11111111-1111-1111-1111-111111111111}" type="datetime"><a:rPr i="1"/><a:t>2025-12-31</a:t></a:fld>'
         '<a:br/><a:r><a:t>Line two</a:t></a:r><a:endParaRPr lang="en-US"/></a:p>'
         "</p:txBody></p:sp></p:grpSp>"
     )
     sp_tree.append(grp)
-    deck = _swap(base, {"ppt/slides/slide1.xml": etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)})
+    deck = _swap(
+        base,
+        {
+            "ppt/slides/slide1.xml": etree.tostring(
+                root, xml_declaration=True, encoding="UTF-8", standalone=True
+            )
+        },
+    )
 
     blocks = {b["text"]: b["ref"] for b in pr.list_blocks(deck)}
     assert "As of 2025-12-31\nLine two" in blocks
@@ -297,17 +309,12 @@ def test_tables_groups_fields_line_breaks_and_run_formatting_preserved():
     new, out = pr.apply_edits(
         deck,
         [
-            # Two edits in the same multi-run paragraph (crosses bold -> italic boundary)
             _edit(blocks["Leverage is 4.2x at close, below target."], "is 4.2x", "was 4.8x"),
             _edit(blocks["Leverage is 4.2x at close, below target."], "below target.", "above target."),
-            # Table cell edit + insert_after inside table cell
             _edit(blocks["120.4"], "120.4", "125.0"),
             _edit(blocks["120.4"], "120.4", "Audited", action="insert_after"),
-            # Delete an entire paragraph cleanly
             _edit(blocks["Delete me completely."], "Delete me completely.", ""),
-            # Multiline replacement + XML special chars + control char stripping
             _edit(blocks["Notes here."], "Notes here.", "A \x07<tag/> & B\nSecond line"),
-            # Edit spanning a dynamic <a:fld> and <a:br/> inside a grouped shape
             _edit(blocks["As of 2025-12-31\nLine two"], "2025-12-31\nLine two", "2026-06-30\nUpdated line"),
         ],
     )
@@ -321,7 +328,6 @@ def test_tables_groups_fields_line_breaks_and_run_formatting_preserved():
     assert "A <tag/> & B\nSecond line" in after_texts
     assert "As of 2026-06-30\nUpdated line" in after_texts
 
-    # Verify trailing run kept its italic formatting and the replaced field became a normal <a:r> (not <a:fld>)!
     after_root = etree.fromstring(zipfile.ZipFile(io.BytesIO(new)).read("ppt/slides/slide1.xml"))
     lev_p = next(p for p in after_root.iter(f"{{{pr.A}}}p") if "above target." in pr._text(p))
     runs = lev_p.findall(f"{{{pr.A}}}r")

@@ -28,7 +28,9 @@ def invalidate_feature_cache() -> None:
     _CACHE.clear()
 
 
-async def _effective_with_pilots(user: str, space_id: str | None = None) -> tuple[dict[str, bool], frozenset[str]]:
+async def _effective_with_pilots(
+    user: str, space_id: str | None = None
+) -> tuple[dict[str, bool], frozenset[str]]:
     key = (user, space_id or "")
     now = time.monotonic()
     hit = _CACHE.get(key)
@@ -95,12 +97,12 @@ def require_feature(feature_key: str):
     async def _guard(conn: HTTPConnection) -> None:
         if conn.scope.get("type") == "websocket":
             return
-        user = await current_user(conn)  # type: ignore[arg-type]
+        user = await current_user(conn)
         space_id = await _verified_space_id(conn, user)
         eff, pilots = await _effective_with_pilots(user, space_id=space_id)
         if not eff.get(feature_key, True):
             if space_id is None and _may_defer_pilot_to_core(conn, feature_key, pilots):
-                return  # Verified room/division pilot exists — defer exact space-scoped enforcement to core.
+                return
             raise HTTPException(403, f"Feature {feature_key!r} is disabled")
 
     return _guard
@@ -162,10 +164,9 @@ async def require_feature_by_path(conn: HTTPConnection) -> None:
     if conn.scope.get("type") == "websocket":
         return
     path = conn.url.path
-    # `/compare` serves both co-review and the direct editor's conflict dialog; allow if either is enabled.
     if path.endswith("/compare") and "/artifacts/" in path:
         try:
-            user = await current_user(conn)  # type: ignore[arg-type]
+            user = await current_user(conn)
         except HTTPException:
             return
         space_id = await _verified_space_id(conn, user)
@@ -173,10 +174,9 @@ async def require_feature_by_path(conn: HTTPConnection) -> None:
         if not eff.get("document_review", True) and not eff.get("in_browser_editing", True):
             raise HTTPException(403, "Feature 'document_review' is disabled")
         return
-    # GET `/verification` also carries desk sign-off approvals & eligibility, so allow when `desk_signoff` is on (H8).
     if path.endswith("/verification") and conn.scope.get("method") == "GET":
         try:
-            user = await current_user(conn)  # type: ignore[arg-type]
+            user = await current_user(conn)
         except HTTPException:
             return
         space_id = await _verified_space_id(conn, user)
@@ -193,7 +193,7 @@ async def require_feature_by_path(conn: HTTPConnection) -> None:
     if not fkey:
         return
     try:
-        user = await current_user(conn)  # type: ignore[arg-type]
+        user = await current_user(conn)
     except HTTPException:
         return
     space_id = await _verified_space_id(conn, user)
@@ -321,9 +321,7 @@ async def create_request(body: FeatureRequestIn, user: str = Depends(current_use
 
 
 @router.post("/api/feature-requests/{request_id}/decide")
-async def decide_request(
-    request_id: str, body: FeatureDecisionIn, user: str = Depends(current_user)
-) -> dict:
+async def decide_request(request_id: str, body: FeatureDecisionIn, user: str = Depends(current_user)) -> dict:
     res = await svc.core(
         "POST",
         f"/v1/feature-requests/{quote(request_id, safe='')}/decide",
@@ -336,9 +334,7 @@ async def decide_request(
 
 
 @router.post("/api/feature-requests/{request_id}/cancel")
-async def cancel_request(
-    request_id: str, body: FeatureCancelIn, user: str = Depends(current_user)
-) -> dict:
+async def cancel_request(request_id: str, body: FeatureCancelIn, user: str = Depends(current_user)) -> dict:
     res = await svc.core(
         "POST",
         f"/v1/feature-requests/{quote(request_id, safe='')}/cancel",

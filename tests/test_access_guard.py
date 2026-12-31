@@ -12,7 +12,6 @@ from starlette.routing import WebSocketRoute
 
 EDGE_API_DIR = pathlib.Path(__file__).resolve().parents[1] / "services" / "edge-api" / "src" / "edge_api"
 
-# Routes intentionally accessible without current_user / ws_user
 PUBLIC_ROUTES = frozenset(
     {
         ("GET", "/healthz"),
@@ -22,20 +21,19 @@ PUBLIC_ROUTES = frozenset(
         ("POST", "/api/events/ingest/{source_id}"),
         ("GET", "/api/notifications/unsubscribe"),
         ("POST", "/api/notifications/unsubscribe"),
-        ("GET", "/page-content/{ticket}"),  # a two-minute ticket from core is the key
+        ("GET", "/page-content/{ticket}"),
         ("GET", "/{path:path}"),
         ("HEAD", "/{path:path}"),
     }
 )
 
-# /api/spaces/{space_id} routes that legitimately delegate membership/role enforcement to core directly
 SPACE_ROUTE_CORE_DELEGATED = frozenset(
     {
-        ("POST", "/api/spaces/{space_id}/join"),  # validates admission in core /v1/spaces/{id}/members
-        ("PATCH", "/api/spaces/{space_id}/admission"),  # validates division/compliance admin in core
-        ("POST", "/api/spaces/{space_id}/close"),  # core checks membership and who may close
-        ("POST", "/api/spaces/{space_id}/reopen"),  # core checks membership and who may close
-        ("POST", "/api/spaces/{space_id}/admission/preview"),  # validates division/compliance admin in core
+        ("POST", "/api/spaces/{space_id}/join"),
+        ("PATCH", "/api/spaces/{space_id}/admission"),
+        ("POST", "/api/spaces/{space_id}/close"),
+        ("POST", "/api/spaces/{space_id}/reopen"),
+        ("POST", "/api/spaces/{space_id}/admission/preview"),
     }
 )
 
@@ -48,7 +46,6 @@ EDGE_ACCESS_HELPERS = frozenset(
         "_require_permission",
         "_require_platform_reader",
         "store_room_file",
-        # file_sources: each asks core for the source as this person first
         "browse",
         "start_sign_in",
         "finish_sign_in",
@@ -94,7 +91,7 @@ def _build_edge_calls() -> dict[tuple[str, str], set[str]]:
                             calls.add(f.attr)
                 self.generic_visit(node)
 
-            visit_AsyncFunctionDef = visit_FunctionDef  # type: ignore[assignment]
+            visit_AsyncFunctionDef = visit_FunctionDef
 
         _Visitor(rel).visit(tree)
     return func_calls
@@ -139,21 +136,22 @@ def test_every_edge_route_authenticates_and_checks_space_access(client):
                 continue
 
             if proxy_spec is not None:
-                # Declarative proxy routes always invoke svc.core(...) with authenticated user;
-                # verify space routes declare guard="space" unless explicitly core-delegated,
-                # and verify non-space specs forward user identity via user_key, guard, or {user} in core_path.
                 if (
                     full_path.startswith("/api/spaces/{space_id}")
                     and (method, full_path) not in SPACE_ROUTE_CORE_DELEGATED
                     and proxy_spec.guard != "space"
                 ):
-                    unchecked_space_routes.append(f"{method} {full_path} (ProxySpec guard={proxy_spec.guard!r})")
+                    unchecked_space_routes.append(
+                        f"{method} {full_path} (ProxySpec guard={proxy_spec.guard!r})"
+                    )
                 elif not (
                     proxy_spec.user_key
                     or proxy_spec.guard
                     or (proxy_spec.core_path and "{user}" in proxy_spec.core_path)
                 ):
-                    unverified_api_routes.append(f"{method} {full_path} (ProxySpec without user_key/guard/{{user}})")
+                    unverified_api_routes.append(
+                        f"{method} {full_path} (ProxySpec without user_key/guard/{{user}})"
+                    )
                 continue
 
             if full_path.startswith("/api/spaces/{space_id}"):
@@ -161,8 +159,9 @@ def test_every_edge_route_authenticates_and_checks_space_access(client):
                     calls & {"_space_for", "_launch_room_run", "store_room_file"}
                 ):
                     unchecked_space_routes.append(f"{method} {full_path} ({mod}.{fn})")
-            elif full_path.startswith("/api/") and not (calls & (EDGE_ACCESS_HELPERS | {"core", "core_stream"})):
-                # Every non-space /api route must either call core (passing viewer/actor) or call a shared edge access helper
+            elif full_path.startswith("/api/") and not (
+                calls & (EDGE_ACCESS_HELPERS | {"core", "core_stream"})
+            ):
                 unverified_api_routes.append(f"{method} {full_path} ({mod}.{fn})")
 
     assert not unauthenticated, "Unauthenticated edge routes:\n- " + "\n- ".join(unauthenticated)

@@ -52,7 +52,16 @@ const CHART_TYPES: { id: ChartSpec["type"]; label: string }[] = [
   { id: "donut", label: "Donut" },
 ];
 
-const DEFAULT_COLORS = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#e11d48", "#0891b2", "#4f46e5", "#65a30d"];
+const DEFAULT_COLORS = [
+  "#2563eb",
+  "#059669",
+  "#d97706",
+  "#7c3aed",
+  "#e11d48",
+  "#0891b2",
+  "#4f46e5",
+  "#65a30d",
+];
 const INPUT_CLS =
   "h-8 rounded-md border border-[var(--input)] bg-[var(--card)] px-[9px] font-[inherit] text-[12.5px] text-[var(--text)] box-border";
 const FMT_BTN_CLS =
@@ -65,7 +74,13 @@ const MD_TOOLS: { label: string; Icon: typeof Bold; before: string; after: strin
   { label: "List", Icon: List, before: "\n- ", after: "", fallback: "List item" },
   { label: "Code", Icon: Code, before: "`", after: "`", fallback: "code" },
   { label: "Link", Icon: Link2, before: "[", after: "](https://)", fallback: "link text" },
-  { label: "Table", Icon: Table, before: "\n| Column A | Column B |\n| --- | --- |\n| ", after: " | Value |\n", fallback: "Item" },
+  {
+    label: "Table",
+    Icon: Table,
+    before: "\n| Column A | Column B |\n| --- | --- |\n| ",
+    after: " | Value |\n",
+    fallback: "Item",
+  },
 ];
 
 function normalizeChartForEditor(raw: string): ChartSpec {
@@ -74,7 +89,10 @@ function normalizeChartForEditor(raw: string): ChartSpec {
     return {
       ...parsed,
       xKey: parsed.xKey || "label",
-      series: parsed.series.map((s, i) => ({ ...s, color: s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length]! })),
+      series: parsed.series.map((s, i) => ({
+        ...s,
+        color: s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length]!,
+      })),
       data: parsed.data.map((row) => ({ ...row })),
     };
   }
@@ -100,14 +118,18 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
 
   const [title, setTitle] = useState(artifact.title || artifact.name);
   const [content, setContent] = useState(initialContent);
-  const [chart, setChart] = useState<ChartSpec>(() => (isChart ? normalizeChartForEditor(initialContent) : normalizeChartForEditor("")));
+  const [chart, setChart] = useState<ChartSpec>(() =>
+    isChart ? normalizeChartForEditor(initialContent) : normalizeChartForEditor(""),
+  );
   const [view, setView] = useState<"split" | "write" | "preview">(() =>
     typeof window !== "undefined" && window.innerWidth <= 760 ? "write" : "split",
   );
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<{ reason: string; artifactId: string; version: number } | null>(null);
+  const [conflict, setConflict] = useState<{ reason: string; artifactId: string; version: number } | null>(
+    null,
+  );
   const [comparing, setComparing] = useState(false);
 
   const serialized = useMemo(() => {
@@ -127,10 +149,7 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
   useImperativeHandle(ref, () => ({ hasUnsavedChanges: () => dirtyRef.current }), []);
 
   useEffect(
-    () =>
-      registerUnsavedSource(() =>
-        dirtyRef.current ? "You have unsaved edits to this document." : null,
-      ),
+    () => registerUnsavedSource(() => (dirtyRef.current ? "You have unsaved edits to this document." : null)),
     [],
   );
 
@@ -207,7 +226,8 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
     }
     const idx = chart.series.length + 1;
     let key = `series_${idx}`;
-    while (chart.series.some((s) => s.key === key) || key === xKey) key = `series_${idx}_${chart.series.length}`;
+    while (chart.series.some((s) => s.key === key) || key === xKey)
+      key = `series_${idx}_${chart.series.length}`;
     const color = DEFAULT_COLORS[chart.series.length % DEFAULT_COLORS.length]!;
     setChart((prev) => ({
       ...prev,
@@ -285,7 +305,9 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
             size="sm"
             variant="ghost"
             onClick={() =>
-              ifDiscardable(onCancel, () => (dirtyRef.current ? "You have unsaved edits to this document." : null))
+              ifDiscardable(onCancel, () =>
+                dirtyRef.current ? "You have unsaved edits to this document." : null,
+              )
             }
           >
             <X size={13} />
@@ -406,7 +428,12 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
                     }}
                   />
                   {chart.series.length > 1 && (
-                    <Button size="icon" variant="ghost" aria-label={`Remove ${s.label}`} onClick={() => removeSeries(s.key)}>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`Remove ${s.label}`}
+                      onClick={() => removeSeries(s.key)}
+                    >
                       <Trash2 size={13} />
                     </Button>
                   )}
@@ -471,7 +498,12 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
                       ))}
                       <td>
                         {chart.data.length > 1 && (
-                          <button type="button" className="icon-tiny" aria-label={`Remove row ${ri + 1}`} onClick={() => removeRow(ri)}>
+                          <button
+                            type="button"
+                            className="icon-tiny"
+                            aria-label={`Remove row ${ri + 1}`}
+                            onClick={() => removeRow(ri)}
+                          >
                             <Trash2 size={12} />
                           </button>
                         )}
@@ -506,7 +538,12 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
             </div>
           )}
 
-          <div className={cn("grid flex-1 min-h-0", view === "split" ? "grid-cols-2 max-sm:grid-cols-1" : "grid-cols-1")}>
+          <div
+            className={cn(
+              "grid flex-1 min-h-0",
+              view === "split" ? "grid-cols-2 max-sm:grid-cols-1" : "grid-cols-1",
+            )}
+          >
             {view !== "preview" && (
               <div className="flex min-h-0 flex-col overflow-auto">
                 <textarea
@@ -530,7 +567,11 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
                 {mode === "markdown" ? (
                   <Markdown content={content} />
                 ) : mode === "html" || mode === "svg" ? (
-                  <SandboxedArtifactFrame content={content} mode={mode === "svg" ? "svg" : "html"} title={title} />
+                  <SandboxedArtifactFrame
+                    content={content}
+                    mode={mode === "svg" ? "svg" : "html"}
+                    title={title}
+                  />
                 ) : mode === "mermaid" ? (
                   <MermaidDiagram code={content} />
                 ) : (

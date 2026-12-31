@@ -31,7 +31,6 @@ from .excel_common import SUB_INK as _GREY
 
 NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 
-# Blue on pale yellow is the usual sign for a number that is meant to be changed.
 _STYLES: dict[str, dict[str, Any]] = {
     "title": {"font": FONT_TITLE},
     "head": {"font": FONT_BOLD, "border": _LINE, "alignment": Alignment(wrap_text=True, vertical="bottom")},
@@ -71,7 +70,6 @@ def render(plan: dict[str, Any]) -> bytes:
                 cell.value = f"={content}"
                 values[cell.coordinate] = value
             elif kind == "s":
-                # A label that starts with = or + is somebody's text, never something to run.
                 write_text_cell(cell, content, quote_prefix=True)
             else:
                 cell.value = content
@@ -80,7 +78,9 @@ def render(plan: dict[str, Any]) -> bytes:
             if number_format:
                 cell.number_format = " ".join(clean_excel_text(number_format, max_len=120).split())
         for row, col, choices in sheet["lists"]:
-            rule = DataValidation(type="list", formula1=choices if "!" in choices else f'"{choices}"', allow_blank=False)
+            rule = DataValidation(
+                type="list", formula1=choices if "!" in choices else f'"{choices}"', allow_blank=False
+            )
             ws.add_data_validation(rule)
             rule.add(ws.cell(row=row, column=col))
         known.append(values)

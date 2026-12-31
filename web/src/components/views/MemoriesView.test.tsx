@@ -96,7 +96,9 @@ describe("Memories Governance UI & Pre-Flight Inspector", () => {
     vi.spyOn(memoriesApi, "listShares").mockResolvedValue({ incoming: [], outgoing: [] });
     vi.spyOn(memoriesApi, "listChangeRequests").mockResolvedValue([]);
     vi.spyOn(memoriesApi, "get").mockResolvedValue(sampleDetail);
-    const confirmSpy = vi.spyOn(memoriesApi, "confirm").mockResolvedValue({ ...sampleCandidate, status: "active" });
+    const confirmSpy = vi
+      .spyOn(memoriesApi, "confirm")
+      .mockResolvedValue({ ...sampleCandidate, status: "active" });
     vi.spyOn(api, "divisions").mockResolvedValue([]);
     vi.spyOn(api, "people").mockResolvedValue([]);
 
@@ -111,12 +113,10 @@ describe("Memories Governance UI & Pre-Flight Inspector", () => {
 
     expect(screen.getByText("USD millions standard")).toBeTruthy();
 
-    // Open detail inspector and verify provenance section
     fireEvent.click(screen.getByText("USD millions standard"));
     await settle();
     expect(screen.getByText(/Why Conclave saved this/i)).toBeTruthy();
 
-    // Switch to Suggested/Learning tab and confirm N>=2 candidate
     fireEvent.click(screen.getByRole("tab", { name: /Suggested/i }));
     await settle();
     expect(screen.getByText("Lead with EBITDA margin")).toBeTruthy();
@@ -206,7 +206,12 @@ describe("Memories Governance UI & Pre-Flight Inspector", () => {
       ],
       available_to_recall: [],
       exclusions: [
-        { memory_id: "mem_priv", title: "Private note", scope: "personal", reason: "Personal memory not opted into shared rooms" },
+        {
+          memory_id: "mem_priv",
+          title: "Private note",
+          scope: "personal",
+          reason: "Personal memory not opted into shared rooms",
+        },
       ],
       total_eligible: 1,
     });
@@ -252,16 +257,9 @@ describe("Memories Governance UI & Pre-Flight Inspector", () => {
       total_eligible: 1,
     });
 
-    render(
-      <MemoryPreflightDrawer
-        spaceId="sp_personal"
-        onClose={() => {}}
-        onManageMemories={() => {}}
-      />,
-    );
+    render(<MemoryPreflightDrawer spaceId="sp_personal" onClose={() => {}} onManageMemories={() => {}} />);
     await settle();
 
-    // Must appear exactly ONCE (not duplicated bold title + muted body!)
     expect(screen.getAllByText("report every figure in GBP millions")).toHaveLength(1);
     const dialog = screen.getByRole("dialog", { name: /What memories this task can source/i });
     expect(dialog.innerHTML).not.toContain("var(--surface)");
@@ -305,14 +303,11 @@ describe("Memories Governance UI & Pre-Flight Inspector", () => {
     );
     await settle();
 
-    // L2: scope filter exposes aria-pressed
     const allBtn = screen.getByRole("button", { name: /All \(1\)/i });
     expect(allBtn.getAttribute("aria-pressed")).toBe("true");
 
-    // M3: full >90-char body is shown without truncating to 90 chars or duplicating
     expect(screen.getAllByText(longBody)).toHaveLength(1);
 
-    // Open detail inspector -> M2: Untrusted badge present & Save to Personal hidden!
     fireEvent.click(screen.getByText(longBody));
     await settle();
     expect(screen.getAllByText("Untrusted data").length).toBeGreaterThanOrEqual(2);

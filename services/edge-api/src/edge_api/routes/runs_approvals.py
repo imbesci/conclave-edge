@@ -49,7 +49,9 @@ class AnswerIn(BaseModel):
 register_proxy_routes(
     router,
     [
-        ProxySpec("GET", "/api/spaces/{space_id}/tasks", guard="space", user_key="viewer", response_model=list[dict]),
+        ProxySpec(
+            "GET", "/api/spaces/{space_id}/tasks", guard="space", user_key="viewer", response_model=list[dict]
+        ),
         ProxySpec(
             "GET",
             "/api/approvals",
@@ -69,7 +71,6 @@ async def list_models(user: str = Depends(current_user)) -> dict:
     try:
         return await svc.agents_call("GET", "/v1/models")
     except Upstream as exc:
-        # An open page keeps the list it has. Any made-up one would offer models that aren't enabled.
         raise HTTPException(503, "Couldn't read which models are enabled. Try again in a moment.") from exc
 
 
@@ -132,7 +133,9 @@ async def _progress_for(task_id: str, user: str, state: dict | None) -> dict | N
             return state
     except (Upstream, httpx.HTTPError, KeyError, TypeError):
         pass
-    counts = {k: state[k] for k in ("phase", "activations", "pendingApprovals", "pendingQuestions") if k in state}
+    counts = {
+        k: state[k] for k in ("phase", "activations", "pendingApprovals", "pendingQuestions") if k in state
+    }
     return {**counts, "steps": [], "steers": []}
 
 
@@ -150,7 +153,6 @@ async def run_state(task_id: str, user: str = Depends(current_user)) -> dict:
         "created_at": task.get("created_at"),
         "ended_at": task.get("ended_at"),
         "workflow": await _progress_for(task_id, user, state),
-        # Last, so that it is the time at which the answer leaves: pages set their clocks by it.
         "server_time": datetime.now(UTC).isoformat(),
     }
 
@@ -158,7 +160,6 @@ async def run_state(task_id: str, user: str = Depends(current_user)) -> dict:
 @router.get("/api/runs/{task_id}/details")
 async def run_details(task_id: str, user: str = Depends(current_user)) -> dict:
     await _task_for(task_id, user)
-    # Parallelize only `details` with `state`; fetch `label-set` strictly AFTER `state` returns inside `_progress_for`.
     details, wf = await asyncio.gather(
         svc.core("GET", f"/v1/tasks/{task_id}/details", params={"viewer": user}),
         _fetch_run_workflow(task_id, terminal=False),
@@ -186,7 +187,9 @@ async def cancel_run(task_id: str, user: str = Depends(current_user)) -> dict:
                 raise HTTPException(403, "account is inactive")
             space = await svc.core("GET", f"/v1/spaces/{task['space_id']}")
             if not holds(p, "automations.manage", division_id=space.get("division_id")):
-                raise HTTPException(403, "you need the 'manage automations' permission to stop a scheduled run")
+                raise HTTPException(
+                    403, "you need the 'manage automations' permission to stop a scheduled run"
+                )
         else:
             raise HTTPException(403, "only the person who asked can stop this")
     return await svc.agents_call("POST", f"/v1/runs/{task_id}/cancel")

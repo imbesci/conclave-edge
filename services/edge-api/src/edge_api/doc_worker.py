@@ -72,10 +72,12 @@ _MAX_STDOUT_BYTES = 64 * 1024 * 1024
 _MAX_STDERR_BYTES = 256 * 1024
 _MAX_OUTPUT_FILE_BYTES = 100 * 1024 * 1024
 
-_sems_by_loop: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[asyncio.Semaphore, asyncio.Semaphore]] = (
+_sems_by_loop: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, tuple[asyncio.Semaphore, asyncio.Semaphore]
+] = weakref.WeakKeyDictionary()
+_pools_by_loop: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, _DocWorkerPool] = (
     weakref.WeakKeyDictionary()
 )
-_pools_by_loop: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, _DocWorkerPool] = weakref.WeakKeyDictionary()
 
 _LIVE_POOL_PIDS: set[int] = set()
 _LIVE_POOL_PIDS_LOCK = threading.Lock()
@@ -127,7 +129,7 @@ def disable_process_dumpable() -> None:
     if sys.platform.startswith("linux"):
         with contextlib.suppress(Exception):
             libc = ctypes.CDLL(None)
-            libc.prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE = 0
+            libc.prctl(4, 0, 0, 0, 0)
 
 
 def clean_worker_env() -> dict[str, str]:
@@ -146,7 +148,9 @@ def clean_worker_env() -> dict[str, str]:
 
 
 def _env_fingerprint(env: dict[str, str]) -> str:
-    return hashlib.sha256(json.dumps(env, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(json.dumps(env, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()[
+        :16
+    ]
 
 
 def _harden_child(cpu_seconds: int, *, clamp_as: bool = True) -> None:
@@ -162,7 +166,6 @@ def _harden_child(cpu_seconds: int, *, clamp_as: bool = True) -> None:
 
     _clamp(resource.RLIMIT_CPU, max(10, int(cpu_seconds)))
     _clamp(resource.RLIMIT_FSIZE, _MAX_FSIZE_BYTES)
-    # macOS arm64 dyld maps >2 GiB virtual memory; OCR/onnxruntime also reserves wide virtual address space on Linux.
     if clamp_as and sys.platform != "darwin":
         _clamp(resource.RLIMIT_AS, _MAX_AS_BYTES)
 
@@ -201,7 +204,9 @@ def _read_regular_file_bounded(path: str, max_bytes: int) -> bytes:
         os.close(fd)
 
 
-async def _read_stream_capped(stream: asyncio.StreamReader, cap: int, *, drain_excess: bool) -> tuple[bytes, bool]:
+async def _read_stream_capped(
+    stream: asyncio.StreamReader, cap: int, *, drain_excess: bool
+) -> tuple[bytes, bool]:
     """Read an async pipe up to ``cap`` bytes; either stop with overflow=True or drain remaining bytes without OOM."""
     buf = bytearray()
     overflow = False
@@ -242,9 +247,6 @@ async def _acquire_slot(sem: asyncio.Semaphore, *, wait_timeout: float | None) -
         await asyncio.wait_for(sem.acquire(), timeout=wait_timeout)
     except TimeoutError:
         raise DocWorkerError("Document processor is busy; please try again shortly.") from None
-
-
-# ---------------------------------------------------------------- Single-use pre-warmed worker pool
 
 
 def _pool_enabled() -> bool:
@@ -372,7 +374,9 @@ class _PooledWorker:
             self.proc.stdin.write(frame)
             await asyncio.wait_for(self.proc.stdin.drain(), timeout=min(timeout, 5.0))
         except (BrokenPipeError, ConnectionResetError, OSError) as exc:
-            raise _WorkerDeadBeforeSendError("Pre-warmed document worker pipe closed before receiving job.") from exc
+            raise _WorkerDeadBeforeSendError(
+                "Pre-warmed document worker pipe closed before receiving job."
+            ) from exc
 
         try:
             return await asyncio.wait_for(self._read_frame(), timeout=timeout)
@@ -461,7 +465,7 @@ class _DocWorkerPool:
             w = await _PooledWorker.spawn(env, env_hash)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.debug("doc_worker background replenish skipped: %s", exc)
             return
         if self._closed or not _pool_enabled() or len(self.idle) >= _POOL_MAX_IDLE:
@@ -494,7 +498,7 @@ class _DocWorkerPool:
         except asyncio.CancelledError:
             await w.kill()
             raise
-        except Exception:  # noqa: BLE001
+        except Exception:
             with contextlib.suppress(Exception):
                 await w.kill()
         finally:
@@ -502,10 +506,7 @@ class _DocWorkerPool:
 
     async def release(self, w: _PooledWorker, *, healthy: bool, env_hash: str, op: str = "") -> None:
         self.active.discard(w)
-        # Single-use: NEVER return a worker that handled a job to `self.idle`.
         if healthy:
-            # Close stdin synchronously so the child starts exiting right away, then reap
-            # in the background so we don't hold the concurrency slot during Python teardown.
             if w.proc.stdin is not None and not w.proc.stdin.is_closing():
                 with contextlib.suppress(OSError):
                     w.proc.stdin.close()
@@ -527,7 +528,6 @@ class _DocWorkerPool:
         env_hash = _env_fingerprint(env)
         target = max(0, min(count, _POOL_MAX_IDLE))
         self._target_warm = max(self._target_warm, target)
-        # Discard any stale idle workers whose environment changed.
         kept: deque[_PooledWorker] = deque()
         while self.idle:
             w = self.idle.popleft()
@@ -543,7 +543,7 @@ class _DocWorkerPool:
                 w = await _PooledWorker.spawn(env, env_hash)
                 self._spawn_count += 1
                 self.idle.append(w)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.debug("doc_worker pre-warm skipped: %s", exc)
                 break
 
@@ -591,9 +591,6 @@ async def shutdown_doc_worker_pool() -> None:
     pool = _pools_by_loop.pop(loop, None)
     if pool is not None:
         await pool.shutdown()
-
-
-# ---------------------------------------------------------------- Worker dispatch (pooled + one-shot fallback)
 
 
 async def _run_worker(
@@ -646,8 +643,12 @@ async def _run_worker_oneshot(
 
         async def _run_io() -> tuple[bytes, bool, bytes]:
             feed_t = asyncio.create_task(_feed())
-            out_t = asyncio.create_task(_read_stream_capped(proc.stdout, _MAX_STDOUT_BYTES, drain_excess=False))
-            err_t = asyncio.create_task(_read_stream_capped(proc.stderr, _MAX_STDERR_BYTES, drain_excess=True))
+            out_t = asyncio.create_task(
+                _read_stream_capped(proc.stdout, _MAX_STDOUT_BYTES, drain_excess=False)
+            )
+            err_t = asyncio.create_task(
+                _read_stream_capped(proc.stderr, _MAX_STDERR_BYTES, drain_excess=True)
+            )
             try:
                 await feed_t
                 stdout_b, out_over = await out_t
@@ -700,7 +701,6 @@ async def _run_worker_pooled(
             stderr_text = worker.pop_stderr_text()
             if stderr_text:
                 log.warning("doc_worker(%s) stderr: %s", op, stderr_text[-1000:])
-            # Only retry once if a pre-warmed idle worker died BEFORE receiving the job request.
             if from_pool and attempt == 0:
                 continue
             raise DocWorkerError("Document worker failed to process this file.") from exc
@@ -717,7 +717,6 @@ async def _run_worker_pooled(
                 log.warning("doc_worker(%s) stderr: %s", op, stderr_text[-1000:])
             raise DocWorkerError("Document worker output exceeded size limit.") from None
         except (BrokenPipeError, ConnectionResetError, asyncio.IncompleteReadError, OSError) as exc:
-            # Request was already delivered to the worker — NEVER retry so crashing inputs aren't parsed twice.
             await pool.release(worker, healthy=False, env_hash=env_hash, op=op)
             stderr_text = worker.pop_stderr_text()
             if stderr_text:
@@ -738,8 +737,6 @@ async def _run_worker_pooled(
         if not isinstance(resp, dict):
             await pool.release(worker, healthy=False, env_hash=env_hash, op=op)
             raise DocWorkerError("Document worker returned an unreadable response.")
-        # Single-use worker exits right after writing its response; retire and drain stderr asynchronously
-        # so the caller and concurrency slot are not blocked on interpreter shutdown.
         await pool.release(worker, healthy=True, env_hash=env_hash, op=op)
         return resp, ""
 
@@ -770,7 +767,9 @@ async def _run_worker_inner(
                 out_path = os.path.join(tmp_dir, "out.bin")
                 req["out_path"] = out_path
 
-        req_payload = json.dumps({"op": op, "args": req, "cpu": int(timeout) + 5}, separators=(",", ":")).encode("utf-8")
+        req_payload = json.dumps(
+            {"op": op, "args": req, "cpu": int(timeout) + 5}, separators=(",", ":")
+        ).encode("utf-8")
         sem = _loop_sem(background=background)
         await _acquire_slot(sem, wait_timeout=None if background else _INTERACTIVE_WAIT_TIMEOUT)
         try:
@@ -810,9 +809,6 @@ async def _run_worker_inner(
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-# ---------------------------------------------------------------- Typed async client wrappers
-
-
 async def validate_ooxml_header_isolated(path: Path | None, kind: str, *, data: bytes | None = None) -> None:
     args: dict[str, Any] = {"kind": kind}
     if path is not None and data is None:
@@ -820,7 +816,9 @@ async def validate_ooxml_header_isolated(path: Path | None, kind: str, *, data: 
     await _run_worker("validate_ooxml_header", args, input_bytes=data)
 
 
-async def extract_sensitivity_labels_isolated(path: Path | None, kind: str, *, data: bytes | None = None) -> list[str]:
+async def extract_sensitivity_labels_isolated(
+    path: Path | None, kind: str, *, data: bytes | None = None
+) -> list[str]:
     args: dict[str, Any] = {"kind": kind}
     if path is not None and data is None:
         args["path"] = str(path)
@@ -894,7 +892,9 @@ async def analyze_workbook_isolated(data: bytes) -> WorkbookReport:
     )
 
 
-async def index_slide_pack_isolated(path: Path | None, filename: str, *, data: bytes | None = None) -> dict[str, Any]:
+async def index_slide_pack_isolated(
+    path: Path | None, filename: str, *, data: bytes | None = None
+) -> dict[str, Any]:
     """Validate and index a corporate `.pptx`/`.potx` slide pack inside the isolated worker subprocess."""
     args: dict[str, Any] = {"filename": filename}
     if path is not None and data is None:
@@ -1028,7 +1028,9 @@ async def extract_file_streaming_isolated(
             start_new_session=True,
         )
         assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
-        stderr_task = asyncio.create_task(_read_stream_capped(proc.stderr, _MAX_STDERR_BYTES, drain_excess=True))
+        stderr_task = asyncio.create_task(
+            _read_stream_capped(proc.stderr, _MAX_STDERR_BYTES, drain_excess=True)
+        )
 
         with contextlib.suppress(BrokenPipeError, ConnectionResetError):
             proc.stdin.write(req_payload)
@@ -1058,7 +1060,6 @@ async def extract_file_streaming_isolated(
                 raise DocWorkerError("Document worker emitted unreadable stream data.") from exc
             ev_type = msg.get("type")
             if ev_type == "batch":
-                # Run on_batch OUTSIDE the worker timeout window so core delays/timeouts never become DocWorkerError/ValueError.
                 if on_batch is not None:
                     await on_batch(
                         int(msg["from_ord"]),
@@ -1102,9 +1103,6 @@ async def extract_file_streaming_isolated(
             with contextlib.suppress(BaseException):
                 await stderr_task
         sem.release()
-
-
-# ---------------------------------------------------------------- Subprocess entry point
 
 
 def _classify_exc(exc: BaseException) -> tuple[str, str]:
@@ -1185,7 +1183,12 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         from .workbook_check import analyze_workbook
 
         rep = analyze_workbook(Path(args["in_path"]).read_bytes())
-        return {"findings": rep.findings, "formulas": rep.formulas, "sheets": rep.sheets, "truncated": rep.truncated}
+        return {
+            "findings": rep.findings,
+            "formulas": rep.formulas,
+            "sheets": rep.sheets,
+            "truncated": rep.truncated,
+        }
 
     if op == "review_list_blocks":
         data = Path(args["in_path"]).read_bytes()
@@ -1290,12 +1293,10 @@ def _write_frame_sync(stream, payload: bytes) -> None:
 
 
 def _main_pool() -> int:
-    # Duplicate fd 1 to a private protocol pipe and redirect fd 1 -> fd 2 so stray prints can never corrupt framing.
     proto_fd = os.dup(1)
     os.dup2(2, 1)
     proto_out = os.fdopen(proto_fd, "wb", buffering=0)
     proto_in = sys.stdin.buffer
-    # Make idle pre-warmed worker non-dumpable immediately; per-job CPU/FSIZE/AS limits are applied upon job receipt.
     disable_process_dumpable()
     try:
         _write_frame_sync(proto_out, json.dumps({"ready": True}, separators=(",", ":")).encode("utf-8"))
@@ -1311,19 +1312,22 @@ def _main_pool() -> int:
         req = json.loads(raw.decode("utf-8"))
         op = str(req["op"])
         args = dict(req.get("args") or {})
-        _harden_child(int(req.get("cpu") or (int(_DEFAULT_TIMEOUT) + 5)), clamp_as=bool(req.get("clamp_as", True)))
+        _harden_child(
+            int(req.get("cpu") or (int(_DEFAULT_TIMEOUT) + 5)), clamp_as=bool(req.get("clamp_as", True))
+        )
         try:
             res = _dispatch_worker_op(op, args)
             out = json.dumps({"ok": True, "result": res}, separators=(",", ":")).encode("utf-8")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             err_kind, msg = _classify_exc(exc)
-            out = json.dumps({"ok": False, "err": err_kind, "msg": msg}, separators=(",", ":")).encode("utf-8")
+            out = json.dumps({"ok": False, "err": err_kind, "msg": msg}, separators=(",", ":")).encode(
+                "utf-8"
+            )
             _write_frame_sync(proto_out, out)
             return 0
         if len(out) > _MAX_STDOUT_BYTES:
             return 3
         _write_frame_sync(proto_out, out)
-        # Single-use: exit immediately after serving exactly one job.
         return 0
     except (BrokenPipeError, ConnectionResetError):
         return 0
@@ -1354,8 +1358,18 @@ def _main() -> int:
             sys.stdout.write(json.dumps(obj, separators=(",", ":")) + "\n")
             sys.stdout.flush()
 
-        def _on_batch(from_ord: int, sections: list[dict[str, Any]], pages_read: int, layouts: list[dict[str, Any]]) -> None:
-            _emit({"type": "batch", "from_ord": from_ord, "sections": sections, "pages_read": pages_read, "layouts": layouts})
+        def _on_batch(
+            from_ord: int, sections: list[dict[str, Any]], pages_read: int, layouts: list[dict[str, Any]]
+        ) -> None:
+            _emit(
+                {
+                    "type": "batch",
+                    "from_ord": from_ord,
+                    "sections": sections,
+                    "pages_read": pages_read,
+                    "layouts": layouts,
+                }
+            )
 
         try:
             summary = uploads.extract_file_streaming(
@@ -1382,7 +1396,7 @@ def _main() -> int:
                 }
             )
             return 0
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             err_kind, msg = _classify_exc(exc)
             _emit({"type": "error", "err": err_kind, "msg": msg})
             return 0
@@ -1392,7 +1406,7 @@ def _main() -> int:
         sys.stdout.write(json.dumps({"ok": True, "result": res}, separators=(",", ":")))
         sys.stdout.flush()
         return 0
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         err_kind, msg = _classify_exc(exc)
         sys.stdout.write(json.dumps({"ok": False, "err": err_kind, "msg": msg}, separators=(",", ":")))
         sys.stdout.flush()

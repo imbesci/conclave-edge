@@ -19,7 +19,9 @@ from fastapi import FastAPI, HTTPException
 
 BASE = os.environ.get("CONCLAVE_TEST_PG", "postgresql://postgres@localhost:5432")
 DB = os.environ.get("CONCLAVE_TEST_DB", "conclave_edge_test_core")
-assert re.fullmatch(r"conclave_edge_test[a-z0-9_]*", DB), f"CONCLAVE_TEST_DB must start with conclave_edge_test: {DB!r}"
+assert re.fullmatch(r"conclave_edge_test[a-z0-9_]*", DB), (
+    f"CONCLAVE_TEST_DB must start with conclave_edge_test: {DB!r}"
+)
 TOKEN = "test-token"
 
 
@@ -75,15 +77,15 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
         "runs": [],
         "routed": [],
         "answered": [],
-        "deaf": False,  # the agents service can't be told of an answer
+        "deaf": False,
         "cancelled": [],
-        "activity": {},  # what the agents know of a run, by its id
+        "activity": {},
         "steers": [],
         "steer_records": [],
         "schedules": {},
         "triggered_schedules": [],
-        "progress": {},  # what a test wants the run's state to add
-        "widget_answer": lambda args: {"rows": []},  # what the data source answers a widget
+        "progress": {},
+        "widget_answer": lambda args: {"rows": []},
     }
     headers = {"Authorization": f"Bearer {TOKEN}", "X-Conclave-Service": "agents"}
 
@@ -95,7 +97,9 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
         task, reads = started.json()["task_id"], started.json()["reads"]
         results = [{"key": r["key"], **seen["widget_answer"](r["args"])} for r in reads]
         if task:
-            httpx.post(f"{session_url}/v1/widget-reads/{task}/done", json={"results": results}, headers=headers).raise_for_status()
+            httpx.post(
+                f"{session_url}/v1/widget-reads/{task}/done", json={"results": results}, headers=headers
+            ).raise_for_status()
         preview = next((r for r in results if r["key"] == "preview"), None)
         return {"read": len(reads), **({"preview": preview} if preview else {})}
 
@@ -167,7 +171,14 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
 
     @app.get("/v1/runs/{task_id}")
     def state(task_id: str) -> dict:
-        return {"phase": "running", "activations": 1, "pendingApprovals": 0, "steps": [], "steers": [], **seen["progress"]}
+        return {
+            "phase": "running",
+            "activations": 1,
+            "pendingApprovals": 0,
+            "steps": [],
+            "steers": [],
+            **seen["progress"],
+        }
 
     @app.post("/v1/runs/{task_id}/steer", status_code=202)
     def steer(task_id: str, body: dict) -> dict:
@@ -211,7 +222,11 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
     @app.post("/v1/schedules/sync")
     def sync_schedule(body: dict) -> dict:
         div = body.get("division_id")
-        sid = f"conclave-playbook:div:{div}:{body['slug']}" if div else f"conclave-playbook:global:{body['slug']}"
+        sid = (
+            f"conclave-playbook:div:{div}:{body['slug']}"
+            if div
+            else f"conclave-playbook:global:{body['slug']}"
+        )
         if not (body.get("schedule_cron") or "").strip():
             seen["schedules"].pop(sid, None)
             return {"synced": None}
@@ -291,12 +306,16 @@ def stack(tmp_path_factory):
     policy = Served(policy_app, "policy", session_scoped=True)
     agents_app, seen = fake_agents(session.url)
     agents = Served(agents_app, "agents", session_scoped=True)
-    os.environ.update(CONCLAVE_SESSION_URL=session.url, CONCLAVE_POLICY_URL=policy.url, CONCLAVE_AGENTS_URL=agents.url)
+    os.environ.update(
+        CONCLAVE_SESSION_URL=session.url, CONCLAVE_POLICY_URL=policy.url, CONCLAVE_AGENTS_URL=agents.url
+    )
     if "edge_api.deps" in sys.modules:
         svc = sys.modules["edge_api.deps"].svc
         svc.session, svc.policy, svc.agents = session.url, policy.url, agents.url
 
-    core = httpx.Client(headers={"Authorization": f"Bearer {TOKEN}", "X-Conclave-Service": "tests"}, timeout=30)
+    core = httpx.Client(
+        headers={"Authorization": f"Bearer {TOKEN}", "X-Conclave-Service": "tests"}, timeout=30
+    )
     for g in ["research", "credit", "deal-falcon", "wealth-clients", "equities"]:
         core.post(
             f"{session.url}/v1/groups",
@@ -332,35 +351,69 @@ def stack(tmp_path_factory):
     ).raise_for_status()
     core.post(
         f"{session.url}/v1/principals",
-        json={"principal_id": "frank", "display_name": "Frank Lin", "barrier": "public", "groups": ["research"]},
+        json={
+            "principal_id": "frank",
+            "display_name": "Frank Lin",
+            "barrier": "public",
+            "groups": ["research"],
+        },
     ).raise_for_status()
     core.post(
         f"{session.url}/v1/divisions",
-        json={"division_id": "credit", "display_name": "Credit Division", "group_ids": ["research", "credit"]},
+        json={
+            "division_id": "credit",
+            "display_name": "Credit Division",
+            "group_ids": ["research", "credit"],
+        },
     ).raise_for_status()
-    core.post(f"{session.url}/v1/roles", json={"principal_id": "frank", "role": "platform_admin", "scope_id": "*"}).raise_for_status()
-    core.post(f"{session.url}/v1/roles", json={"principal_id": "ana", "role": "division_admin", "scope_id": "credit"}).raise_for_status()
-    core.post(f"{session.url}/v1/roles", json={"principal_id": "elena", "role": "compliance_admin", "scope_id": "*"}).raise_for_status()
-    # A division space's creator must meet its policy, and becomes its first member.
+    core.post(
+        f"{session.url}/v1/roles", json={"principal_id": "frank", "role": "platform_admin", "scope_id": "*"}
+    ).raise_for_status()
+    core.post(
+        f"{session.url}/v1/roles",
+        json={"principal_id": "ana", "role": "division_admin", "scope_id": "credit"},
+    ).raise_for_status()
+    core.post(
+        f"{session.url}/v1/roles", json={"principal_id": "elena", "role": "compliance_admin", "scope_id": "*"}
+    ).raise_for_status()
     for sid, name, adm, by, div in [
         ("div-credit", "Credit Division", [["credit"]], "ana", "credit"),
         ("div-eq", "Equities Division", [["equities"]], "chloe", None),
     ]:
         core.post(
             f"{session.url}/v1/spaces",
-            json={"kind": "division", "name": name, "created_by": by, "space_id": sid, "admission": adm, "division_id": div},
+            json={
+                "kind": "division",
+                "name": name,
+                "created_by": by,
+                "space_id": sid,
+                "admission": adm,
+                "division_id": div,
+            },
         ).raise_for_status()
     core.post(
         f"{session.url}/v1/agent-definitions",
         json={
             "role": "lead",
             "version": 1,
-            "tools": ["widgets.*", "store1.*", "room_files.*", "skills.load", "artifacts.*", "sandbox.*", "actions.email_send"],
+            "tools": [
+                "widgets.*",
+                "store1.*",
+                "room_files.*",
+                "skills.load",
+                "artifacts.*",
+                "sandbox.*",
+                "actions.email_send",
+            ],
         },
     ).raise_for_status()
     core.post(
         f"{session.url}/v1/agent-definitions",
-        json={"role": "analyst", "version": 1, "tools": ["sandbox.*", "artifacts.*", "store1.export", "docs.export"]},
+        json={
+            "role": "analyst",
+            "version": 1,
+            "tools": ["sandbox.*", "artifacts.*", "store1.export", "docs.export"],
+        },
     ).raise_for_status()
     try:
         yield {"session": session.url, "policy": policy.url, "core": core, "agents_seen": seen}
@@ -370,7 +423,7 @@ def stack(tmp_path_factory):
             srv.stop()
         from session_svc.live import hub
 
-        hub.stop()  # anything published late starts its listener again, and that must not log while Python exits
+        hub.stop()
 
 
 @pytest.fixture(scope="session")

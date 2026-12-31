@@ -10,8 +10,6 @@ from openpyxl.formula.tokenizer import Token
 from openpyxl.formula.translate import Translator, TranslatorError
 from openpyxl.utils import column_index_from_string, get_column_letter
 
-# Calculations only. Anything that could reach a file, a site or another program is left out, and so is any function
-# this list doesn't know.
 _ALLOWED = frozenset(
     re.findall(
         r"[A-Z0-9.]+",
@@ -35,16 +33,18 @@ _ALLOWED = frozenset(
     )
 )
 _CELL = r"\$?([A-Z]{1,3})\$?([1-9]\d{0,6})"
-_AREA_RE = re.compile(rf"^(?:(?P<sheet>'(?:[^']|'')+'|[^!':]+)!)?(?:{_CELL}(?::{_CELL})?|\$?([A-Z]{{1,3}}):\$?([A-Z]{{1,3}})|\$?(\d+):\$?(\d+))$")
+_AREA_RE = re.compile(
+    rf"^(?:(?P<sheet>'(?:[^']|'')+'|[^!':]+)!)?(?:{_CELL}(?::{_CELL})?|\$?([A-Z]{{1,3}}):\$?([A-Z]{{1,3}})|\$?(\d+):\$?(\d+))$"
+)
 _LAST_ROW, _LAST_COL = 1_048_576, 16_384
 
-Area = tuple[str, int, int, int, int]  # sheet, first row, first column, last row, last column
+Area = tuple[str, int, int, int, int]
 
 
 def _tokens(formula: str) -> list[Token] | None:
     try:
         return Tokenizer(formula).items
-    except Exception:  # noqa: BLE001 - the tokenizer raises several types on malformed input
+    except Exception:
         return None
 
 
@@ -73,12 +73,24 @@ def problem(formula: str, sheets: set[str], names: set[str]) -> str:
             if area is None:
                 if t.value.upper() not in names and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", t.value):
                     return broken
-                if t.value.upper() not in names and "LET(" not in formula.upper() and "LAMBDA(" not in formula.upper():
+                if (
+                    t.value.upper() not in names
+                    and "LET(" not in formula.upper()
+                    and "LAMBDA(" not in formula.upper()
+                ):
                     return f"The new formula uses a name this workbook doesn't have: {t.value[:40]}."
             elif area["sheet"] and _sheet(area["sheet"]) not in {s.upper() for s in sheets}:
                 return "The new formula refers to a sheet this workbook doesn't have."
         elif t.type not in (
-            Token.OPERAND, Token.FUNC, Token.SEP, Token.PAREN, Token.OP_IN, Token.OP_PRE, Token.OP_POST, Token.WSPACE, Token.ARRAY,
+            Token.OPERAND,
+            Token.FUNC,
+            Token.SEP,
+            Token.PAREN,
+            Token.OP_IN,
+            Token.OP_PRE,
+            Token.OP_POST,
+            Token.WSPACE,
+            Token.ARRAY,
         ):
             return broken
     return broken if depth else ""
@@ -103,7 +115,11 @@ def reads(formula: str, sheet: str) -> list[Area] | None:
         return None
     out: list[Area] = []
     for t in tokens:
-        if t.type == Token.FUNC and t.subtype == Token.OPEN and re.search(r"(INDIRECT|OFFSET)\($", t.value.upper()):
+        if (
+            t.type == Token.FUNC
+            and t.subtype == Token.OPEN
+            and re.search(r"(INDIRECT|OFFSET)\($", t.value.upper())
+        ):
             return None
         if t.type != Token.OPERAND or t.subtype != Token.RANGE:
             continue
@@ -120,7 +136,9 @@ def reads(formula: str, sheet: str) -> list[Area] | None:
             a, b = column_index_from_string(only_c1), column_index_from_string(only_c2)
             out.append((where, 1, min(a, b), _LAST_ROW, max(a, b)))
         else:
-            out.append((where, min(int(only_r1), int(only_r2)), 1, max(int(only_r1), int(only_r2)), _LAST_COL))
+            out.append(
+                (where, min(int(only_r1), int(only_r2)), 1, max(int(only_r1), int(only_r2)), _LAST_COL)
+            )
     return out
 
 
@@ -137,7 +155,9 @@ def cell_name(row: int, col: int) -> str:
     return f"{get_column_letter(col)}{row}"
 
 
-def stale_cells(formulas: dict[tuple[str, int, int], str], changed: set[tuple[str, int, int]]) -> set[tuple[str, int, int]]:
+def stale_cells(
+    formulas: dict[tuple[str, int, int], str], changed: set[tuple[str, int, int]]
+) -> set[tuple[str, int, int]]:
     """The formula cells whose saved result may be wrong after ``changed`` cells changed, directly or through others."""
     if len(formulas) > 20_000:
         return set(formulas)

@@ -17,10 +17,6 @@ export type ThinkingLoaderProps = {
 
 const DEFAULT_PHASES = ["Thinking", "Searching the web", "Reading sources", "Writing response"];
 
-/**
- * Compact inline thinking indicator backed by the shared `MatrixLoader` + `ShimmerText` primitives.
- * For full multi-step source timelines, prefer `ThinkingState`.
- */
 export function ThinkingLoader({
   phases: phasesProp = DEFAULT_PHASES,
   interval: intervalProp = 2200,

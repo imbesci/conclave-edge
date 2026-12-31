@@ -161,7 +161,13 @@ class SkillResolveBody(BaseModel):
 register_proxy_routes(
     router,
     [
-        ProxySpec("GET", "/api/spaces/{space_id}/memories", guard="space", user_key="viewer", response_model=list[dict]),
+        ProxySpec(
+            "GET",
+            "/api/spaces/{space_id}/memories",
+            guard="space",
+            user_key="viewer",
+            response_model=list[dict],
+        ),
         ProxySpec(
             "POST",
             "/api/spaces/{space_id}/memories",
@@ -171,7 +177,13 @@ register_proxy_routes(
             user_key="created_by",
             extra_json={"pinned": True},
         ),
-        ProxySpec("DELETE", "/api/spaces/{space_id}/memories/{memory_id}", guard="space", id_checks=_MEM_CHK, user_key="actor"),
+        ProxySpec(
+            "DELETE",
+            "/api/spaces/{space_id}/memories/{memory_id}",
+            guard="space",
+            id_checks=_MEM_CHK,
+            user_key="actor",
+        ),
         ProxySpec(
             "POST",
             "/api/spaces/{space_id}/memories/eligible",
@@ -194,15 +206,49 @@ register_proxy_routes(
         ),
         ProxySpec("POST", "/api/memories", status_code=201, body=GovernedMemoryCreateIn, user_key="actor"),
         ProxySpec("GET", "/api/memories/{memory_id}", id_checks=_MEM_CHK, user_key="viewer"),
-        ProxySpec("PATCH", "/api/memories/{memory_id}", id_checks=_MEM_CHK, body=GovernedMemoryPatchIn, exclude_none=True, user_key="actor"),
-        ProxySpec("POST", "/api/memories/{memory_id}/confirm", id_checks=_MEM_CHK, body=MemoryConfirmIn, exclude_none=True, user_key="actor"),
+        ProxySpec(
+            "PATCH",
+            "/api/memories/{memory_id}",
+            id_checks=_MEM_CHK,
+            body=GovernedMemoryPatchIn,
+            exclude_none=True,
+            user_key="actor",
+        ),
+        ProxySpec(
+            "POST",
+            "/api/memories/{memory_id}/confirm",
+            id_checks=_MEM_CHK,
+            body=MemoryConfirmIn,
+            exclude_none=True,
+            user_key="actor",
+        ),
         ProxySpec("POST", "/api/memories/{memory_id}/undo", id_checks=_MEM_CHK, user_key="actor"),
         ProxySpec("DELETE", "/api/memories/{memory_id}", id_checks=_MEM_CHK, user_key="actor"),
-        ProxySpec("POST", "/api/memories/{memory_id}/shares", status_code=201, id_checks=_MEM_CHK, body=MemoryShareCreateIn, user_key="actor"),
+        ProxySpec(
+            "POST",
+            "/api/memories/{memory_id}/shares",
+            status_code=201,
+            id_checks=_MEM_CHK,
+            body=MemoryShareCreateIn,
+            user_key="actor",
+        ),
         ProxySpec("GET", "/api/memory-shares", user_key="viewer"),
-        ProxySpec("POST", "/api/memory-shares/{share_id}/respond", id_checks=_MSH_CHK, body=MemoryShareRespondIn, user_key="actor"),
+        ProxySpec(
+            "POST",
+            "/api/memory-shares/{share_id}/respond",
+            id_checks=_MSH_CHK,
+            body=MemoryShareRespondIn,
+            user_key="actor",
+        ),
         ProxySpec("DELETE", "/api/memory-shares/{share_id}", id_checks=_MSH_CHK, user_key="actor"),
-        ProxySpec("POST", "/api/memories/{memory_id}/publish", status_code=201, id_checks=_MEM_CHK, body=MemoryPublishIn, user_key="actor"),
+        ProxySpec(
+            "POST",
+            "/api/memories/{memory_id}/publish",
+            status_code=201,
+            id_checks=_MEM_CHK,
+            body=MemoryPublishIn,
+            user_key="actor",
+        ),
         ProxySpec(
             "GET",
             "/api/memory-change-requests",
@@ -212,8 +258,20 @@ register_proxy_routes(
             response_model=list[dict],
         ),
         ProxySpec("GET", "/api/memory-change-requests/{request_id}", id_checks=_MCR_CHK, user_key="viewer"),
-        ProxySpec("POST", "/api/memory-change-requests/{request_id}/decide", id_checks=_MCR_CHK, body=MemoryChangeDecideIn, user_key="actor"),
-        ProxySpec("POST", "/api/memory-change-requests/{request_id}/cancel", id_checks=_MCR_CHK, body=MemoryChangeCancelIn, user_key="actor"),
+        ProxySpec(
+            "POST",
+            "/api/memory-change-requests/{request_id}/decide",
+            id_checks=_MCR_CHK,
+            body=MemoryChangeDecideIn,
+            user_key="actor",
+        ),
+        ProxySpec(
+            "POST",
+            "/api/memory-change-requests/{request_id}/cancel",
+            id_checks=_MCR_CHK,
+            body=MemoryChangeCancelIn,
+            user_key="actor",
+        ),
         ProxySpec(
             "GET",
             "/api/skills",
@@ -225,9 +283,22 @@ register_proxy_routes(
             response_model=list[dict],
         ),
         ProxySpec("POST", "/api/skills", status_code=201, body=SkillCreateBody, user_key="actor"),
-        ProxySpec("PATCH", "/api/skills/{skill_id}", id_checks=_SKL_CHK, body=SkillPatchBody, exclude_none=True, user_key="actor"),
+        ProxySpec(
+            "PATCH",
+            "/api/skills/{skill_id}",
+            id_checks=_SKL_CHK,
+            body=SkillPatchBody,
+            exclude_none=True,
+            user_key="actor",
+        ),
         ProxySpec("DELETE", "/api/skills/{skill_id}", id_checks=_SKL_CHK, user_key="actor"),
-        ProxySpec("POST", "/api/spaces/{space_id}/skills/resolve", guard="space", body=SkillResolveBody, user_key="viewer"),
+        ProxySpec(
+            "POST",
+            "/api/spaces/{space_id}/skills/resolve",
+            guard="space",
+            body=SkillResolveBody,
+            user_key="viewer",
+        ),
     ],
 )
 
@@ -250,7 +321,12 @@ async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(curre
     rendered = await svc.core(
         "POST",
         f"/v1/skills/{skill_id}/render",
-        json={"viewer": user, "space_id": body.space_id, "values": body.values, "extra_note": body.extra_note},
+        json={
+            "viewer": user,
+            "space_id": body.space_id,
+            "values": body.values,
+            "extra_note": body.extra_note,
+        },
     )
     role = rendered.get("preferred_role") or "lead"
     param_summary = ", ".join(

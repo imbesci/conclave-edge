@@ -11,9 +11,23 @@ import pytest
 from .browser_driver import ChromeSession, require_chrome
 from .conftest import Served
 
-SECTORS = [("Energy", 82.5, 100), ("Healthcare", 61, 90), ("Software", 47.25, 50), ("Real estate", 30, 80), ("Retail", 12, 40)]
-SPEC = {"type": "data", "block": "bar", "value": "total",
-        "query": {"kind": "exposure", "measures": [{"name": "total", "op": "sum", "field": "exposure"}], "group_by": ["sector"]}}  # fmt: skip
+SECTORS = [
+    ("Energy", 82.5, 100),
+    ("Healthcare", 61, 90),
+    ("Software", 47.25, 50),
+    ("Real estate", 30, 80),
+    ("Retail", 12, 40),
+]
+SPEC = {
+    "type": "data",
+    "block": "bar",
+    "value": "total",
+    "query": {
+        "kind": "exposure",
+        "measures": [{"name": "total", "op": "sum", "field": "exposure"}],
+        "group_by": ["sector"],
+    },
+}
 
 
 def as_(who: str) -> dict[str, str]:
@@ -31,14 +45,19 @@ def warehouse(args: dict) -> dict:
     figure = {"total_exposure": 1, "total": 1, "total_limit": 2}
 
     def row(source: tuple, scale: float = 1) -> dict:
-        r = {n: source[figure[n]] * scale if n in figure else round(source[1] / 7 * scale - 2, 2) for n in names}
+        r = {
+            n: source[figure[n]] * scale if n in figure else round(source[1] / 7 * scale - 2, 2)
+            for n in names
+        }
         if args.get("ratios"):
             r["used"] = r["total_exposure"] / r["total_limit"]
         return r
 
     everything = ("All", sum(s[1] for s in SECTORS), sum(s[2] for s in SECTORS))
     if args.get("series_by"):
-        return {"rows": [{"period": f"2026-{m:02d}-01", **row(everything, 0.7 + m / 40)} for m in range(1, 13)]}
+        return {
+            "rows": [{"period": f"2026-{m:02d}-01", **row(everything, 0.7 + m / 40)} for m in range(1, 13)]
+        }
     if args.get("group_by"):
         return {"rows": [{args["group_by"][0]: s[0], **row(s)} for s in SECTORS]}
     return {"rows": [row(everything)]}
@@ -54,8 +73,12 @@ def data(stack):
 def test_a_widget_is_added_read_changed_and_removed(client, data):
     first = ok(client.get("/api/board", headers=as_("ben")))["widgets"]
     assert [w["title"] for w in first][:2] == ["For you", "Recent chats"]
-    new = ok(client.post("/api/widgets", json={"title": "Sectors", "spec": SPEC}, headers=as_("ben")), 201)["widget_id"]
-    board = ok(client.post("/api/board/refresh", json={"widget_ids": [new], "force": True}, headers=as_("ben")))["widgets"]
+    new = ok(client.post("/api/widgets", json={"title": "Sectors", "spec": SPEC}, headers=as_("ben")), 201)[
+        "widget_id"
+    ]
+    board = ok(
+        client.post("/api/board/refresh", json={"widget_ids": [new], "force": True}, headers=as_("ben"))
+    )["widgets"]
     mine = next(w for w in board if w["widget_id"] == new)
     assert mine["rows"][0] == {"sector": "Energy", "total": 82.5} and not mine["due"]
     ok(client.patch(f"/api/widgets/{new}", json={"size": "l"}, headers=as_("ben")))
@@ -70,10 +93,15 @@ def test_a_widget_is_added_read_changed_and_removed(client, data):
 
 def test_a_preview_is_shown_and_not_kept_and_code_is_not_a_widget(client, data):
     count = len(ok(client.get("/api/board", headers=as_("ben")))["widgets"])
-    assert len(ok(client.post("/api/board/preview", json={"spec": SPEC}, headers=as_("ben")))["rows"]) == len(SECTORS)
+    assert len(ok(client.post("/api/board/preview", json={"spec": SPEC}, headers=as_("ben")))["rows"]) == len(
+        SECTORS
+    )
     assert len(ok(client.get("/api/board", headers=as_("ben")))["widgets"]) == count
     for bad in ({**SPEC, "html": "<script>"}, {**SPEC, "query": {**SPEC["query"], "sql": "select 1"}}):
-        assert client.post("/api/widgets", json={"title": "x", "spec": bad}, headers=as_("ben")).status_code == 422
+        assert (
+            client.post("/api/widgets", json={"title": "x", "spec": bad}, headers=as_("ben")).status_code
+            == 422
+        )
         assert client.post("/api/board/preview", json={"spec": bad}, headers=as_("ben")).status_code == 422
 
 
@@ -94,9 +122,13 @@ def test_people_land_on_their_board_and_can_ask_and_add_from_it(client, data):
         chrome.wait_for("location.pathname === '/board'")
         chrome.wait_for("document.querySelectorAll('[data-testid=widget]').length === 8")
         chrome.wait_for("document.querySelector('[data-testid=board]')?.dataset.loading === 'false'")
-        chrome.wait_for("document.querySelector('[aria-label=\"Total exposure\"]').innerText.includes('232.75')")
+        chrome.wait_for(
+            "document.querySelector('[aria-label=\"Total exposure\"]').innerText.includes('232.75')"
+        )
         chrome.wait_for("document.querySelector('[aria-label=\"Limit used\"]').innerText.includes('64.7%')")
-        assert chrome.eval("document.querySelectorAll('.widget .recharts-bar-rectangle').length") >= len(SECTORS)
+        assert chrome.eval("document.querySelectorAll('.widget .recharts-bar-rectangle').length") >= len(
+            SECTORS
+        )
         shot(chrome, "board")
 
         chrome.click_text("button", "Add widget")
@@ -107,16 +139,18 @@ def test_people_land_on_their_board_and_can_ask_and_add_from_it(client, data):
         shot(chrome, "builder")
         chrome.set_value('input[placeholder^="Such as"]', "My sectors")
         chrome.click_text("button", "Add to Home")
-        chrome.wait_for("Boolean(document.querySelector('[aria-label=\"My sectors\"] .recharts-bar-rectangle'))")
+        chrome.wait_for(
+            "Boolean(document.querySelector('[aria-label=\"My sectors\"] .recharts-bar-rectangle'))"
+        )
         fits = "[...document.querySelectorAll('.page-view, main')].filter(e => e.scrollWidth > e.clientWidth + 1).length === 0"
-        chrome.wait_for(fits)  # charts follow a new width a moment later
+        chrome.wait_for(fits)
 
         chrome.eval("document.documentElement.classList.add('dark')")
         shot(chrome, "board-dark")
         chrome.eval("document.documentElement.classList.remove('dark')")
         chrome.set_viewport(390, 844, mobile=True)
         shot(chrome, "board-phone")
-        chrome.wait_for(fits)  # charts follow a new width a moment later
+        chrome.wait_for(fits)
         chrome.set_viewport(1360, 1000)
 
         chrome.set_value(".board-ask textarea", "What moved in energy today?")
@@ -130,7 +164,6 @@ def test_people_land_on_their_board_and_can_ask_and_add_from_it(client, data):
         chrome.click('.whisper-btn[title="Home"]')
         chrome.wait_for("location.pathname === '/board'")
 
-        # Somebody who would rather start in their chats can.
         ok(client.patch("/api/preferences", json={"extras": {"start_page": "chat"}}, headers=as_("chloe")))
         chrome.goto(f"{srv.url}/")
         chrome.wait_for("location.pathname.startsWith('/spaces/')")
@@ -142,23 +175,57 @@ def test_figures_from_an_answer_go_on_home(client, data):
     from edge_api.app import app
 
     core, sess = data["core"], data["session"]
-    space = ok(client.post("/api/spaces", json={"kind": "private", "name": "Limits review", "members": ["ben"]}, headers=as_("ana")), 201)["space_id"]
-    task = core.post(f"{sess}/v1/tasks", json={"space_id": space, "requested_by": "ana", "agent_role": "lead"}).json()["task_id"]
-    label = core.post(f"{data['policy']}/v1/labels:intern", json={"all_of": [], "any_of": []}).json()["label_id"]
-    query = {"kind": "exposure", "group_by": ["sector"], "limit": 50, "compare_to": "2026-01-31", "as_of": "2026-03-31",
-             "measures": [{"name": "total", "op": "sum", "field": "exposure"}]}  # fmt: skip
+    space = ok(
+        client.post(
+            "/api/spaces",
+            json={"kind": "private", "name": "Limits review", "members": ["ben"]},
+            headers=as_("ana"),
+        ),
+        201,
+    )["space_id"]
+    task = core.post(
+        f"{sess}/v1/tasks", json={"space_id": space, "requested_by": "ana", "agent_role": "lead"}
+    ).json()["task_id"]
+    label = core.post(f"{data['policy']}/v1/labels:intern", json={"all_of": [], "any_of": []}).json()[
+        "label_id"
+    ]
+    query = {
+        "kind": "exposure",
+        "group_by": ["sector"],
+        "limit": 50,
+        "compare_to": "2026-01-31",
+        "as_of": "2026-03-31",
+        "measures": [{"name": "total", "op": "sum", "field": "exposure"}],
+    }
     plain = {k: v for k, v in query.items() if k not in ("compare_to", "as_of")}
-    reads = [{"label_id": label, "object_ref": f"query:exposure:{i}", "evidence": {
-        "kind": "sql_aggregate", "title": "Exposures by sector", "plain_query": f"Exposures, question {i}.", "query": q,
-        "columns": [{"key": "sector", "label": "Sector"}, {"key": "total", "label": "Total"}], "rows": [{"sector": "Energy", "total": 82.5}],
-    }} for i, q in enumerate((plain, query))]  # fmt: skip
+    reads = [
+        {
+            "label_id": label,
+            "object_ref": f"query:exposure:{i}",
+            "evidence": {
+                "kind": "sql_aggregate",
+                "title": "Exposures by sector",
+                "plain_query": f"Exposures, question {i}.",
+                "query": q,
+                "columns": [{"key": "sector", "label": "Sector"}, {"key": "total", "label": "Total"}],
+                "rows": [{"sector": "Energy", "total": 82.5}],
+            },
+        }
+        for i, q in enumerate((plain, query))
+    ]
     core.post(f"{sess}/v1/tasks/{task}/reads", json={"server": "store1", "items": reads}).raise_for_status()
     text = "Energy is our largest sector at $82.5 million `query:exposure:0`."
     message = core.post(f"{sess}/v1/tasks/{task}/deliver", json={"body": {"text": text}}).json()["message_id"]
 
-    offered = ok(client.post("/api/widget-drafts", json={"message_id": message}, headers=as_("ben")))["drafts"]
-    assert [d["spec"]["block"] for d in offered] == ["bar", "table"] and offered[1]["spec"]["query"]["compare_days"] == 59
-    assert ok(client.post("/api/widget-drafts", json={"message_id": message}, headers=as_("chloe"))) == {"drafts": []}
+    offered = ok(client.post("/api/widget-drafts", json={"message_id": message}, headers=as_("ben")))[
+        "drafts"
+    ]
+    assert [d["spec"]["block"] for d in offered] == ["bar", "table"] and offered[1]["spec"]["query"][
+        "compare_days"
+    ] == 59
+    assert ok(client.post("/api/widget-drafts", json={"message_id": message}, headers=as_("chloe"))) == {
+        "drafts": []
+    }
 
     with Served(app, "edge") as srv, ChromeSession(f"{srv.url}/healthz", width=1360, height=900) as chrome:
         chrome.wait_for("location.pathname === '/healthz'")
@@ -171,10 +238,14 @@ def test_figures_from_an_answer_go_on_home(client, data):
         shot(chrome, "answer-choose")
         chrome.click(".widget-gallery button")
         chrome.wait_for("document.querySelectorAll('.widget-preview .recharts-bar-rectangle').length > 0")
-        assert chrome.eval("Boolean(document.querySelector('.widget-editor [aria-label=\"Show as\"]'))"), "the whole form can edit it"
+        assert chrome.eval("Boolean(document.querySelector('.widget-editor [aria-label=\"Show as\"]'))"), (
+            "the whole form can edit it"
+        )
         shot(chrome, "answer-editor")
         chrome.click_text("button[type=submit]", "Add to Home")
-        chrome.wait_for("document.querySelector('[data-sonner-toast]')?.innerText.includes('Added to your Home page')")
+        chrome.wait_for(
+            "document.querySelector('[data-sonner-toast]')?.innerText.includes('Added to your Home page')"
+        )
 
         chrome.click(".md-ref")
         chrome.wait_for("Boolean(document.querySelector('[data-testid=conclave-citation-drawer] table'))")
@@ -185,9 +256,24 @@ def test_figures_from_an_answer_go_on_home(client, data):
         chrome.click_text("button[type=submit]", "Add to Home")
         chrome.wait_for("!document.querySelector('.widget-editor')")
 
-        new = core.post(f"{sess}/v1/tasks", json={"space_id": space, "requested_by": "ana", "agent_role": "lead"}).json()["task_id"]
-        made = ok(core.post(f"{sess}/v1/tasks/{new}/widgets", json={"title": "Energy only", "block": "number", "size": "s", "query": {
-            "kind": "exposure", "measures": [{"name": "total", "op": "sum", "field": "exposure"}]}}), 201)  # fmt: skip
+        new = core.post(
+            f"{sess}/v1/tasks", json={"space_id": space, "requested_by": "ana", "agent_role": "lead"}
+        ).json()["task_id"]
+        made = ok(
+            core.post(
+                f"{sess}/v1/tasks/{new}/widgets",
+                json={
+                    "title": "Energy only",
+                    "block": "number",
+                    "size": "s",
+                    "query": {
+                        "kind": "exposure",
+                        "measures": [{"name": "total", "op": "sum", "field": "exposure"}],
+                    },
+                },
+            ),
+            201,
+        )
         chrome.eval("localStorage.setItem('conclave.user', 'ana')")
         chrome.goto(f"{srv.url}{made['url']}")
         chrome.wait_for("document.querySelector('.widget.is-linked')?.innerText.includes('Energy only')")
@@ -200,11 +286,22 @@ def test_a_widget_is_shared_checked_and_added(client, data):
     require_chrome()
     from edge_api.app import app
 
-    energy = {**SPEC, "query": {**SPEC["query"], "filters": [{"field": "sector", "op": "in", "value": ["Energy", "Retail"]}]}}
-    mine = ok(client.post("/api/widgets", json={"title": "Energy and retail", "spec": energy}, headers=as_("ben")), 201)["widget_id"]
+    energy = {
+        **SPEC,
+        "query": {
+            **SPEC["query"],
+            "filters": [{"field": "sector", "op": "in", "value": ["Energy", "Retail"]}],
+        },
+    }
+    mine = ok(
+        client.post("/api/widgets", json={"title": "Energy and retail", "spec": energy}, headers=as_("ben")),
+        201,
+    )["widget_id"]
     shares = f"/api/widgets/{mine}/shares"
     assert client.get(shares, headers=as_("chloe")).status_code == 404
-    assert client.post(shares, json={"kind": "all", "targets": ["firm"]}, headers=as_("ben")).status_code == 422
+    assert (
+        client.post(shares, json={"kind": "all", "targets": ["firm"]}, headers=as_("ben")).status_code == 422
+    )
     assert client.post("/api/widget-shares/wg_1234/add", headers=as_("chloe")).status_code == 404
 
     with Served(app, "edge") as srv, ChromeSession(f"{srv.url}/healthz", width=1360, height=950) as chrome:
@@ -217,7 +314,9 @@ def test_a_widget_is_shared_checked_and_added(client, data):
 
         def pick_chloe() -> None:
             chrome.set_value("[aria-label='Find people or teams']", "chloe")
-            chrome.wait_for("document.querySelector('[aria-label=\"People and teams\"]')?.innerText.includes('Chloe')")
+            chrome.wait_for(
+                "document.querySelector('[aria-label=\"People and teams\"]')?.innerText.includes('Chloe')"
+            )
             chrome.click("[aria-label='People and teams'] button")
 
         open_as("ben", "/board")
@@ -240,16 +339,22 @@ def test_a_widget_is_shared_checked_and_added(client, data):
 
         look = ok(client.get("/api/widget-shares", headers=as_("chloe")))
         assert [s["kind"] for s in look] == ["layout"]
-        assert not any(word in str(look[0]) for word in ("sector", "Energy", "exposure")), "a look says nothing of the data"
+        assert not any(word in str(look[0]) for word in ("sector", "Energy", "exposure")), (
+            "a look says nothing of the data"
+        )
         asked = next(s for s in ok(client.get(shares, headers=as_("ben"))) if s["kind"] == "connected")
-        assert asked["share_id"] in [s["share_id"] for s in ok(client.get("/api/widget-shares/to-check", headers=as_("frank")))]
+        assert asked["share_id"] in [
+            s["share_id"] for s in ok(client.get("/api/widget-shares/to-check", headers=as_("frank")))
+        ]
 
         open_as("frank", "/inbox")
         waiting = f"[data-testid=widget-share-card-{asked['share_id']}]"
         chrome.wait_for(f"Boolean(document.querySelector('{waiting}'))")
         shot(chrome, "share-inbox")
         chrome.click(f"{waiting} button")
-        chrome.wait_for("document.querySelector('.widget-facts')?.innerText.includes('Sector is one of Energy, Retail')")
+        chrome.wait_for(
+            "document.querySelector('.widget-facts')?.innerText.includes('Sector is one of Energy, Retail')"
+        )
         chrome.wait_for("document.querySelectorAll('.widget-preview .recharts-bar-rectangle').length > 0")
         shot(chrome, "share-check")
         chrome.click_text("[role=dialog] button", "Approve", exact=True)
@@ -261,7 +366,9 @@ def test_a_widget_is_shared_checked_and_added(client, data):
         chrome.wait_for("document.querySelectorAll('[data-testid=shared-widgets] button').length === 2")
         shot(chrome, "shared-with-me")
         chrome.click_text("[data-testid=shared-widgets] button", "Bar chart")
-        chrome.wait_for("document.querySelector('[role=dialog]').innerText.includes('Choose what yours shows')")
+        chrome.wait_for(
+            "document.querySelector('[role=dialog]').innerText.includes('Choose what yours shows')"
+        )
         shot(chrome, "shared-look")
         chrome.goto(f"{srv.url}/board#{asked['share_id']}")
         chrome.wait_for("document.querySelector('[role=dialog]')?.innerText.includes('Shared by Ben')")
@@ -273,12 +380,16 @@ def test_a_widget_is_shared_checked_and_added(client, data):
 
         chrome.set_viewport(390, 844, mobile=True)
         chrome.goto(f"{srv.url}/board#{look[0]['share_id']}")
-        chrome.wait_for("document.querySelector('[role=dialog]')?.innerText.includes('Choose what yours shows')")
+        chrome.wait_for(
+            "document.querySelector('[role=dialog]')?.innerText.includes('Choose what yours shows')"
+        )
         shot(chrome, "shared-phone")
 
     ok(client.post(f"/api/widget-shares/{asked['share_id']}/end", headers=as_("ben")))
     assert client.post(f"/api/widget-shares/{asked['share_id']}/add", headers=as_("chloe")).status_code == 404
-    assert "Energy and retail" in [w["title"] for w in ok(client.get("/api/board", headers=as_("chloe")))["widgets"]], "a copy stays"
+    assert "Energy and retail" in [
+        w["title"] for w in ok(client.get("/api/board", headers=as_("chloe")))["widgets"]
+    ], "a copy stays"
 
 
 def test_a_team_board_is_asked_for_checked_and_opened(client, data):
@@ -286,9 +397,17 @@ def test_a_team_board_is_asked_for_checked_and_opened(client, data):
     require_chrome()
     from edge_api.app import app
 
-    ok(client.post("/api/widgets", json={"title": "Sectors for the desk", "spec": SPEC}, headers=as_("ben")), 201)
+    ok(
+        client.post("/api/widgets", json={"title": "Sectors for the desk", "spec": SPEC}, headers=as_("ben")),
+        201,
+    )
     assert client.get("/api/boards/tb_none1", headers=as_("ben")).status_code == 404
-    assert client.post("/api/boards/not-one/refresh", json={"widget_ids": ["wg_1234"]}, headers=as_("ben")).status_code == 404
+    assert (
+        client.post(
+            "/api/boards/not-one/refresh", json={"widget_ids": ["wg_1234"]}, headers=as_("ben")
+        ).status_code
+        == 404
+    )
 
     with Served(app, "edge") as srv, ChromeSession(f"{srv.url}/healthz", width=1360, height=950) as chrome:
 
@@ -304,7 +423,9 @@ def test_a_team_board_is_asked_for_checked_and_opened(client, data):
         chrome.wait_for("document.querySelectorAll('.board-choices input:checked').length > 4")
         chrome.set_value('input[placeholder^="Such as"]', "Credit desk")
         chrome.set_value("[aria-label='Find people or teams']", "chloe")
-        chrome.wait_for("document.querySelector('[aria-label=\"People and teams\"]')?.innerText.includes('Chloe')")
+        chrome.wait_for(
+            "document.querySelector('[aria-label=\"People and teams\"]')?.innerText.includes('Chloe')"
+        )
         chrome.click("[aria-label='People and teams'] button")
         shot(chrome, "team-ask")
         chrome.click_text("button[type=submit]", "Ask for approval")
@@ -315,7 +436,9 @@ def test_a_team_board_is_asked_for_checked_and_opened(client, data):
         assert client.get(f"/api/boards/{board}", headers=as_("chloe")).status_code == 404
 
         open_as("frank", "/inbox")
-        chrome.wait_for("Boolean([...document.querySelectorAll('[data-testid^=widget-share-card]')].find(c => c.innerText.includes('Credit desk')))")
+        chrome.wait_for(
+            "Boolean([...document.querySelectorAll('[data-testid^=widget-share-card]')].find(c => c.innerText.includes('Credit desk')))"
+        )
         chrome.click_text("[data-testid^=widget-share-card] button", "Check board")
         chrome.wait_for("document.querySelectorAll('.board-check').length > 4")
         chrome.click(".board-check button")
@@ -332,17 +455,25 @@ def test_a_team_board_is_asked_for_checked_and_opened(client, data):
         shot(chrome, "team-open")
         chrome.click(f"{card} [aria-label^=Options]")
         chrome.click_text(f"{card} button", "Add to my Home")
-        chrome.wait_for("document.querySelector('[data-sonner-toast]')?.innerText.includes('Added to your Home')")
+        chrome.wait_for(
+            "document.querySelector('[data-sonner-toast]')?.innerText.includes('Added to your Home')"
+        )
         chrome.set_viewport(390, 844, mobile=True)
         shot(chrome, "team-phone")
-        chrome.wait_for("[...document.querySelectorAll('.page-view, main')].filter(e => e.scrollWidth > e.clientWidth + 1).length === 0")
+        chrome.wait_for(
+            "[...document.querySelectorAll('.page-view, main')].filter(e => e.scrollWidth > e.clientWidth + 1).length === 0"
+        )
         chrome.set_viewport(1360, 950)
 
         open_as("ben", f"/board/{board}")
-        chrome.wait_for("[...document.querySelectorAll('.page-actions button')].some(b => b.innerText.includes('Change'))")
+        chrome.wait_for(
+            "[...document.querySelectorAll('.page-actions button')].some(b => b.innerText.includes('Change'))"
+        )
         shot(chrome, "team-owner")
 
-    assert "Sectors for the desk" in [w["title"] for w in ok(client.get("/api/board", headers=as_("chloe")))["widgets"]]
+    assert "Sectors for the desk" in [
+        w["title"] for w in ok(client.get("/api/board", headers=as_("chloe")))["widgets"]
+    ]
     live = ok(client.get(f"/api/boards/{board}", headers=as_("ben")))["share_id"]
     ok(client.post(f"/api/widget-shares/{live}/end", headers=as_("ben")))
     assert client.get(f"/api/boards/{board}", headers=as_("chloe")).status_code == 404

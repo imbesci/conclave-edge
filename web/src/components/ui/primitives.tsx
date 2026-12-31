@@ -8,18 +8,13 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default:
-          "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
-        secondary:
-          "bg-secondary text-secondary-foreground border border-border/80 hover:bg-secondary/80",
+        default: "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
+        secondary: "bg-secondary text-secondary-foreground border border-border/80 hover:bg-secondary/80",
         outline:
           "border border-border bg-card text-foreground shadow-2xs hover:bg-accent hover:text-accent-foreground",
-        ghost:
-          "text-muted-foreground hover:bg-accent hover:text-foreground",
-        accent:
-          "bg-[var(--brand-accent)] text-white shadow-xs hover:brightness-110",
-        destructive:
-          "bg-destructive text-white shadow-xs hover:bg-destructive/90",
+        ghost: "text-muted-foreground hover:bg-accent hover:text-foreground",
+        accent: "bg-[var(--brand-accent)] text-white shadow-xs hover:brightness-110",
+        destructive: "bg-destructive text-white shadow-xs hover:bg-destructive/90",
       },
       size: {
         default: "h-8 px-3 text-[13px]",
@@ -35,23 +30,10 @@ export const buttonVariants = cva(
   },
 );
 
-export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
-  VariantProps<typeof buttonVariants>;
+export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants>;
 
-export function Button({
-  className,
-  variant,
-  size,
-  type = "button",
-  ...props
-}: ButtonProps) {
-  return (
-    <button
-      type={type}
-      className={cn(buttonVariants({ variant, size }), className)}
-      {...props}
-    />
-  );
+export function Button({ className, variant, size, type = "button", ...props }: ButtonProps) {
+  return <button type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }
 
 export const badgeVariants = cva(
@@ -80,7 +62,6 @@ export const badgeVariants = cva(
 
 export type BadgeProps = HTMLAttributes<HTMLSpanElement> &
   VariantProps<typeof badgeVariants> & {
-    /** Show a crisp pulsing live dot inside the badge */
     live?: boolean;
   };
 
@@ -98,10 +79,7 @@ export function Badge({ className, variant, live = false, children, ...props }: 
   );
 }
 
-export function Input({
-  className,
-  ...props
-}: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       className={cn(
@@ -113,15 +91,7 @@ export function Input({
   );
 }
 
-export function Avatar({
-  pid,
-  name,
-  className,
-}: {
-  pid: string;
-  name?: string;
-  className?: string;
-}) {
+export function Avatar({ pid, name, className }: { pid: string; name?: string; className?: string }) {
   return (
     <span className={cn(avatarClassFor(pid), className)} aria-hidden="true">
       {initials(name ?? pid)}

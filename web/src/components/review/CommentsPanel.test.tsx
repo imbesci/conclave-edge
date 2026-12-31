@@ -23,7 +23,15 @@ it("says so when only the first 25 comments are applied, and keeps the rest tick
     <CommentsPanel
       spaceId="s1"
       me="ana"
-      artifact={{ artifact_id: "art_1", name: "memo.md", kind: "md", created_at: "", version: 1 } as unknown as Artifact}
+      artifact={
+        {
+          artifact_id: "art_1",
+          name: "memo.md",
+          kind: "md",
+          created_at: "",
+          version: 1,
+        } as unknown as Artifact
+      }
       mode="markdown"
       versions={[]}
       comments={comments}
@@ -40,7 +48,9 @@ it("says so when only the first 25 comments are applied, and keeps the rest tick
   );
   fireEvent.click(screen.getByRole("button", { name: "Tick all open" }));
   fireEvent.click(screen.getByTestId("apply-comments-toggle"));
-  expect(screen.getByTestId("apply-comments-box").textContent).toContain("Apply the first 25 of 31 open comments");
+  expect(screen.getByTestId("apply-comments-box").textContent).toContain(
+    "Apply the first 25 of 31 open comments",
+  );
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply now" }));
   });
@@ -50,13 +60,29 @@ it("says so when only the first 25 comments are applied, and keeps the rest tick
 });
 
 it("only shows the comments of a closed room", () => {
-  const comment = { comment_id: "c1", artifact_id: "art_1", author: "ana", body: "Check this", anchor: {}, status: "open", created_at: "2026-12-24T10:00:00Z" };
+  const comment = {
+    comment_id: "c1",
+    artifact_id: "art_1",
+    author: "ana",
+    body: "Check this",
+    anchor: {},
+    status: "open",
+    created_at: "2026-12-24T10:00:00Z",
+  };
   const panel = (closed: boolean) => (
     <SpaceContext value={{ spaceId: "s1", me: "ana", closed }}>
       <CommentsPanel
         spaceId="s1"
         me="ana"
-        artifact={{ artifact_id: "art_1", name: "memo.md", kind: "md", created_at: "", version: 1 } as unknown as Artifact}
+        artifact={
+          {
+            artifact_id: "art_1",
+            name: "memo.md",
+            kind: "md",
+            created_at: "",
+            version: 1,
+          } as unknown as Artifact
+        }
         mode="markdown"
         versions={[]}
         comments={[comment] as unknown as ArtifactComment[]}

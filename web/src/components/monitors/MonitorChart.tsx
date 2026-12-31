@@ -66,7 +66,8 @@ export function MonitorChart({
     [series.points],
   );
 
-  const kind = numericPoints[numericPoints.length - 1]?.kind ?? series.points[series.points.length - 1]?.kind ?? null;
+  const kind =
+    numericPoints[numericPoints.length - 1]?.kind ?? series.points[series.points.length - 1]?.kind ?? null;
   const isRating = kind === "rating";
 
   const chartData = useMemo(
@@ -94,10 +95,7 @@ export function MonitorChart({
   }, [numericPoints, series.limits]);
 
   const yDomain = useMemo<[number, number]>(() => {
-    const vals = [
-      ...chartData.map((d) => d.value),
-      ...series.limits.map((l) => l.value),
-    ];
+    const vals = [...chartData.map((d) => d.value), ...series.limits.map((l) => l.value)];
     if (vals.length === 0) return [0, 1];
     return niceBounds(Math.min(...vals), Math.max(...vals));
   }, [chartData, series.limits]);
@@ -106,16 +104,20 @@ export function MonitorChart({
     if (series.points.length === 0) return null;
     return (
       <div className="mt-3 pt-2.5 border-t border-[var(--line)] min-w-0">
-        <div className="lbl mb-1.5">
-          Reading history
-        </div>
+        <div className="lbl mb-1.5">Reading history</div>
         <ul className="list-none p-0 m-0 flex flex-col gap-[5px] text-[12.5px]">
-          {series.points.slice(-8).reverse().map((p, i) => (
-            <li key={`${p.at}-${i}`} className="flex justify-between gap-2.5 px-2 py-1 rounded-md bg-[var(--surface-subtle)]">
-              <strong>{p.shown}</strong>
-              <span className="lbl">{p.as_of ? `As of ${p.as_of}` : formatDateTime(p.at)}</span>
-            </li>
-          ))}
+          {series.points
+            .slice(-8)
+            .reverse()
+            .map((p, i) => (
+              <li
+                key={`${p.at}-${i}`}
+                className="flex justify-between gap-2.5 px-2 py-1 rounded-md bg-[var(--surface-subtle)]"
+              >
+                <strong>{p.shown}</strong>
+                <span className="lbl">{p.as_of ? `As of ${p.as_of}` : formatDateTime(p.at)}</span>
+              </li>
+            ))}
         </ul>
       </div>
     );

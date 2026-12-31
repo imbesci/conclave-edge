@@ -15,7 +15,6 @@ from openpyxl.utils import get_column_letter
 _ILLEGAL_XML_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _FORMULA_TRIGGERS = ("=", "+", "-", "@")
 
-# Shared institutional palette & styles
 FONT_FAMILY = "Calibri"
 INK = "09090B"
 SUB_INK = "52525B"

@@ -9,8 +9,13 @@ import { closeEvidencePanel } from "../viewers/EvidenceViewer";
 
 const WidgetDialog = lazy(() => import("./WidgetDialog").then((m) => ({ default: m.WidgetDialog })));
 
-/** Opens the widget editor filled in with what an answer asked the warehouse. */
-export function AddToHome({ from, children }: { from: WidgetOrigin; children: (open: () => void) => ReactNode }) {
+export function AddToHome({
+  from,
+  children,
+}: {
+  from: WidgetOrigin;
+  children: (open: () => void) => ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -24,7 +29,9 @@ export function AddToHome({ from, children }: { from: WidgetOrigin; children: (o
             onSave={async (draft) => {
               try {
                 const { widget_id } = await widgetsApi.add(draft);
-                toast.success("Added to your Home page", { action: { label: "Open", onClick: () => navigateSpa(`/board#${widget_id}`) } });
+                toast.success("Added to your Home page", {
+                  action: { label: "Open", onClick: () => navigateSpa(`/board#${widget_id}`) },
+                });
                 return true;
               } catch (err) {
                 toast.error((err as Error).message || "Couldn't add it. Try again.");
@@ -38,14 +45,18 @@ export function AddToHome({ from, children }: { from: WidgetOrigin; children: (o
   );
 }
 
-/** On an answer that used warehouse figures. */
 export function MessageWidgetAction({ message }: { message: Message }) {
   const sources = Array.isArray(message.body?.sources) ? (message.body.sources as SourceCitation[]) : [];
   if (!sources.some((s) => s.widget)) return null;
   return (
     <AddToHome from={{ message_id: message.message_id }}>
       {(open) => (
-        <button type="button" className="ai-act-btn" title="Keep these figures on your Home page, up to date" onClick={() => closeEvidencePanel() && open()}>
+        <button
+          type="button"
+          className="ai-act-btn"
+          title="Keep these figures on your Home page, up to date"
+          onClick={() => closeEvidencePanel() && open()}
+        >
           <LayoutGrid size={14} /> Add to Home
         </button>
       )}

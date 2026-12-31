@@ -2,10 +2,6 @@ import { toast } from "sonner";
 
 const PATCHED = Symbol("conclave.toastDefaults");
 
-/**
- * Keep routine success/info toasts brisk (2.5s via <Toaster duration={2500} />),
- * while giving error and warning toasts enough reading time for server details.
- */
 export function configureToastDefaults(): void {
   const fn = toast as typeof toast & { [PATCHED]?: boolean };
   if (fn[PATCHED]) return;

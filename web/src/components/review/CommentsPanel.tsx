@@ -62,11 +62,20 @@ type CommentsPanelProps = {
   onCompareVersions?: (pair: { leftId: string; rightId: string }) => void;
 };
 
-/** Core takes at most this many comments for one new version. */
 const MAX_APPLY = 25;
 
 const APPLYABLE_MODES = new Set([
-  "docx", "xlsx", "pptx", "markdown", "html", "svg", "mermaid", "chart", "text", "csv", "json",
+  "docx",
+  "xlsx",
+  "pptx",
+  "markdown",
+  "html",
+  "svg",
+  "mermaid",
+  "chart",
+  "text",
+  "csv",
+  "json",
 ]);
 
 const INPUT_CLS =
@@ -87,21 +96,29 @@ function parseManualAnchor(mode: string, raw: string): ReviewAnchor {
   }
   if (mode === "pdf" || mode === "pptx") {
     const m = /(\d+)/.exec(s);
-    if (m) return mode === "pdf" ? { kind: "page", page: Number(m[1]) } : { kind: "slide", slide: Number(m[1]) };
+    if (m)
+      return mode === "pdf" ? { kind: "page", page: Number(m[1]) } : { kind: "slide", slide: Number(m[1]) };
   }
   return { ref: s };
 }
 
 function reviewHeadline(r: ArtifactReview): string {
   switch (r.status) {
-    case "running": return "Working out edits for comments…";
+    case "running":
+      return "Working out edits for comments…";
     case "ready":
-    case "applying": return "Writing changes into the document…";
-    case "done": return `Applied comments as v${r.new_version ?? ""}`;
-    case "stale": return "A newer version was saved first";
-    case "unchanged": return "No edits could be applied";
-    case "cancelled": return "Stopped before finishing";
-    default: return "Could not apply comments";
+    case "applying":
+      return "Writing changes into the document…";
+    case "done":
+      return `Applied comments as v${r.new_version ?? ""}`;
+    case "stale":
+      return "A newer version was saved first";
+    case "unchanged":
+      return "No edits could be applied";
+    case "cancelled":
+      return "Stopped before finishing";
+    default:
+      return "Could not apply comments";
   }
 }
 
@@ -136,7 +153,9 @@ function MentionTextarea({
     if (!mention) return [];
     const q = mention.query.toLowerCase();
     return people
-      .filter((p) => !q || p.principal_id.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q))
+      .filter(
+        (p) => !q || p.principal_id.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q),
+      )
       .slice(0, 6);
   }, [mention, people]);
 
@@ -194,12 +213,18 @@ function MentionTextarea({
           onChange(e.target.value);
           detect(e.target.value, e.target.selectionStart ?? e.target.value.length);
         }}
-        onClick={(e) => detect(e.currentTarget.value, e.currentTarget.selectionStart ?? e.currentTarget.value.length)}
+        onClick={(e) =>
+          detect(e.currentTarget.value, e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+        }
         onKeyDown={(e) => {
           if (mention && candidates.length > 0) {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
-              setIdx((i) => (e.key === "ArrowDown" ? (i + 1) % candidates.length : (i - 1 + candidates.length) % candidates.length));
+              setIdx((i) =>
+                e.key === "ArrowDown"
+                  ? (i + 1) % candidates.length
+                  : (i - 1 + candidates.length) % candidates.length,
+              );
               return;
             }
             if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
@@ -314,9 +339,13 @@ export function CommentsPanel({
   const [selectedSourceId, setSelectedSourceId] = useState<string>("");
 
   const otherPeople = useMemo(() => people.filter((p) => p.principal_id !== me), [people, me]);
-  const openComments = useMemo(() => comments.filter((c) => c.status === "open" && !c.deleted_at), [comments]);
+  const openComments = useMemo(
+    () => comments.filter((c) => c.status === "open" && !c.deleted_at),
+    [comments],
+  );
   const resolvedComments = useMemo(() => comments.filter((c) => c.status === "resolved"), [comments]);
-  const visibleComments = filter === "open" ? openComments : filter === "resolved" ? resolvedComments : comments;
+  const visibleComments =
+    filter === "open" ? openComments : filter === "resolved" ? resolvedComments : comments;
   const versionById = useMemo(() => new Map(versions.map((v) => [v.artifact_id, v])), [versions]);
 
   useEffect(() => {
@@ -339,7 +368,9 @@ export function CommentsPanel({
       .then((docs) => {
         if (!alive) return;
         setSourceDocs(docs);
-        setSelectedSourceId((prev) => (docs.some((d) => d.artifact_id === prev) ? prev : (docs[0]?.artifact_id ?? "")));
+        setSelectedSourceId((prev) =>
+          docs.some((d) => d.artifact_id === prev) ? prev : (docs[0]?.artifact_id ?? ""),
+        );
       })
       .catch(() => alive && setSourceDocs([]));
     return () => {
@@ -355,7 +386,9 @@ export function CommentsPanel({
 
   useEffect(() => {
     if (selectedCommentId) {
-      document.getElementById(`review-cmt-${selectedCommentId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      document
+        .getElementById(`review-cmt-${selectedCommentId}`)
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }, [selectedCommentId]);
 
@@ -413,7 +446,12 @@ export function CommentsPanel({
 
   const toggleStatus = async (c: ArtifactComment) => {
     try {
-      await reviewApi.setCommentStatus(spaceId, artifact.artifact_id, c.comment_id, c.status === "open" ? "resolved" : "open");
+      await reviewApi.setCommentStatus(
+        spaceId,
+        artifact.artifact_id,
+        c.comment_id,
+        c.status === "open" ? "resolved" : "open",
+      );
       onCommentsChanged();
     } catch (err) {
       toast.error((err as Error).message || "Could not update comment");
@@ -421,7 +459,15 @@ export function CommentsPanel({
   };
 
   const deleteComment = async (c: ArtifactComment) => {
-    if (!(await confirmDialog({ title: "Delete this comment?", body: "This cannot be undone.", confirm: "Delete", danger: true }))) return;
+    if (
+      !(await confirmDialog({
+        title: "Delete this comment?",
+        body: "This cannot be undone.",
+        confirm: "Delete",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await reviewApi.deleteComment(spaceId, artifact.artifact_id, c.comment_id);
       onCommentsChanged();
@@ -440,7 +486,9 @@ export function CommentsPanel({
     });
 
   const toggleAllOpen = () =>
-    setCheckedIds(checkedIds.size === openComments.length ? new Set() : new Set(openComments.map((c) => c.comment_id)));
+    setCheckedIds(
+      checkedIds.size === openComments.length ? new Set() : new Set(openComments.map((c) => c.comment_id)),
+    );
 
   const applyIds = checkedIds.size > 0 ? Array.from(checkedIds) : openComments.map((c) => c.comment_id);
   const applyCount = Math.min(applyIds.length, MAX_APPLY);
@@ -512,7 +560,9 @@ export function CommentsPanel({
   };
 
   const anchorLabel = formatAnchorLabel(pendingAnchor);
-  const latestRunning = Boolean(latestReview && ["running", "ready", "applying"].includes(latestReview.status));
+  const latestRunning = Boolean(
+    latestReview && ["running", "ready", "applying"].includes(latestReview.status),
+  );
 
   return (
     <div className="flex flex-col gap-3 p-3.5" data-testid="review-comments-panel">
@@ -530,7 +580,12 @@ export function CommentsPanel({
                 <MapPin size={11} />
                 <span>{anchorLabel || "Selected place"}</span>
               </span>
-              <button type="button" className="link-btn" onClick={onClearPendingAnchor} aria-label="Clear selected location">
+              <button
+                type="button"
+                className="link-btn"
+                onClick={onClearPendingAnchor}
+                aria-label="Clear selected location"
+              >
                 Clear place
               </button>
             </div>
@@ -551,7 +606,9 @@ export function CommentsPanel({
               aria-label="Optional document location"
             />
           )}
-          {pendingAnchor?.quote && <div className={QUOTE_CLS}>“{String(pendingAnchor.quote).slice(0, 220)}”</div>}
+          {pendingAnchor?.quote && (
+            <div className={QUOTE_CLS}>“{String(pendingAnchor.quote).slice(0, 220)}”</div>
+          )}
           <MentionTextarea
             value={draftBody}
             onChange={setDraftBody}
@@ -608,7 +665,11 @@ export function CommentsPanel({
               {latestReview.status === "done" && latestReview.new_artifact_id && (
                 <>
                   {latestReview.new_artifact_id !== artifact.artifact_id && (
-                    <Button size="sm" variant="accent" onClick={() => onOpenVersion(latestReview.new_artifact_id!)}>
+                    <Button
+                      size="sm"
+                      variant="accent"
+                      onClick={() => onOpenVersion(latestReview.new_artifact_id!)}
+                    >
                       Open v{latestReview.new_version ?? ""}
                     </Button>
                   )}
@@ -617,7 +678,10 @@ export function CommentsPanel({
                       size="sm"
                       variant="outline"
                       onClick={() =>
-                        onCompareVersions({ leftId: latestReview.artifact_id, rightId: latestReview.new_artifact_id! })
+                        onCompareVersions({
+                          leftId: latestReview.artifact_id,
+                          rightId: latestReview.new_artifact_id!,
+                        })
                       }
                     >
                       <GitCompare size={12} />
@@ -629,7 +693,9 @@ export function CommentsPanel({
             </div>
           </div>
 
-          {latestReview.error && <div className="text-[12.5px] text-[var(--alert-ink)]">{latestReview.error}</div>}
+          {latestReview.error && (
+            <div className="text-[12.5px] text-[var(--alert-ink)]">{latestReview.error}</div>
+          )}
 
           {latestReview.changes.length > 0 && (
             <div className="flex flex-col gap-1.5">
@@ -685,7 +751,12 @@ export function CommentsPanel({
               ["resolved", `Resolved (${resolvedComments.length})`],
             ] as const
           ).map(([id, lbl]) => (
-            <button key={id} type="button" className={cn(filter === id && "on")} onClick={() => setFilter(id)}>
+            <button
+              key={id}
+              type="button"
+              className={cn(filter === id && "on")}
+              onClick={() => setFilter(id)}
+            >
               {lbl}
             </button>
           ))}
@@ -712,7 +783,8 @@ export function CommentsPanel({
 
       {!closed && mode === "pdf" && openComments.length > 0 && sourceDocs.length === 0 && (
         <div className="safe-note text-[12px]">
-          PDFs are comment-only. Upload the source Word, Excel, PowerPoint, or Markdown file with the same name to apply these comments automatically.
+          PDFs are comment-only. Upload the source Word, Excel, PowerPoint, or Markdown file with the same
+          name to apply these comments automatically.
         </div>
       )}
 
@@ -722,19 +794,25 @@ export function CommentsPanel({
           data-testid="apply-comments-box"
         >
           <div className="text-[12.5px] font-semibold">
-            Apply {applyIds.length > MAX_APPLY ? `the first ${MAX_APPLY} of ${applyIds.length}` : applyCount} open comment
+            Apply {applyIds.length > MAX_APPLY ? `the first ${MAX_APPLY} of ${applyIds.length}` : applyCount}{" "}
+            open comment
             {applyIds.length === 1 ? "" : "s"}
             {mode === "docx" ? " as Word tracked changes" : " as a new version"}
           </div>
           {applyIds.length > MAX_APPLY && (
             <div className="safe-note text-[12px]">
-              Up to {MAX_APPLY} comments can be applied at a time. The other {applyIds.length - MAX_APPLY} stay open. Apply again for them.
+              Up to {MAX_APPLY} comments can be applied at a time. The other {applyIds.length - MAX_APPLY}{" "}
+              stay open. Apply again for them.
             </div>
           )}
           {canApplyToSource && (
             <label className="lbl flex items-center gap-1.5">
               Apply to source document:
-              <select className="version-select" value={selectedSourceId} onChange={(e) => setSelectedSourceId(e.target.value)}>
+              <select
+                className="version-select"
+                value={selectedSourceId}
+                onChange={(e) => setSelectedSourceId(e.target.value)}
+              >
                 {sourceDocs.map((d) => (
                   <option key={d.artifact_id} value={d.artifact_id}>
                     {d.title} (v{d.version}, {d.render_mode.toUpperCase()})
@@ -799,7 +877,8 @@ export function CommentsPanel({
               id={`review-cmt-${c.comment_id}`}
               className={cn(
                 "flex flex-col gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5 transition-[border-color] duration-150",
-                selectedCommentId === c.comment_id && "border-[var(--brand-accent)] shadow-[0_0_0_1px_var(--brand-accent)]",
+                selectedCommentId === c.comment_id &&
+                  "border-[var(--brand-accent)] shadow-[0_0_0_1px_var(--brand-accent)]",
                 c.status === "resolved" && "opacity-72",
               )}
               data-testid={`review-comment-${c.comment_id}`}

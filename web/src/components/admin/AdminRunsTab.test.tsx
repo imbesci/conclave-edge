@@ -6,12 +6,30 @@ import { ApiError, type Person } from "@/lib/api";
 import { AdminRunsTab } from "./AdminRunsTab";
 
 const run = (id: string, more: Partial<RunningAgent> = {}): RunningAgent => ({
-  task_id: id, requested_by: "ana", requested_by_name: "Ana Reyes", unattended: false, purpose: "chat", created_at: "2026-12-27T10:00:00Z",
-  space_name: null, space_kind: "private", division_name: null, model_id: null, subagents: 0, can_open: false, prompt: null,
-  state: "working", age_seconds: 90, quiet_seconds: 5, steps: 3, tool: "sandbox.python", tool_status: "running", ...more,
+  task_id: id,
+  requested_by: "ana",
+  requested_by_name: "Ana Reyes",
+  unattended: false,
+  purpose: "chat",
+  created_at: "2026-12-27T10:00:00Z",
+  space_name: null,
+  space_kind: "private",
+  division_name: null,
+  model_id: null,
+  subagents: 0,
+  can_open: false,
+  prompt: null,
+  state: "working",
+  age_seconds: 90,
+  quiet_seconds: 5,
+  steps: 3,
+  tool: "sandbox.python",
+  tool_status: "running",
+  ...more,
 });
 let list: ReturnType<typeof vi.spyOn>;
-const answer = (...runs: RunningAgent[]) => list.mockResolvedValue({ runs, more: false, agents_reachable: true });
+const answer = (...runs: RunningAgent[]) =>
+  list.mockResolvedValue({ runs, more: false, agents_reachable: true });
 const wait = (ms = 0) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const rows = () => screen.getAllByRole("group");
 
@@ -26,7 +44,10 @@ afterEach(() => {
 });
 
 it("lists runs with those that hang first, and keeps up", async () => {
-  answer(run("t_old", { age_seconds: 9000 }), run("t_hung", { state: "lost", quiet_seconds: 700, requested_by_name: "Ben Okafor" }));
+  answer(
+    run("t_old", { age_seconds: 9000 }),
+    run("t_hung", { state: "lost", quiet_seconds: 700, requested_by_name: "Ben Okafor" }),
+  );
   render(<AdminRunsTab />);
   await wait();
   expect(rows().map((r) => r.dataset.runState)).toEqual(["lost", "working"]);
@@ -39,7 +60,10 @@ it("lists runs with those that hang first, and keeps up", async () => {
 });
 
 it("says how long nothing has come from a run, as a long step isn't one that hangs", async () => {
-  answer(run("t_long", { state: "quiet", quiet_seconds: 720 }), run("t_new", { state: "not_started", steps: 0, quiet_seconds: 400 }));
+  answer(
+    run("t_long", { state: "quiet", quiet_seconds: 720 }),
+    run("t_new", { state: "not_started", steps: 0, quiet_seconds: 400 }),
+  );
   render(<AdminRunsTab />);
   await wait();
   expect(screen.getByText("No news for 12 min")).toBeTruthy();
@@ -49,7 +73,10 @@ it("says how long nothing has come from a run, as a long step isn't one that han
 
 it("shows a prompt and details only where they may be read", async () => {
   const open = vi.fn();
-  answer(run("t_a"), run("t_b", { can_open: true, prompt: "Price the bond", space_name: "Desk", age_seconds: 10 }));
+  answer(
+    run("t_a"),
+    run("t_b", { can_open: true, prompt: "Price the bond", space_name: "Desk", age_seconds: 10 }),
+  );
   render(<AdminRunsTab onOpenTask={open} />);
   await wait();
   const [hidden, shown] = rows() as [HTMLElement, HTMLElement];
@@ -70,7 +97,6 @@ it("stops a run only after asking, and doesn't list it again", async () => {
   fireEvent.click(within(rows()[0]!).getByRole("button", { name: "Stop" }));
   expect(stop).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Reason for stopping"), { target: { value: " It hangs " } });
-  // The list renews itself meanwhile, and what is typed stays.
   await wait(5000);
   await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Stop run" })));
   expect(stop).toHaveBeenCalledWith("t_a", "It hangs");
@@ -94,7 +120,11 @@ it("keeps the run when stopping fails, and lets it go when it had ended by itsel
 });
 
 it("says so when it can't tell which runs hang, or can't refresh", async () => {
-  list.mockResolvedValue({ runs: [run("t_a", { state: "unknown", quiet_seconds: null })], more: false, agents_reachable: false });
+  list.mockResolvedValue({
+    runs: [run("t_a", { state: "unknown", quiet_seconds: null })],
+    more: false,
+    agents_reachable: false,
+  });
   render(<AdminRunsTab />);
   await wait();
   expect(screen.getByText(/isn’t answering/)).toBeTruthy();
@@ -105,7 +135,8 @@ it("says so when it can't tell which runs hang, or can't refresh", async () => {
 });
 
 it("opens only for the permission of its own", () => {
-  const holding = (permission: string) => ({ permissions: [{ permission, scopes: ["*"] }] }) as unknown as Person;
+  const holding = (permission: string) =>
+    ({ permissions: [{ permission, scopes: ["*"] }] }) as unknown as Person;
   expect(adminParts(holding("runs.manage")).runs).toBe(true);
   expect(adminParts(holding("models.manage")).runs).toBe(false);
 });

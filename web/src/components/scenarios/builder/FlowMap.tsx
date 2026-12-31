@@ -1,5 +1,14 @@
 import "@xyflow/react/dist/style.css";
-import { Background, Controls, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import {
+  Background,
+  Controls,
+  Handle,
+  Position,
+  ReactFlow,
+  type Edge,
+  type Node,
+  type NodeProps,
+} from "@xyflow/react";
 import { Plus, Star } from "lucide-react";
 import { useMemo } from "react";
 
@@ -21,10 +30,16 @@ function Box({ data }: NodeProps<BoxNode>) {
   const { node, value, open, wrong, stale } = data;
   const kind = node.isResult ? "Result" : node.ref.kind;
   return (
-    <div className={cn("cb-node", node.isResult && "is-result", wrong && "is-wrong", open && "is-open")} data-testid={`builder-map-${node.ref.kind}`}>
+    <div
+      className={cn("cb-node", node.isResult && "is-result", wrong && "is-wrong", open && "is-open")}
+      data-testid={`builder-map-${node.ref.kind}`}
+    >
       <Handle type="target" position={Position.Left} isConnectable={false} />
       <div className="cb-node-kind">
-        <span className="inline-flex items-center gap-1">{node.headline && <Star size={9} fill="currentColor" />}{kind}</span>
+        <span className="inline-flex items-center gap-1">
+          {node.headline && <Star size={9} fill="currentColor" />}
+          {kind}
+        </span>
         {wrong && <span className="cb-dot" />}
       </div>
       <div className="cb-node-label">{node.label || node.name}</div>
@@ -41,7 +56,6 @@ const ADD: { kind: ItemKind; label: string }[] = [
   { kind: "step", label: "Step" },
 ];
 
-/** The calculator as a picture: what goes in on the left, results on the right, a line wherever one thing reads another. */
 export function FlowMap() {
   const b = useBuilder();
   const { isDark } = useTheme();
@@ -58,7 +72,10 @@ export function FlowMap() {
       position: { x: node.column * COLUMN, y: node.row * ROW },
       data: {
         node,
-        value: node.ref.kind === "table" ? `${doc.tables?.[node.ref.index]?.keys.length ?? 0} rows` : (b.valueOf(node.name) ?? ""),
+        value:
+          node.ref.kind === "table"
+            ? `${doc.tables?.[node.ref.index]?.keys.length ?? 0} rows`
+            : (b.valueOf(node.name) ?? ""),
         open: sameItem(selected, node.ref),
         wrong: b.issues.byItem.has(itemKey(node.ref)),
         stale: stale && node.ref.kind === "step",
@@ -76,9 +93,8 @@ export function FlowMap() {
       };
     });
     return { nodes, edges };
-  }, [layout, selected, doc.tables, b.valueOf, b.issues, stale]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [layout, selected, doc.tables, b.valueOf, b.issues, stale]);
 
-  // A new shape is fitted to the frame again; typing in a box that already exists leaves the view where it is.
   const shape = layout.nodes.map((n) => `${n.column}.${n.row.toFixed(2)}`).join(" ");
   const tall = Math.max(...layout.nodes.map((n) => n.row)) + 1;
   const add = (kind: ItemKind) => b.select(b.add(kind));
@@ -88,9 +104,13 @@ export function FlowMap() {
     <div className="flex min-w-0 flex-col gap-3" data-testid="builder-map">
       <div className="flex flex-wrap items-center gap-2">
         {ADD.map(({ kind, label }) => (
-          <Button key={kind} size="sm" data-testid={`builder-map-add-${kind}`} onClick={() => add(kind)}><Plus size={12} /> {label}</Button>
+          <Button key={kind} size="sm" data-testid={`builder-map-add-${kind}`} onClick={() => add(kind)}>
+            <Plus size={12} /> {label}
+          </Button>
         ))}
-        <span className="ml-auto text-[12.5px] text-[var(--muted-text)]">A line shows what each step reads. Select a box to edit it.</span>
+        <span className="ml-auto text-[12.5px] text-[var(--muted-text)]">
+          A line shows what each step reads. Select a box to edit it.
+        </span>
       </div>
       <div className="cb-map" style={{ height: Math.min(620, Math.max(300, tall * ROW + 70)) }}>
         <ReactFlow
@@ -118,7 +138,11 @@ export function FlowMap() {
         </ReactFlow>
       </div>
       {open ? (
-        <div className="cb-list"><div className="cb-row is-open"><ItemEditor key={itemKey(open)} item={open} /></div></div>
+        <div className="cb-list">
+          <div className="cb-row is-open">
+            <ItemEditor key={itemKey(open)} item={open} />
+          </div>
+        </div>
       ) : (
         <p className="m-0 rounded-xl border border-dashed border-[var(--line-strong)] px-4 py-5 text-center text-[13px] text-[var(--muted-text)]">
           Nothing selected. Select a box to change its name, its formula or how it is shown.

@@ -30,8 +30,6 @@ log = logging.getLogger("conclave.chat.teams")
 
 _DEFAULT_OPENID_URL = "https://login.botframework.com/v1/.well-known/openidconfiguration"
 _ALLOWED_ALGS = ("RS256", "RS384", "RS512")
-# Exact Microsoft Teams Bot Framework connector hosts (commercial and US Government clouds).
-# Never use wildcard suffixes such as .trafficmanager.net, which anyone can register in Azure.
 _TEAMS_SERVICE_HOSTS = frozenset(
     {
         "smba.trafficmanager.net",
@@ -42,7 +40,7 @@ _TEAMS_SERVICE_HOSTS = frozenset(
 )
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _AT_TAG_RE = re.compile(r"<at\b[^>]*>(.*?)</at>", re.IGNORECASE | re.DOTALL)
-_CLOCK_LEEWAY_SECONDS = 300  # what Microsoft's own validation allows
+_CLOCK_LEEWAY_SECONDS = 300
 
 
 def plain_text(activity: dict[str, Any], bot_name: str) -> str:
@@ -53,7 +51,10 @@ def plain_text(activity: dict[str, Any], bot_name: str) -> str:
         if isinstance(e, dict) and e.get("type") == "mention" and bot.get("id"):
             who = e.get("mentioned") or {}
             if who.get("id") == bot["id"]:
-                own |= {str(who.get("name") or "").strip().lower(), *(t.strip().lower() for t in _AT_TAG_RE.findall(str(e.get("text") or "")))}
+                own |= {
+                    str(who.get("name") or "").strip().lower(),
+                    *(t.strip().lower() for t in _AT_TAG_RE.findall(str(e.get("text") or ""))),
+                }
 
     def show(m: re.Match[str]) -> str:
         name = html.unescape(m[1]).strip()
@@ -101,7 +102,11 @@ def _resolve_pinned_public_ip(hostname: str, port: int = 443) -> str:
 def _normalize_service_url(url: str) -> str:
     u = urlparse(url.strip())
     host = (u.hostname or "").lower().rstrip(".")
-    port = f":{u.port}" if u.port and not ((u.scheme == "https" and u.port == 443) or (u.scheme == "http" and u.port == 80)) else ""
+    port = (
+        f":{u.port}"
+        if u.port and not ((u.scheme == "https" and u.port == 443) or (u.scheme == "http" and u.port == 80))
+        else ""
+    )
     path = u.path.rstrip("/")
     return f"{u.scheme.lower()}://{host}{port}{path}"
 
@@ -132,7 +137,11 @@ def _adaptive_card_attachment(card: dict[str, Any]) -> dict[str, Any]:
 def _reply_card(reply: dict[str, Any]) -> dict[str, Any]:
     links = [x for x in (reply.get("links") or []) if isinstance(x, dict) and x.get("url")]
     actions = [
-        {"type": "Action.OpenUrl", "title": str(lnk.get("text") or "Open in Conclave")[:80], "url": str(lnk["url"])}
+        {
+            "type": "Action.OpenUrl",
+            "title": str(lnk.get("text") or "Open in Conclave")[:80],
+            "url": str(lnk["url"]),
+        }
         for lnk in links[:5]
     ]
     return {
@@ -214,7 +223,9 @@ class TeamsAdapter:
         loop = asyncio.get_running_loop()
         client = self._clients.get(loop)
         if client is None or client.is_closed:
-            no_cookies = http.cookiejar.CookieJar(policy=http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
+            no_cookies = http.cookiejar.CookieJar(
+                policy=http.cookiejar.DefaultCookiePolicy(allowed_domains=[])
+            )
             client = httpx.AsyncClient(
                 timeout=10.0,
                 follow_redirects=False,
@@ -274,8 +285,6 @@ class TeamsAdapter:
 
     def configured(self) -> bool:
         return bool(self.app_id and self.app_password)
-
-    # ------------------------------------------------------------------ Bot Framework JWT validation
 
     async def _load_jwks(self, *, force: bool = False) -> dict[str, Any]:
         now = time.monotonic()
@@ -347,8 +356,6 @@ class TeamsAdapter:
             raise HTTPException(401, "Bot Framework JWT serviceurl does not match activity serviceUrl")
         return claims
 
-    # ------------------------------------------------------------------ Bot Framework OAuth2 token
-
     async def _connector_token(self, *, force: bool = False) -> str:
         now = time.monotonic()
         if not force and self._access_token and now < self._token_expires_at - 120:
@@ -387,15 +394,15 @@ class TeamsAdapter:
             )
             self.enabled_in_core = bool(res.get("enabled", True))
             return True
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("teams heartbeat error: %s", type(exc).__name__)
             try:
-                await self.core.report_connection("teams", state="error", detail=str(exc)[:200] or type(exc).__name__)
+                await self.core.report_connection(
+                    "teams", state="error", detail=str(exc)[:200] or type(exc).__name__
+                )
             except (httpx.HTTPError, CoreError):
                 pass
             return False
-
-    # ------------------------------------------------------------------ Connector API calls
 
     async def _connector_send(
         self,
@@ -422,7 +429,7 @@ class TeamsAdapter:
         if self.transport is None and host not in _extra_service_hosts():
             try:
                 pinned_ip = await asyncio.to_thread(_resolve_pinned_public_ip, host, 443)
-            except OSError:  # the name can't be looked up just now
+            except OSError:
                 return False, "", 30.0, False, "dns_failed"
             except ValueError:
                 return False, "", None, True, "disallowed_service_ip"
@@ -436,7 +443,7 @@ class TeamsAdapter:
                 url = f"{url}/{quote(activity_id, safe='')}"
 
         client = self._http_client()
-        for renew in (False, True):  # a token that was withdrawn early is replaced once
+        for renew in (False, True):
             headers["Authorization"] = f"Bearer {await self._connector_token(force=renew)}"
             resp = await client.request(
                 method,
@@ -460,11 +467,7 @@ class TeamsAdapter:
             ref = ""
         return True, ref, None, False, ""
 
-    # ------------------------------------------------------------------ inbound activity handler
-
-    async def handle_activity_http(
-        self, raw_body: bytes, authorization: str | None
-    ) -> dict[str, Any]:
+    async def handle_activity_http(self, raw_body: bytes, authorization: str | None) -> dict[str, Any]:
         if not self.configured():
             raise HTTPException(404, "Teams adapter is not configured")
         try:
@@ -500,7 +503,11 @@ class TeamsAdapter:
             conversation_id = str(
                 (channel_data.get("channel") or {}).get("id") or raw_conv_id.split(";messageid=")[0]
             )
-            thread_ref = raw_conv_id if ";messageid=" in raw_conv_id else str(activity.get("replyToId") or activity.get("id") or "")
+            thread_ref = (
+                raw_conv_id
+                if ";messageid=" in raw_conv_id
+                else str(activity.get("replyToId") or activity.get("id") or "")
+            )
         else:
             conversation_id = raw_conv_id
             thread_ref = ""
@@ -536,7 +543,8 @@ class TeamsAdapter:
                 res = await self.core.send_event(
                     "teams",
                     {
-                        "event_id": event_id or f"inv:{conversation_id}:{user_id}:{action_data.get('approval_id')}",
+                        "event_id": event_id
+                        or f"inv:{conversation_id}:{user_id}:{action_data.get('approval_id')}",
                         "type": "decide",
                         "workspace_id": workspace_id,
                         "user_id": user_id,
@@ -566,7 +574,6 @@ class TeamsAdapter:
         if not user_id or not event_id:
             return {}
 
-        # Message ids are times in milliseconds, unique only within their conversation.
         seen_id = f"{conversation_id}:{event_id}"[-300:]
         val = activity.get("value")
         if isinstance(val, dict) and val.get("action") == "approval_decide":
@@ -644,8 +651,6 @@ class TeamsAdapter:
             }
         await self._connector_send("POST", service_url, raw_conv_id, payload, activity_id=activity_id)
 
-    # ------------------------------------------------------------------ proactive outbox
-
     async def drain_outbox(self) -> int:
         if not self.configured() or not self.enabled_in_core:
             return 0
@@ -656,7 +661,6 @@ class TeamsAdapter:
             return 0
         if not items:
             return 0
-        # Preserve per-(conversation, thread) FIFO ordering while delivering distinct conversations concurrently.
         groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for idx, item in enumerate(items):
             to = item.get("to") or {}
@@ -670,7 +674,11 @@ class TeamsAdapter:
                 or item.get("reply_to")
                 or ""
             )
-            key = (conv_id, thread_key) if conv_id else (f"__invalid_{idx}", str(item.get("delivery_id") or idx))
+            key = (
+                (conv_id, thread_key)
+                if conv_id
+                else (f"__invalid_{idx}", str(item.get("delivery_id") or idx))
+            )
             groups.setdefault(key, []).append(item)
 
         sem = asyncio.Semaphore(5)
@@ -680,14 +688,16 @@ class TeamsAdapter:
                 for item in group:
                     try:
                         await self._deliver_item(item)
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         log.warning(
                             "teams delivery %s raised unexpectedly: %s",
                             item.get("delivery_id", "?"),
                             type(exc).__name__,
                         )
 
-        results = await asyncio.gather(*(_run_group(group) for group in groups.values()), return_exceptions=True)
+        results = await asyncio.gather(
+            *(_run_group(group) for group in groups.values()), return_exceptions=True
+        )
         for res in results:
             if isinstance(res, BaseException) and not isinstance(res, Exception):
                 raise res
@@ -720,7 +730,9 @@ class TeamsAdapter:
                 target_conv = conv_id
                 thread_ref = str(to.get("thread_ref") or "")
                 if thread_ref and to.get("scope") == "channel":
-                    target_conv = thread_ref if ";messageid=" in thread_ref else f"{conv_id};messageid={thread_ref}"
+                    target_conv = (
+                        thread_ref if ";messageid=" in thread_ref else f"{conv_id};messageid={thread_ref}"
+                    )
                 update_ref = str(to.get("update_ref") or "")
                 payload: dict[str, Any] = {
                     "type": "message",
@@ -738,9 +750,11 @@ class TeamsAdapter:
                 await self.core.report_sent(
                     "teams", did, attempt=attempt, ok=ok, ref=ref, retry_after=retry, gone=gone, error=err
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.warning("teams delivery %s failed: %s", did, type(exc).__name__)
                 try:
-                    await self.core.report_sent("teams", did, attempt=attempt, ok=False, error=type(exc).__name__)
+                    await self.core.report_sent(
+                        "teams", did, attempt=attempt, ok=False, error=type(exc).__name__
+                    )
                 except (httpx.HTTPError, CoreError):
                     pass

@@ -1,4 +1,3 @@
-/* Unified form controls (unlayered so shared selects beat view-specific stylesheets like scenarios.css). */
 select:not([multiple]):not([size]) {
   appearance: none;
   padding-right: 28px !important;
@@ -8,29 +7,81 @@ select:not([multiple]):not([size]) {
   text-overflow: ellipsis;
 }
 select:where(:not([multiple]):not([size])),
-.version-select, .mon-select, .grids-select, .sc-select, .admin-select-compact {
-  height: 32px; min-width: 0; max-width: 220px; padding: 0 28px 0 10px;
-  border: 1px solid var(--line-strong); border-radius: 8px;
-  background-color: var(--card); color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+.version-select,
+.mon-select,
+.grids-select,
+.sc-select,
+.admin-select-compact {
+  height: 32px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background-color: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }
-.version-select:focus-visible, .mon-select:focus-visible, .grids-select:focus-visible,
-.sc-select:focus-visible, .admin-select-compact:focus-visible {
-  outline: none; border-color: var(--ring); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 16%, transparent);
+.version-select:focus-visible,
+.mon-select:focus-visible,
+.grids-select:focus-visible,
+.sc-select:focus-visible,
+.admin-select-compact:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 16%, transparent);
 }
-.form-field select:not([multiple]) { width: 100%; max-width: none; }
-.set-row select { width: 240px; max-width: 100%; }
-@media (max-width: 640px) { .set-row select { width: 100%; max-width: none; } }
+.form-field select:not([multiple]) {
+  width: 100%;
+  max-width: none;
+}
+.set-row select {
+  width: 240px;
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  .set-row select {
+    width: 100%;
+    max-width: none;
+  }
+}
 
-input[type="range"] { appearance: none; height: 16px; background: transparent; cursor: pointer; }
+input[type="range"] {
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--brand-accent) var(--at, 0%), var(--seg) var(--at, 0%));
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--brand-accent) var(--at, 0%), var(--seg) var(--at, 0%));
 }
 input[type="range"]::-moz-range-track {
-  height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--brand-accent) var(--at, 0%), var(--seg) var(--at, 0%));
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--brand-accent) var(--at, 0%), var(--seg) var(--at, 0%));
 }
 input[type="range"]::-webkit-slider-thumb {
-  appearance: none; width: 14px; height: 14px; margin-top: -5px;
-  border: 1px solid var(--line-strong); border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(9, 9, 11, 0.25);
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(9, 9, 11, 0.25);
 }
-input[type="range"]::-moz-range-thumb { width: 13px; height: 13px; border: 1px solid var(--line-strong); border-radius: 50%; background: #fff; }
-input[type="checkbox"], input[type="radio"] { accent-color: var(--brand-accent); }
+input[type="range"]::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: #fff;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--brand-accent);
+}

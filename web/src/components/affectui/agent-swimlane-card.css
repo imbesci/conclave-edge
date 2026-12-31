@@ -1,8 +1,3 @@
-/* ============================================================================
-   AgentSwimlaneCard — Self-contained theme tokens, tone palettes, animations,
-   edge fade masks, and container queries. Zero global CSS edits required.
-   ============================================================================ */
-
 .ui-asc {
   container-type: inline-size;
   min-width: min(100%, 260px);
@@ -13,8 +8,7 @@
   --asc-border: rgba(15, 23, 42, 0.08);
   --asc-border-strong: rgba(15, 23, 42, 0.14);
   --asc-shadow:
-    0 12px 32px -10px rgba(15, 23, 42, 0.09),
-    0 2px 8px -2px rgba(15, 23, 42, 0.05),
+    0 12px 32px -10px rgba(15, 23, 42, 0.09), 0 2px 8px -2px rgba(15, 23, 42, 0.05),
     0 0 0 1px rgba(15, 23, 42, 0.05);
   --asc-ink: #16161a;
   --asc-muted: #5a5a66;
@@ -68,8 +62,7 @@
   --asc-border: rgba(255, 255, 255, 0.09);
   --asc-border-strong: rgba(255, 255, 255, 0.15);
   --asc-shadow:
-    0 20px 50px -14px rgba(0, 0, 0, 0.72),
-    0 4px 12px -2px rgba(0, 0, 0, 0.45),
+    0 20px 50px -14px rgba(0, 0, 0, 0.72), 0 4px 12px -2px rgba(0, 0, 0, 0.45),
     0 0 0 1px rgba(255, 255, 255, 0.075);
   --asc-ink: #f3f3f6;
   --asc-muted: #9898a6;
@@ -114,8 +107,7 @@
   --asc-border: rgba(15, 23, 42, 0.08);
   --asc-border-strong: rgba(15, 23, 42, 0.14);
   --asc-shadow:
-    0 12px 32px -10px rgba(15, 23, 42, 0.09),
-    0 2px 8px -2px rgba(15, 23, 42, 0.05),
+    0 12px 32px -10px rgba(15, 23, 42, 0.09), 0 2px 8px -2px rgba(15, 23, 42, 0.05),
     0 0 0 1px rgba(15, 23, 42, 0.05);
   --asc-ink: #16161a;
   --asc-muted: #5a5a66;
@@ -152,8 +144,6 @@
   --asc-jump-bg: rgba(255, 255, 255, 0.94);
   --asc-jump-border: rgba(15, 23, 42, 0.12);
 }
-
-/* ---------- Pure CSS Tone Palettes (Zero JS Theme Flash / Ancestor Safe) ---------- */
 
 .ui-asc [data-tone="blue"] {
   --asc-tone-glyph: #1677ff;
@@ -309,8 +299,6 @@
   --asc-tone-pill-edge: #94a3b8;
 }
 
-/* ---------- Portal Menu Surface Tokens ---------- */
-
 .ui-asc-menu-portal {
   --asc-menu-bg: #ffffff;
   --asc-menu-border: rgba(15, 23, 42, 0.1);
@@ -330,14 +318,10 @@
   --asc-menu-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
-/* ---------- Focus Ring Helper (WCAG AA >= 3:1) ---------- */
-
 .ui-asc-focus:focus-visible {
   outline: 2px solid var(--asc-focus-ring);
   outline-offset: 2px;
 }
-
-/* ---------- Interactive Task Pill Hover (Theme-Safe) ---------- */
 
 .ui-asc-pill-btn:hover {
   filter: brightness(0.97);
@@ -356,8 +340,6 @@
   filter: none;
 }
 
-/* ---------- Native Horizontal Scrollbar Hiding ---------- */
-
 .ui-asc-scroll-x {
   overflow-x: auto;
   overflow-y: hidden;
@@ -369,15 +351,12 @@
   display: none;
 }
 
-/* ---------- Narrow Card Container Query (M12) ---------- */
-
 @container (max-width: 340px) {
   .ui-asc-progress-track {
     display: none;
   }
 }
 
-/* A phone-wide card: the footer's values keep their room, so "5m 12s" is never cut. */
 @container (max-width: 400px) {
   .ui-asc-metrics {
     column-gap: 14px;
@@ -387,8 +366,6 @@
     column-gap: 6px;
   }
 }
-
-/* ---------- Animated 3x3 Agent Dot-Matrix Pulse ---------- */
 
 @keyframes ui-asc-dot-pulse {
   0%,
@@ -412,11 +389,6 @@
   animation: ui-asc-dot-pulse 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-/* ---------- Compact Active Agent Name Shimmer ---------- */
-
-/* The gradient is three labels wide and repeats, and 75% to -75% moves it by exactly those three widths, so the end
-   of a cycle is the start of the next. Any other pairing shows a second highlight that is cut off when the loop
-   restarts. As in thinking-state.css. */
 @keyframes ui-asc-shimmer {
   0% {
     background-position: 75% 0;
@@ -438,14 +410,11 @@
   );
   background-size: 300% 100%;
   background-position: 75% 0;
-  /* A name with a count in it keeps its width, or the highlight would shift with every digit. */
   font-variant-numeric: tabular-nums;
   -webkit-background-clip: text;
   background-clip: text;
   animation: ui-asc-shimmer 2.2s linear infinite;
 }
-
-/* ---------- Timeline Edge Fade Masks ---------- */
 
 .ui-asc-viewport[data-fade-left="true"][data-fade-right="true"] {
   -webkit-mask-image: linear-gradient(
@@ -455,13 +424,7 @@
     #000 calc(100% - 28px),
     transparent 100%
   );
-  mask-image: linear-gradient(
-    to right,
-    transparent 0%,
-    #000 28px,
-    #000 calc(100% - 28px),
-    transparent 100%
-  );
+  mask-image: linear-gradient(to right, transparent 0%, #000 28px, #000 calc(100% - 28px), transparent 100%);
 }
 
 .ui-asc-viewport[data-fade-left="true"][data-fade-right="false"] {
@@ -470,21 +433,9 @@
 }
 
 .ui-asc-viewport[data-fade-left="false"][data-fade-right="true"] {
-  -webkit-mask-image: linear-gradient(
-    to right,
-    #000 0%,
-    #000 calc(100% - 28px),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to right,
-    #000 0%,
-    #000 calc(100% - 28px),
-    transparent 100%
-  );
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
 }
-
-/* ---------- Reduced Motion Respect ---------- */
 
 @media (prefers-reduced-motion: reduce) {
   .ui-asc-glyph-cell,

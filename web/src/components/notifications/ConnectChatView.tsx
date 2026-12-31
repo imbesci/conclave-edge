@@ -37,13 +37,14 @@ export function ConnectChatView({ provider, me, navigate }: ConnectChatViewProps
     const rawHash = window.location.hash.replace(/^#/, "").trim();
     if (rawHash) {
       tokenRef.current = rawHash;
-      // Scrub the one-time token from the address bar immediately.
       window.history.replaceState(null, "", window.location.pathname);
     }
     const token = tokenRef.current;
     if (!token || token.length < 20) {
       setLoading(false);
-      setError("This connection link is missing or incomplete. Send Conclave a message in chat to get a new one.");
+      setError(
+        "This connection link is missing or incomplete. Send Conclave a message in chat to get a new one.",
+      );
       return;
     }
     let alive = true;
@@ -127,8 +128,8 @@ export function ConnectChatView({ provider, me, navigate }: ConnectChatViewProps
           <div className={CARD_CLS}>
             <h2 className="m-0 text-[15px]">Finish in {label}</h2>
             <p className="lbl m-0">
-              Send this six-digit code in a direct message to Conclave in {label}. It confirms
-              that both accounts belong to you and expires at {dateTime(confirmed.expires_at)}.
+              Send this six-digit code in a direct message to Conclave in {label}. It confirms that both
+              accounts belong to you and expires at {dateTime(confirmed.expires_at)}.
             </p>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--accent-line)] bg-[var(--accent-bg)] px-4 py-3.5">
               <span
@@ -156,14 +157,13 @@ export function ConnectChatView({ provider, me, navigate }: ConnectChatViewProps
           <div className={CARD_CLS}>
             <h2 className="m-0 text-[15px]">Confirm this {label} account</h2>
             <p className="lbl m-0">
-              You are signed in to Conclave as <strong>{me.display_name}</strong>. Confirm that
-              you want to connect{" "}
-              <strong>{preview.external_name || `your ${label} account`}</strong>
+              You are signed in to Conclave as <strong>{me.display_name}</strong>. Confirm that you want to
+              connect <strong>{preview.external_name || `your ${label} account`}</strong>
               {preview.workspace_name ? ` in ${preview.workspace_name}` : ""}.
             </p>
             <p className="lbl m-0">
-              If you did not request this link, close this page. Nothing changes until you confirm
-              and enter the verification code back in {label}.
+              If you did not request this link, close this page. Nothing changes until you confirm and enter
+              the verification code back in {label}.
             </p>
             <div className="flex flex-wrap gap-2">
               <Button variant="accent" disabled={confirming} onClick={() => void handleConfirm()}>

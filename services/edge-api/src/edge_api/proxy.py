@@ -68,9 +68,7 @@ def _build_proxy_handler(spec: ProxySpec):
     path_names = _PATH_PARAM_RE.findall(spec.path)
     core_tpl = spec.core_path or spec.path.replace("/api/", "/v1/", 1)
     user_target = (
-        ("params" if spec.method in ("GET", "DELETE") else "json")
-        if spec.user_in == "auto"
-        else spec.user_in
+        ("params" if spec.method in ("GET", "DELETE") else "json") if spec.user_in == "auto" else spec.user_in
     )
     query_items = list((spec.query or {}).items())
     path_types = spec.path_types or {}
@@ -82,12 +80,10 @@ def _build_proxy_handler(spec: ProxySpec):
     async def _handler(**kwargs: Any) -> Any:
         user: str = kwargs["user"]
 
-        # 1. Path ID pattern validation (before upstream calls)
         for pname, (pattern, status, msg) in id_checks.items():
             if not pattern.fullmatch(str(kwargs[pname])):
                 raise HTTPException(status, msg)
 
-        # 2. Access guard
         if spec.guard == "space":
             await _space_for(str(kwargs["space_id"]), user)
         elif spec.guard == "active":
@@ -102,7 +98,6 @@ def _build_proxy_handler(spec: ProxySpec):
         if spec.space_in_query and kwargs.get("space_id"):
             await _space_for(str(kwargs["space_id"]), user)
 
-        # 3. Query parameters
         params: dict[str, Any] = {}
         if spec.user_key and user_target == "params":
             params[spec.user_key] = user
@@ -123,7 +118,6 @@ def _build_proxy_handler(spec: ProxySpec):
                 val = str(val)
             params[qname] = val
 
-        # 4. Request JSON body
         json_payload: dict[str, Any] | None = None
         if spec.body is not None:
             raw_body = kwargs["body"]
@@ -155,7 +149,6 @@ def _build_proxy_handler(spec: ProxySpec):
             if spec.user_key and user_target == "json":
                 json_payload[spec.user_key] = user
 
-        # 5. Format core path with URL-quoted segments
         fmt = {p: quote(str(kwargs[p]), safe="") for p in path_names}
         fmt.setdefault("user", quote(user, safe=""))
         target = core_tpl.format(**fmt)
@@ -173,14 +166,11 @@ def _build_proxy_handler(spec: ProxySpec):
                 await res_after
         return res
 
-    # Build exact Python signature so FastAPI validates path/query/body params & emits faithful OpenAPI.
     sig_params: list[inspect.Parameter] = []
     annotations: dict[str, Any] = {"return": spec.response_model}
     for pname in path_names:
         ann = path_types.get(pname, str)
-        sig_params.append(
-            inspect.Parameter(pname, inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=ann)
-        )
+        sig_params.append(inspect.Parameter(pname, inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=ann))
         annotations[pname] = ann
 
     if spec.body is not None:
@@ -218,9 +208,9 @@ def _build_proxy_handler(spec: ProxySpec):
 
     _handler.__name__ = spec.name or _default_handler_name(spec)
     _handler.__qualname__ = _handler.__name__
-    _handler.__signature__ = inspect.Signature(sig_params, return_annotation=spec.response_model)  # type: ignore[attr-defined]
+    _handler.__signature__ = inspect.Signature(sig_params, return_annotation=spec.response_model)
     _handler.__annotations__ = annotations
-    _handler._conclave_proxy_spec = spec  # type: ignore[attr-defined]
+    _handler._conclave_proxy_spec = spec
     return _handler
 
 

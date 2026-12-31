@@ -40,7 +40,10 @@ def _inject_cached_values(data: bytes, sheet_xml_path: str, cached: dict[str, st
     out = io.BytesIO()
     ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     ET.register_namespace("", ns)
-    with zipfile.ZipFile(io.BytesIO(data), "r") as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+    with (
+        zipfile.ZipFile(io.BytesIO(data), "r") as zin,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout,
+    ):
         for item in zin.infolist():
             raw = zin.read(item.filename)
             if item.filename == sheet_xml_path:
@@ -60,66 +63,54 @@ def _inject_cached_values(data: bytes, sheet_xml_path: str, cached: dict[str, st
     return out.getvalue()
 
 
-# ---------------------------------------------------------------- Excel formula checks (unit)
-
-
 def test_workbook_check_detects_all_nine_issue_kinds_with_low_false_alarms():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Model"
 
-    # Header years (2024..2027) should NOT trigger false alarms on SUM or typed-over checks.
     ws["A1"] = "Metric"
     for idx, yr in enumerate((2024, 2025, 2026, 2027), start=2):
         ws.cell(1, idx, yr)
 
-    # Clean roll-forward in row 2 (seed in B2, formulas in C2:E2 -> NO typed-over false alarm on B2)
     ws["A2"] = "Opening Debt"
     ws["B2"] = 100
     ws["C2"] = "=B2*1.05"
     ws["D2"] = "=C2*1.05"
     ws["E2"] = "=D2*1.05"
 
-    # Column C10:C18: formulas with a typed-over number in C14 and a pattern break in C16
     for r in range(10, 19):
-        ws.cell(r, 2, r * 10)  # B10:B18 base numbers
+        ws.cell(r, 2, r * 10)
         ws.cell(r, 3, f"=B{r}*2")
-    ws["C14"] = 280  # typed-over number inside formulas!
-    ws["C16"] = "=B16*3+5"  # breaks the *2 pattern!
-    ws["C19"] = "=SUM(C10:C18)"  # intentional total at bottom: NOT a pattern break!
+    ws["C14"] = 280
+    ws["C16"] = "=B16*3+5"
+    ws["C19"] = "=SUM(C10:C18)"
 
-    # Incomplete total: D10:D15 are numbers, D16 sums only D10:D14 (misses D15)
     for r in range(10, 16):
         ws.cell(r, 4, r)
     ws["D16"] = "=SUM(D10:D14)"
 
-    # Error values, text ref, empty ref, external link, circular ref, stale cached value
-    ws["F2"] = "=1/0"  # cached #DIV/0! injected below
+    ws["F2"] = "=1/0"
     ws["F3"] = "TBD"
-    ws["F4"] = "=F3*10"  # text cell in arithmetic
-    ws["F5"] = "=F9+10"  # F9 is empty!
-    ws["F6"] = "=IF(ISBLANK(F9), 0, F9)"  # safe IF(ISBLANK) -> must NOT flag empty_or_text_ref!
-    ws["F7"] = "=[OtherModel.xlsx]Summary!B4"  # external workbook link
+    ws["F4"] = "=F3*10"
+    ws["F5"] = "=F9+10"
+    ws["F6"] = "=IF(ISBLANK(F9), 0, F9)"
+    ws["F7"] = "=[OtherModel.xlsx]Summary!B4"
 
-    # Circular reference G2 <-> G3
     ws["G2"] = "=G3+1"
     ws["G3"] = "=G2+1"
 
-    # Hidden row feeding SUM, vs SUBTOTAL(109) ignoring hidden row
     ws["H1"] = 10
     ws["H2"] = 25
     ws["H3"] = 15
     ws.row_dimensions[2].hidden = True
-    ws["H4"] = "=SUM(H1:H3)"  # includes hidden row 2!
-    ws["H5"] = "=SUBTOTAL(109,H1:H3)"  # ignores hidden row 2 -> must NOT flag hidden_in_total!
+    ws["H4"] = "=SUM(H1:H3)"
+    ws["H5"] = "=SUBTOTAL(109,H1:H3)"
 
-    # Stale cached value: I1=10, I2=20, I3=SUM(I1:I2) with stale cached 999
     ws["I1"] = 10
     ws["I2"] = 20
     ws["I3"] = "=SUM(I1:I2)"
-    ws["I4"] = "=SUM(I1:I2)"  # accurate cached 30 -> must NOT flag!
+    ws["I4"] = "=SUM(I1:I2)"
 
-    # Hidden sheet feeding a total
     hidden_ws = wb.create_sheet("HiddenInputs")
     hidden_ws.sheet_state = "hidden"
     hidden_ws["A1"] = 50
@@ -136,20 +127,36 @@ def test_workbook_check_detects_all_nine_issue_kinds_with_low_false_alarms():
         by_kind.setdefault(f["kind"], []).append(f)
 
     assert any(f["cell"] == "F2" and f["severity"] == "high" for f in by_kind.get("error_value", []))
-    assert any(f["cell"] == "C14" and "C10" in f["message"] and "C18" in f["message"] for f in by_kind.get("typed_over", []))
-    assert not any(f["cell"] == "B2" for f in by_kind.get("typed_over", [])), "roll-forward seed must not false-alarm"
+    assert any(
+        f["cell"] == "C14" and "C10" in f["message"] and "C18" in f["message"]
+        for f in by_kind.get("typed_over", [])
+    )
+    assert not any(f["cell"] == "B2" for f in by_kind.get("typed_over", [])), (
+        "roll-forward seed must not false-alarm"
+    )
     assert any(f["cell"] == "C16" for f in by_kind.get("pattern_break", []))
-    assert not any(f["cell"] == "C19" for f in by_kind.get("pattern_break", [])), "bottom SUM must not false-alarm"
+    assert not any(f["cell"] == "C19" for f in by_kind.get("pattern_break", [])), (
+        "bottom SUM must not false-alarm"
+    )
     assert any(f["cell"] == "D16" and "D15" in f["message"] for f in by_kind.get("incomplete_total", []))
     assert any(f["cell"] == "F4" and f["severity"] == "medium" for f in by_kind.get("empty_or_text_ref", []))
     assert any(f["cell"] == "F5" and f["severity"] == "low" for f in by_kind.get("empty_or_text_ref", []))
-    assert not any(f["cell"] == "F6" for f in by_kind.get("empty_or_text_ref", [])), "IF(ISBLANK) must not false-alarm"
+    assert not any(f["cell"] == "F6" for f in by_kind.get("empty_or_text_ref", [])), (
+        "IF(ISBLANK) must not false-alarm"
+    )
     assert any(f["cell"] == "F7" for f in by_kind.get("external_link", []))
     assert any(f["cell"] in ("G2", "G3") for f in by_kind.get("circular_reference", []))
     assert any(f["cell"] == "H4" and "hidden row" in f["message"] for f in by_kind.get("hidden_in_total", []))
-    assert not any(f["cell"] == "H5" for f in by_kind.get("hidden_in_total", [])), "SUBTOTAL(109) skips hidden rows"
-    assert any(f["cell"] == "J1" and "HiddenInputs" in f["message"] for f in by_kind.get("hidden_in_total", []))
-    assert any(f["cell"] == "I3" and "999" in f["message"] and "30" in f["message"] for f in by_kind.get("stale_cached_value", []))
+    assert not any(f["cell"] == "H5" for f in by_kind.get("hidden_in_total", [])), (
+        "SUBTOTAL(109) skips hidden rows"
+    )
+    assert any(
+        f["cell"] == "J1" and "HiddenInputs" in f["message"] for f in by_kind.get("hidden_in_total", [])
+    )
+    assert any(
+        f["cell"] == "I3" and "999" in f["message"] and "30" in f["message"]
+        for f in by_kind.get("stale_cached_value", [])
+    )
     assert not any(f["cell"] == "I4" for f in by_kind.get("stale_cached_value", []))
     assert report.sheets == 2 and report.formulas >= 18 and not report.truncated
 
@@ -167,7 +174,7 @@ def test_workbook_check_flags_hidden_sheet_references_outside_aggregates():
     secret.sheet_state = "veryHidden"
     secret["A1"] = 500
     secret["A2"] = 600
-    secret["B1"] = "=A1*2"  # hidden sheet referencing itself should not false-alarm
+    secret["B1"] = "=A1*2"
 
     report = analyze_workbook(_xlsx_bytes(wb))
     flagged = {(f["kind"], f["sheet"], f["cell"]) for f in report.findings}
@@ -196,17 +203,17 @@ def test_clean_workbook_has_zero_findings():
 
 
 def test_workbook_check_rejects_zip_bomb_and_xxe():
-    # Spoofed/oversized decompression bomb (>30 MB uncompressed)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("xl/workbook.xml", b"A" * (31 * 1024 * 1024))
     with pytest.raises(ValueError, match="safety limit"):
         analyze_workbook(buf.getvalue())
 
-    # XXE / DOCTYPE declaration inside OOXML XML member
     xxe_buf = io.BytesIO()
     with zipfile.ZipFile(xxe_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("xl/workbook.xml", b'<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "boom">]><workbook/>')
+        zf.writestr(
+            "xl/workbook.xml", b'<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "boom">]><workbook/>'
+        )
     with pytest.raises(ValueError, match="DTD/entity"):
         analyze_workbook(xxe_buf.getvalue())
 
@@ -216,7 +223,6 @@ def test_workbook_check_clean_on_conclave_exported_workbooks():
     from edge_api import grid_excel, scenario_workbook
     from session_svc import scenario_model, scenario_templates, scenario_xlsx
 
-    # 1. All four built-in Scenario Calculator templates (including Sensitivity, Cases, and Workings sheets)
     templates = scenario_templates.list_templates()
     assert len(templates) == 4
     for tmpl in templates:
@@ -224,30 +230,128 @@ def test_workbook_check_clean_on_conclave_exported_workbooks():
         model = scenario_model.load(doc)
         xlsx_bytes = scenario_workbook.render(scenario_xlsx.workbook(model))
         report = analyze_workbook(xlsx_bytes)
-        assert report.findings == [], f"Template {tmpl['template_id']!r} produced false alarms: {report.findings}"
+        assert report.findings == [], (
+            f"Template {tmpl['template_id']!r} produced false alarms: {report.findings}"
+        )
 
-    # 2. Custom 5-period LBO calculator with cross-row opening-balance roll-forward, 5x5 sensitivity, and 4 saved cases
     lbo_doc = {
         "title": "LBO Debt & Coverage Model",
         "periods": {"count": 5, "labels": ["Y1", "Y2", "Y3", "Y4", "Y5"]},
         "inputs": [
-            {"name": "entry_ebitda", "label": "Entry EBITDA", "type": "currency", "unit": "$M", "default": 84.0, "min": 40, "max": 150, "step": 1},
-            {"name": "growth", "label": "EBITDA Growth", "type": "percent", "default": 6.0, "min": -5, "max": 20, "step": 0.5},
-            {"name": "debt", "label": "Initial Debt", "type": "currency", "unit": "$M", "default": 344.0, "min": 100, "max": 500, "step": 5},
-            {"name": "rate", "label": "Interest Rate", "type": "percent", "default": 8.5, "min": 4, "max": 14, "step": 0.25},
-            {"name": "sweep", "label": "Cash Sweep", "type": "percent", "default": 50.0, "min": 0, "max": 100, "step": 5},
+            {
+                "name": "entry_ebitda",
+                "label": "Entry EBITDA",
+                "type": "currency",
+                "unit": "$M",
+                "default": 84.0,
+                "min": 40,
+                "max": 150,
+                "step": 1,
+            },
+            {
+                "name": "growth",
+                "label": "EBITDA Growth",
+                "type": "percent",
+                "default": 6.0,
+                "min": -5,
+                "max": 20,
+                "step": 0.5,
+            },
+            {
+                "name": "debt",
+                "label": "Initial Debt",
+                "type": "currency",
+                "unit": "$M",
+                "default": 344.0,
+                "min": 100,
+                "max": 500,
+                "step": 5,
+            },
+            {
+                "name": "rate",
+                "label": "Interest Rate",
+                "type": "percent",
+                "default": 8.5,
+                "min": 4,
+                "max": 14,
+                "step": 0.25,
+            },
+            {
+                "name": "sweep",
+                "label": "Cash Sweep",
+                "type": "percent",
+                "default": 50.0,
+                "min": 0,
+                "max": 100,
+                "step": 5,
+            },
         ],
         "formulas": [
-            {"name": "ebitda", "label": "EBITDA", "formula": "prev(ebitda, entry_ebitda) * (1 + growth)", "format": "currency", "unit": "$M", "per_period": True},
-            {"name": "beg_debt", "label": "Beginning Debt", "formula": "prev(end_debt, debt)", "format": "currency", "unit": "$M", "per_period": True},
-            {"name": "interest", "label": "Interest", "formula": "beg_debt * rate", "format": "currency", "unit": "$M", "per_period": True},
-            {"name": "fcf", "label": "Free Cash Flow", "formula": "ebitda - interest", "format": "currency", "unit": "$M", "per_period": True},
-            {"name": "paydown", "label": "Debt Paydown", "formula": "min(beg_debt, max(0, fcf * sweep))", "format": "currency", "unit": "$M", "per_period": True},
-            {"name": "end_debt", "label": "Ending Debt", "formula": "beg_debt - paydown", "format": "currency", "unit": "$M", "per_period": True},
-            {"name": "leverage", "label": "Net Leverage", "formula": "end_debt / ebitda", "format": "multiple", "per_period": True},
-            {"name": "exit_leverage", "label": "Exit Leverage", "formula": "last(leverage)", "format": "multiple"},
+            {
+                "name": "ebitda",
+                "label": "EBITDA",
+                "formula": "prev(ebitda, entry_ebitda) * (1 + growth)",
+                "format": "currency",
+                "unit": "$M",
+                "per_period": True,
+            },
+            {
+                "name": "beg_debt",
+                "label": "Beginning Debt",
+                "formula": "prev(end_debt, debt)",
+                "format": "currency",
+                "unit": "$M",
+                "per_period": True,
+            },
+            {
+                "name": "interest",
+                "label": "Interest",
+                "formula": "beg_debt * rate",
+                "format": "currency",
+                "unit": "$M",
+                "per_period": True,
+            },
+            {
+                "name": "fcf",
+                "label": "Free Cash Flow",
+                "formula": "ebitda - interest",
+                "format": "currency",
+                "unit": "$M",
+                "per_period": True,
+            },
+            {
+                "name": "paydown",
+                "label": "Debt Paydown",
+                "formula": "min(beg_debt, max(0, fcf * sweep))",
+                "format": "currency",
+                "unit": "$M",
+                "per_period": True,
+            },
+            {
+                "name": "end_debt",
+                "label": "Ending Debt",
+                "formula": "beg_debt - paydown",
+                "format": "currency",
+                "unit": "$M",
+                "per_period": True,
+            },
+            {
+                "name": "leverage",
+                "label": "Net Leverage",
+                "formula": "end_debt / ebitda",
+                "format": "multiple",
+                "per_period": True,
+            },
+            {
+                "name": "exit_leverage",
+                "label": "Exit Leverage",
+                "formula": "last(leverage)",
+                "format": "multiple",
+            },
         ],
-        "outputs": [{"name": "exit_leverage", "label": "Exit Leverage", "format": "multiple", "headline": True}],
+        "outputs": [
+            {"name": "exit_leverage", "label": "Exit Leverage", "format": "multiple", "headline": True}
+        ],
         "sensitivity": {
             "output": "exit_leverage",
             "rows": {"input": "growth", "values": [2.0, 4.0, 6.0, 8.0, 10.0]},
@@ -264,30 +368,100 @@ def test_workbook_check_clean_on_conclave_exported_workbooks():
     lbo_report = analyze_workbook(lbo_bytes)
     assert lbo_report.findings == [], f"LBO scenario export flagged: {lbo_report.findings}"
 
-    # 3. Review Grid Excel export
     grid_bytes = grid_excel.build_grid_workbook(
         {
             "grid": {"title": "Credit Grid", "description": "Portfolio check", "space_name": "Deal"},
             "columns": [
-                {"column_id": "c1", "title": "Leverage", "question": "Max leverage?", "answer_type": "number", "unit": "x"},
-                {"column_id": "c2", "title": "Margin", "question": "Margin?", "answer_type": "number", "unit": "bps"},
-                {"column_id": "c3", "title": "Covenant", "question": "Covenant?", "answer_type": "text", "unit": ""},
+                {
+                    "column_id": "c1",
+                    "title": "Leverage",
+                    "question": "Max leverage?",
+                    "answer_type": "number",
+                    "unit": "x",
+                },
+                {
+                    "column_id": "c2",
+                    "title": "Margin",
+                    "question": "Margin?",
+                    "answer_type": "number",
+                    "unit": "bps",
+                },
+                {
+                    "column_id": "c3",
+                    "title": "Covenant",
+                    "question": "Covenant?",
+                    "answer_type": "text",
+                    "unit": "",
+                },
             ],
             "rows": [{"row_id": f"r{i}", "file_name": f"Deal_{i}.pdf"} for i in range(1, 6)],
             "cells": [
-                {"row_id": "r1", "column_id": "c1", "state": "done", "stated": True, "value": "4.2", "display_value": "4.2x", "confidence": "high", "evidence": [{"quote": "4.2x"}]},
-                {"row_id": "r2", "column_id": "c1", "state": "done", "stated": True, "value": "4.5", "display_value": "4.5x", "confidence": "high", "evidence": [{"quote": "4.5x"}]},
-                {"row_id": "r3", "column_id": "c1", "state": "done", "stated": False, "value": "", "display_value": "Not stated", "confidence": "high", "evidence": []},
-                {"row_id": "r4", "column_id": "c1", "state": "done", "stated": True, "value": "3.8", "display_value": "3.8x", "confidence": "high", "evidence": [{"quote": "3.8x"}]},
+                {
+                    "row_id": "r1",
+                    "column_id": "c1",
+                    "state": "done",
+                    "stated": True,
+                    "value": "4.2",
+                    "display_value": "4.2x",
+                    "confidence": "high",
+                    "evidence": [{"quote": "4.2x"}],
+                },
+                {
+                    "row_id": "r2",
+                    "column_id": "c1",
+                    "state": "done",
+                    "stated": True,
+                    "value": "4.5",
+                    "display_value": "4.5x",
+                    "confidence": "high",
+                    "evidence": [{"quote": "4.5x"}],
+                },
+                {
+                    "row_id": "r3",
+                    "column_id": "c1",
+                    "state": "done",
+                    "stated": False,
+                    "value": "",
+                    "display_value": "Not stated",
+                    "confidence": "high",
+                    "evidence": [],
+                },
+                {
+                    "row_id": "r4",
+                    "column_id": "c1",
+                    "state": "done",
+                    "stated": True,
+                    "value": "3.8",
+                    "display_value": "3.8x",
+                    "confidence": "high",
+                    "evidence": [{"quote": "3.8x"}],
+                },
                 {"row_id": "r5", "column_id": "c1", "state": "failed", "error": "timeout"},
-                {"row_id": "r1", "column_id": "c2", "state": "done", "stated": True, "value": "350", "display_value": "350 bps", "confidence": "high", "evidence": [{"quote": "350"}]},
-                {"row_id": "r2", "column_id": "c2", "state": "done", "stated": True, "value": "400", "display_value": "400 bps", "confidence": "high", "evidence": [{"quote": "400"}]},
+                {
+                    "row_id": "r1",
+                    "column_id": "c2",
+                    "state": "done",
+                    "stated": True,
+                    "value": "350",
+                    "display_value": "350 bps",
+                    "confidence": "high",
+                    "evidence": [{"quote": "350"}],
+                },
+                {
+                    "row_id": "r2",
+                    "column_id": "c2",
+                    "state": "done",
+                    "stated": True,
+                    "value": "400",
+                    "display_value": "400 bps",
+                    "confidence": "high",
+                    "evidence": [{"quote": "400"}],
+                },
             ],
         }
     )
     assert analyze_workbook(grid_bytes).findings == []
 
-    # 4. Office tool fixture workbook
     fixture = Path(__file__).parent / "fixtures" / "office" / "tool-model.xlsx"
     assert analyze_workbook(fixture.read_bytes()).findings == []
 
@@ -299,7 +473,6 @@ def test_workbook_check_clean_on_ordinary_models_and_catches_real_mistakes():
     ws = wb.active
     ws.title = "Model"
 
-    # Dynamic year header row (2024, =B1+1, ...) and sequential period numbers (0..6)
     ws["A1"], ws["B1"] = "Year", 2024
     for col in range(3, 9):
         ws.cell(1, col, f"={openpyxl.utils.get_column_letter(col - 1)}1+1")
@@ -307,7 +480,6 @@ def test_workbook_check_clean_on_ordinary_models_and_catches_real_mistakes():
     for idx, col in enumerate(range(2, 9)):
         ws.cell(2, col, idx)
 
-    # 2 historical actuals (B, C) + 5 forecast periods (D..H) + total (I)
     ws["A3"], ws["B3"], ws["C3"] = "Revenue", 90, 100
     for col in range(4, 9):
         prev = openpyxl.utils.get_column_letter(col - 1)
@@ -321,7 +493,6 @@ def test_workbook_check_clean_on_ordinary_models_and_catches_real_mistakes():
         cl = openpyxl.utils.get_column_letter(col)
         ws.cell(5, col, f"={cl}3-{cl}4")
 
-    # Plain OpEx lines directly under Gross Profit (=B3-B4), summed by Total OpEx
     ws["A6"], ws["A7"] = "SG&A", "R&D"
     for col in range(2, 9):
         ws.cell(6, col, 15)
@@ -331,12 +502,11 @@ def test_workbook_check_clean_on_ordinary_models_and_catches_real_mistakes():
         cl = openpyxl.utils.get_column_letter(col)
         ws.cell(8, col, f"=SUM({cl}6:{cl}7)")
 
-    # Binary switch row directly above a debt sweep formula block + cross-row opening/ending balance roll-forward
     ws["A10"] = "Sweep Switch (1/0)"
     for col, flag in zip(range(2, 9), (0, 0, 1, 1, 1, 1, 1), strict=True):
         ws.cell(10, col, flag)
     ws["A11"] = "Opening Debt"
-    ws["B11"] = 300  # typed opening balance seed
+    ws["B11"] = 300
     ws["A12"] = "Cash Sweep"
     ws["A13"] = "Ending Debt"
     for col in range(2, 9):
@@ -348,7 +518,6 @@ def test_workbook_check_clean_on_ordinary_models_and_catches_real_mistakes():
         ws.cell(13, col, f"={cl}11-{cl}12")
     ws["I12"] = "=SUM(B12:H12)"
 
-    # 2D sensitivity table with uniform R1C1 formulas, corner formula, and summary row/col
     sens = wb.create_sheet("Sensitivity")
     sens["A1"] = "=Model!H13"
     rates = [0.06, 0.07, 0.08, 0.09, 0.10]
@@ -365,21 +534,20 @@ def test_workbook_check_clean_on_ordinary_models_and_catches_real_mistakes():
         cl = openpyxl.utils.get_column_letter(j)
         sens.cell(7, j, f"=AVERAGE({cl}2:{cl}6)")
 
-    # Clean model must produce ZERO findings
     clean_report = analyze_workbook(_xlsx_bytes(wb))
-    assert clean_report.findings == [], f"Ordinary financial model triggered false alarms: {clean_report.findings}"
+    assert clean_report.findings == [], (
+        f"Ordinary financial model triggered false alarms: {clean_report.findings}"
+    )
 
-    # Inject real mistakes and confirm each is caught with expected severity
-    ws["F3"] = 123.45  # typed-over forecast cell inside Revenue formulas
-    ws["H4"] = 77.0  # typed-over end-cap on final forecast year
-    ws["E11"] = "=D13+50"  # pattern break inside roll-forward (period 4)
-    ws["B5"] = "=B3-B4+10"  # pattern break at period 1 of non-roll-forward row
-    sens["D4"] = 99.9  # typed-over interior cell of 2D sensitivity table
-    # Incomplete horizontal SUM missing leading plain-number quarter
+    ws["F3"] = 123.45
+    ws["H4"] = 77.0
+    ws["E11"] = "=D13+50"
+    ws["B5"] = "=B3-B4+10"
+    sens["D4"] = 99.9
     ws["A16"] = "Quarterly Cash"
     for col, v in zip(range(2, 6), (10, 20, 30, 40), strict=True):
         ws.cell(16, col, v)
-    ws["F16"] = "=SUM(C16:E16)"  # misses B16
+    ws["F16"] = "=SUM(C16:E16)"
 
     broken_report = analyze_workbook(_xlsx_bytes(wb))
     flagged = {(f["kind"], f["severity"], f["sheet"], f["cell"]) for f in broken_report.findings}
@@ -389,9 +557,6 @@ def test_workbook_check_clean_on_ordinary_models_and_catches_real_mistakes():
     assert ("pattern_break", "medium", "Model", "E11") in flagged
     assert ("pattern_break", "medium", "Model", "B5") in flagged
     assert ("incomplete_total", "high", "Model", "F16") in flagged
-
-
-# ---------------------------------------------------------------- Edge API integration tests
 
 
 def _run_core_jobs(*names: str) -> None:
@@ -454,18 +619,25 @@ def test_edge_verification_answers_settings_signoff_reports_and_quality(client, 
     core, session = stack["core"], stack["session"]
     free_label = _free_label(stack)
     _ensure_checker(stack)
-    _run_core_jobs("verify-new-answers", "launch-outcomes")  # initialize consumer cursor before delivering
+    _run_core_jobs("verify-new-answers", "launch-outcomes")
 
-    # Create a private room owned by ana with ben as member (chloe is outsider)
     space_id = create_room(client, "ana", "Credit Verify Room", ["ben"])
 
-    # Room setting: owner can change, regular member gets 403, outsider gets 404
-    assert client.get(f"/api/spaces/{space_id}/verification-setting", headers=as_user("chloe")).status_code == 404
-    assert client.put(f"/api/spaces/{space_id}/verification-setting", headers=as_user("ben"), json={"mode": "on"}).status_code == 403
-    r_set = client.put(f"/api/spaces/{space_id}/verification-setting", headers=as_user("ana"), json={"mode": "on"})
+    assert (
+        client.get(f"/api/spaces/{space_id}/verification-setting", headers=as_user("chloe")).status_code
+        == 404
+    )
+    assert (
+        client.put(
+            f"/api/spaces/{space_id}/verification-setting", headers=as_user("ben"), json={"mode": "on"}
+        ).status_code
+        == 403
+    )
+    r_set = client.put(
+        f"/api/spaces/{space_id}/verification-setting", headers=as_user("ana"), json={"mode": "on"}
+    )
     assert r_set.status_code == 200 and r_set.json()["effective"] == "on"
 
-    # Per-run check_answer flag flows through edge -> agents -> core task
     run_res = client.post(
         f"/api/spaces/{space_id}/runs",
         headers=as_user("ana"),
@@ -475,18 +647,25 @@ def test_edge_verification_answers_settings_signoff_reports_and_quality(client, 
     task_id = run_res.json()["task_id"]
     assert stack["agents_seen"]["runs"][-1].get("check_answer") is True
 
-    # Record a source read and deliver an answer
-    _add_doc_read(stack, task_id, free_label, "doc-nw", "Northwind Q4", "Northwind net leverage stood at 4.1x at Q4 close.")
+    _add_doc_read(
+        stack,
+        task_id,
+        free_label,
+        "doc-nw",
+        "Northwind Q4",
+        "Northwind net leverage stood at 4.1x at Q4 close.",
+    )
     mid = core.post(
         f"{session}/v1/tasks/{task_id}/deliver",
         json={"body": {"text": "Net leverage is 4.1x."}},
     ).json()["message_id"]
 
-    # Run core verification jobs and wait briefly for the check to finish
     batch = None
     for _ in range(30):
         _run_core_jobs("verify-new-answers", "verify-run")
-        batch = client.get(f"/api/spaces/{space_id}/verification", headers=as_user("ben"), params={"message_ids": mid})
+        batch = client.get(
+            f"/api/spaces/{space_id}/verification", headers=as_user("ben"), params={"message_ids": mid}
+        )
         assert batch.status_code == 200
         if batch.json()["messages"][mid]["status"] == "done":
             break
@@ -499,10 +678,8 @@ def test_edge_verification_answers_settings_signoff_reports_and_quality(client, 
     assert single.status_code == 200 and len(single.json()["claims"]) == 1
     assert client.get(f"/api/messages/{mid}/verification", headers=as_user("chloe")).status_code == 404
 
-    # Manual re-check endpoint
     assert client.post(f"/api/messages/{mid}/verification", headers=as_user("ben")).status_code == 202
 
-    # Desk-approve an answer & withdraw it
     d_ok = client.post(
         "/api/desk-approvals",
         headers=as_user("ben"),
@@ -510,12 +687,13 @@ def test_edge_verification_answers_settings_signoff_reports_and_quality(client, 
     )
     assert d_ok.status_code == 201 and len(d_ok.json()["approvals"]) == 1
     did = d_ok.json()["approvals"][0]["desk_approval_id"]
-    listed = client.get("/api/desk-approvals", headers=as_user("ana"), params={"subject_kind": "message", "subject_id": mid})
+    listed = client.get(
+        "/api/desk-approvals", headers=as_user("ana"), params={"subject_kind": "message", "subject_id": mid}
+    )
     assert listed.status_code == 200 and listed.json()["approvals"][0]["note"] == "Verified against Q4 report"
     assert client.post(f"/api/desk-approvals/{did}/withdraw", headers=as_user("ana")).status_code == 403
     assert client.post(f"/api/desk-approvals/{did}/withdraw", headers=as_user("ben")).status_code == 200
 
-    # Report a bad citation
     rpt = client.post(
         "/api/citation-reports",
         headers=as_user("ben"),
@@ -531,7 +709,6 @@ def test_edge_verification_answers_settings_signoff_reports_and_quality(client, 
         == 404
     )
 
-    # Platform admin can view model quality; regular user and compliance admin cannot
     assert client.get("/api/model-quality", headers=as_user("frank"), params={"days": 30}).status_code == 200
     assert client.get("/api/model-quality", headers=as_user("ana"), params={"days": 30}).status_code == 403
     assert client.get("/api/model-quality", headers=as_user("elena"), params={"days": 30}).status_code == 403
@@ -545,21 +722,29 @@ def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
     free_label = _free_label(stack)
     _ensure_checker(stack)
 
-    # Create a room with verification required before sending
     space_id = create_room(client, "ana", "Send Gate Room", ["ben"])
-    client.put(f"/api/spaces/{space_id}/verification-setting", headers=as_user("ana"), json={"mode": "required"}).raise_for_status()
+    client.put(
+        f"/api/spaces/{space_id}/verification-setting", headers=as_user("ana"), json={"mode": "required"}
+    ).raise_for_status()
 
-    # Upload an Excel file with a typed-over cell and run the edge workbook check
     up = client.post(
         f"/api/spaces/{space_id}/files",
         headers=as_user("ana"),
-        files={"file": ("model.xlsx", _flawed_pnl_xlsx(999), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        files={
+            "file": (
+                "model.xlsx",
+                _flawed_pnl_xlsx(999),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
     )
     assert up.status_code == 201
     art_id = up.json()["artifact_id"]
 
-    # Before running: status none; outsider gets 404; member runs check -> findings persisted in core
-    assert client.get(f"/api/artifacts/{art_id}/workbook-check", headers=as_user("ben")).json()["status"] == "none"
+    assert (
+        client.get(f"/api/artifacts/{art_id}/workbook-check", headers=as_user("ben")).json()["status"]
+        == "none"
+    )
     assert client.post(f"/api/artifacts/{art_id}/workbook-check", headers=as_user("chloe")).status_code == 404
     ran = client.post(f"/api/artifacts/{art_id}/workbook-check", headers=as_user("ben"))
     assert ran.status_code == 201
@@ -567,9 +752,12 @@ def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
     assert body["status"] == "done" and body["formulas"] == 8
     assert any(f["kind"] == "typed_over" and f["cell"] == "C14" for f in body["findings"])
 
-    # Author cannot desk-approve own uploaded file, peer ben can
     assert (
-        client.post("/api/desk-approvals", headers=as_user("ana"), json={"subject_kind": "artifact", "subject_id": art_id}).status_code
+        client.post(
+            "/api/desk-approvals",
+            headers=as_user("ana"),
+            json={"subject_kind": "artifact", "subject_id": art_id},
+        ).status_code
         == 403
     )
     assert (
@@ -581,22 +769,29 @@ def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
         == 201
     )
 
-    # Non-xlsx file returns 400 from workbook check
     up_txt = client.post(
         f"/api/spaces/{space_id}/files",
         headers=as_user("ana"),
         files={"file": ("notes.txt", b"Just text", "text/plain")},
     )
     assert up_txt.status_code == 201
-    assert client.post(f"/api/artifacts/{up_txt.json()['artifact_id']}/workbook-check", headers=as_user("ana")).status_code == 400
+    assert (
+        client.post(
+            f"/api/artifacts/{up_txt.json()['artifact_id']}/workbook-check", headers=as_user("ana")
+        ).status_code
+        == 400
+    )
 
-    # Outgoing email approval gated until checked (and failing claim accepted with reason)
     tid = core.post(
         f"{session}/v1/tasks",
         json={"space_id": space_id, "requested_by": "ana", "agent_role": "lead"},
     ).json()["task_id"]
     _add_doc_read(stack, tid, free_label, "doc-sg", "Brief", "Northwind leverage is 4.1x.")
-    email_args = {"to": ["client@example.com"], "subject": "Update", "body": "Northwind leverage is 4.1x. Cash is $9 million."}
+    email_args = {
+        "to": ["client@example.com"],
+        "subject": "Update",
+        "body": "Northwind leverage is 4.1x. Cash is $9 million.",
+    }
     apr_id = core.post(
         f"{session}/v1/approvals",
         json={
@@ -607,11 +802,9 @@ def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
         },
     ).json()["approval_id"]
 
-    # Blocked before check completes
     blocked = client.post(f"/api/approvals/{apr_id}", headers=as_user("ana"), json={"allow": True})
     assert blocked.status_code == 409 and blocked.json()["detail"]["error"] == "check_required"
 
-    # Run first pass + complete checker agent with claim 2 unsupported
     _run_core_jobs("verify-run")
     _settle_checker_launches(
         stack,
@@ -619,12 +812,10 @@ def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
         require_one=True,
     )
 
-    # Approver sees failing claim via edge send-check endpoint; outsider gets 404
     assert client.get(f"/api/send-checks/approval/{apr_id}", headers=as_user("chloe")).status_code == 404
     gate = client.get(f"/api/send-checks/approval/{apr_id}", headers=as_user("ana")).json()
     assert gate["required"] is True and gate["state"] == "needs_look" and gate["check"]["passed"] == 1
 
-    # Accept failing claim with written reason -> gate turns passed -> approval succeeds
     acc = client.post(
         f"/api/send-checks/approval/{apr_id}/accept",
         headers=as_user("ana"),
@@ -663,7 +854,13 @@ def test_edge_send_checks_block_non_member_compliance_admin(client, stack):
             """insert into approval
                  (approval_id, task_id, approver, tool, args_digest, summary, status, stages, current_stage)
                values (%s, %s, 'ana', 'actions.email_send', %s, %s, 'pending', %s, 0)""",
-            (apr_id, tid, digest, json.dumps({"args": email_args}), json.dumps([{"stage": 1, "role": "requester", "status": "pending"}])),
+            (
+                apr_id,
+                tid,
+                digest,
+                json.dumps({"args": email_args}),
+                json.dumps([{"stage": 1, "role": "requester", "status": "pending"}]),
+            ),
         )
         conn.execute(
             """insert into content_check
@@ -675,19 +872,20 @@ def test_edge_send_checks_block_non_member_compliance_admin(client, stack):
             """insert into content_claim
                  (check_id, n, start_at, end_at, kind, text, context, verdict, method, evidence, calculations, note)
                values (%s, 1, 0, 10, 'figure', %s, '', 'unsupported', 'rule', %s, '[]', 'note')""",
-            (chk_id, secret_claim, json.dumps([{"server": "room_files", "object_ref": "doc1", "quote": secret_quote}])),
+            (
+                chk_id,
+                secret_claim,
+                json.dumps([{"server": "room_files", "object_ref": "doc1", "quote": secret_quote}]),
+            ),
         )
 
-    # Elena (compliance_admin, not in Ana's personal space and not deciding this stage) gets 404.
     r_elena = client.get(f"/api/send-checks/approval/{apr_id}", headers=as_user("elena"))
-    assert r_elena.status_code == 404 and secret_claim not in r_elena.text and secret_quote not in r_elena.text
+    assert (
+        r_elena.status_code == 404 and secret_claim not in r_elena.text and secret_quote not in r_elena.text
+    )
 
-    # Ana (requester) can still inspect her own send-check.
     r_ana = client.get(f"/api/send-checks/approval/{apr_id}", headers=as_user("ana"))
     assert r_ana.status_code == 200 and secret_claim in r_ana.text
-
-
-# ---------------------------------------------------------------- Headless Chrome UI test
 
 
 def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
@@ -705,9 +903,10 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
     _ensure_checker(stack)
     _run_core_jobs("verify-new-answers", "launch-outcomes")
 
-    # 1. Seed a room with required verification, a mixed verified answer, a gated email approval, and a flawed .xlsx
     space_id = create_room(client, "ana", "Northwind Credit Desk", ["ben", "frank"])
-    client.put(f"/api/spaces/{space_id}/verification-setting", headers=as_user("ana"), json={"mode": "required"}).raise_for_status()
+    client.put(
+        f"/api/spaces/{space_id}/verification-setting", headers=as_user("ana"), json={"mode": "required"}
+    ).raise_for_status()
 
     up = client.post(
         f"/api/spaces/{space_id}/files",
@@ -722,7 +921,6 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
     )
     assert up.status_code == 201
 
-    # Seed 6 answers from 3 users with model usage so Model quality renders populated rows too
     model_usage = {
         "total_tokens": 1850,
         "latency_ms": 2400,
@@ -767,12 +965,13 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
     )
     _run_core_jobs("launch-outcomes")
 
-    # Add a pending outgoing email approval in the same room so we see the blocked send-gate card
     t_em = core.post(
         f"{session}/v1/tasks",
         json={"space_id": space_id, "requested_by": "ana", "agent_role": "lead"},
     ).json()["task_id"]
-    _add_doc_read(stack, t_em, free_label, "doc-nw-ui", "Northwind Q4 Credit Review", "Northwind net leverage is 4.1x.")
+    _add_doc_read(
+        stack, t_em, free_label, "doc-nw-ui", "Northwind Q4 Credit Review", "Northwind net leverage is 4.1x."
+    )
     email_args = {
         "to": ["desk@example.com"],
         "subject": "Northwind update",
@@ -793,25 +992,30 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
         [{"n": 2, "verdict": "not_supported", "reason": "Cash figure is not in the credit review."}],
     )
     _run_core_jobs("launch-outcomes")
-    assert client.get(f"/api/send-checks/approval/{apr['approval_id']}", headers=as_user("ana")).json()["state"] == "needs_look"
+    assert (
+        client.get(f"/api/send-checks/approval/{apr['approval_id']}", headers=as_user("ana")).json()["state"]
+        == "needs_look"
+    )
 
     shot_env = os.environ.get("CONCLAVE_VERIF_SHOTS")
     shot_dir = Path(shot_env) if shot_env else None
 
-    with Served(edge_app, "edge-verif-chrome") as edge_srv, ChromeSession(
-        f"{edge_srv.url}/spaces/{space_id}", width=1280, height=840
-    ) as chrome:
+    with (
+        Served(edge_app, "edge-verif-chrome") as edge_srv,
+        ChromeSession(f"{edge_srv.url}/spaces/{space_id}", width=1280, height=840) as chrome,
+    ):
 
         def shot(name: str) -> None:
             chrome.screenshot(shot_dir / name if shot_dir else None)
 
-        # Sign in as ana in dev mode and navigate to the verification room
         chrome.sign_in_dev("ana")
         chrome.wait_for("Boolean(document.querySelector('nav.nav'))")
-        chrome.wait_for("[...document.querySelectorAll('nav.nav button.ri')].some((b) => b.textContent.includes('Northwind Credit Desk'))", desc="the room in the sidebar")
+        chrome.wait_for(
+            "[...document.querySelectorAll('nav.nav button.ri')].some((b) => b.textContent.includes('Northwind Credit Desk'))",
+            desc="the room in the sidebar",
+        )
         chrome.click_text("nav.nav button.ri", "Northwind Credit Desk")
 
-        # Wait for verification strip, in-text mark, room setting, and blocked send-check card
         chrome.wait_for(
             """Boolean(
               document.querySelector('mark.verif-claim-mark') &&
@@ -820,16 +1024,18 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
             )""",
             desc="verification strip, room setting, and send-check card",
         )
-        assert chrome.eval("Boolean(document.querySelector('mark.verif-claim-mark'))"), "unsupported claim should be marked in answer text"
-        assert chrome.eval("document.body.innerText.includes('1 of 2 verified, 1 needs a look')"), "score label should appear"
+        assert chrome.eval("Boolean(document.querySelector('mark.verif-claim-mark'))"), (
+            "unsupported claim should be marked in answer text"
+        )
+        assert chrome.eval("document.body.innerText.includes('1 of 2 verified, 1 needs a look')"), (
+            "score label should appear"
+        )
         assert chrome.eval(
-            'Boolean(document.querySelector(\'[data-testid="conclave-approval-card"] button[disabled]\'))'
+            "Boolean(document.querySelector('[data-testid=\"conclave-approval-card\"] button[disabled]'))"
         ), "Approve button must be disabled while send-check fails"
 
-        # Click the in-text marked claim to open the unified Proof drawer
         chrome.click("mark.verif-claim-mark")
         chrome.wait_for("Boolean(document.querySelector('.verif-panel .verif-claim-row'))")
-        # Unsupported claim spotlight renders first; expand & select the verified claim to inspect its EvidenceLink
         chrome.click_text(".verif-panel button", "Verified")
         chrome.wait_for("Boolean(document.querySelector('.verif-panel .proof-claim-item.is-pass'))")
         chrome.click(".verif-panel .proof-claim-item.is-pass")
@@ -837,30 +1043,30 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
         assert chrome.eval("Boolean(document.querySelector('.verif-panel .evidence-link'))")
         shot("01-space-light.png")
 
-        # Close Proof drawer to return to SpaceAside and open the Excel file
         chrome.click('[data-testid="conclave-proof-drawer"] button[aria-label="Close proof panel"]')
         chrome.wait_for(
             "Array.from(document.querySelectorAll('.aside-file-main')).some(b => b.textContent.includes('Northwind_Model.xlsx'))"
         )
 
-        # Scroll to the blocked outgoing email approval card and capture it
-        chrome.eval('document.querySelector(\'[data-testid="conclave-approval-card"]\')?.scrollIntoView({ block: "center" })')
+        chrome.eval(
+            'document.querySelector(\'[data-testid="conclave-approval-card"]\')?.scrollIntoView({ block: "center" })'
+        )
         time.sleep(0.2)
         shot("01b-send-gate-light.png")
 
-        # Open the Excel file and inspect the Formula check tab
         chrome.click_text(".aside-file-main", "Northwind_Model.xlsx")
         chrome.wait_for(
             "Array.from(document.querySelectorAll('[data-testid=\"conclave-artifact-drawer\"] button')).some(b => b.textContent.trim() === 'Formula check')"
         )
         chrome.click_text('[data-testid="conclave-artifact-drawer"] button', "Formula check", exact=True)
-        chrome.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-workbook-check\"] .verif-cell-tag'))")
+        chrome.wait_for(
+            "Boolean(document.querySelector('[data-testid=\"conclave-workbook-check\"] .verif-cell-tag'))"
+        )
         assert chrome.eval(
             "document.querySelector('[data-testid=\"conclave-workbook-check\"]')?.innerText.includes('C14 is a typed number')"
         )
         shot("02-workbook-light.png")
 
-        # Toggle dark mode and capture space + workbook in dark mode
         chrome.click('button[aria-label="Toggle theme"]')
         time.sleep(0.25)
         shot("03-workbook-dark.png")
@@ -868,7 +1074,6 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
         time.sleep(0.25)
         shot("04-space-dark.png")
 
-        # Check 390px mobile layout (real mobile viewport width!)
         chrome.set_viewport(390, 844, mobile=True, scale=2)
         time.sleep(0.35)
         assert chrome.eval("window.innerWidth") == 390
@@ -876,7 +1081,6 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
         assert overflow <= 2, f"horizontal overflow on 390px space view: {overflow}px"
         shot("05-space-mobile-dark.png")
 
-        # Switch to frank (platform_admin) and verify Model quality tab in desktop light + dark + 390px mobile
         chrome.set_viewport(1280, 840, mobile=False, scale=2)
         time.sleep(0.2)
         chrome.click('button[aria-label="Toggle theme"]')
@@ -886,13 +1090,17 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
             "Array.from(document.querySelectorAll('nav.nav button.ri')).some(b => b.textContent.includes('Admin config'))"
         )
         chrome.click_text("nav.nav button.ri", "Admin config")
-        chrome.wait_for("Array.from(document.querySelectorAll('.page-tab')).some(b => b.textContent.trim() === 'Platform')")
+        chrome.wait_for(
+            "Array.from(document.querySelectorAll('.page-tab')).some(b => b.textContent.trim() === 'Platform')"
+        )
         chrome.click_text(".page-tab", "Platform", exact=True)
         chrome.wait_for(
             "Array.from(document.querySelectorAll('.admin-parts button')).some(b => b.textContent.trim() === 'Model quality')"
         )
         chrome.click_text(".admin-parts button", "Model quality", exact=True)
-        chrome.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-model-quality-tab\"] table tbody tr'))")
+        chrome.wait_for(
+            "Boolean(document.querySelector('[data-testid=\"conclave-model-quality-tab\"] table tbody tr'))"
+        )
         assert chrome.eval(
             "document.querySelector('[data-testid=\"conclave-model-quality-tab\"]')?.innerText.includes('claude-sonnet-4.5')"
         )

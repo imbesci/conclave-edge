@@ -1,7 +1,3 @@
-/**
- * The libraries a published page can use. `globals` is what each one puts on `window`; `package` is where its version comes
- * from. A page names a library with its version, so an upgrade adds a file and the pages made before keep the old one.
- */
 export default {
   three: { package: "three", globals: ["THREE"], code: `
     import * as THREE from "three";
@@ -9,13 +5,11 @@ export default {
     import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
     import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
     window.THREE = { ...THREE, OrbitControls, GLTFLoader, CSS2DObject, CSS2DRenderer };` },
-  // Its worker runs on the page itself, as a sealed page can't start one.
   pdfjs: { package: "pdfjs-dist", globals: ["pdfjsLib"], code: `
     import * as pdfjsLib from "pdfjs-dist/build/pdf.min.mjs";
     import * as worker from "pdfjs-dist/build/pdf.worker.min.mjs";
     globalThis.pdfjsWorker = worker;
     window.pdfjsLib = pdfjsLib;` },
-  // Its own csvParse and tsvParse build a function from text, which a sealed page may not.
   d3: { package: "d3", globals: ["d3"], code: `
     import * as d3 from "d3";
     const parse = (parseRows) => (text, row = (d) => d) => {

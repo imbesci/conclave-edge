@@ -9,7 +9,15 @@ import { SpaceComposer, type SpaceComposerHandle } from "./SpaceComposer";
 import { activeRoomRun } from "./SpaceView";
 
 const room = (id: string) =>
-  ({ space_id: id, kind: "personal", name: id, current_epoch: 1, member: true, members: ["ana"], people: [] }) as unknown as SpaceDetail;
+  ({
+    space_id: id,
+    kind: "personal",
+    name: id,
+    current_epoch: 1,
+    member: true,
+    members: ["ana"],
+    people: [],
+  }) as unknown as SpaceDetail;
 
 const props = {
   me: "ana",
@@ -81,7 +89,14 @@ describe("what is typed in the message box", () => {
 it("sends the text as a new question when the run it was meant for is over", async () => {
   const onSend = vi.fn(async (_: { text: string }) => true);
   render(
-    <SpaceComposer {...props} onSend={onSend} onSteer={async () => "ended"} activeTaskId="t1" roomId="a" space={room("a")} />,
+    <SpaceComposer
+      {...props}
+      onSend={onSend}
+      onSteer={async () => "ended"}
+      activeTaskId="t1"
+      roomId="a"
+      space={room("a")}
+    />,
   );
   type("And the covenants?");
   enter();
@@ -102,14 +117,22 @@ it("lets the user switch between Steer and Queue cleanly in the footer without a
   type("Check maturities next");
   enter();
   await waitFor(() =>
-    expect(onSteer).toHaveBeenCalledWith("Check maturities next", "follow_up", expect.objectContaining({ role: "lead" })),
+    expect(onSteer).toHaveBeenCalledWith(
+      "Check maturities next",
+      "follow_up",
+      expect.objectContaining({ role: "lead" }),
+    ),
   );
 
   fireEvent.click(screen.getByRole("radio", { name: "Steer" }));
   type("Actually focus on 2027 capex");
   enter();
   await waitFor(() =>
-    expect(onSteer).toHaveBeenCalledWith("Actually focus on 2027 capex", "steer", expect.objectContaining({ role: "lead" })),
+    expect(onSteer).toHaveBeenCalledWith(
+      "Actually focus on 2027 capex",
+      "steer",
+      expect.objectContaining({ role: "lead" }),
+    ),
   );
 });
 
@@ -120,36 +143,59 @@ describe("a /skill with a file attached from disk", () => {
   const attach = (container: HTMLElement) =>
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [lease] } });
 
-  it.each([true, false])("gets the file when typed, and only a run that started (%s) takes it out of the box", async (ok) => {
-    const onRunSkill = vi.fn(async (_: { files: File[] }) => ok);
-    const { container } = render(
-      <SpaceComposer {...props} skills={[skill([])]} onRunSkill={onRunSkill} roomId="a" space={room("a")} />,
-    );
-    attach(container);
-    type("/brief look at the attached");
-    await act(async () => enter());
-    expect(onRunSkill).toHaveBeenCalledOnce();
-    expect(onRunSkill.mock.calls[0]![0].files).toEqual([lease]);
-    expect(box().value).toBe(ok ? "" : "/brief look at the attached");
-    expect(Boolean(screen.queryByText("lease.pdf"))).toBe(!ok);
-  });
+  it.each([true, false])(
+    "gets the file when typed, and only a run that started (%s) takes it out of the box",
+    async (ok) => {
+      const onRunSkill = vi.fn(async (_: { files: File[] }) => ok);
+      const { container } = render(
+        <SpaceComposer
+          {...props}
+          skills={[skill([])]}
+          onRunSkill={onRunSkill}
+          roomId="a"
+          space={room("a")}
+        />,
+      );
+      attach(container);
+      type("/brief look at the attached");
+      await act(async () => enter());
+      expect(onRunSkill).toHaveBeenCalledOnce();
+      expect(onRunSkill.mock.calls[0]![0].files).toEqual([lease]);
+      expect(box().value).toBe(ok ? "" : "/brief look at the attached");
+      expect(Boolean(screen.queryByText("lease.pdf"))).toBe(!ok);
+    },
+  );
 
-  it.each([true, false])("gets the file from the form, and only a run that started (%s) takes it out of the box", async (ok) => {
-    const onRunSkill = vi.fn(async (_: { files: File[] }) => ok);
-    const topic = { name: "topic", label: "Topic", type: "text", required: false } as Skill["parameters"][number];
-    const { container } = render(
-      <SpaceComposer {...props} skills={[skill([topic])]} onRunSkill={onRunSkill} roomId="a" space={room("a")} />,
-    );
-    attach(container);
-    type("/brief");
-    fireEvent.submit(container.querySelector("form.composer")!);
-    const run = await screen.findByRole("button", { name: "Use /brief" });
-    await act(async () => void fireEvent.submit(run.closest("form")!));
-    expect(onRunSkill).toHaveBeenCalledOnce();
-    expect(onRunSkill.mock.calls[0]![0].files).toEqual([lease]);
-    expect(Boolean(screen.queryByText("lease.pdf"))).toBe(!ok);
-    expect(Boolean(screen.queryByRole("button", { name: "Use /brief" }))).toBe(!ok);
-  });
+  it.each([true, false])(
+    "gets the file from the form, and only a run that started (%s) takes it out of the box",
+    async (ok) => {
+      const onRunSkill = vi.fn(async (_: { files: File[] }) => ok);
+      const topic = {
+        name: "topic",
+        label: "Topic",
+        type: "text",
+        required: false,
+      } as Skill["parameters"][number];
+      const { container } = render(
+        <SpaceComposer
+          {...props}
+          skills={[skill([topic])]}
+          onRunSkill={onRunSkill}
+          roomId="a"
+          space={room("a")}
+        />,
+      );
+      attach(container);
+      type("/brief");
+      fireEvent.submit(container.querySelector("form.composer")!);
+      const run = await screen.findByRole("button", { name: "Use /brief" });
+      await act(async () => void fireEvent.submit(run.closest("form")!));
+      expect(onRunSkill).toHaveBeenCalledOnce();
+      expect(onRunSkill.mock.calls[0]![0].files).toEqual([lease]);
+      expect(Boolean(screen.queryByText("lease.pdf"))).toBe(!ok);
+      expect(Boolean(screen.queryByRole("button", { name: "Use /brief" }))).toBe(!ok);
+    },
+  );
 });
 
 describe("the run the room's own box talks to", () => {
@@ -164,11 +210,16 @@ describe("the run the room's own box talks to", () => {
     expect(activeRoomRun([], [task("t1", { thread_root_id: "m1" })], "ana")).toBeNull();
     expect(activeRoomRun([], [task("t1", { requested_by: "ben" })], "ana")).toBeNull();
     expect(activeRoomRun([], [task("t1", { status: "cancelled" })], "ana")).toBeNull();
-    expect(activeRoomRun([{ task_id: "t1", thread_root_id: null }], [task("t1", { thread_root_id: "m1" })], "ana")).toBeNull();
+    expect(
+      activeRoomRun([{ task_id: "t1", thread_root_id: null }], [task("t1", { thread_root_id: "m1" })], "ana"),
+    ).toBeNull();
   });
   it("is the person's own, or the one answering on screen", () => {
     expect(activeRoomRun([], [task("t0", { requested_by: "ben" }), task("t1")], "ana")).toBe("t1");
-    const shown = [{ task_id: "t0", thread_root_id: null }, { task_id: "t1", thread_root_id: null }];
+    const shown = [
+      { task_id: "t0", thread_root_id: null },
+      { task_id: "t1", thread_root_id: null },
+    ];
     expect(activeRoomRun(shown, [task("t0", { requested_by: "ben" }), task("t1")], "ana")).toBe("t1");
     expect(activeRoomRun(shown.slice(0, 1), [task("t0", { requested_by: "ben" })], "ana")).toBe("t0");
   });
@@ -212,33 +263,31 @@ describe("compact mobile composer (iPhone viewport)", () => {
       };
 
       const { container } = render(
-        <FeaturesProvider features={{ "verification.answers": true }}><SpaceComposer
-          {...props}
-          roomId="m1"
-          space={room("m1")}
-          modelsCatalog={catalog}
-          modelPref={{ provider: "openrouter", modelId: "google/gemini-4-neon", thinkingLevel: null }}
-          onModelPrefChange={onModelPrefChange}
-          onSend={onSend}
-        /></FeaturesProvider>,
+        <FeaturesProvider features={{ "verification.answers": true }}>
+          <SpaceComposer
+            {...props}
+            roomId="m1"
+            space={room("m1")}
+            modelsCatalog={catalog}
+            modelPref={{ provider: "openrouter", modelId: "google/gemini-4-neon", thinkingLevel: null }}
+            onModelPrefChange={onModelPrefChange}
+            onSend={onSend}
+          />
+        </FeaturesProvider>,
       );
 
       expect(container.querySelector("form.composer.is-compact")).toBeTruthy();
       expect(box().placeholder).toBe("Ask anything…");
-      // No wide 4-button mode radio group cluttering the mobile bar
       expect(screen.queryByRole("radiogroup", { name: "Agent mode" })).toBeNull();
 
-      // Switch mode via compact mode popover
       fireEvent.click(screen.getByRole("button", { name: "Agent mode: Auto" }));
       fireEvent.click(await screen.findByText("Sandbox"));
       expect(screen.getByRole("button", { name: "Agent mode: Sandbox" }).textContent).toContain("Sandbox");
 
-      // Toggle Check this answer via the + tools sheet
       fireEvent.click(screen.getByRole("button", { name: "Attachments and options" }));
       fireEvent.click(await screen.findByText("Check this answer"));
       expect(await screen.findByRole("button", { name: "Check this answer enabled" })).toBeTruthy();
 
-      // Unified model + thinking popover
       fireEvent.click(screen.getByRole("button", { name: "Choose model for this thread" }));
       fireEvent.click(await screen.findByRole("button", { name: "High" }));
       expect(onModelPrefChange).toHaveBeenCalledWith({
@@ -247,7 +296,6 @@ describe("compact mobile composer (iPhone viewport)", () => {
         thinkingLevel: "high",
       });
 
-      // Send preserves selected mode & verification flag
       type("Run quick calc");
       enter();
       await waitFor(() =>
@@ -287,12 +335,10 @@ describe("compact mobile composer (iPhone viewport)", () => {
       const { rerender } = render(
         <SpaceComposer {...props} activeTaskId="t1" roomId="m2" space={room("m2")} />,
       );
-      // Empty box during an active run: no Steer/Queue switch stealing horizontal space from mode/model
       expect(screen.queryByRole("radiogroup", { name: "Delivery mode" })).toBeNull();
       type("Focus on covenants");
       expect(screen.getByRole("radiogroup", { name: "Delivery mode" })).toBeTruthy();
 
-      // In shared room "Message people" mode with no external sources, + directly attaches files (no 1-item menu)
       rerender(<SpaceComposer {...props} roomId="shared-1" space={sharedRoom} />);
       expect(screen.getByRole("button", { name: "Attach file" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Attachments and options" })).toBeNull();
@@ -307,7 +353,8 @@ describe("compact mobile composer (iPhone viewport)", () => {
 });
 
 describe("a skill chosen on the skills page", () => {
-  const chosen = (parameters: Skill["parameters"]) => ({ skill_id: "k1", slug: "brief", name: "Brief", enabled: true, parameters }) as unknown as Skill;
+  const chosen = (parameters: Skill["parameters"]) =>
+    ({ skill_id: "k1", slug: "brief", name: "Brief", enabled: true, parameters }) as unknown as Skill;
 
   it("is put ahead of what was typed in that space, and is not sent", () => {
     const ref = createRef<SpaceComposerHandle>();
@@ -326,7 +373,19 @@ describe("a skill chosen on the skills page", () => {
     const onRunSkill = vi.fn(async (_: { values: Record<string, string> }) => true);
     render(<SpaceComposer {...props} ref={ref} onRunSkill={onRunSkill} roomId="a" space={room("a")} />);
     type("half a thought");
-    act(() => ref.current!.startSkill(chosen([{ name: "topic", label: "Topic", type: "text", required: true, default: "rent" } as Skill["parameters"][number]])));
+    act(() =>
+      ref.current!.startSkill(
+        chosen([
+          {
+            name: "topic",
+            label: "Topic",
+            type: "text",
+            required: true,
+            default: "rent",
+          } as Skill["parameters"][number],
+        ]),
+      ),
+    );
     await waitFor(() => expect(document.activeElement).toBe(screen.getByDisplayValue("rent")));
     expect(screen.getByDisplayValue("half a thought")).toBeTruthy();
     fireEvent.change(screen.getByDisplayValue("rent"), { target: { value: "covenants" } });

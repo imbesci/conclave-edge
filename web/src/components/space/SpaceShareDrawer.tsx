@@ -15,11 +15,6 @@ type SpaceShareDrawerProps = {
   onShared: (targetSpaceId: string) => void;
 };
 
-/**
- * Security & UX invariant (HIGH-1):
- * Preserves the user's selected destination space and redacted release draft across 5-second
- * `allSpaces` background polls by ONLY resetting local state when `message.message_id` changes.
- */
 export function SpaceShareDrawer({
   message,
   currentSpaceId,
@@ -29,10 +24,7 @@ export function SpaceShareDrawer({
 }: SpaceShareDrawerProps) {
   const canRedactedReleases = useFeature("redacted_releases");
   const destinations = useMemo(
-    () =>
-      allSpaces.filter(
-        (s) => s.member && s.space_id !== currentSpaceId && !s.archived_at,
-      ),
+    () => allSpaces.filter((s) => s.member && s.space_id !== currentSpaceId && !s.archived_at),
     [allSpaces, currentSpaceId],
   );
 
@@ -49,7 +41,6 @@ export function SpaceShareDrawer({
   const [justification, setJustification] = useState("");
   const [requestingRelease, setRequestingRelease] = useState(false);
 
-  // Reset ONLY when sharing a different message (never on 5s allSpaces refreshes!)
   useEffect(() => {
     if (lastMsgIdRef.current !== message.message_id) {
       lastMsgIdRef.current = message.message_id;
@@ -60,9 +51,7 @@ export function SpaceShareDrawer({
       setRedactedText(String(message.body?.text ?? ""));
       setJustification("");
       setTargetId((prev) =>
-        destinations.some((d) => d.space_id === prev)
-          ? prev
-          : (destinations[0]?.space_id ?? ""),
+        destinations.some((d) => d.space_id === prev) ? prev : (destinations[0]?.space_id ?? ""),
       );
     }
   }, [message.message_id, message.body, destinations]);
@@ -109,12 +98,7 @@ export function SpaceShareDrawer({
     setRequestingRelease(true);
     setError(undefined);
     try {
-      await api.requestRelease(
-        message.message_id,
-        targetId,
-        redactedText.trim(),
-        justification.trim(),
-      );
+      await api.requestRelease(message.message_id, targetId, redactedText.trim(), justification.trim());
       toast.success("Redacted release request submitted to Compliance");
       onClose();
     } catch (err) {
@@ -150,9 +134,7 @@ export function SpaceShareDrawer({
       >
         <p className="share-quote">{preview(originalText, 360)}</p>
 
-        {sharedToName && (
-          <div className="safe-note">Shared to {sharedToName}</div>
-        )}
+        {sharedToName && <div className="safe-note">Shared to {sharedToName}</div>}
 
         <form
           onSubmit={(e) => void handleShare(e)}
@@ -161,10 +143,7 @@ export function SpaceShareDrawer({
           <span className="lbl">Share to</span>
           <div className="row-list share-list">
             {destinations.map((s) => (
-              <label
-                key={s.space_id}
-                className="share-opt"
-              >
+              <label key={s.space_id} className="share-opt">
                 <input
                   type="radio"
                   name="share-dest"
@@ -178,8 +157,12 @@ export function SpaceShareDrawer({
                     setSharedToName(null);
                   }}
                 />
-                <span className="truncate" style={{ fontWeight: 500, flex: 1, minWidth: 0 }}>{s.name}</span>
-                <span className="lbl shrink-0">{s.kind === "personal" ? "Private chat" : s.kind === "division" ? "Division" : ""}</span>
+                <span className="truncate" style={{ fontWeight: 500, flex: 1, minWidth: 0 }}>
+                  {s.name}
+                </span>
+                <span className="lbl shrink-0">
+                  {s.kind === "personal" ? "Private chat" : s.kind === "division" ? "Division" : ""}
+                </span>
               </label>
             ))}
           </div>
@@ -202,11 +185,7 @@ export function SpaceShareDrawer({
             <div style={{ fontSize: 12.5, marginTop: 4 }}>{error}</div>
             {blockedByLabel && canRedactedReleases && !showReleaseForm && (
               <div style={{ marginTop: 8 }}>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setShowReleaseForm(true)}
-                >
+                <Button size="sm" variant="outline" onClick={() => setShowReleaseForm(true)}>
                   Request compliance release
                 </Button>
               </div>
@@ -231,8 +210,8 @@ export function SpaceShareDrawer({
               Request Compliance Redacted Release
             </div>
             <div className="lbl">
-              Edit out restricted information below. Compliance will review original vs. redacted
-              text before releasing it.
+              Edit out restricted information below. Compliance will review original vs. redacted text before
+              releasing it.
             </div>
             <label className="lbl" htmlFor="share-redacted-text">
               Redacted text

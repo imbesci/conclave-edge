@@ -8,7 +8,6 @@ def as_user(who: str) -> dict[str, str]:
 
 
 def test_internal_agent_ops_rejects_public_default_token_and_ingress_headers(client, monkeypatch):
-    # C1: Hardcoded "dev-service-token" must NEVER be accepted when CONCLAVE_SERVICE_TOKEN is unset or mismatched.
     monkeypatch.setenv("CONCLAVE_SERVICE_AUTH", "static")
     monkeypatch.delenv("CONCLAVE_SERVICE_TOKEN", raising=False)
     r_unset = client.post(
@@ -33,7 +32,6 @@ def test_internal_agent_ops_rejects_public_default_token_and_ingress_headers(cli
     )
     assert r_wrong_caller.status_code == 403
 
-    # C1: In k8s mode, any request bearing ALB/ingress headers (X-Forwarded-For / X-Amzn-Oidc-Data) is refused 404.
     monkeypatch.setenv("CONCLAVE_SERVICE_AUTH", "k8s")
     r_ing = client.post(
         "/internal/agent-ops/file-sources/fs_1/browse",
@@ -47,8 +45,6 @@ def test_internal_agent_ops_rejects_public_default_token_and_ingress_headers(cli
 
 
 def test_tool_approvals_end_to_end_real_core_payload_schema(client):
-    # H6: Validate real conclave-core payload through edge-api's typed ToolApprovalEntryOut schema
-    # Regular non-admin (ben) cannot read or toggle tool approvals
     assert client.get("/api/tool-approvals", headers=as_user("ben")).status_code == 403
     assert (
         client.put(
@@ -59,7 +55,6 @@ def test_tool_approvals_end_to_end_real_core_payload_schema(client):
         == 403
     )
 
-    # Division admin (ana) can view the catalog read-only (can_toggle=False) and cannot toggle
     div_res = client.get("/api/tool-approvals", headers=as_user("ana"))
     assert div_res.status_code == 200, div_res.text
     div_sample = next(r for r in div_res.json() if r["tool"] == "conclave.list_rooms")
@@ -73,7 +68,6 @@ def test_tool_approvals_end_to_end_real_core_payload_schema(client):
         == 403
     )
 
-    # Platform admin (frank) gets the live list with exact UI fields: server_id, can_toggle, effective_mode
     res = client.get("/api/tool-approvals", headers=as_user("frank"))
     assert res.status_code == 200, res.text
     rows = res.json()
@@ -83,7 +77,6 @@ def test_tool_approvals_end_to_end_real_core_payload_schema(client):
     assert sample["can_toggle"] is True
     assert sample["default_mode"] == "none" and sample["effective_mode"] == "none"
 
-    # Toggle promote -> reset -> batch
     upd = client.put(
         "/api/tool-approvals/conclave.list_rooms",
         json={"mode": "required", "reason": "Edge E2E promote"},
@@ -98,7 +91,12 @@ def test_tool_approvals_end_to_end_real_core_payload_schema(client):
 
     batch = client.post(
         "/api/tool-approvals/batch",
-        json={"changes": [{"tool": "monitors.read", "mode": "required"}, {"tool": "monitors.read", "mode": "default"}]},
+        json={
+            "changes": [
+                {"tool": "monitors.read", "mode": "required"},
+                {"tool": "monitors.read", "mode": "default"},
+            ]
+        },
         headers=as_user("frank"),
     )
     assert batch.status_code == 200, batch.text
@@ -135,12 +133,22 @@ def test_internal_agent_ops_k8s_token_review_success_and_denial(client, tmp_path
         if '"core-valid-jwt"' in body:
             return httpx.Response(
                 200,
-                json={"status": {"authenticated": True, "user": {"username": "system:serviceaccount:core:conclave-core"}}},
+                json={
+                    "status": {
+                        "authenticated": True,
+                        "user": {"username": "system:serviceaccount:core:conclave-core"},
+                    }
+                },
             )
         if '"evil-sa-jwt"' in body:
             return httpx.Response(
                 200,
-                json={"status": {"authenticated": True, "user": {"username": "system:serviceaccount:default:evil"}}},
+                json={
+                    "status": {
+                        "authenticated": True,
+                        "user": {"username": "system:serviceaccount:default:evil"},
+                    }
+                },
             )
         return httpx.Response(200, json={"status": {"authenticated": False}})
 
@@ -152,7 +160,6 @@ def test_internal_agent_ops_k8s_token_review_success_and_denial(client, tmp_path
 
     monkeypatch.setattr(agent_ops.httpx, "Client", _patched_client)
 
-    # Unauthorized service account -> 403
     r_evil = client.post(
         "/internal/agent-ops/file-sources/fs_missing/browse",
         json={"viewer": "ana"},
@@ -160,7 +167,6 @@ def test_internal_agent_ops_k8s_token_review_success_and_denial(client, tmp_path
     )
     assert r_evil.status_code == 403
 
-    # Unauthenticated token -> 401
     r_bad = client.post(
         "/internal/agent-ops/file-sources/fs_missing/browse",
         json={"viewer": "ana"},
@@ -168,11 +174,12 @@ def test_internal_agent_ops_k8s_token_review_success_and_denial(client, tmp_path
     )
     assert r_bad.status_code == 401
 
-    # Valid core:conclave-core token passes TokenReview auth and invokes the handler cleanly (200)
     r_ok = client.post(
         "/internal/agent-ops/file-sources/fs_1/browse",
         json={"viewer": "ana"},
         headers={"Authorization": "Bearer core-valid-jwt"},
     )
-    assert r_ok.status_code == 200, f"Expected TokenReview auth pass (200), got {r_ok.status_code}: {r_ok.text}"
+    assert r_ok.status_code == 200, (
+        f"Expected TokenReview auth pass (200), got {r_ok.status_code}: {r_ok.text}"
+    )
     assert r_ok.json()["items"] == [{"name": "ok.pdf"}]

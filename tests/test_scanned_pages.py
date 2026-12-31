@@ -7,7 +7,7 @@ from edge_api import scanned_pages
 from edge_api.uploads import extract_file_streaming, parse_upload_path
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1240, 1754  # A4 at 150 dpi
+W, H = 1240, 1754
 
 
 def scan(lines: list[tuple[int, int, str]], *, turn: int = 0) -> Image.Image:
@@ -47,10 +47,18 @@ def test_a_scan_is_read_with_the_place_of_every_line(tmp_path):
     path = pdf(tmp_path, scan(TERMS), scan([]), scan([(120, 150, "Signed on 14 March 2027")]))
     summary, sections, layouts = read(path)
     assert [s["page"] for s in sections] == [1, 3]
-    assert "may not exceed 4.75 to 1.00\non the last day of any fiscal quarter.\n\nInterest is paid" in sections[0]["text"]
+    assert (
+        "may not exceed 4.75 to 1.00\non the last day of any fiscal quarter.\n\nInterest is paid"
+        in sections[0]["text"]
+    )
     assert sorted(layouts) == [1, 3]
     line = next(x for x in layouts[1] if "Leverage" in x[0])
-    assert abs(line[1] - 120 / W) < 0.01 and abs(line[2] - 260 / H) < 0.01 and line[3] > 0.4 and 0.01 < line[4] < 0.04
+    assert (
+        abs(line[1] - 120 / W) < 0.01
+        and abs(line[2] - 260 / H) < 0.01
+        and line[3] > 0.4
+        and 0.01 < line[4] < 0.04
+    )
     assert "Pages 1, 3 are scans" in summary.notice and "check figures" in summary.notice
     assert summary.meta["scanned_page_count"] == 2 and "no_text" not in summary.meta
 
@@ -69,8 +77,16 @@ def test_columns_are_read_one_after_the_other_and_tables_across():
     right = [(0.53, 0.2 + i * 0.03, 0.9, 0.22 + i * 0.03, f"R{i} {prose}") for i in range(8)]
     title = (0.2, 0.1, 0.8, 0.12, "Title")
     ordered, _ = scanned_pages.in_reading_order([*right, title, *left])
-    assert [b[4].split()[0] for b in ordered] == ["Title", *(f"L{i}" for i in range(8)), *(f"R{i}" for i in range(8))]
-    cells = [(x, 0.2 + i * 0.03, x + 0.08, 0.22 + i * 0.03, f"{n}{i}") for i in range(8) for x, n in ((0.1, "a"), (0.8, "b"))]
+    assert [b[4].split()[0] for b in ordered] == [
+        "Title",
+        *(f"L{i}" for i in range(8)),
+        *(f"R{i}" for i in range(8)),
+    ]
+    cells = [
+        (x, 0.2 + i * 0.03, x + 0.08, 0.22 + i * 0.03, f"{n}{i}")
+        for i in range(8)
+        for x, n in ((0.1, "a"), (0.8, "b"))
+    ]
     _, text = scanned_pages.in_reading_order(cells)
     assert text.splitlines()[:2] == ["a0  b0", "a1  b1"]
 
@@ -102,7 +118,9 @@ def test_a_crash_costs_the_page_and_not_the_file(tmp_path, monkeypatch):
 def test_the_other_process_gets_no_secrets(tmp_path, monkeypatch):
     monkeypatch.setenv("CONCLAVE_SERVICE_TOKEN", "do-not-pass-on")
     given = {}
-    monkeypatch.setattr(scanned_pages.subprocess, "Popen", lambda *a, **k: given.update(k) or pytest.fail("enough"))
+    monkeypatch.setattr(
+        scanned_pages.subprocess, "Popen", lambda *a, **k: given.update(k) or pytest.fail("enough")
+    )
     with pytest.raises(pytest.fail.Exception):
         scanned_pages.PageReader(tmp_path / "x.pdf").read(1)
     assert "CONCLAVE_SERVICE_TOKEN" not in given["env"]
@@ -127,12 +145,19 @@ def test_a_scan_with_a_long_stamp_typed_on_it_is_still_read(tmp_path):
 
     writer = PdfWriter(clone_from=PdfReader(str(pdf(tmp_path, scan(TERMS)))))
     page = writer.pages[0]
-    font = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
-                             NameObject("/BaseFont"): NameObject("/Helvetica")})  # fmt: skip
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
     page["/Resources"][NameObject("/Font")] = DictionaryObject({NameObject("/F1"): font})
     stamp = "DocuSign Envelope ID: 7C1B2A9E-55D3-4F0B-9C1E-0A2B3C4D5E6F  Certified copy, page 1 of 1"
     over = DecodedStreamObject()
-    over.set_data(b"q " + page.get_contents().get_data() + f" Q BT /F1 8 Tf 20 20 Td ({stamp}) Tj ET".encode())
+    over.set_data(
+        b"q " + page.get_contents().get_data() + f" Q BT /F1 8 Tf 20 20 Td ({stamp}) Tj ET".encode()
+    )
     page[NameObject("/Contents")] = writer._add_object(over)
     path = tmp_path / "stamped.pdf"
     writer.write(path)

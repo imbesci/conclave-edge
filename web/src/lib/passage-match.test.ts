@@ -30,7 +30,6 @@ describe("the sentence a statement rests on", () => {
   });
 
   it("handles hard-wrapped PDF sentences, abbreviations, scale equivalents, unit isolation, and year-only guards (M6)", () => {
-    // Hard-wrapped PDF prose + U.S. abbreviation stays one single highlighted sentence
     const pdfWrapped = [
       "Date: December 17, 2027",
       "",
@@ -53,11 +52,9 @@ describe("the sentence a statement rests on", () => {
     expect(scaledTexts[0]).toContain("$1,200 million");
     expect(scaledTexts[0]).toContain("stronger freight pricing.");
 
-    // Percent 5.0% must NOT match bare "5 employees"
     const pctMiss = highlightSupportingSentences(pdfWrapped, "Operating margin rose 5.0%.");
     expect(pctMiss).toBeNull();
 
-    // Year-only claim must NOT match date header or copyright footer
     const yearPassage = [
       "Date: December 17, 2027",
       "We expect steady margin expansion throughout 2027 as utilization improves.",
@@ -69,14 +66,12 @@ describe("the sentence a statement rests on", () => {
     expect(yearTexts).toHaveLength(1);
     expect(yearTexts[0]).toContain("steady margin expansion");
 
-    // Hyphenated word alone must not clear threshold on an unrelated sentence
     const hyphenMiss = highlightSupportingSentences(
       "The cold-chain warehouse underwent routine roof maintenance.",
       "Cold-chain EBITDA margins exceeded 18.5%.",
     );
     expect(hyphenMiss).toBeNull();
 
-    // Pathological 50,000 dots finishes quickly without throwing
     const t0 = performance.now();
     const dots = ".".repeat(50_000);
     expect(highlightSupportingSentences(dots, "Revenue rose 12%.")).toBeNull();
@@ -84,7 +79,8 @@ describe("the sentence a statement rests on", () => {
   });
 
   it("marks one row of a table, and the number in it by its size", () => {
-    const sheet = "Facility | Maturity | Drawn ($m)\nTerm Loan B | 2030-06-30 | 231.75\nRevolver | 2029-01-15 | 18.1";
+    const sheet =
+      "Facility | Maturity | Drawn ($m)\nTerm Loan B | 2030-06-30 | 231.75\nRevolver | 2029-01-15 | 18.1";
     const m = matchPassage(sheet, "The revolver has $18.1M drawn.")!;
     expect(sheet.slice(...m.best!)).toBe("Revolver | 2029-01-15 | 18.1");
     expect(claimCell("The revolver has $18.1M drawn.", sheet.slice(...m.best!))).toBe(2);
@@ -107,7 +103,8 @@ describe("the sentence a statement rests on", () => {
   };
 
   it("tells similar rows apart by the small things, and marks none when it can't", () => {
-    const debt = "Facility | Drawn | Margin | Maturity\nTerm Loan A | 250.0 | S+275 | 2029\nTerm Loan B | 250.0 | S+325 | 2031";
+    const debt =
+      "Facility | Drawn | Margin | Maturity\nTerm Loan A | 250.0 | S+275 | 2029\nTerm Loan B | 250.0 | S+325 | 2031";
     expect(best(debt, "Term Loan B is $250.0 million")).toContain("Term Loan B");
     expect(best(debt, "Term Loan A is $250.0 million")).toContain("Term Loan A");
     expect(best(debt, "The term loan is $250.0 million")).toBeNull();
@@ -115,11 +112,14 @@ describe("the sentence a statement rests on", () => {
     const pnl = "Item | FY2025\nOperating income | 25.0\nNet income | (25.0)";
     expect(best(pnl, "Net income was a loss of $(25.0) million")).toBe("Net income | (25.0)");
     expect(best(pnl, "Operating income was $25.0 million")).toBe("Operating income | 25.0");
-    expect(best("Metric | FY25\nAdjusted EBITDA | 45.0\nEBITDA | 45.0", "EBITDA was $45.0 million")).toBe("EBITDA | 45.0");
+    expect(best("Metric | FY25\nAdjusted EBITDA | 45.0\nEBITDA | 45.0", "EBITDA was $45.0 million")).toBe(
+      "EBITDA | 45.0",
+    );
   });
 
   it("marks one place, and a second only for a number the first doesn't have", () => {
-    const prose = "Revenue increased 12% in Q3 2024, driven by price. Revenue increased 12% in Q3 2025, driven by volume.";
+    const prose =
+      "Revenue increased 12% in Q3 2024, driven by price. Revenue increased 12% in Q3 2025, driven by volume.";
     const m = matchPassage(prose, "Revenue rose 12% in Q3 2025")!;
     expect(m.ranges).toEqual([m.best]);
     expect(prose.slice(...m.best!)).toContain("2025");
@@ -127,7 +127,9 @@ describe("the sentence a statement rests on", () => {
     expect(matchPassage(regions, "APAC revenue was $25 million")!.ranges).toHaveLength(1);
     expect(best(regions, "APAC revenue was $25 million")).toBe("APAC | 25.1");
     const two = "Revenue for the period was $310 million. Capital spending for the period was $42 million.";
-    expect(matchPassage(two, "Revenue was $310 million against capital spending of $42 million")!.ranges).toHaveLength(2);
+    expect(
+      matchPassage(two, "Revenue was $310 million against capital spending of $42 million")!.ranges,
+    ).toHaveLength(2);
   });
 
   it("reads the headings of a table whose first column has none", () => {

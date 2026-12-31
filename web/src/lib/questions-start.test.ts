@@ -14,7 +14,6 @@ it("says with every run started from the conversation that this page shows an ag
   await api.startRun("s1", "Write it");
   await reviewApi.sendMessage("s1", { text: "Write it", to: "agent" });
   await api.runSkill("skl_1", { space_id: "s1" });
-  // The person is on the canvas there, and the card would come up in the conversation.
   await api.reviseArtifactWithAgent("s1", "art_1", { instruction: "Shorter" });
   expect(sent.map(([url, body]) => [url, (body as { can_ask?: boolean }).can_ask])).toEqual([
     ["/api/spaces/s1/runs", true],

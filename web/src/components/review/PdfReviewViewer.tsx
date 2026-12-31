@@ -12,17 +12,14 @@ type PdfReviewViewerProps = {
   spaceId: string;
   artifactId: string;
   initialPage?: number | null;
-  /** The quoted words somebody came here to see. */
   highlight?: string | null;
   comments: ArtifactComment[];
   focusAnchor?: ReviewAnchor | null;
-  /** The quoted words aren't on the pages as text, or the pages can't be shown. */
   onQuoteMissing?: () => void;
   onRequestComment?: (anchor: PageAnchor) => void;
   onClickCommentMark: (commentId: string) => void;
 };
 
-/** A PDF to read and to comment on, by page or by marking a region of one. */
 export function PdfReviewViewer({
   blobUrl,
   spaceId,
@@ -42,7 +39,9 @@ export function PdfReviewViewer({
     quoted: true,
   });
   const [regionMode, setRegionMode] = useState(false);
-  const [drag, setDrag] = useState<{ page: number; x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [drag, setDrag] = useState<{ page: number; x0: number; y0: number; x1: number; y1: number } | null>(
+    null,
+  );
   const [notFound, setNotFound] = useState(false);
 
   const goTo = (p: number, quoted = false) => setFocus((f) => ({ page: p, seq: f.seq + 1, quoted }));
@@ -55,12 +54,8 @@ export function PdfReviewViewer({
     }
   }, [focusAnchor]);
 
-  // The quote belongs to the place the reader came for, not to a page they jumped to afterwards.
   const quotes = useMemo(
-    () =>
-      highlight?.trim() && focus.quoted
-        ? [{ quote: highlight, page: initialPage, active: true }]
-        : [],
+    () => (highlight?.trim() && focus.quoted ? [{ quote: highlight, page: initialPage, active: true }] : []),
     [highlight, focus.quoted, initialPage],
   );
 
@@ -71,7 +66,8 @@ export function PdfReviewViewer({
   const commentedPages = useMemo(() => {
     const pages = new Map<number, string>();
     for (const c of openHere) {
-      if (typeof c.anchor?.page === "number" && !pages.has(c.anchor.page)) pages.set(c.anchor.page, c.comment_id);
+      if (typeof c.anchor?.page === "number" && !pages.has(c.anchor.page))
+        pages.set(c.anchor.page, c.comment_id);
     }
     return Array.from(pages.entries()).sort((a, b) => a[0] - b[0]);
   }, [openHere]);
@@ -110,13 +106,19 @@ export function PdfReviewViewer({
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
       {(commentedPages.length > 0 || notFound) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--panel)] px-3 py-[7px]">
-          {notFound && <span className="lbl">The quoted words aren&apos;t on the pages as text. See Extracted text.</span>}
+          {notFound && (
+            <span className="lbl">
+              The quoted words aren&apos;t on the pages as text. See Extracted text.
+            </span>
+          )}
           {commentedPages.map(([p, cid]) => (
             <button
               key={p}
               type="button"
               className="review-anchor-pill is-clickable"
-              style={p === page ? { borderColor: "var(--brand-accent)", color: "var(--brand-accent)" } : undefined}
+              style={
+                p === page ? { borderColor: "var(--brand-accent)", color: "var(--brand-accent)" } : undefined
+              }
               onClick={() => {
                 goTo(p);
                 onClickCommentMark(cid);
@@ -146,7 +148,6 @@ export function PdfReviewViewer({
         tools={
           onRequestComment && (
             <>
-              {/* The same size in both states: if it grew, the bar could wrap and move the page under a drag that has begun. */}
               <Button
                 size="sm"
                 variant={regionMode ? "accent" : "outline"}
@@ -181,7 +182,9 @@ export function PdfReviewViewer({
           <>
             {!regionMode &&
               openHere
-                .filter((c) => Number(c.anchor?.page) === p && typeof c.anchor?.w === "number" && c.anchor.w > 0)
+                .filter(
+                  (c) => Number(c.anchor?.page) === p && typeof c.anchor?.w === "number" && c.anchor.w > 0,
+                )
                 .map((c) => (
                   <button
                     key={c.comment_id}

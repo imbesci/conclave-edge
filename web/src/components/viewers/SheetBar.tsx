@@ -5,7 +5,6 @@ import { formulaParts, type SelectionSum } from "@/lib/formula-refs";
 
 export type SheetCell = { sheet: string; address: string; formula: string; value: string };
 
-/** Under the toolbar of a workbook: which cell is selected and what is really in it, as Excel shows it. */
 export function FormulaBar({
   cell,
   editable,
@@ -18,18 +17,17 @@ export function FormulaBar({
   editable: boolean;
   onEnter: (address: string, text: string) => void;
   onGoTo: (sheet: string | undefined, range: string) => void;
-  /** Where a click on a reference started, to go back to. */
   cameFrom: string | null;
   onBack: () => void;
 }) {
   const saved = cell ? cell.formula || cell.value : "";
-  const [draft, setDraft] = useState<{ sheet: string; address: string; was: string; text: string } | null>(null);
+  const [draft, setDraft] = useState<{ sheet: string; address: string; was: string; text: string } | null>(
+    null,
+  );
   const enter = () => {
-    if (draft && draft.sheet === cell?.sheet && draft.text !== draft.was)
-      onEnter(draft.address, draft.text);
+    if (draft && draft.sheet === cell?.sheet && draft.text !== draft.was) onEnter(draft.address, draft.text);
     setDraft(null);
   };
-  // Clicking another cell enters what was typed for this one, as Excel does.
   const enterRef = useRef(enter);
   enterRef.current = enter;
   useEffect(() => {
@@ -37,7 +35,12 @@ export function FormulaBar({
   }, [cell?.sheet, cell?.address]);
 
   return (
-    <div className="formula-bar" role="group" aria-label={cell ? `Cell ${cell.address}` : "Formula bar"} data-testid="conclave-formula-bar">
+    <div
+      className="formula-bar"
+      role="group"
+      aria-label={cell ? `Cell ${cell.address}` : "Formula bar"}
+      data-testid="conclave-formula-bar"
+    >
       <span className="formula-cell" title={cell ? `${cell.sheet}, ${cell.address}` : undefined}>
         {cell?.address ?? "–"}
       </span>
@@ -50,7 +53,14 @@ export function FormulaBar({
           aria-label={`Content of ${cell.address}`}
           spellCheck={false}
           value={draft?.text ?? saved}
-          onChange={(e) => setDraft({ sheet: cell.sheet, address: cell.address, was: draft?.was ?? saved, text: e.target.value })}
+          onChange={(e) =>
+            setDraft({
+              sheet: cell.sheet,
+              address: cell.address,
+              was: draft?.was ?? saved,
+              text: e.target.value,
+            })
+          }
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -89,7 +99,12 @@ export function FormulaBar({
         </div>
       )}
       {cameFrom && (
-        <button type="button" className="link-btn formula-back" onClick={onBack} title={`Back to ${cameFrom}`}>
+        <button
+          type="button"
+          className="link-btn formula-back"
+          onClick={onBack}
+          title={`Back to ${cameFrom}`}
+        >
           <CornerUpLeft size={12} />
           {cameFrom}
         </button>
@@ -100,7 +115,6 @@ export function FormulaBar({
 
 const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
-/** Along the bottom of a workbook: its sheets, and what several selected cells come to. */
 export function SheetFoot({
   tabs,
   active,
@@ -114,7 +128,7 @@ export function SheetFoot({
 }) {
   const current = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    void current.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); // a promise in newer browsers
+    void current.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [active]);
   return (
     <div className="sheet-foot">

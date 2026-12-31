@@ -26,7 +26,13 @@ const extOf = (name: string) => {
   return dot >= 0 ? name.slice(dot).toLowerCase() : "";
 };
 
-export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; onArtifactsAdded: (artifactIds: string[]) => void }) {
+export function BulkUploader({
+  spaceId,
+  onArtifactsAdded,
+}: {
+  spaceId: string;
+  onArtifactsAdded: (artifactIds: string[]) => void;
+}) {
   const [dragging, setDragging] = useState(false);
   const [items, setItems] = useState<UploadItem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -50,7 +56,8 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
       for (const it of batch) {
         const ext = extOf(it.file.name);
         if (ext === ".zip") zips.push(it);
-        else if (!ALLOWED_UPLOAD_EXTS.has(ext)) updateItem(it.id, { status: "error", detail: `Unsupported file type (${ext || "none"})` });
+        else if (!ALLOWED_UPLOAD_EXTS.has(ext))
+          updateItem(it.id, { status: "error", detail: `Unsupported file type (${ext || "none"})` });
         else if (it.file.size === 0) updateItem(it.id, { status: "error", detail: "File is empty" });
         else regular.push(it);
       }
@@ -66,12 +73,16 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
           try {
             const res = await gridsApi.knownFiles(spaceId, allShas.slice(i, i + 200));
             for (const k of res.known) knownMap.set(k.sha256, k);
-          } catch { /* fall back to server-side skip_known */ }
+          } catch {}
         }
         for (const { item, sha } of hashed) {
           const hit = sha ? knownMap.get(sha) : undefined;
           if (hit) {
-            updateItem(item.id, { status: "skipped", detail: "Already in room", artifactId: hit.artifact_id });
+            updateItem(item.id, {
+              status: "skipped",
+              detail: "Already in room",
+              artifactId: hit.artifact_id,
+            });
             readyIds.push(hit.artifact_id);
           } else {
             toUpload.push(item);
@@ -85,7 +96,10 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
           const item = toUpload[cursor++]!;
           updateItem(item.id, { status: "uploading", detail: "Uploading…" });
           try {
-            const res = await gridsApi.uploadFileBackground(spaceId, item.file, { skipKnown: true, postMessage: false });
+            const res = await gridsApi.uploadFileBackground(spaceId, item.file, {
+              skipKnown: true,
+              postMessage: false,
+            });
             readyIds.push(res.artifact_id);
             updateItem(item.id, {
               status: res.already_here ? "skipped" : "done",
@@ -162,9 +176,14 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
       <div
         className={cn(
           "border-[1.5px] border-dashed rounded-[10px] px-4 py-5 text-center flex flex-col items-center gap-2 transition-colors",
-          dragging ? "border-[var(--brand-accent)] bg-[var(--accent-bg)]" : "border-[var(--line-strong)] bg-[var(--surface-subtle)]",
+          dragging
+            ? "border-[var(--brand-accent)] bg-[var(--accent-bg)]"
+            : "border-[var(--line-strong)] bg-[var(--surface-subtle)]",
         )}
-        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => void handleDrop(e)}
       >
@@ -173,8 +192,8 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
           Drag in files, a whole folder, or a .zip archive
         </div>
         <div className="lbl max-w-[480px]">
-          PDF (up to 2,000 pages), Excel (.xlsx), Word (.docx), PowerPoint (.pptx, .potx), CSV, Markdown, TXT or JSON — up to
-          100 MB each. Files already in this room are skipped automatically.
+          PDF (up to 2,000 pages), Excel (.xlsx), Word (.docx), PowerPoint (.pptx, .potx), CSV, Markdown, TXT
+          or JSON — up to 100 MB each. Files already in this room are skipped automatically.
         </div>
         <div className="flex gap-2 flex-wrap justify-center mt-1">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => fileInputRef.current?.click()}>
@@ -195,7 +214,10 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
           multiple
           accept=".pdf,.xlsx,.docx,.pptx,.potx,.csv,.md,.txt,.json,.zip"
           className="hidden"
-          onChange={(e) => { enqueueFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }}
+          onChange={(e) => {
+            enqueueFiles(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
         />
         <input
           ref={folderInputRef}
@@ -203,7 +225,10 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
           multiple
           webkitdirectory=""
           className="hidden"
-          onChange={(e) => { enqueueFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }}
+          onChange={(e) => {
+            enqueueFiles(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
         />
       </div>
 
@@ -218,7 +243,9 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
             onArtifactsAdded([...new Set(files.map((f) => f.artifact_id))]);
             const here = files.filter((f) => f.already_here).length;
             const added = files.length - here;
-            toast.success([added && `${added} added`, here && `${here} already in the room`].filter(Boolean).join(", "));
+            toast.success(
+              [added && `${added} added`, here && `${here} already in the room`].filter(Boolean).join(", "),
+            );
           }}
         />
       )}
@@ -232,11 +259,19 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
             </span>
             <div className="flex gap-1.5">
               {errCount > 0 && !busy && (
-                <Button size="sm" variant="outline" onClick={() => void runUploadBatch(items.filter((it) => it.status === "error"))}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void runUploadBatch(items.filter((it) => it.status === "error"))}
+                >
                   <RefreshCw size={12} /> Retry failed ({errCount})
                 </Button>
               )}
-              {!busy && <Button size="sm" variant="ghost" onClick={() => setItems([])}>Clear list</Button>}
+              {!busy && (
+                <Button size="sm" variant="ghost" onClick={() => setItems([])}>
+                  Clear list
+                </Button>
+              )}
             </div>
           </div>
           <ProgressBar pct={pct} done={pct === 100 && errCount === 0} />
@@ -244,7 +279,9 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
             {items.map((it) => (
               <Fragment key={it.id}>
                 <div className={QUEUE_ROW}>
-                  <span className="min-w-0 flex-1 truncate text-[var(--text)]" title={it.file.name}>{it.file.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-[var(--text)]" title={it.file.name}>
+                    {it.file.name}
+                  </span>
                   <div className="inline-flex items-center gap-1.5 shrink-0">
                     {(it.status === "uploading" || it.status === "checking") && (
                       <Loader2 size={12} className="animate-spin text-[var(--brand-accent)]" />
@@ -253,7 +290,10 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
                     {it.status === "skipped" && <Badge variant="secondary">Skipped</Badge>}
                     {it.status === "error" && <AlertTriangle size={12} className="text-[var(--alert-ink)]" />}
                     <span
-                      className={cn("lbl max-w-[220px] truncate", it.status === "error" && "!text-[var(--alert-ink)]")}
+                      className={cn(
+                        "lbl max-w-[220px] truncate",
+                        it.status === "error" && "!text-[var(--alert-ink)]",
+                      )}
                       title={it.detail}
                     >
                       {it.detail}
@@ -262,10 +302,14 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
                 </div>
                 {it.leftOut && it.leftOut.length > 0 && (
                   <details className="px-2.5 pt-1 pb-2 text-xs text-[var(--muted-text)]">
-                    <summary>{it.leftOut.length} file{it.leftOut.length === 1 ? "" : "s"} in this zip not added</summary>
+                    <summary>
+                      {it.leftOut.length} file{it.leftOut.length === 1 ? "" : "s"} in this zip not added
+                    </summary>
                     <ul className="mt-1.5 mb-0 pl-[18px]">
                       {it.leftOut.map((f, i) => (
-                        <li key={`${f.name}-${i}`} className="[overflow-wrap:anywhere]"><b>{f.name}</b>: {f.reason}</li>
+                        <li key={`${f.name}-${i}`} className="[overflow-wrap:anywhere]">
+                          <b>{f.name}</b>: {f.reason}
+                        </li>
                       ))}
                     </ul>
                   </details>

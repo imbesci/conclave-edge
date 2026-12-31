@@ -36,5 +36,6 @@ it("takes a comma between thousands only", () => {
   expect(read("number", "1,234,567.5")).toBe(1234567.5);
   expect(read("number", "1 234 567")).toBe(1234567);
   expect(read("number", "12,34,567")).toBe(1234567);
-  for (const raw of ["1,5", "1234,5", "1,23", "1.234,5", "", "-", ".", "1e5", "--5"]) expect(read("number", raw), raw).toBe("problem");
+  for (const raw of ["1,5", "1234,5", "1,23", "1.234,5", "", "-", ".", "1e5", "--5"])
+    expect(read("number", raw), raw).toBe("problem");
 });

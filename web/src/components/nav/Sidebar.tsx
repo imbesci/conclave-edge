@@ -40,7 +40,6 @@ import type { AppRoute } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { Avatar } from "../ui/primitives";
 
-/** The app's top-level places. Pages that belong together share one entry and switch with tabs at the top of the page. */
 const PLACES: {
   label: string;
   icon: LucideIcon;
@@ -52,9 +51,27 @@ const PLACES: {
   { label: "Home", icon: House, route: { view: "board" }, views: ["board"], flag: "board" },
   { label: "Inbox", icon: Inbox, route: { view: "inbox" }, views: ["inbox", "notifications", "digest"] },
   { label: "Memories", icon: Brain, route: { view: "memories" }, views: ["memories"], flag: "memory" },
-  { label: "Data rooms", icon: Table2, route: { view: "grids" }, views: ["grids", "grid"], flag: "data_rooms" },
-  { label: "Calculators", icon: Calculator, route: { view: "scenarios" }, views: ["scenarios", "scenario", "calculator-builder"], flag: "calculators" },
-  { label: "Diagrams", icon: Shapes, route: { view: "diagrams" }, views: ["diagrams", "diagram"], flag: "diagrams" },
+  {
+    label: "Data rooms",
+    icon: Table2,
+    route: { view: "grids" },
+    views: ["grids", "grid"],
+    flag: "data_rooms",
+  },
+  {
+    label: "Calculators",
+    icon: Calculator,
+    route: { view: "scenarios" },
+    views: ["scenarios", "scenario", "calculator-builder"],
+    flag: "calculators",
+  },
+  {
+    label: "Diagrams",
+    icon: Shapes,
+    route: { view: "diagrams" },
+    views: ["diagrams", "diagram"],
+    flag: "diagrams",
+  },
   { label: "Pages", icon: AppWindow, route: { view: "pages" }, views: ["pages", "page"], flag: "pages" },
   {
     label: "Automations",
@@ -71,7 +88,6 @@ const PLACES: {
 
 const CHATS_SHOWN = 5;
 const SPACES_SHOWN = 8;
-/** Longer lists than this get a filter once they are open in full. */
 const FILTER_FROM = 12;
 
 type SidebarProps = {
@@ -82,10 +98,8 @@ type SidebarProps = {
   lastSpaceId?: string | null;
   unreadBySpace: Record<string, RoomUnread | undefined>;
   unreadCap: number;
-  /** Everything waiting in the inbox: approvals to decide and unread notifications. */
   approvals: number;
   notifications: number;
-  /** Unread notifications that duplicate a pending approval row already counted in `approvals`. */
   approvalNotifications?: number;
   hasAdmin: boolean;
   isDark: boolean;
@@ -128,7 +142,6 @@ export function Sidebar(p: SidebarProps) {
       }),
     [features],
   );
-  // On a phone it is a full menu, whatever the desktop rail does.
   const rail = p.collapsed && !p.mobileOpen;
   const mine = useMemo(() => spaces.filter((s) => s.member), [spaces]);
   const chats = useMemo(() => {
@@ -137,9 +150,7 @@ export function Sidebar(p: SidebarProps) {
     return [...list.filter(busy), ...list.filter((s) => !busy(s))];
   }, [mine]);
   const closed = useMemo(() => mine.filter((s) => s.kind !== "personal" && s.archived_at), [mine]);
-  // Archived chats and closed rooms come in one list from the server, but open on their own.
   const [open, setOpen] = useState({ archived: false, closed: false });
-  // Keep "Show N more" state across desktop/mobile drawer toggles.
   const [expandedAll, setExpandedAll] = useState({ chats: false, spaces: false });
   const reveal = (next: Partial<typeof open>) => {
     const now = { ...open, ...next };
@@ -206,7 +217,10 @@ export function Sidebar(p: SidebarProps) {
     />
   );
   const mustShow = (s: Space) =>
-    s.space_id === activeSpaceId || isUnread(s) || s.activity_state === "working" || s.activity_state === "needs_input";
+    s.space_id === activeSpaceId ||
+    isUnread(s) ||
+    s.activity_state === "working" ||
+    s.activity_state === "needs_input";
 
   const chatAndSpaceLists = (
     <div className="nav-lists">
@@ -293,7 +307,6 @@ export function Sidebar(p: SidebarProps) {
     </div>
   );
 
-  // Mobile slide-over drawer: clean single-column labeled navigation
   if (p.mobileOpen) {
     return (
       <nav
@@ -317,7 +330,12 @@ export function Sidebar(p: SidebarProps) {
               </span>
               <strong>Conclave</strong>
             </button>
-            <button type="button" className="icon-tiny" aria-label="Close navigation" onClick={p.onCloseMobile}>
+            <button
+              type="button"
+              className="icon-tiny"
+              aria-label="Close navigation"
+              onClick={p.onCloseMobile}
+            >
               <X size={16} />
             </button>
           </div>
@@ -373,7 +391,6 @@ export function Sidebar(p: SidebarProps) {
     );
   }
 
-  // Desktop Whisper Rail: permanent 56px icon rail + slim collapsible Chats & Spaces drawer
   return (
     <nav
       ref={p.navRef}
@@ -461,7 +478,13 @@ export function Sidebar(p: SidebarProps) {
             aria-current={route.view === "space" ? "page" : undefined}
             aria-expanded={route.view === "space" ? !rail : undefined}
             aria-label={rail && hasUnreadOtherChats ? "Chats and spaces, unread updates" : "Chats and spaces"}
-            title={route.view === "space" ? (rail ? "Show chat list (⌘\\)" : "Hide chat list (⌘\\)") : "Chats & Spaces"}
+            title={
+              route.view === "space"
+                ? rail
+                  ? "Show chat list (⌘\\)"
+                  : "Hide chat list (⌘\\)"
+                : "Chats & Spaces"
+            }
             onClick={handleChatsRailClick}
           >
             <MessageSquare size={17} />
@@ -549,7 +572,6 @@ export function Sidebar(p: SidebarProps) {
   );
 }
 
-/** A titled list that shows the first few, and the rest when asked. */
 function Section({
   id,
   title,
@@ -599,9 +621,7 @@ function Section({
     setOpen(next);
     try {
       localStorage.setItem(key, next ? "open" : "closed");
-    } catch {
-      /* it just opens again next time */
-    }
+    } catch {}
   };
   return (
     <section className="nav-sec" aria-label={title}>
@@ -610,7 +630,13 @@ function Section({
           {title}
           <ChevronRight size={12} className={cn("nav-sec-chev", isOpen && "is-open")} />
         </button>
-        <button type="button" className="icon-tiny" title={add.label} aria-label={add.label} onClick={add.onClick}>
+        <button
+          type="button"
+          className="icon-tiny"
+          title={add.label}
+          aria-label={add.label}
+          onClick={add.onClick}
+        >
           <Plus size={14} />
         </button>
       </div>
@@ -711,7 +737,11 @@ function SpaceRow({
     );
   }
   return (
-    <div className={cn("session-item", active && "is-active")} onMouseEnter={onHover} onMouseLeave={onHoverEnd}>
+    <div
+      className={cn("session-item", active && "is-active")}
+      onMouseEnter={onHover}
+      onMouseLeave={onHoverEnd}
+    >
       <button
         type="button"
         className={cn("ri", active && "on", !active && unread && "is-unread", room?.muted && "is-muted")}
@@ -787,7 +817,6 @@ function RoomBadges({ room, cap, personal }: { room?: RoomUnread; cap: number; p
   );
 }
 
-/** Who is signed in, and everything that is set once and rarely looked at. */
 function AccountMenu({
   me,
   route,
@@ -858,7 +887,13 @@ function AccountMenu({
             onNavigate({ view: "admin", tab: "approvals" }),
           )}
         <div className="nav-menu-sep" role="separator" />
-        <button type="button" role="menuitem" className="ri" aria-label="Toggle theme" onClick={pick(onToggleTheme)}>
+        <button
+          type="button"
+          role="menuitem"
+          className="ri"
+          aria-label="Toggle theme"
+          onClick={pick(onToggleTheme)}
+        >
           {isDark ? <Sun size={15} /> : <Moon size={15} />}
           <span className="ri-lbl">{isDark ? "Light mode" : "Dark mode"}</span>
         </button>

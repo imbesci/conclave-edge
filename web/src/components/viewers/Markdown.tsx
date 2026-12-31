@@ -25,8 +25,21 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     if (parsed) {
       return (
         <div style={{ margin: "10px 0" }}>
-          <RenderErrorBoundary resetKey={code} fallback={<pre className="sandbox-source"><code>{code}</code></pre>}>
-            <Suspense fallback={<div className="lbl" style={{ padding: 12 }}>Loading chart…</div>}>
+          <RenderErrorBoundary
+            resetKey={code}
+            fallback={
+              <pre className="sandbox-source">
+                <code>{code}</code>
+              </pre>
+            }
+          >
+            <Suspense
+              fallback={
+                <div className="lbl" style={{ padding: 12 }}>
+                  Loading chart…
+                </div>
+              }
+            >
               <InlineChart spec={parsed} compact />
             </Suspense>
           </RenderErrorBoundary>
@@ -37,7 +50,14 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   if (canInlineVisuals && lowLang === "mermaid" && code.trim()) {
     return (
       <div style={{ margin: "10px 0" }}>
-        <RenderErrorBoundary resetKey={code} fallback={<pre className="sandbox-source"><code>{code}</code></pre>}>
+        <RenderErrorBoundary
+          resetKey={code}
+          fallback={
+            <pre className="sandbox-source">
+              <code>{code}</code>
+            </pre>
+          }
+        >
           <MermaidDiagram code={code} />
         </RenderErrorBoundary>
       </div>
@@ -61,26 +81,70 @@ const NUMERIC_RE = /^\s*[-+$€£(]?[\d,]+(?:\.\d+)?[%xMbBkK)]*\s*$/;
 
 const NO_MARKS: QuoteMark[] = [];
 
-/** What an id in the answer stands for: its number in the list under the answer, its name, and how to open it. */
 export type SourceRef = {
   n: number;
   label: string;
-  /** `context` is the statement the number stands behind. */
   open: (context?: string) => void;
-  /** What to look up when somebody points at the number. */
   target?: (context?: string) => CitationTarget;
-  /** `calculation`: a calculator run, numbered on its own (ƒ1, ƒ2) beside the sources (1, 2). `file`: a file the agent made. */
   kind?: "calculation" | "file";
-  /** The reader turned source numbers off: the id is left out and nothing takes its place. */
   hidden?: boolean;
 };
 
 const CITE_ABBREVS = new Set([
-  "u.s", "u.k", "e.u", "u.s.a", "inc", "corp", "ltd", "llc", "co", "vs", "v",
-  "e.g", "i.e", "etc", "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "no", "nos",
-  "fig", "figs", "est", "approx", "jan", "feb", "mar", "apr", "jun", "jul", "aug",
-  "sep", "sept", "oct", "nov", "dec", "st", "ave", "dept", "rev", "fy", "q1",
-  "q2", "q3", "q4", "pp", "p", "al", "vol", "sec", "ch",
+  "u.s",
+  "u.k",
+  "e.u",
+  "u.s.a",
+  "inc",
+  "corp",
+  "ltd",
+  "llc",
+  "co",
+  "vs",
+  "v",
+  "e.g",
+  "i.e",
+  "etc",
+  "mr",
+  "mrs",
+  "ms",
+  "dr",
+  "prof",
+  "sr",
+  "jr",
+  "no",
+  "nos",
+  "fig",
+  "figs",
+  "est",
+  "approx",
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "jun",
+  "jul",
+  "aug",
+  "sep",
+  "sept",
+  "oct",
+  "nov",
+  "dec",
+  "st",
+  "ave",
+  "dept",
+  "rev",
+  "fy",
+  "q1",
+  "q2",
+  "q3",
+  "q4",
+  "pp",
+  "p",
+  "al",
+  "vol",
+  "sec",
+  "ch",
 ]);
 
 function isAbbrevBeforeDot(text: string, dotIdx: number): boolean {
@@ -104,7 +168,16 @@ function findSentenceBreakPositions(text: string): number[] {
       const punctStart = i;
       while (i < n && (text[i] === "." || text[i] === "!" || text[i] === "?")) i++;
       const punctLen = i - punctStart;
-      while (i < n && (text[i] === '"' || text[i] === "'" || text[i] === ")" || text[i] === "]" || text[i] === "”" || text[i] === "’")) i++;
+      while (
+        i < n &&
+        (text[i] === '"' ||
+          text[i] === "'" ||
+          text[i] === ")" ||
+          text[i] === "]" ||
+          text[i] === "”" ||
+          text[i] === "’")
+      )
+        i++;
       if (i < n && !/\s/.test(text[i]!)) continue;
       let nextIdx = i;
       while (nextIdx < n && /\s/.test(text[nextIdx]!)) nextIdx++;
@@ -120,7 +193,6 @@ function findSentenceBreakPositions(text: string): number[] {
   return breaks;
 }
 
-/** Extract the exact sentence/clause (and table row/column headers) belonging to a clicked citation badge. */
 export function extractCiteContextFromButton(btn: HTMLElement): string | undefined {
   const block = btn.closest("p, li, td, th, h1, h2, h3, h4, blockquote");
   if (!block) return undefined;
@@ -147,8 +219,6 @@ export function extractCiteContextFromButton(btn: HTMLElement): string | undefin
   const btnIdx = tokens.findIndex((t) => t.kind === "ref" && t.el === btn);
   if (btnIdx < 0) return undefined;
 
-  // Walk backwards: share the preceding sentence across adjacent badge groups ([1] [2]),
-  // but stop if we cross an earlier citation that belonged to a prior clause/sentence.
   const beforeParts: string[] = [];
   let hasSubstantiveBefore = false;
   for (let i = btnIdx - 1; i >= 0; i--) {
@@ -162,10 +232,8 @@ export function extractCiteContextFromButton(btn: HTMLElement): string | undefin
   }
 
   let before = beforeParts.join("").replace(/\s+/g, " ").trim();
-  // Strip any leading punctuation left over right after a prior citation (e.g. ". Y" -> "Y").
   before = before.replace(/^[.,;:)\]]+\s*/, "");
   if (before) {
-    // Take only the last sentence in `before` (ignoring a terminal period right at the end).
     const probe = before.replace(/[.!?]+["')\]]*$/, "");
     const breaks = findSentenceBreakPositions(probe).filter((pos) => pos > 0 && pos < probe.length);
     if (breaks.length > 0) {
@@ -178,7 +246,6 @@ export function extractCiteContextFromButton(btn: HTMLElement): string | undefin
     }
   }
 
-  // Walk forwards: skip adjacent badges, then capture continuation up to the sentence boundary or next citation.
   const afterParts: string[] = [];
   let hasSubstantiveAfter = false;
   for (let i = btnIdx + 1; i < tokens.length; i++) {
@@ -207,7 +274,6 @@ export function extractCiteContextFromButton(btn: HTMLElement): string | undefin
     }
   }
 
-  // For table cells, prepend the row header and column header so numeric cells have full semantic context.
   if (block.tagName === "TD") {
     const row = block.closest("tr");
     const table = block.closest("table");
@@ -216,7 +282,6 @@ export function extractCiteContextFromButton(btn: HTMLElement): string | undefin
       const cells = Array.from(row.cells);
       const colIdx = cells.indexOf(block as HTMLTableCellElement);
       const firstCell = cells[0];
-      // A cell of its own for the sources says nothing itself: what they support is the rest of the row.
       if (!/[A-Za-z0-9]{2,}/.test(ctx)) {
         ctx = cells
           .filter((c) => c !== block)
@@ -269,7 +334,11 @@ function RefButton({ to }: { to: SourceRef }) {
     </button>
   );
   if (!to.target) return button;
-  return <CitePeek target={() => to.target!(ref.current ? extractCiteContextFromButton(ref.current) : undefined)}>{button}</CitePeek>;
+  return (
+    <CitePeek target={() => to.target!(ref.current ? extractCiteContextFromButton(ref.current) : undefined)}>
+      {button}
+    </CitePeek>
+  );
 }
 
 function CiteRefElement({ node }: { node?: { properties: Record<string, unknown> } }) {
@@ -277,7 +346,8 @@ function CiteRefElement({ node }: { node?: { properties: Record<string, unknown>
   const found = ((node?.properties.dataRefs as string[]) ?? [])
     .map((id) => refs?.(id))
     .filter((r): r is SourceRef => Boolean(r) && !r!.hidden);
-  const same = (a: SourceRef, b: SourceRef) => a.kind === b.kind && (a.kind === "file" ? a.label === b.label : a.n === b.n);
+  const same = (a: SourceRef, b: SourceRef) =>
+    a.kind === b.kind && (a.kind === "file" ? a.label === b.label : a.n === b.n);
   const tail = node?.properties.dataTail as string | undefined;
   if (!found.length) return tail ?? null;
   const buttons = found
@@ -295,16 +365,13 @@ function CiteRefElement({ node }: { node?: { properties: Record<string, unknown>
   );
 }
 
-/** Pages of Conclave that an answer may link to: ones that show something. Admin pages, sign-ins and new things are left out,
- * because the words of an answer can come from a document. */
-const ID = "[\\w\\-.@+']+"; // a person's own room is named after how they sign in, such as personal_kim.lee
+const ID = "[\\w\\-.@+']+";
 const APP_PAGE = new RegExp(
   `^/(?:spaces/(?!new(?:[/?]|$))${ID}(?:/(?:messages|notes)/${ID}|/artifacts/${ID}(?:\\?(?:page=\\d+|(?:comment|review)=[\\w-]+))?)?` +
     `|board(?:#wgs?_[A-Za-z0-9]+|/tb_[A-Za-z0-9]+)?|(?:grids|scenarios|diagrams|monitors|inbox|skills|workflows)(?:/${ID})?|pages|a/${ID}|notifications(?:/(?:brief|settings))?)$`,
 );
 const opensInApp = (href: string) => APP_PAGE.test(href) && !/\/\.{1,2}(?:[/?]|$)/.test(href);
 
-/** Hoisted to module scope so React never remounts markdown subtrees when parent state changes. */
 const MD_COMPONENTS = {
   "cite-ref": CiteRefElement,
   h1: ({ children }: { children?: React.ReactNode }) => <h2 className="md-h1">{children}</h2>,
@@ -343,7 +410,6 @@ const MD_COMPONENTS = {
       </a>
     );
   },
-  // Never load a picture an answer points at: that would tell an outside server what the model read, and who read it.
   img: ({ alt }: { alt?: string }) => (alt ? <span>{alt}</span> : null),
   table: ({ children }: { children?: React.ReactNode }) => (
     <div className="md-table-wrap">
@@ -389,7 +455,7 @@ const MD_COMPONENTS = {
   code: ({ className, children, node }: { className?: string; children?: React.ReactNode; node?: any }) => {
     const match = /language-([^\s]+)/.exec(className || "");
     const text = hastText(node);
-    const isBlock = Boolean(match) || text.includes("\n"); // a fenced block always ends in a line break
+    const isBlock = Boolean(match) || text.includes("\n");
     if (!isBlock && isFigure(text)) return <span>{children}</span>;
     if (!isBlock) {
       return <code className="md-inline-code">{children}</code>;
@@ -413,19 +479,24 @@ export function Markdown({
   streaming?: boolean;
   marks?: QuoteMark[];
   refs?: (id: string) => SourceRef | null;
-  /** The text is an agent's, and what its source ids stand for isn't known (yet): leave them out. */
   hideIds?: boolean;
 }) {
   const ranges = useClaimRanges(content);
-  // Only bind `content` into rehype plugins when there are actual verified/flagged claim ranges,
-  // avoiding unified/rehype pipeline reconstruction on every single streaming token.
   const claimSource = ranges.length > 0 ? content : "";
   const rehypePlugins = useMemo(() => {
     if (ranges.length === 0 && marks.length === 0 && !refs && !hideIds) return NO_REHYPE_PLUGINS;
     const plugins: any[] = [];
     if (ranges.length > 0) plugins.push([rehypeClaimMarks, { source: claimSource, ranges }]);
     if (marks.length > 0) plugins.push([rehypeQuoteMarks, { marks }]);
-    if (refs || hideIds) plugins.push([rehypeCitations, { isSource: (id: string) => !!refs?.(id), isPassage: (id: string) => refs?.(id)?.target?.().exact === true, hideUnknown: hideIds }]);
+    if (refs || hideIds)
+      plugins.push([
+        rehypeCitations,
+        {
+          isSource: (id: string) => !!refs?.(id),
+          isPassage: (id: string) => refs?.(id)?.target?.().exact === true,
+          hideUnknown: hideIds,
+        },
+      ]);
     return plugins;
   }, [claimSource, ranges, marks, refs, hideIds]);
   return (

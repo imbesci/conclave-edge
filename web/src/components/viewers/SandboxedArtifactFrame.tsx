@@ -36,12 +36,10 @@ export function SandboxedArtifactFrame({
   const [view, setView] = useState<"preview" | "source">("preview");
   const [copied, setCopied] = useState(false);
   const [picked, setPicked] = useState<ElementAnchor | null>(null);
-  const [loads, setLoads] = useState(0); // the frame starts afresh on every load, and needs its marks again
+  const [loads, setLoads] = useState(0);
 
   const bridge = useMemo(
     () => (interactive ? { nonce: randomToken(), token: randomToken() } : undefined),
-    // New nonce+token whenever content or interactive mode changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [content, mode, interactive],
   );
 
@@ -50,12 +48,17 @@ export function SandboxedArtifactFrame({
   const elementMarks = useMemo(
     () =>
       (comments ?? [])
-        .filter((c) => c.status === "open" && !c.deleted_at && c.anchor?.kind === "element" && PATH_RE.test(String(c.anchor.path || "")))
+        .filter(
+          (c) =>
+            c.status === "open" &&
+            !c.deleted_at &&
+            c.anchor?.kind === "element" &&
+            PATH_RE.test(String(c.anchor.path || "")),
+        )
         .map((c) => ({ path: String(c.anchor.path), commentId: c.comment_id })),
     [comments],
   );
 
-  // Listen for validated postMessage frames from our sandboxed iframe only
   useEffect(() => {
     if (!bridge) return;
     const onMsg = (ev: MessageEvent) => {
@@ -75,7 +78,6 @@ export function SandboxedArtifactFrame({
     return () => window.removeEventListener("message", onMsg);
   }, [bridge, onClickCommentMark]);
 
-  // Sync comment marks into the iframe
   useEffect(() => {
     if (!bridge || !loads || view !== "preview") return;
     iframeRef.current?.contentWindow?.postMessage(
@@ -84,10 +86,13 @@ export function SandboxedArtifactFrame({
     );
   }, [bridge, loads, view, elementMarks]);
 
-  // Focus/scroll to an element when a comment is clicked
   useEffect(() => {
     if (!bridge || !loads || view !== "preview") return;
-    if (focusAnchor?.kind === "element" && typeof focusAnchor.path === "string" && PATH_RE.test(focusAnchor.path)) {
+    if (
+      focusAnchor?.kind === "element" &&
+      typeof focusAnchor.path === "string" &&
+      PATH_RE.test(focusAnchor.path)
+    ) {
       iframeRef.current?.contentWindow?.postMessage(
         { channel: "conclave-review", token: bridge.token, type: "focus", path: focusAnchor.path },
         "*",

@@ -1,5 +1,4 @@
 (() => {
-  // conclave.store: what people save on this page. The app around the frame does the work (usePageStore.ts).
   const LOOK_AGAIN_MS = 3000;
   const waiting = new Map();
   const watching = new Set();
@@ -16,7 +15,6 @@
     new Promise((resolve, reject) => {
       const conclave = ++asked;
       waiting.set(conclave, { resolve, reject });
-      // The frame is only ever shown by the app, and what it posts goes nowhere else.
       parent.postMessage({ ...what, conclave }, "*");
     });
 
@@ -28,11 +26,9 @@
       console.error(err);
     }
   };
-  // One look at a time. One asked for meanwhile comes after it, so that it sees what was just saved.
   const look = () => (looks++, looking = (looking || Promise.resolve()).catch(() => {}).then(async () => {
     let got = await ask({ op: "list", since: rev });
     if (me && me.id !== got.me.id) {
-      // Somebody else signed in: `since` was about what the person before could see.
       rev = undefined;
       items = [];
       got = await ask({ op: "list" });
@@ -51,10 +47,9 @@
 
   const save = async (key, value, mine) => {
     const json = JSON.stringify(value);
-    // NaN, an invalid date or a function would turn into nothing, and take the item away.
     if (value !== null && value !== undefined && (json === undefined || json === "null")) throw new Error("This value can't be saved.");
     await ask({ op: "save", key, value: json === undefined ? null : JSON.parse(json), mine });
-    await look().catch(() => {}); // it is saved, whatever comes of looking again
+    await look().catch(() => {});
   };
   const store = (mine) => ({
     list: () => look().then(() => pick(mine)),

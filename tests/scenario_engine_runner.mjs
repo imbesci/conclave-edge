@@ -1,4 +1,3 @@
-// Runs the calculator engine of the web app for test_scenarios.py: reads jobs as JSON from standard input, writes results.
 import { readFileSync } from "node:fs";
 import { Engine, Failure, formatInput, formatValue } from "../web/src/lib/scenario-engine.ts";
 

@@ -1,4 +1,3 @@
-/** What core attaches to an answer: the calculator runs it rests on, and the required figures no house calculator backs. */
 export type Calculation = {
   run_id: string;
   source: "library" | "room";
@@ -8,9 +7,7 @@ export type Calculation = {
   slug?: string;
   scenario_id?: string;
   scenario_removed?: boolean;
-  /** The case's name when several were run at once. */
   case?: string;
-  /** `example`: nobody gave a value, so the calculator used its own starting one. */
   inputs: { name: string; label: string; text: string; example?: boolean }[];
   results: { name: string; label: string; text: string }[];
   warnings?: string[];
@@ -25,12 +22,21 @@ export type HouseFigure = {
   calc_id?: string;
 };
 
-const list = <T,>(raw: unknown, ok: (item: Record<string, unknown>) => boolean): T[] =>
-  (Array.isArray(raw) ? raw : []).filter((x) => x && typeof x === "object" && ok(x as Record<string, unknown>)) as T[];
+const list = <T>(raw: unknown, ok: (item: Record<string, unknown>) => boolean): T[] =>
+  (Array.isArray(raw) ? raw : []).filter(
+    (x) => x && typeof x === "object" && ok(x as Record<string, unknown>),
+  ) as T[];
 
-export function calculationsOf(body: Record<string, unknown> | null | undefined): { runs: Calculation[]; more: number; figures: HouseFigure[] } {
+export function calculationsOf(body: Record<string, unknown> | null | undefined): {
+  runs: Calculation[];
+  more: number;
+  figures: HouseFigure[];
+} {
   return {
-    runs: list<Calculation>(body?.calculations, (c) => typeof c.run_id === "string" && Array.isArray(c.inputs) && Array.isArray(c.results)),
+    runs: list<Calculation>(
+      body?.calculations,
+      (c) => typeof c.run_id === "string" && Array.isArray(c.inputs) && Array.isArray(c.results),
+    ),
     more: Number(body?.calculations_more) || 0,
     figures: list<HouseFigure>(body?.house_figures, (f) => typeof f.figure === "string"),
   };

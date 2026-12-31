@@ -49,7 +49,9 @@ import { HistoryList, ProofBadge, SPOTLIGHT_TONE } from "./ui";
 import { useCellAnswer, type AskAgain } from "./use-cell-answer";
 import "./grids.css";
 
-const ArtifactDrawer = lazy(() => import("../viewers/ArtifactDrawer").then((m) => ({ default: m.ArtifactDrawer })));
+const ArtifactDrawer = lazy(() =>
+  import("../viewers/ArtifactDrawer").then((m) => ({ default: m.ArtifactDrawer })),
+);
 
 const PANEL_KEY = "conclave.reviewPanelWidth";
 const MIN_PANEL = 320;
@@ -71,10 +73,20 @@ const SEG_BTN =
   "inline-flex items-center justify-center gap-[5px] min-h-[30px] [@media(pointer:coarse)]:min-h-[34px] px-[7px] border-0 rounded-[7px] bg-transparent text-[var(--muted-text)] font-[inherit] text-[11.5px] font-[560] cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis transition-colors hover:text-[var(--text)]";
 const SEG_BTN_ON = "bg-[var(--card)] text-[var(--text)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]";
 
-export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpdated, onAskAgain }: GridReviewProps) {
+export function GridReview({
+  grid,
+  me,
+  rows,
+  place,
+  onPlace,
+  onClose,
+  onRowsUpdated,
+  onAskAgain,
+}: GridReviewProps) {
   const openEvidence = useOpenEvidence();
   const columns = grid.columns;
-  const row = rows.find((r) => r.row_id === place?.rowId) ?? rows.find((r) => nextInFile(r, columns, null)) ?? rows[0];
+  const row =
+    rows.find((r) => r.row_id === place?.rowId) ?? rows.find((r) => nextInFile(r, columns, null)) ?? rows[0];
   const column =
     columns.find((c) => row && place?.rowId === row.row_id && c.column_id === place.columnId) ??
     columns.find((c) => c.column_id === (row && nextInFile(row, columns, null))) ??
@@ -102,7 +114,9 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
         onPlace({ rowId, columnId });
         if (opts?.focusQuestion) {
           window.requestAnimationFrame(() => {
-            panelRef.current?.querySelector<HTMLButtonElement>('[data-review-question][aria-expanded="true"]')?.focus({ preventScroll: true });
+            panelRef.current
+              ?.querySelector<HTMLButtonElement>('[data-review-question][aria-expanded="true"]')
+              ?.focus({ preventScroll: true });
           });
         }
       });
@@ -115,7 +129,9 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
       if (!r || !columns[0]) return;
       const colId =
         filterMode === "attention"
-          ? (columns.find((c) => needsAttention(r, c.column_id))?.column_id ?? nextInFile(r, columns, null) ?? columns[0].column_id)
+          ? (columns.find((c) => needsAttention(r, c.column_id))?.column_id ??
+            nextInFile(r, columns, null) ??
+            columns[0].column_id)
           : (nextInFile(r, columns, null) ?? columns[0].column_id);
       goTo(r.row_id, colId);
     },
@@ -138,14 +154,24 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
     if (next) goTo(row.row_id, next.column_id);
   };
 
-  const actionsRef = useRef<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>(null);
+  const actionsRef = useRef<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>(
+    null,
+  );
   const keysRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keysRef.current = (e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (document.querySelector('[role="dialog"], [role="alertdialog"], [data-testid="conclave-command-palette"]')) return;
+    if (
+      document.querySelector(
+        '[role="dialog"], [role="alertdialog"], [data-testid="conclave-command-palette"]',
+      )
+    )
+      return;
     const el = e.target instanceof Element ? e.target : null;
     if (el?.closest('input, textarea, select, [contenteditable="true"], .office-canvas')) return;
-    const act = (run: () => void) => { e.preventDefault(); run(); };
+    const act = (run: () => void) => {
+      e.preventDefault();
+      run();
+    };
     switch (e.key) {
       case "Escape":
         return act(() => {
@@ -153,13 +179,19 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
           else if (!actionsRef.current?.cancelEdit()) close();
         });
       case "ArrowDown":
-      case "j": return act(() => step(1));
+      case "j":
+        return act(() => step(1));
       case "ArrowUp":
-      case "k": return act(() => step(-1));
-      case "[": return act(() => openFile(rows[rowIdx - 1]));
-      case "]": return act(() => openFile(rows[rowIdx + 1]));
-      case "/": return pdfRef.current ? act(() => pdfRef.current?.find()) : undefined;
-      case "e": return act(() => actionsRef.current?.correct());
+      case "k":
+        return act(() => step(-1));
+      case "[":
+        return act(() => openFile(rows[rowIdx - 1]));
+      case "]":
+        return act(() => openFile(rows[rowIdx + 1]));
+      case "/":
+        return pdfRef.current ? act(() => pdfRef.current?.find()) : undefined;
+      case "e":
+        return act(() => actionsRef.current?.correct());
       case "Enter":
         if (el?.closest("button, a") && !el.closest("[data-review-question]")) return;
         return act(() => !e.repeat && actionsRef.current?.confirm());
@@ -190,13 +222,14 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
       setDragging(false);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      try { localStorage.setItem(PANEL_KEY, String(Math.round(last))); } catch { /* ignore */ }
+      try {
+        localStorage.setItem(PANEL_KEY, String(Math.round(last)));
+      } catch {}
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
 
-  // Warm PDF.js + worker as soon as the review workspace opens so PDF pages render immediately via Range streaming.
   useEffect(() => {
     void preloadPdfViewer().catch(() => undefined);
   }, []);
@@ -217,7 +250,10 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
 
   return (
     <section
-      className={cn("grid-review fixed inset-0 z-[80] flex flex-col bg-[var(--bg)]", dragging && "is-dragging cursor-col-resize select-none")}
+      className={cn(
+        "grid-review fixed inset-0 z-[80] flex flex-col bg-[var(--bg)]",
+        dragging && "is-dragging cursor-col-resize select-none",
+      )}
       aria-label="Check answers"
       data-testid="grid-review"
     >
@@ -226,7 +262,15 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
           <ArrowLeft size={15} /> <span className="hide-sm">Table</span>
         </Button>
         <div className="relative flex items-center gap-0.5 flex-1 min-w-0">
-          <Button size="icon" variant="ghost" className="shrink-0" aria-label="Previous file" title="Previous file ( [ )" disabled={rowIdx <= 0} onClick={() => openFile(rows[rowIdx - 1])}>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="shrink-0"
+            aria-label="Previous file"
+            title="Previous file ( [ )"
+            disabled={rowIdx <= 0}
+            onClick={() => openFile(rows[rowIdx - 1])}
+          >
             <ChevronLeft size={16} />
           </Button>
           <button
@@ -240,10 +284,20 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
             onClick={() => setFilesOpen((o) => !o)}
           >
             <strong className="truncate font-semibold">{row.name}</strong>
-            <span className="lbl flex-none">{rowIdx + 1} of {rows.length}</span>
+            <span className="lbl flex-none">
+              {rowIdx + 1} of {rows.length}
+            </span>
             <ChevronDown size={14} className="flex-none" />
           </button>
-          <Button size="icon" variant="ghost" className="shrink-0" aria-label="Next file" title="Next file ( ] )" disabled={rowIdx >= rows.length - 1} onClick={() => openFile(rows[rowIdx + 1])}>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="shrink-0"
+            aria-label="Next file"
+            title="Next file ( ] )"
+            disabled={rowIdx >= rows.length - 1}
+            onClick={() => openFile(rows[rowIdx + 1])}
+          >
             <ChevronRight size={16} />
           </Button>
           {filesOpen && (
@@ -261,13 +315,22 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
                     <li key={r.row_id}>
                       <button
                         type="button"
-                        className={cn("flex items-center gap-2.5 w-full px-2.5 py-2 border-0 rounded-lg bg-transparent text-[var(--text)] text-[13px] text-left cursor-pointer hover:bg-[var(--hover)]", r === row && "bg-[var(--hover)]")}
+                        className={cn(
+                          "flex items-center gap-2.5 w-full px-2.5 py-2 border-0 rounded-lg bg-transparent text-[var(--text)] text-[13px] text-left cursor-pointer hover:bg-[var(--hover)]",
+                          r === row && "bg-[var(--hover)]",
+                        )}
                         onClick={() => openFile(r)}
                       >
                         {n === columns.length ? (
                           <Check size={14} className="flex-none text-[var(--ok)]" />
                         ) : attn > 0 ? (
-                          <Flag size={13} className={cn("flex-none", hasAlert ? "text-[var(--alert-ink)]" : "text-[var(--warn-ink)]")} />
+                          <Flag
+                            size={13}
+                            className={cn(
+                              "flex-none",
+                              hasAlert ? "text-[var(--alert-ink)]" : "text-[var(--warn-ink)]",
+                            )}
+                          />
                         ) : (
                           <Circle size={14} className="flex-none text-[var(--muted-text)]" />
                         )}
@@ -284,7 +347,9 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
                             {attn} {attn === 1 ? "needs a look" : "need a look"}
                           </span>
                         )}
-                        <span className="lbl ml-auto flex-none tabular-nums">{n}/{columns.length}</span>
+                        <span className="lbl ml-auto flex-none tabular-nums">
+                          {n}/{columns.length}
+                        </span>
                       </button>
                     </li>
                   );
@@ -293,15 +358,30 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
             </>
           )}
         </div>
-        <div className="grid-review-progress flex items-center gap-2.5 whitespace-nowrap tabular-nums max-sm:hidden" title={`${done} of ${total} answers in this data room checked by a person`}>
-          <span className="lbl">{done} of {total} checked</span>
-          <progress className="max-[820px]:hidden" max={total || 1} value={done} aria-label="Answers checked" />
+        <div
+          className="grid-review-progress flex items-center gap-2.5 whitespace-nowrap tabular-nums max-sm:hidden"
+          title={`${done} of ${total} answers in this data room checked by a person`}
+        >
+          <span className="lbl">
+            {done} of {total} checked
+          </span>
+          <progress
+            className="max-[820px]:hidden"
+            max={total || 1}
+            value={done}
+            aria-label="Answers checked"
+          />
         </div>
         <Button
           size="sm"
           variant="ghost"
           title="Comments, versions, extracted text and download"
-          onClick={() => openEvidence({ server: "room_files", object_ref: row.artifact_id, artifact_id: row.artifact_id }, { spaceId: grid.space_id })}
+          onClick={() =>
+            openEvidence(
+              { server: "room_files", object_ref: row.artifact_id, artifact_id: row.artifact_id },
+              { spaceId: grid.space_id },
+            )
+          }
         >
           <ExternalLink size={13} /> <span className="hide-sm">File details</span>
         </Button>
@@ -352,15 +432,33 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
         >
           <div className="flex flex-col gap-[9px] px-3.5 pt-3 pb-[11px] max-[820px]:px-2.5 max-[820px]:py-2 max-[820px]:gap-1.5 text-[13px] border-b border-[var(--line)]">
             <div className="flex items-baseline gap-1.5 flex-wrap max-[820px]:hidden">
-              <strong>{fileChecked} of {columns.length} checked</strong>
+              <strong>
+                {fileChecked} of {columns.length} checked
+              </strong>
               <span className="lbl">in this file</span>
             </div>
-            <div className="grid grid-cols-3 gap-[3px] p-[3px] rounded-[10px] bg-[var(--surface-subtle)] border border-[var(--line)]" role="group" aria-label="Filter questions" data-review-filter>
-              <button type="button" className={cn(SEG_BTN, filterMode === "all" && SEG_BTN_ON)} aria-pressed={filterMode === "all"} onClick={() => setFilterMode("all")}>
+            <div
+              className="grid grid-cols-3 gap-[3px] p-[3px] rounded-[10px] bg-[var(--surface-subtle)] border border-[var(--line)]"
+              role="group"
+              aria-label="Filter questions"
+              data-review-filter
+            >
+              <button
+                type="button"
+                className={cn(SEG_BTN, filterMode === "all" && SEG_BTN_ON)}
+                aria-pressed={filterMode === "all"}
+                onClick={() => setFilterMode("all")}
+              >
                 All <span className="text-[11px] tabular-nums">{columns.length}</span>
               </button>
-              <button type="button" className={cn(SEG_BTN, filterMode === "unchecked" && SEG_BTN_ON)} aria-pressed={filterMode === "unchecked"} onClick={() => setFilterMode("unchecked")}>
-                To check {fileUnchecked > 0 && <span className="text-[11px] tabular-nums">{fileUnchecked}</span>}
+              <button
+                type="button"
+                className={cn(SEG_BTN, filterMode === "unchecked" && SEG_BTN_ON)}
+                aria-pressed={filterMode === "unchecked"}
+                onClick={() => setFilterMode("unchecked")}
+              >
+                To check{" "}
+                {fileUnchecked > 0 && <span className="text-[11px] tabular-nums">{fileUnchecked}</span>}
               </button>
               <button
                 type="button"
@@ -375,7 +473,13 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
               >
                 Needs a look{" "}
                 {fileAttentionCols.length > 0 && (
-                  <span className={cn("text-[11px] tabular-nums", filterMode !== "attention" && (fileHasAlert ? "text-[var(--alert-ink)]" : "text-[var(--warn-ink)]"))}>
+                  <span
+                    className={cn(
+                      "text-[11px] tabular-nums",
+                      filterMode !== "attention" &&
+                        (fileHasAlert ? "text-[var(--alert-ink)]" : "text-[var(--warn-ink)]"),
+                    )}
+                  >
                     {fileAttentionCols.length}
                   </span>
                 )}
@@ -433,20 +537,35 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
           )}
 
           {filterMode === "attention" && listed.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center gap-2 px-5 py-7 text-center text-[13px]" role="status">
+            <div
+              className="flex-1 flex flex-col items-center justify-center gap-2 px-5 py-7 text-center text-[13px]"
+              role="status"
+            >
               <CheckCircle2 size={18} className="text-[var(--ok)]" />
               <strong>Nothing needs a look in this file</strong>
-              <span className="lbl">All flagged or low-confidence answers in {row.name} have been handled.</span>
-              <Button size="sm" variant="outline" onClick={() => setFilterMode("all")}>Show all questions</Button>
+              <span className="lbl">
+                All flagged or low-confidence answers in {row.name} have been handled.
+              </span>
+              <Button size="sm" variant="outline" onClick={() => setFilterMode("all")}>
+                Show all questions
+              </Button>
             </div>
           ) : (
             <ol className="flex-1 min-h-0 m-0 p-2 max-[820px]:pb-0 overflow-y-auto list-none">
               {listed.map((c) => (
                 <li
                   key={c.column_id}
-                  className={cn("rounded-xl", c === column && "my-1 bg-[var(--surface-subtle)] shadow-[inset_0_0_0_1px_var(--line)]")}
+                  className={cn(
+                    "rounded-xl",
+                    c === column && "my-1 bg-[var(--surface-subtle)] shadow-[inset_0_0_0_1px_var(--line)]",
+                  )}
                 >
-                  <QuestionRow row={row} column={c} active={c === column} onOpen={() => goTo(row.row_id, c.column_id)} />
+                  <QuestionRow
+                    row={row}
+                    column={c}
+                    active={c === column}
+                    onOpen={() => goTo(row.row_id, c.column_id)}
+                  />
                   {c === column && (
                     <ActiveAnswer
                       key={placeKey}
@@ -466,7 +585,10 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
                       onRowsUpdated={onRowsUpdated}
                       onAskAgain={onAskAgain}
                       onNext={() => {
-                        const next = filterMode === "attention" ? nextAttentionInFile(row, columns, c.column_id) : nextInFile(row, columns, c.column_id);
+                        const next =
+                          filterMode === "attention"
+                            ? nextAttentionInFile(row, columns, c.column_id)
+                            : nextInFile(row, columns, c.column_id);
                         if (next) goTo(row.row_id, next);
                       }}
                       onNextFile={() => openFile(following)}
@@ -479,11 +601,25 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
           )}
 
           <footer className="flex flex-wrap gap-x-3.5 gap-y-1.5 px-4 py-2.5 border-t border-[var(--line)] text-[11.5px] lbl hide-sm max-[820px]:hidden [&_kbd]:inline-block [&_kbd]:min-w-[18px] [&_kbd]:mr-[3px] [&_kbd]:px-1 [&_kbd]:border [&_kbd]:border-[var(--line-strong)] [&_kbd]:rounded [&_kbd]:font-[inherit] [&_kbd]:text-[11px] [&_kbd]:text-center">
-            <span><kbd>↵</kbd> confirm</span>
-            <span><kbd>E</kbd> correct</span>
-            <span><kbd>↑</kbd><kbd>↓</kbd> question</span>
-            <span><kbd>[</kbd><kbd>]</kbd> file</span>
-            {isPdf && <span><kbd>/</kbd> find</span>}
+            <span>
+              <kbd>↵</kbd> confirm
+            </span>
+            <span>
+              <kbd>E</kbd> correct
+            </span>
+            <span>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> question
+            </span>
+            <span>
+              <kbd>[</kbd>
+              <kbd>]</kbd> file
+            </span>
+            {isPdf && (
+              <span>
+                <kbd>/</kbd> find
+              </span>
+            )}
           </footer>
         </aside>
       </div>
@@ -491,7 +627,17 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
   );
 }
 
-function QuestionRow({ row, column, active, onOpen }: { row: GridRow; column: GridColumn; active: boolean; onOpen: () => void }) {
+function QuestionRow({
+  row,
+  column,
+  active,
+  onOpen,
+}: {
+  row: GridRow;
+  column: GridColumn;
+  active: boolean;
+  onOpen: () => void;
+}) {
   const cell = row.cells[column.column_id];
   const busy = cell?.state === "queued" || cell?.state === "running";
   const proof = describeCellProof({
@@ -509,7 +655,10 @@ function QuestionRow({ row, column, active, onOpen }: { row: GridRow; column: Gr
   return (
     <button
       type="button"
-      className={cn("flex items-center gap-2.5 w-full min-h-[42px] px-3 py-2 border-0 rounded-xl bg-transparent text-[var(--text)] text-[13.5px] text-left cursor-pointer hover:bg-[var(--hover)]", active && "font-semibold")}
+      className={cn(
+        "flex items-center gap-2.5 w-full min-h-[42px] px-3 py-2 border-0 rounded-xl bg-transparent text-[var(--text)] text-[13.5px] text-left cursor-pointer hover:bg-[var(--hover)]",
+        active && "font-semibold",
+      )}
       data-review-question
       aria-expanded={active}
       onClick={onOpen}
@@ -517,7 +666,13 @@ function QuestionRow({ row, column, active, onOpen }: { row: GridRow; column: Gr
       <span
         className={cn(
           "grid place-items-center flex-none w-4",
-          proof.tone === "signed" ? "text-[var(--ok)]" : proof.tone === "alert" ? "text-[var(--alert-ink)]" : proof.tone === "warn" ? "text-[var(--warn-ink)]" : "text-[var(--muted-text)]",
+          proof.tone === "signed"
+            ? "text-[var(--ok)]"
+            : proof.tone === "alert"
+              ? "text-[var(--alert-ink)]"
+              : proof.tone === "warn"
+                ? "text-[var(--warn-ink)]"
+                : "text-[var(--muted-text)]",
         )}
         title={proof.tip || status}
       >
@@ -540,7 +695,12 @@ function QuestionRow({ row, column, active, onOpen }: { row: GridRow; column: Gr
       </span>
       <span className="flex-1 min-w-[80px] truncate">{column.title}</span>
       {!active && (
-        <span className={cn("flex-[0_1_auto] max-w-[55%] truncate tabular-nums", !cell?.stated ? "text-[var(--muted-text)] font-normal" : "font-medium")}>
+        <span
+          className={cn(
+            "flex-[0_1_auto] max-w-[55%] truncate tabular-nums",
+            !cell?.stated ? "text-[var(--muted-text)] font-normal" : "font-medium",
+          )}
+        >
           {cell?.text ?? (busy ? "Reading…" : cell?.state === "failed" ? "Failed" : "—")}
         </span>
       )}
@@ -621,7 +781,6 @@ function ActiveAnswer({
     shownAtRef.current = Date.now();
     const at = bestEvidence(evidence, answer?.display ?? "");
     onPassage({ key: placeKey, evidence: evidence[at] ?? null, others: evidence });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail?.answer?.answer_id, detail?.agent_answer?.answer_id, Boolean(detail), placeKey]);
 
   useEffect(() => {
@@ -633,7 +792,10 @@ function ActiveAnswer({
   const checked = answer?.kind === "correction" || answer?.kind === "confirmation";
   const busy = detail?.state === "queued" || detail?.state === "running";
   const canConfirm = grid.can_edit && Boolean(detail?.agent_answer) && !checked;
-  const left = filterMode === "attention" ? nextAttentionInFile(row, grid.columns, column.column_id) : nextInFile(row, grid.columns, column.column_id);
+  const left =
+    filterMode === "attention"
+      ? nextAttentionInFile(row, grid.columns, column.column_id)
+      : nextInFile(row, grid.columns, column.column_id);
   const goOn = () => (left ? onNext() : following ? onNextFile() : onDone());
   const save = async (action: "correct" | "confirm") => {
     if ((await state.submitChange(action)) && left) onNext();
@@ -645,7 +807,9 @@ function ActiveAnswer({
       if (canConfirm) void save("confirm");
       else if (checked || !grid.can_edit) goOn();
     },
-    correct: () => { if (grid.can_edit && detail && !editing) state.startCorrect(); },
+    correct: () => {
+      if (grid.can_edit && detail && !editing) state.startCorrect();
+    },
     cancelEdit: () => {
       if (!editing) return false;
       setEditing(false);
@@ -655,7 +819,10 @@ function ActiveAnswer({
   useSelectionRef.current = (s) => {
     const value = valueFromSelection(column, s.text);
     if (editing) {
-      if (value !== null) { state.form.setEditStated(true); state.form.setEditValue(value); }
+      if (value !== null) {
+        state.form.setEditStated(true);
+        state.form.setEditValue(value);
+      }
       state.form.setEditSource({ quote: s.text, page: s.page });
     } else {
       const kept = answer?.stated && value === null ? answer.display : "";
@@ -669,7 +836,9 @@ function ActiveAnswer({
         {error ? (
           <div className="alert-box">{error}</div>
         ) : (
-          <div className="lbl"><Loader2 size={13} className="animate-spin inline" /> Loading answer…</div>
+          <div className="lbl">
+            <Loader2 size={13} className="animate-spin inline" /> Loading answer…
+          </div>
         )}
       </div>
     );
@@ -678,7 +847,8 @@ function ActiveAnswer({
   const hasMissingEvidence = evidence.some((e) => Boolean(e.missing));
   const checkFailed = Boolean(answer?.check_flag) || hasMissingEvidence;
   const proof = describeCellProof({
-    checkedByPerson: answer?.kind === "correction" ? "correction" : answer?.kind === "confirmation" ? "confirmation" : "",
+    checkedByPerson:
+      answer?.kind === "correction" ? "correction" : answer?.kind === "confirmation" ? "confirmation" : "",
     createdByName: answer?.created_by_name,
     flag: detail.flag,
     flagReason: detail.flag_reason,
@@ -690,14 +860,23 @@ function ActiveAnswer({
     checkFailed,
     hasMissingEvidence,
   });
-  const showReasonsUpfront = Boolean(detail.flag || detail.error || hasMissingEvidence || proof.tone === "warn" || proof.tone === "alert");
+  const showReasonsUpfront = Boolean(
+    detail.flag || detail.error || hasMissingEvidence || proof.tone === "warn" || proof.tone === "alert",
+  );
   const reasons = !checked && answer ? answer.reasons : [];
 
   return (
     <div className="flex flex-col gap-[11px] px-3 pt-0.5 pb-[13px]" ref={boxRef}>
-      <div className={cn("flex flex-col gap-2 px-3 py-[11px] rounded-[11px] border border-[var(--line)] bg-[var(--card)]", SPOTLIGHT_TONE[proof.tone])}>
+      <div
+        className={cn(
+          "flex flex-col gap-2 px-3 py-[11px] rounded-[11px] border border-[var(--line)] bg-[var(--card)]",
+          SPOTLIGHT_TONE[proof.tone],
+        )}
+      >
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">In this cell</span>
+          <span className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">
+            In this cell
+          </span>
           <ProofBadge tone={proof.tone} label={proof.label} answerKind={answer?.kind} />
         </div>
 
@@ -705,7 +884,9 @@ function ActiveAnswer({
           <div
             className={cn(
               "whitespace-pre-wrap [overflow-wrap:anywhere] tracking-[-0.015em]",
-              !answer.stated ? "text-base font-medium italic text-[var(--muted-text)] leading-[1.28]" : "text-xl leading-[1.28] font-[620]",
+              !answer.stated
+                ? "text-base font-medium italic text-[var(--muted-text)] leading-[1.28]"
+                : "text-xl leading-[1.28] font-[620]",
               column.answer_type === "number" && answer.stated && "tabular-nums",
             )}
           >
@@ -714,7 +895,11 @@ function ActiveAnswer({
         ) : (
           !detail.error && (
             <div className="lbl">
-              {detail.state === "queued" ? "Waiting to be read." : detail.state === "running" ? "Reading this document now…" : "No answer yet."}
+              {detail.state === "queued"
+                ? "Waiting to be read."
+                : detail.state === "running"
+                  ? "Reading this document now…"
+                  : "No answer yet."}
             </div>
           )
         )}
@@ -730,7 +915,11 @@ function ActiveAnswer({
                 : "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]",
             )}
           >
-            {detail.flag === "check" || detail.error ? <AlertTriangle size={13} className="flex-none mt-[3px]" /> : <Flag size={13} className="flex-none mt-[3px]" />}
+            {detail.flag === "check" || detail.error ? (
+              <AlertTriangle size={13} className="flex-none mt-[3px]" />
+            ) : (
+              <Flag size={13} className="flex-none mt-[3px]" />
+            )}
             <span>{detail.error || detail.flag_reason || "Flagged for review"}</span>
           </div>
         )}
@@ -739,17 +928,23 @@ function ActiveAnswer({
             <AlertTriangle size={13} className="flex-none mt-[3px]" />
             <span>
               The file couldn&apos;t be read: {detail.file.error}{" "}
-              <button type="button" className="link-btn" onClick={() => void state.handleReadFileAgain()}>Read it again</button>
+              <button type="button" className="link-btn" onClick={() => void state.handleReadFileAgain()}>
+                Read it again
+              </button>
             </span>
           </div>
         )}
         {detail.file.notice && <div className="lbl">{detail.file.notice}</div>}
         {answer?.reason && <div className="lbl">Note: {answer.reason}</div>}
-        {answer?.kind === "correction" && detail.agent_answer && <div className="lbl">The agent answered: {detail.agent_answer.display}</div>}
+        {answer?.kind === "correction" && detail.agent_answer && (
+          <div className="lbl">The agent answered: {detail.agent_answer.display}</div>
+        )}
         {reasons.length > 0 &&
           (showReasonsUpfront ? (
             <ul className="m-0 pl-4 list-disc text-[var(--muted-text)] text-[12.5px] leading-normal">
-              {reasons.map((r, i) => <li key={i}>{r}</li>)}
+              {reasons.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
             </ul>
           ) : (
             <div>
@@ -764,7 +959,9 @@ function ActiveAnswer({
               </button>
               {showNotes && (
                 <ul className="mt-1.5 mb-0 pl-4 list-disc text-[var(--muted-text)] text-[12.5px] leading-normal">
-                  {reasons.map((r, i) => <li key={i}>{r}</li>)}
+                  {reasons.map((r, i) => (
+                    <li key={i}>{r}</li>
+                  ))}
                 </ul>
               )}
             </div>
@@ -773,7 +970,9 @@ function ActiveAnswer({
 
       {evidence.length > 0 ? (
         <div className="flex flex-col gap-1.5">
-          <div className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">What the document says</div>
+          <div className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">
+            What the document says
+          </div>
           {evidence.map((ev, i) => {
             const on = passage?.evidence === ev;
             const notFound = Boolean(ev.missing || (on && isPdf && !passageFound));
@@ -792,22 +991,41 @@ function ActiveAnswer({
                       : "border-[var(--line)] border-l-[var(--line-strong)] bg-[var(--card)] hover:border-[var(--line-strong)]",
                 )}
               >
-                <span className={cn("inline-flex items-center gap-[5px] text-[11.5px] font-semibold", notFound ? "text-[var(--alert-ink)]" : on ? "text-[var(--accent-ink)]" : "text-[var(--muted-text)]")}>
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-[5px] text-[11.5px] font-semibold",
+                    notFound
+                      ? "text-[var(--alert-ink)]"
+                      : on
+                        ? "text-[var(--accent-ink)]"
+                        : "text-[var(--muted-text)]",
+                  )}
+                >
                   {notFound && <AlertTriangle size={11} />}
                   {placeOf(ev)}
                 </span>
                 {ev.quote && (
-                  <span className={cn("text-[12.5px] leading-normal [overflow-wrap:anywhere]", on ? "line-clamp-[8]" : "line-clamp-3")}>
+                  <span
+                    className={cn(
+                      "text-[12.5px] leading-normal [overflow-wrap:anywhere]",
+                      on ? "line-clamp-[8]" : "line-clamp-3",
+                    )}
+                  >
                     “{ev.quote}”
                   </span>
                 )}
-                {notFound && <span className="text-[var(--alert-ink)] text-xs font-medium">These words weren&apos;t found in the document</span>}
+                {notFound && (
+                  <span className="text-[var(--alert-ink)] text-xs font-medium">
+                    These words weren&apos;t found in the document
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
       ) : (
-        isPdf && answer && (
+        isPdf &&
+        answer && (
           <button
             type="button"
             className="inline-flex items-center gap-1.5 self-start p-0 border-0 bg-transparent text-[var(--brand-accent)] text-[12.5px] text-left cursor-pointer hover:underline"
@@ -819,7 +1037,13 @@ function ActiveAnswer({
       )}
 
       {editing ? (
-        <CorrectionForm column={column} form={state.form} saving={saving} onSave={() => void save("correct")} onCancel={() => setEditing(false)} />
+        <CorrectionForm
+          column={column}
+          form={state.form}
+          saving={saving}
+          onSave={() => void save("correct")}
+          onCancel={() => setEditing(false)}
+        />
       ) : (
         <div className="flex items-center gap-2 flex-wrap max-[820px]:sticky max-[820px]:bottom-0 max-[820px]:z-10 max-[820px]:-mx-3 max-[820px]:-mb-[13px] max-[820px]:rounded-b-xl max-[820px]:px-3 max-[820px]:py-2 max-[820px]:bg-[var(--card)] max-[820px]:border-t max-[820px]:border-[var(--line)]">
           {canConfirm && (
@@ -832,19 +1056,44 @@ function ActiveAnswer({
               {left ? "Next question" : "Next file"} <ArrowRight size={14} />
             </Button>
           )}
-          {grid.can_edit && <Button onClick={() => state.startCorrect()}><Edit3 size={13} /> Correct</Button>}
+          {grid.can_edit && (
+            <Button onClick={() => state.startCorrect()}>
+              <Edit3 size={13} /> Correct
+            </Button>
+          )}
           {grid.can_edit && checked && detail.agent_answer && (
-            <Button variant="ghost" size="icon" title="Undo: use the agent's answer" aria-label="Undo: use the agent's answer" disabled={saving || justChanged} onClick={() => void state.submitChange("withdraw")}>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Undo: use the agent's answer"
+              aria-label="Undo: use the agent's answer"
+              disabled={saving || justChanged}
+              onClick={() => void state.submitChange("withdraw")}
+            >
               <RotateCcw size={14} />
             </Button>
           )}
           {grid.can_ask && (
-            <Button variant="ghost" size="icon" title="Ask the agent again" aria-label="Ask the agent again" disabled={rerunning || busy} onClick={() => void state.handleRerunCell()}>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Ask the agent again"
+              aria-label="Ask the agent again"
+              disabled={rerunning || busy}
+              onClick={() => void state.handleRerunCell()}
+            >
               <RefreshCw size={14} className={cn((rerunning || busy) && "animate-spin")} />
             </Button>
           )}
           {detail.history.length > 0 && (
-            <Button variant="ghost" size="icon" title="History" aria-label="History" aria-expanded={showHistory} onClick={() => setShowHistory((s) => !s)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="History"
+              aria-label="History"
+              aria-expanded={showHistory}
+              onClick={() => setShowHistory((s) => !s)}
+            >
               <History size={14} />
             </Button>
           )}
@@ -852,10 +1101,19 @@ function ActiveAnswer({
       )}
 
       {checked && !left && (
-        <div className="flex items-start gap-2 text-[var(--ok-ink)] text-[12.5px] leading-[1.45]" role="status">
+        <div
+          className="flex items-start gap-2 text-[var(--ok-ink)] text-[12.5px] leading-[1.45]"
+          role="status"
+        >
           <CheckCircle2 size={15} className="flex-none mt-0.5" />
-          {following ? `Nothing left to check in this file. Next: ${following.name}` : "Every answer has been checked."}
-          {!following && <button type="button" className="link-btn" onClick={onDone}>Back to the table</button>}
+          {following
+            ? `Nothing left to check in this file. Next: ${following.name}`
+            : "Every answer has been checked."}
+          {!following && (
+            <button type="button" className="link-btn" onClick={onDone}>
+              Back to the table
+            </button>
+          )}
         </div>
       )}
 
@@ -865,7 +1123,15 @@ function ActiveAnswer({
 }
 
 function PdfPane({
-  pdfRef, spaceId, artifactId, page, passage, target, onFound, canUse, onUse,
+  pdfRef,
+  spaceId,
+  artifactId,
+  page,
+  passage,
+  target,
+  onFound,
+  canUse,
+  onUse,
 }: {
   pdfRef: React.RefObject<PdfDocumentHandle | null>;
   spaceId: string;
@@ -879,7 +1145,10 @@ function PdfPane({
 }) {
   const url = useMemo(() => api.artifactContentUrl(artifactId), [artifactId]);
   const quotes = useMemo(
-    () => (passage?.others ?? []).filter((e) => e.quote && !e.missing).map((e) => ({ quote: e.quote!, page: e.page, active: e === passage?.evidence })),
+    () =>
+      (passage?.others ?? [])
+        .filter((e) => e.quote && !e.missing)
+        .map((e) => ({ quote: e.quote!, page: e.page, active: e === passage?.evidence })),
     [passage],
   );
 
@@ -896,7 +1165,14 @@ function PdfPane({
       selectionAction={
         canUse
           ? (s, done) => (
-              <Button size="sm" variant="accent" onClick={() => { onUse(s); done(); }}>
+              <Button
+                size="sm"
+                variant="accent"
+                onClick={() => {
+                  onUse(s);
+                  done();
+                }}
+              >
                 <Edit3 size={12} /> Use as the answer
               </Button>
             )
@@ -907,7 +1183,12 @@ function PdfPane({
 }
 
 function FilePane({
-  drawerRef, me, spaceId, artifactId, evidence, ready,
+  drawerRef,
+  me,
+  spaceId,
+  artifactId,
+  evidence,
+  ready,
 }: {
   drawerRef: React.RefObject<ArtifactDrawerHandle | null>;
   me: string;
@@ -919,10 +1200,21 @@ function FilePane({
   const [shown, setShown] = useState(artifactId);
   const keptRef = useRef<GridEvidenceItem | null>(null);
   const everRef = useRef(false);
-  if (ready) { if (evidence) keptRef.current = evidence; everRef.current = true; }
+  if (ready) {
+    if (evidence) keptRef.current = evidence;
+    everRef.current = true;
+  }
   const at = keptRef.current;
   const anchor = useMemo<ReviewAnchor | null>(
-    () => (at?.cell || at?.sheet ? { kind: "cell", ...(at.sheet ? { sheet: at.sheet } : {}), range: at.cell ?? "", ...(at.quote ? { quote: at.quote } : {}) } : null),
+    () =>
+      at?.cell || at?.sheet
+        ? {
+            kind: "cell",
+            ...(at.sheet ? { sheet: at.sheet } : {}),
+            range: at.cell ?? "",
+            ...(at.quote ? { quote: at.quote } : {}),
+          }
+        : null,
     [at],
   );
   const context = useMemo(() => ({ spaceId, me }), [spaceId, me]);

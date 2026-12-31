@@ -17,8 +17,7 @@ export const GRID_TEXTAREA =
 export const QUEUE_BOX =
   "border border-[var(--line)] rounded-lg bg-[var(--card)] max-h-[220px] overflow-y-auto divide-y divide-[var(--line)]";
 
-export const QUEUE_ROW =
-  "flex items-center justify-between gap-2 px-2.5 py-[7px] text-[12.5px]";
+export const QUEUE_ROW = "flex items-center justify-between gap-2 px-2.5 py-[7px] text-[12.5px]";
 
 export const CONF_DOT: Record<string, string> = {
   high: "bg-[var(--ok)]",
@@ -50,7 +49,10 @@ export function ProgressBar({ pct, done, className }: { pct: number; done?: bool
   return (
     <div className={cn("h-[5px] rounded-full bg-[var(--surface-subtle)] overflow-hidden", className)}>
       <div
-        className={cn("h-full rounded-full transition-[width] duration-200", done ? "bg-[var(--ok)]" : "bg-[var(--brand-accent)]")}
+        className={cn(
+          "h-full rounded-full transition-[width] duration-200",
+          done ? "bg-[var(--ok)]" : "bg-[var(--brand-accent)]",
+        )}
         style={{ width: `${pct}%` }}
       />
     </div>
@@ -101,7 +103,10 @@ export function HistoryList({ items, className }: { items: GridCellDetail["histo
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       {items.map((h) => (
-        <div key={h.answer_id} className="rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs flex flex-col gap-[3px]">
+        <div
+          key={h.answer_id}
+          className="rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs flex flex-col gap-[3px]"
+        >
           <div className="flex justify-between gap-2 flex-wrap">
             <strong>{HISTORY_KIND_LABELS[h.kind] ?? h.kind}</strong>
             <span className="lbl">{dateTime(h.created_at)}</span>
@@ -138,7 +143,13 @@ export function GridDialog({
 }) {
   const { modal, contentProps } = useDialogLayerProps();
   return (
-    <Dialog.Root open={open} modal={modal} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog.Root
+      open={open}
+      modal={modal}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
       <Dialog.Portal>
         <Dialog.Overlay className="overlay z-[80] max-[680px]:px-2.5">
           <Dialog.Content
@@ -152,7 +163,9 @@ export function GridDialog({
           >
             <div className="flex items-start justify-between gap-3 px-[18px] max-[680px]:px-3.5 py-3.5 border-b border-[var(--line)] shrink-0">
               <div className="min-w-0 flex-1">
-                <Dialog.Title className="m-0 text-base font-semibold text-[var(--text)]">{title}</Dialog.Title>
+                <Dialog.Title className="m-0 text-base font-semibold text-[var(--text)]">
+                  {title}
+                </Dialog.Title>
                 {headerExtra}
               </div>
               <Dialog.Close asChild>

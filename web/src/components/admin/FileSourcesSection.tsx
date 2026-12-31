@@ -3,7 +3,12 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
-import { sourcesApi, type AdminFileSource, type AdminFileSources, type FileSourceForm } from "@/lib/file-sources";
+import {
+  sourcesApi,
+  type AdminFileSource,
+  type AdminFileSources,
+  type FileSourceForm,
+} from "@/lib/file-sources";
 import { cn } from "@/lib/utils";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/primitives";
@@ -33,7 +38,6 @@ const formOf = (s: AdminFileSource): FileSourceForm => ({
   enabled: s.enabled,
 });
 
-/** Where people can bring files in from. */
 export function FileSourcesSection() {
   const [data, setData] = useState<AdminFileSources | null>(null);
   const [problem, setProblem] = useState("");
@@ -50,14 +54,19 @@ export function FileSourcesSection() {
   }, []);
   useEffect(() => void load(), [load]);
 
-  const set = (patch: Partial<FileSourceForm>) => setOpen((o) => o && { ...o, form: { ...o.form, ...patch } });
+  const set = (patch: Partial<FileSourceForm>) =>
+    setOpen((o) => o && { ...o, form: { ...o.form, ...patch } });
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!open || saving) return;
     setSaving(true);
     try {
-      const form = { ...open.form, name: open.form.name.trim(), client_secret: open.form.client_secret?.trim() || null };
+      const form = {
+        ...open.form,
+        name: open.form.name.trim(),
+        client_secret: open.form.client_secret?.trim() || null,
+      };
       if (open.source) await sourcesApi.save(open.source.source_id, form);
       else await sourcesApi.add(form);
       setOpen(null);
@@ -90,7 +99,12 @@ export function FileSourcesSection() {
   const about = (s: AdminFileSource) =>
     [
       s.allowed_groups.length ? `For ${s.allowed_groups.map(groupName).join(", ")}` : "For everyone",
-      s.kind === "microsoft" && (s.people === 0 ? "Nobody has signed in yet" : s.people === 1 ? "1 person signed in" : `${s.people} people signed in`),
+      s.kind === "microsoft" &&
+        (s.people === 0
+          ? "Nobody has signed in yet"
+          : s.people === 1
+            ? "1 person signed in"
+            : `${s.people} people signed in`),
       s.kind === "folder" && s.settings.path,
     ]
       .filter(Boolean)
@@ -103,10 +117,20 @@ export function FileSourcesSection() {
       <div className="page-sec-head">
         <h2 className="page-sec-title">File sources</h2>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={!data} onClick={() => setOpen({ form: blank("microsoft") })}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!data}
+            onClick={() => setOpen({ form: blank("microsoft") })}
+          >
             <Plus size={13} /> SharePoint and OneDrive
           </Button>
-          <Button size="sm" variant="outline" disabled={!data} onClick={() => setOpen({ form: blank("folder") })}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!data}
+            onClick={() => setOpen({ form: blank("folder") })}
+          >
             <Plus size={13} /> Network folder
           </Button>
         </div>
@@ -122,7 +146,9 @@ export function FileSourcesSection() {
       ) : (
         <div className="row-list">
           {data && !data.sources.length && (
-            <div className="list-row lbl">None yet. Add one, and people can bring files into a chat or data room from it.</div>
+            <div className="list-row lbl">
+              None yet. Add one, and people can bring files into a chat or data room from it.
+            </div>
           )}
           {data?.sources.map((s) => (
             <div key={s.source_id} className="list-row flex items-center gap-3">
@@ -139,7 +165,13 @@ export function FileSourcesSection() {
                   {about(s)}
                 </div>
               </div>
-              <Button size="icon" variant="ghost" title="Change" aria-label={`Change ${s.name}`} onClick={() => setOpen({ source: s, form: formOf(s) })}>
+              <Button
+                size="icon"
+                variant="ghost"
+                title="Change"
+                aria-label={`Change ${s.name}`}
+                onClick={() => setOpen({ source: s, form: formOf(s) })}
+              >
                 <Pencil size={14} />
               </Button>
             </div>
@@ -211,16 +243,25 @@ export function FileSourcesSection() {
                   </Button>
                 </div>
                 <span className="lbl">
-                  Register an app in Microsoft Entra with this address (type: Web) and the delegated permissions
-                  Files.Read.All, Sites.Read.All, User.Read and offline_access. People then see only what they can open there.
+                  Register an app in Microsoft Entra with this address (type: Web) and the delegated
+                  permissions Files.Read.All, Sites.Read.All, User.Read and offline_access. People then see
+                  only what they can open there.
                 </span>
               </div>
               <div className="form-row-2">
                 <AdminField label="Tenant ID">
-                  <input required value={form.tenant_id} onChange={(e) => set({ tenant_id: e.target.value.trim() })} />
+                  <input
+                    required
+                    value={form.tenant_id}
+                    onChange={(e) => set({ tenant_id: e.target.value.trim() })}
+                  />
                 </AdminField>
                 <AdminField label="Client ID">
-                  <input required value={form.client_id} onChange={(e) => set({ client_id: e.target.value.trim() })} />
+                  <input
+                    required
+                    value={form.client_id}
+                    onChange={(e) => set({ client_id: e.target.value.trim() })}
+                  />
                 </AdminField>
               </div>
               <AdminField label="Client secret">
@@ -243,7 +284,12 @@ export function FileSourcesSection() {
                   : "No folders are open to Conclave yet. Whoever runs the server has to set CONCLAVE_FILE_SHARE_ROOTS first."
               }
             >
-              <input required value={form.path} placeholder="/mnt/deals" onChange={(e) => set({ path: e.target.value })} />
+              <input
+                required
+                value={form.path}
+                placeholder="/mnt/deals"
+                onChange={(e) => set({ path: e.target.value })}
+              />
             </AdminField>
           )}
 
@@ -281,7 +327,8 @@ export function FileSourcesSection() {
             </div>
             {form.kind === "folder" && (
               <span className="lbl">
-                Pick at least one group. A folder can’t tell people apart, so everyone in these can open everything in it.
+                Pick at least one group. A folder can’t tell people apart, so everyone in these can open
+                everything in it.
               </span>
             )}
           </fieldset>

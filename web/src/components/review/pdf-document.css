@@ -1,4 +1,3 @@
-/* Indispensable PDF.js canvas & invisible textLayer geometry overlay */
 .pdf-page canvas {
   display: block;
   width: 100%;
@@ -34,6 +33,12 @@
   font-size: calc(var(--text-scale-factor) * var(--font-height));
   transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
 }
-.pdf-page .textLayer .markedContent { display: contents; }
-.pdf-page .textLayer ::selection { background: rgb(37 99 235 / 0.28); }
-.pdf-page .textLayer > .scan-line { font-family: sans-serif; }
+.pdf-page .textLayer .markedContent {
+  display: contents;
+}
+.pdf-page .textLayer ::selection {
+  background: rgb(37 99 235 / 0.28);
+}
+.pdf-page .textLayer > .scan-line {
+  font-family: sans-serif;
+}

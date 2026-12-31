@@ -21,7 +21,9 @@ GatedKind = Literal["approval", "release"]
 SubjectKind = Literal["message", "artifact"]
 VerificationMode = Literal["off", "on", "required"]
 
-_ALLOWED_EVIDENCE_SERVERS = frozenset({"store1", "docs", "room_files", "memory", "crm", "sandbox", "artifacts"})
+_ALLOWED_EVIDENCE_SERVERS = frozenset(
+    {"store1", "docs", "room_files", "memory", "crm", "sandbox", "artifacts"}
+)
 
 
 class SettingBody(BaseModel):
@@ -116,7 +118,12 @@ register_proxy_routes(
             id_checks={"artifact_id": (_ART_ID_RE, 404, "no such file")},
             user_key="viewer",
         ),
-        ProxySpec("POST", "/api/desk-approvals/{desk_approval_id}/withdraw", id_checks=_DESK_CHK, user_key="principal_id"),
+        ProxySpec(
+            "POST",
+            "/api/desk-approvals/{desk_approval_id}/withdraw",
+            id_checks=_DESK_CHK,
+            user_key="principal_id",
+        ),
         ProxySpec("GET", "/api/model-quality", user_key="viewer", query={"days": (int, 30)}),
     ],
 )

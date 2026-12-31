@@ -49,7 +49,7 @@ async def process_one_file() -> bool:
     except Upstream as exc:
         log.debug("file-text claim skipped (%s): %s", exc.status, exc.detail)
         return False
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.debug("file-text claim failed: %s", exc)
         return False
 
@@ -64,7 +64,9 @@ async def process_one_file() -> bool:
     kind = str(info.get("kind") or "")
 
     if not uri:
-        await _safe_fail(artifact_id, claim, "This file's bytes are missing from storage.", retry=False, discard=False)
+        await _safe_fail(
+            artifact_id, claim, "This file's bytes are missing from storage.", retry=False, discard=False
+        )
         return True
 
     async def _send_batch(
@@ -98,7 +100,7 @@ async def process_one_file() -> bool:
             if uploader:
                 feats = await effective_features_for(str(uploader), space_id=info.get("space_id"))
                 ocr_enabled = bool(feats.get("ocr_scans", True))
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.warning("could not resolve ocr_scans flag for %s; failing closed", artifact_id)
             ocr_enabled = False
 
@@ -128,11 +130,10 @@ async def process_one_file() -> bool:
     except _ClaimLostError:
         log.debug("lost claim on %s while reading; stopping", artifact_id)
     except ValueError as exc:
-        # Malformed, encrypted, or malicious file: mark failed permanently and discard raw bytes if unshared.
         res = await _safe_fail(artifact_id, claim, str(exc)[:380], retry=False, discard=True)
         if res and res.get("delete_bytes"):
             await delete_artifact(uri)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.warning("transient error reading %s (%s): %s", artifact_id, name, exc)
         await _safe_fail(
             artifact_id,
@@ -153,7 +154,7 @@ async def _safe_fail(
             f"/v1/file-text/{artifact_id}/fail",
             json={"claim": claim, "error": error, "retry": retry, "discard": discard},
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.debug("could not report failure for %s: %s", artifact_id, exc)
         return None
 
@@ -205,7 +206,10 @@ def start_file_reader() -> None:
     wake_ev = asyncio.Event()
     stop_ev = asyncio.Event()
     count = max(1, min(READER_CONCURRENCY, 4))
-    tasks = [asyncio.create_task(_reader_loop(i, wake_ev, stop_ev), name=f"conclave-file-reader-{i}") for i in range(count)]
+    tasks = [
+        asyncio.create_task(_reader_loop(i, wake_ev, stop_ev), name=f"conclave-file-reader-{i}")
+        for i in range(count)
+    ]
     _active_by_loop[loop] = (wake_ev, stop_ev, tasks)
 
 

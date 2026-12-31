@@ -32,13 +32,20 @@ const LIVE_DOT_CLS: Record<DiagramLiveStatus, string> = {
 export function liveStatusLabel(isLatest: boolean, status: DiagramLiveStatus, compact = false): string {
   if (!isLatest) return "Historical (read-only)";
   switch (status) {
-    case "connected": return "Live sync";
-    case "reconnecting": return compact ? "Syncing…" : "Reconnecting…";
-    case "expired": return "Session expired";
-    case "paused": return "Live sync paused";
-    case "revoked": return "Access ended";
-    case "offline": return "Read-only";
-    default: return compact ? "Syncing…" : "Connecting…";
+    case "connected":
+      return "Live sync";
+    case "reconnecting":
+      return compact ? "Syncing…" : "Reconnecting…";
+    case "expired":
+      return "Session expired";
+    case "paused":
+      return "Live sync paused";
+    case "revoked":
+      return "Access ended";
+    case "offline":
+      return "Read-only";
+    default:
+      return compact ? "Syncing…" : "Connecting…";
   }
 }
 
@@ -103,12 +110,8 @@ export function DiagramConflictBanner({
   );
 }
 
-/** Fast, zero-dependency, CSP-safe SVG schematic thumbnail rendered directly from Excalidraw elements. */
 function MiniDiagramPreview({ elements }: { elements: ExcalidrawElementLike[] }) {
-  const active = useMemo(
-    () => elements.filter((e) => !e.isDeleted && e.type !== "freedraw"),
-    [elements],
-  );
+  const active = useMemo(() => elements.filter((e) => !e.isDeleted && e.type !== "freedraw"), [elements]);
 
   const bounds = useMemo(() => {
     if (active.length === 0) return null;
@@ -233,7 +236,12 @@ function MiniDiagramPreview({ elements }: { elements: ExcalidrawElementLike[] })
           return <polygon key={el.id} points={pts} fill={fill} stroke={stroke} strokeWidth={2} />;
         }
         if (el.type === "arrow" || el.type === "line") {
-          const pts = Array.isArray(el.points) ? (el.points as number[][]) : [[0, 0], [w, h]];
+          const pts = Array.isArray(el.points)
+            ? (el.points as number[][])
+            : [
+                [0, 0],
+                [w, h],
+              ];
           const d = pts
             .map((p, i) => `${i === 0 ? "M" : "L"} ${x + Number(p[0] || 0)} ${y + Number(p[1] || 0)}`)
             .join(" ");
@@ -291,7 +299,6 @@ export function DiagramChatCard({
   const nodeCount = typeof artifact.meta?.node_count === "number" ? artifact.meta.node_count : null;
   const edgeCount = typeof artifact.meta?.edge_count === "number" ? artifact.meta.edge_count : null;
 
-  // L5: Artifact lists strip `inline_content` for diagrams; render from compact `meta.preview` first!
   const elements = useMemo<ExcalidrawElementLike[]>(() => {
     const preview = artifact.meta?.preview;
     if (Array.isArray(preview) && preview.length > 0) {
@@ -307,7 +314,10 @@ export function DiagramChatCard({
   }, [artifact.meta, artifact.inline_content]);
 
   return (
-    <div className="mt-2 max-w-[580px] overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--card)]" data-testid="diagram-chat-card">
+    <div
+      className="mt-2 max-w-[580px] overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--card)]"
+      data-testid="diagram-chat-card"
+    >
       <div className="flex flex-wrap items-start justify-between gap-2.5 px-[13px] py-[11px]">
         <div className="flex min-w-0 flex-[1_1_220px] items-start gap-[9px]">
           <span className="mt-px inline-flex size-7 flex-none items-center justify-center rounded-lg border border-[var(--accent-line)] bg-[var(--accent-bg)] text-[var(--brand-accent)]">
@@ -319,7 +329,10 @@ export function DiagramChatCard({
                 {artifact.title || artifact.name}
               </strong>
               {artifact.version ? (
-                <Badge variant="outline" className="shrink-0 whitespace-nowrap">{`v${artifact.version}`}</Badge>
+                <Badge
+                  variant="outline"
+                  className="shrink-0 whitespace-nowrap"
+                >{`v${artifact.version}`}</Badge>
               ) : null}
               {nodeCount !== null && (
                 <span className="lbl text-[11.5px]">

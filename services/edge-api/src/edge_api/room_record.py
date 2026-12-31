@@ -27,7 +27,7 @@ from .uploads import sanitize_filename
 
 log = logging.getLogger("conclave.edge.room_record")
 
-_PACKED = {".zip", ".pdf", ".docx", ".xlsx", ".pptx", ".potx", ".png", ".jpg", ".jpeg"}  # no use packing these again
+_PACKED = {".zip", ".pdf", ".docx", ".xlsx", ".pptx", ".potx", ".png", ".jpg", ".jpeg"}
 
 _LEFT_OUT = "Left out: it couldn't be read"
 
@@ -66,7 +66,11 @@ class _Pipe(io.RawIOBase):
 
 async def _all_messages(space_id: str, viewer: str, thread: str | None = None) -> list[dict]:
     pages: list[list[dict]] = []
-    params: dict[str, Any] = {"viewer": viewer, "limit": 200, **({"thread_root_id": thread} if thread else {})}
+    params: dict[str, Any] = {
+        "viewer": viewer,
+        "limit": 200,
+        **({"thread_root_id": thread} if thread else {}),
+    }
     while True:
         got = await svc.core("GET", f"/v1/spaces/{quote(space_id, safe='')}/messages/page", params=params)
         pages.append(got["messages"])
@@ -90,7 +94,9 @@ def _asked(spec: dict, number: str = "") -> list[str]:
     for o in spec.get("options") or []:
         lines.append(f"- {o.get('label')}" + (f": {o['description']}" if o.get("description") else ""))
         lines += [f"    {p}: {v}" for p, v in zip(points, o.get("values") or [], strict=False)]
-    lines += [f"- {a.get('text')}: {a.get('value')} ({a.get('source')})" for a in spec.get("assumptions") or []]
+    lines += [
+        f"- {a.get('text')}: {a.get('value')} ({a.get('source')})" for a in spec.get("assumptions") or []
+    ]
     for n, q in enumerate(spec.get("questions") or [], 1):
         lines += _asked(q, f"{n}. ")
     return lines
@@ -107,10 +113,18 @@ def _question_words(body: dict) -> str:
     status, answer = body.get("status"), body.get("answer_text")
     if status == "answered":
         how = "in a message" if body.get("via") == "message" else ""
-        said = " ".join(x for x in ("Answered by", str(body.get("answered_by_name") or body.get("answered_by") or ""), how) if x)
+        said = " ".join(
+            x
+            for x in ("Answered by", str(body.get("answered_by_name") or body.get("answered_by") or ""), how)
+            if x
+        )
         end = f"{said} on {_when(body.get('settled_at'))}:\n{answer}"
     elif status == "expired":
-        end = f"Nobody answered in time. The agent went on with:\n{answer}" if answer else "Nobody answered in time."
+        end = (
+            f"Nobody answered in time. The agent went on with:\n{answer}"
+            if answer
+            else "Nobody answered in time."
+        )
     else:
         end = _UNANSWERED.get(str(status), "")
     return "\n".join([*_asked(body.get("spec") or {}), "", end])
@@ -124,8 +138,9 @@ def _words(message: dict) -> str:
         return str(body.get("prompt") or "")
     if message["kind"] == "approval":
         about = [body.get("action") or body.get("tool"), body.get("subject"), body.get("preview")]
-        return "\n".join(str(x) if isinstance(x, str) else json.dumps(x, ensure_ascii=False) for x in about if x)
-    # Under an answer: which of its figures no house calculator backs.
+        return "\n".join(
+            str(x) if isinstance(x, str) else json.dumps(x, ensure_ascii=False) for x in about if x
+        )
     return "\n\n".join(str(body[k]) for k in ("text", "figure_notes") if body.get(k))
 
 
@@ -139,7 +154,14 @@ def _when(value: Any) -> str:
         return str(value or "")
 
 
-def _page(space: dict, messages: list[dict], names: dict[str, str], paths: dict[str, str], who: str, notes: list[dict]) -> str:
+def _page(
+    space: dict,
+    messages: list[dict],
+    names: dict[str, str],
+    paths: dict[str, str],
+    who: str,
+    notes: list[dict],
+) -> str:
     parts = []
     for m in messages:
         when = f"<time>{escape(_when(m.get('created_at')))}</time>"
@@ -147,11 +169,21 @@ def _page(space: dict, messages: list[dict], names: dict[str, str], paths: dict[
             parts.append(f'<div class="event">{escape(_words(m))}{when}</div>')
             continue
         body = m.get("body") or {}
-        name = "Conclave" if m["kind"] in ("agent", "question") else names.get(m["author"], body.get("author_name") or m["author"])
+        name = (
+            "Conclave"
+            if m["kind"] in ("agent", "question")
+            else names.get(m["author"], body.get("author_name") or m["author"])
+        )
         kind = f"<small>{_KINDS[m['kind']]}</small>" if m["kind"] in _KINDS else ""
-        ids = [a.get("artifact_id") for a in (body.get("attachments") or []) + (body.get("artifacts") or []) if isinstance(a, dict)]
+        ids = [
+            a.get("artifact_id")
+            for a in (body.get("attachments") or []) + (body.get("artifacts") or [])
+            if isinstance(a, dict)
+        ]
         files = "".join(
-            f'<li><a href="{escape(quote(paths[i]))}">{escape(Path(paths[i]).name)}</a></li>' for i in dict.fromkeys(ids) if i in paths
+            f'<li><a href="{escape(quote(paths[i]))}">{escape(Path(paths[i]).name)}</a></li>'
+            for i in dict.fromkeys(ids)
+            if i in paths
         )
         parts.append(
             f'<article{" class=reply" if m.get("thread_root_id") else ""}><div class="by">{escape(str(name))}{kind}{when}</div>'
@@ -181,8 +213,10 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
 
     async def _load_notes() -> list[dict]:
         try:
-            return await svc.core("GET", f"/v1/spaces/{quoted_space}/memories", params={"viewer": user, "limit": 200})
-        except Exception as exc:  # noqa: BLE001
+            return await svc.core(
+                "GET", f"/v1/spaces/{quoted_space}/memories", params={"viewer": user, "limit": 200}
+            )
+        except Exception as exc:
             log.warning("left the notes out of the record of %s: %s", space_id, exc)
             contents.append(("Notes", "", "", _LEFT_OUT))
             return []
@@ -215,7 +249,9 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
     names = dict(space.get("member_names") or {})
     missing_pids = [
         pid
-        for pid in dict.fromkeys([*space["members"], user, *(m["author"] for m in messages if m["kind"] in ("chat", "task"))])
+        for pid in dict.fromkeys(
+            [*space["members"], user, *(m["author"] for m in messages if m["kind"] in ("chat", "task"))]
+        )
         if pid not in names
     ]
     if missing_pids:
@@ -226,7 +262,7 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
                 for row in rows or []:
                     if isinstance(row, dict) and row.get("principal_id"):
                         names[row["principal_id"]] = row.get("display_name") or row["principal_id"]
-            except Exception as exc:  # noqa: BLE001 - fall back to principal IDs if batch lookup fails
+            except Exception as exc:
                 log.debug("batch principal lookup skipped in room record %s: %s", space_id, exc)
         for pid in missing_pids:
             names.setdefault(pid, pid)
@@ -254,14 +290,19 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
         write("Conversation.html", _page(space, messages, names, paths, names[user], notes).encode())
         keep = ("message_id", "thread_root_id", "kind", "author", "created_at", "body")
         data = {
-            "room": {k: space.get(k) for k in ("space_id", "name", "kind", "created_at", "closed_at", "closed_by")},
+            "room": {
+                k: space.get(k) for k in ("space_id", "name", "kind", "created_at", "closed_at", "closed_by")
+            },
             "people": names,
             "exported_by": user,
             "exported_at": datetime.now(UTC).isoformat(),
             "messages": [{k: m.get(k) for k in keep} for m in messages],
             "notes": notes,
             "files": [
-                {"path": paths[a["artifact_id"]], **{k: a.get(k) for k in ("artifact_id", "name", "kind", "version", "created_at")}}
+                {
+                    "path": paths[a["artifact_id"]],
+                    **{k: a.get(k) for k in ("artifact_id", "name", "kind", "version", "created_at")},
+                }
                 for a in files
             ],
         }
@@ -278,7 +319,9 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
             for a, auth_res in zip(file_batch, auth_results, strict=True):
                 path = paths[a["artifact_id"]]
                 info = zipfile.ZipInfo(path, datetime.now(UTC).timetuple()[:6])
-                info.compress_type = zipfile.ZIP_STORED if Path(path).suffix.lower() in _PACKED else zipfile.ZIP_DEFLATED
+                info.compress_type = (
+                    zipfile.ZIP_STORED if Path(path).suffix.lower() in _PACKED else zipfile.ZIP_DEFLATED
+                )
                 info.external_attr = 0o644 << 16
                 digest, size, note = hashlib.sha256(), 0, ""
                 try:
@@ -290,7 +333,7 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
                         yield pipe.take()
                         continue
                     _, blocks = await open_artifact(art["uri"])
-                except Exception as exc:  # noqa: BLE001 - one lost file must not cost the record
+                except Exception as exc:
                     log.warning("left %s out of a room record: %s", a["artifact_id"], exc)
                     contents.append((path, "", "", _LEFT_OUT))
                     continue
@@ -301,14 +344,16 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
                             size += len(block)
                             await asyncio.to_thread(out.write, block)
                             yield pipe.take()
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         log.warning("only part of %s is in a room record: %s", a["artifact_id"], exc)
                         note = "Incomplete: storage stopped part-way"
                 contents.append((path, str(size), digest.hexdigest(), note))
 
         try:
-            grids = await svc.core("GET", "/v1/grids", params={"viewer": user, "space_id": space_id, "limit": 200})
-        except Exception as exc:  # noqa: BLE001
+            grids = await svc.core(
+                "GET", "/v1/grids", params={"viewer": user, "space_id": space_id, "limit": 200}
+            )
+        except Exception as exc:
             log.warning("left the data rooms out of the record of %s: %s", space_id, exc)
             grids = []
             contents.append(("Data rooms", "", "", _LEFT_OUT))
@@ -317,7 +362,7 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
             try:
                 payload = await svc.core("POST", f"/v1/grids/{g['grid_id']}/export", json={"viewer": user})
                 write(path, await asyncio.to_thread(build_grid_workbook, payload))
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.warning("left grid %s out of a room record: %s", g.get("grid_id"), exc)
                 contents.append((path, "", "", _LEFT_OUT))
             yield pipe.take()

@@ -25,20 +25,37 @@ def _custom_doc(title: str = "Desk Custom Waterfall") -> dict:
             {"name": "fee", "label": "Mgmt fee", "type": "percent", "default": 2, "min": 0, "max": 5},
         ],
         "formulas": [
-            {"name": "net", "label": "Net return", "formula": "gross - fee", "format": "percent", "decimals": 2}
+            {
+                "name": "net",
+                "label": "Net return",
+                "formula": "gross - fee",
+                "format": "percent",
+                "decimals": 2,
+            }
         ],
         "outputs": [
-            {"name": "net", "label": "Net return", "format": "percent", "decimals": 2, "good": ">= 10", "headline": True}
+            {
+                "name": "net",
+                "label": "Net return",
+                "format": "percent",
+                "decimals": 2,
+                "good": ">= 10",
+                "headline": True,
+            }
         ],
     }
 
 
 def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
     try:
-        # 1. Validate dry-run endpoint catches bad formulas & passes valid ones
         bad_val = client.post(
             "/api/calculators/validate",
-            json={"document": {**_custom_doc(), "formulas": [{"name": "net", "formula": "gross / unknown_var", "format": "percent"}]}},
+            json={
+                "document": {
+                    **_custom_doc(),
+                    "formulas": [{"name": "net", "formula": "gross / unknown_var", "format": "percent"}],
+                }
+            },
             headers=as_("ana"),
         )
         assert bad_val.status_code == 200
@@ -49,7 +66,9 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
             "/api/calculators/validate",
             json={
                 "document": _custom_doc(),
-                "test_cases": [{"name": "Base", "inputs": {}, "expect": {"net": {"value": 14.0, "tolerance": 0.01}}}],
+                "test_cases": [
+                    {"name": "Base", "inputs": {}, "expect": {"net": {"value": 14.0, "tolerance": 0.01}}}
+                ],
             },
             headers=as_("ana"),
         )
@@ -57,14 +76,15 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
         assert good_val.json()["valid"] is True
         assert good_val.json()["test_results"]["all_passed"] is True
 
-        # 2. Layer 1: Ana creates a personal calculator from scratch
         created = client.post(
             "/api/calculators",
             json={
                 "slug": "edge-desk-waterfall",
                 "document": _custom_doc(),
                 "when_to_use": "Use for Credit desk custom net returns",
-                "test_cases": [{"name": "Base", "inputs": {}, "expect": {"net": {"value": 14.0, "tolerance": 0.01}}}],
+                "test_cases": [
+                    {"name": "Base", "inputs": {}, "expect": {"net": {"value": 14.0, "tolerance": 0.01}}}
+                ],
             },
             headers=as_("ana"),
         )
@@ -73,10 +93,8 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
         assert created.json()["scope"] == "personal"
         assert created.json()["agent_discoverable"] is False
 
-        # Zero-god-mode: Ben (even if admin) cannot see Ana's personal calculator
         assert client.get(f"/api/calculators/{calc_id}", headers=as_("ben")).status_code == 404
 
-        # 3. Layer 2: Ana toggles agent_discoverable ON
         toggled = client.patch(
             f"/api/calculators/{calc_id}",
             json={"agent_discoverable": True},
@@ -85,7 +103,6 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
         assert toggled.status_code == 200
         assert toggled.json()["agent_discoverable"] is True
 
-        # 4. Layer 3: Ana submits promotion to Credit division (assuming seeded credit division exists)
         lib_list = client.get("/api/calculators", headers=as_("ana")).json()
         assert lib_list["divisions"], "expected at least one division for Ana"
         div_id = lib_list["divisions"][0]["division_id"]
@@ -107,12 +124,10 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
         assert promo.json()["request"]["status"] == "pending"
         assert promo.json()["request"]["desired_required_for"] == ["Net LP return"]
 
-        # Inspect promotion preview
         preview = client.get(f"/api/calculator-promotions/{req_id}", headers=as_("ana"))
         assert preview.status_code == 200
         assert preview.json()["working"]
 
-        # Grant a second user division_admin / platform_admin to test Inbox + approval
         _sql(
             "insert into principal_role (principal_id, role, scope_id) values ('ben', 'platform_admin', '*') on conflict do nothing"
         )
@@ -121,7 +136,6 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
         cnt = client.get("/api/calculator-promotions/count", headers=as_("ben")).json()
         assert cnt["count"] >= 1
 
-        # Ben approves -> published to division!
         dec = client.post(
             f"/api/calculator-promotions/{req_id}/decide",
             json={"allow": True, "reason": "Looks good"},
@@ -131,13 +145,17 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
         assert dec.json()["applied"] is True
         pub_id = dec.json()["request"]["applied_calc_id"]
 
-        # 5. Disable whole `calculators` feature -> both creating and instantiating calculators are blocked!
         _sql("update feature_flag set default_enabled = false where feature_key = 'calculators'")
         from edge_api.routes.features import invalidate_feature_cache
 
         invalidate_feature_cache()
 
-        assert client.post("/api/calculators", json={"document": _custom_doc("Blocked")}, headers=as_("ana")).status_code == 403
+        assert (
+            client.post(
+                "/api/calculators", json={"document": _custom_doc("Blocked")}, headers=as_("ana")
+            ).status_code
+            == 403
+        )
 
         room = client.post(
             "/api/spaces",
@@ -152,7 +170,9 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
         assert inst.status_code == 403, inst.text
     finally:
         _sql("delete from principal_role where principal_id = 'ben' and role = 'platform_admin'")
-        _sql("update feature_flag set default_enabled = true, kill_switched = false where feature_key = 'calculators'")
+        _sql(
+            "update feature_flag set default_enabled = true, kill_switched = false where feature_key = 'calculators'"
+        )
         from edge_api.routes.features import invalidate_feature_cache
 
         invalidate_feature_cache()

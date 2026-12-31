@@ -36,7 +36,7 @@ LOGIN = os.environ.get("CONCLAVE_MICROSOFT_LOGIN_URL", "https://login.microsofto
 GRAPH = os.environ.get("CONCLAVE_MICROSOFT_GRAPH_URL", "https://graph.microsoft.com/v1.0").rstrip("/")
 SCOPES = "offline_access User.Read Files.Read.All Sites.Read.All"
 PAGE = 200
-FOLDER_LIMIT = 2000  # entries shown of one network folder
+FOLDER_LIMIT = 2000
 SEARCH_HITS, SEARCH_SECONDS = 200, 6
 
 _DRIVE_RE = re.compile(r"^drive:([A-Za-z0-9!_.\-]{1,200}):(root|[A-Za-z0-9!_.\-]{1,200})$")
@@ -49,7 +49,9 @@ class SignInAgain(HTTPException):
         super().__init__(409, "Your Microsoft sign-in has ended. Sign in again to go on.")
 
 
-def entry(at: str, name: str, *, folder: bool, size: int | None = None, changed: str | None = None, where: str = "") -> dict:
+def entry(
+    at: str, name: str, *, folder: bool, size: int | None = None, changed: str | None = None, where: str = ""
+) -> dict:
     ext = Path(name).suffix.lower()
     problem = ""
     if not folder:
@@ -57,11 +59,21 @@ def entry(at: str, name: str, *, folder: bool, size: int | None = None, changed:
             problem = "This kind of file can't be read"
         elif size is not None and size > MAX_UPLOAD_BYTES:
             problem = f"Larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
-    return {"at": at, "name": name, "folder": folder, "size": size, "changed": changed, "where": where, "problem": problem}
+    return {
+        "at": at,
+        "name": name,
+        "folder": folder,
+        "size": size,
+        "changed": changed,
+        "where": where,
+        "problem": problem,
+    }
 
 
 async def access(source_id: str, user: str) -> dict:
-    return await svc.core("GET", f"/v1/file-sources/{quote(source_id, safe='')}/access", params={"viewer": user})
+    return await svc.core(
+        "GET", f"/v1/file-sources/{quote(source_id, safe='')}/access", params={"viewer": user}
+    )
 
 
 async def browse(source_id: str, user: str, at: str, q: str, more: str) -> dict:
@@ -98,10 +110,9 @@ async def fetch_with_meta(source_id: str, user: str, at: str, into: IO[bytes]) -
     }
 
 
-# ---------------------------------------------------------------- Microsoft 365
-
-
-_MS_CLIENTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = weakref.WeakKeyDictionary()
+_MS_CLIENTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def _client() -> httpx.AsyncClient:
@@ -154,7 +165,9 @@ async def _ask_for_token(source: dict, **form: str) -> dict | None:
             "expires_at": int(time.time()) + int(got.get("expires_in") or 3600),
         }
     if got.get("error") in ("invalid_client", "unauthorized_client"):
-        raise HTTPException(502, "Microsoft refused this app's secret. An admin needs to update it under Connectors.")
+        raise HTTPException(
+            502, "Microsoft refused this app's secret. An admin needs to update it under Connectors."
+        )
     if r.status_code >= 500 or r.status_code == 429:
         raise HTTPException(502, "Microsoft is having trouble right now. Try again in a moment.")
     return None
@@ -190,7 +203,11 @@ async def finish_sign_in(user: str, state: str, code: str, redirect_uri: str) ->
     started = await svc.core("POST", "/v1/file-sources/claim-pending", json={"viewer": user, "state": state})
     source = await access(started["source_id"], user)
     token = await _ask_for_token(
-        source, grant_type="authorization_code", code=code, redirect_uri=redirect_uri, code_verifier=started["verifier"]
+        source,
+        grant_type="authorization_code",
+        code=code,
+        redirect_uri=redirect_uri,
+        code_verifier=started["verifier"],
     )
     if token is None:
         raise HTTPException(400, "Microsoft didn't accept this sign-in. Start again.")
@@ -248,13 +265,13 @@ class Microsoft:
 
     @staticmethod
     def _entry(it: dict, where: str = "") -> dict | None:
-        real = it.get("remoteItem") or it  # something shared from another drive
+        real = it.get("remoteItem") or it
         drive = (real.get("parentReference") or {}).get("driveId")
         if not drive or not real.get("id"):
             return None
         folder = "folder" in real
         if not folder and "file" not in real:
-            return None  # a notebook or a list, which has no file to bring in
+            return None
         return entry(
             f"drive:{drive}:{real['id']}",
             str(it.get("name") or real.get("name") or "Untitled"),
@@ -274,7 +291,10 @@ class Microsoft:
         if at == "" and not q:
             await self._bearer()
             return {
-                "items": [entry("onedrive", "My OneDrive", folder=True), entry("sites", "SharePoint sites", folder=True)],
+                "items": [
+                    entry("onedrive", "My OneDrive", folder=True),
+                    entry("sites", "SharePoint sites", folder=True),
+                ],
                 "more": None,
             }
         if at == "":
@@ -282,16 +302,28 @@ class Microsoft:
         if at == "sites":
             got = await self._page(f"/sites?search={quote(q or '*', safe='')}&$top={PAGE}", more)
             sites = [
-                entry(f"site:{s['id']}", s.get("displayName") or s.get("name") or "Site", folder=True, changed=s.get("lastModifiedDateTime"))
+                entry(
+                    f"site:{s['id']}",
+                    s.get("displayName") or s.get("name") or "Site",
+                    folder=True,
+                    changed=s.get("lastModifiedDateTime"),
+                )
                 for s in got["items"]
                 if _SITE_RE.match(f"site:{s.get('id')}")
             ]
             return {"items": sorted(sites, key=lambda s: s["name"].lower()), "more": got["more"]}
         if site := _SITE_RE.match(at):
-            got = await self._page(f"/sites/{quote(site[1], safe=',')}/drives?$select=id,name,lastModifiedDateTime", more)
+            got = await self._page(
+                f"/sites/{quote(site[1], safe=',')}/drives?$select=id,name,lastModifiedDateTime", more
+            )
             return {
                 "items": [
-                    entry(f"drive:{d['id']}:root", d.get("name") or "Documents", folder=True, changed=d.get("lastModifiedDateTime"))
+                    entry(
+                        f"drive:{d['id']}:root",
+                        d.get("name") or "Documents",
+                        folder=True,
+                        changed=d.get("lastModifiedDateTime"),
+                    )
                     for d in got["items"]
                     if not q or q.lower() in str(d.get("name")).lower()
                 ],
@@ -300,7 +332,9 @@ class Microsoft:
         if at == "onedrive":
             base = "/me/drive/root"
         elif drive := _DRIVE_RE.match(at):
-            base = f"/drives/{quote(drive[1], safe='!')}/" + ("root" if drive[2] == "root" else f"items/{quote(drive[2], safe='!')}")
+            base = f"/drives/{quote(drive[1], safe='!')}/" + (
+                "root" if drive[2] == "root" else f"items/{quote(drive[2], safe='!')}"
+            )
         else:
             raise HTTPException(404, "no such folder")
         what = f"search(q='{quote(q.replace(chr(39), chr(39) * 2), safe='')}')" if q else "children"
@@ -317,11 +351,14 @@ class Microsoft:
         for hit in (h for c in boxes for h in c.get("hits") or []):
             it = hit.get("resource") or {}
             if "folder" not in it:
-                it.setdefault("file", {})  # search leaves it out
+                it.setdefault("file", {})
             path = [unquote(p) for p in urlparse(it.get("webUrl") or "").path.split("/") if p]
             if e := self._entry(it, " / ".join(path[-3:-1])):
                 items.append(e)
-        return {"items": items, "more": str(start + 50) if any(c.get("moreResultsAvailable") for c in boxes) else None}
+        return {
+            "items": items,
+            "more": str(start + 50) if any(c.get("moreResultsAvailable") for c in boxes) else None,
+        }
 
     async def download(self, at: str) -> tuple[str, AsyncIterator[bytes]]:
         name, blocks, _meta = await self.download_with_meta(at)
@@ -337,14 +374,25 @@ class Microsoft:
             raise HTTPException(400, "Choose a file, not a folder.")
         if int(item.get("size") or 0) > MAX_UPLOAD_BYTES:
             raise HTTPException(413, f"This file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
-        # P2-H9 / P2-N5: Query Microsoft Graph's authoritative extractSensitivityLabels action for label-capable
-        # file types (skipping plain text types that cannot carry Purview labels and go through full text DLP),
-        # accepting both {"labels": [...]} and Microsoft's documented {"value": [...]} envelope, and fail closed.
         sensitivity_labels: list[str] = []
-        _graph_mip_exts = frozenset({
-            ".docx", ".xlsx", ".pptx", ".pdf", ".doc", ".xls", ".ppt",
-            ".xlsm", ".xlsb", ".odt", ".ods", ".odp", ".vsdx", ".msg",
-        })
+        _graph_mip_exts = frozenset(
+            {
+                ".docx",
+                ".xlsx",
+                ".pptx",
+                ".pdf",
+                ".doc",
+                ".xls",
+                ".ppt",
+                ".xlsm",
+                ".xlsb",
+                ".odt",
+                ".ods",
+                ".odp",
+                ".vsdx",
+                ".msg",
+            }
+        )
         ext = Path(str(item.get("name") or "")).suffix.lower()
         if ext in _graph_mip_exts:
             r_sl = await self._send("POST", f"{path}/extractSensitivityLabels")
@@ -352,7 +400,9 @@ class Microsoft:
                 try:
                     sl_body = r_sl.json()
                 except ValueError as exc:
-                    raise HTTPException(502, "Could not verify Microsoft sensitivity labels for this file.") from exc
+                    raise HTTPException(
+                        502, "Could not verify Microsoft sensitivity labels for this file."
+                    ) from exc
                 raw_labels: Any = None
                 if isinstance(sl_body, dict):
                     if "labels" in sl_body:
@@ -367,7 +417,9 @@ class Microsoft:
                     raise HTTPException(502, "Could not verify Microsoft sensitivity labels for this file.")
                 for entry in raw_labels:
                     if isinstance(entry, dict):
-                        sl_id = str(entry.get("sensitivityLabelId") or entry.get("labelId") or entry.get("id") or "").strip()
+                        sl_id = str(
+                            entry.get("sensitivityLabelId") or entry.get("labelId") or entry.get("id") or ""
+                        ).strip()
                         sl_name = str(entry.get("displayName") or entry.get("name") or "").strip()
                         if sl_id and sl_name:
                             sensitivity_labels.append(f"{sl_id}|{sl_name}")
@@ -388,12 +440,12 @@ class Microsoft:
                     "Could not verify Microsoft sensitivity labels for this file. Try again in a moment.",
                 )
         meta = {"sensitivity_labels": sensitivity_labels}
-        # Microsoft answers with a short-lived address that needs no sign-in, so ours isn't sent there.
         r = await self._send("GET", f"{path}/content")
         where = r.headers.get("location", "")
         if r.status_code in (302, 307) and where.startswith(("https://", GRAPH)):
             return str(item["name"]), self._blocks(where), meta
         if r.status_code == 200:
+
             async def whole() -> AsyncIterator[bytes]:
                 yield r.content
 
@@ -413,14 +465,21 @@ class Microsoft:
 
 
 def _folders_first(items: list[dict]) -> list[dict]:
-    return sorted(items, key=lambda e: (not e["folder"], [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", e["name"].lower())]))
-
-
-# ---------------------------------------------------------------- network folders
+    return sorted(
+        items,
+        key=lambda e: (
+            not e["folder"],
+            [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", e["name"].lower())],
+        ),
+    )
 
 
 def share_roots() -> list[Path]:
-    return [Path(p).resolve() for p in os.environ.get("CONCLAVE_FILE_SHARE_ROOTS", "").split(":") if p.startswith("/")]
+    return [
+        Path(p).resolve()
+        for p in os.environ.get("CONCLAVE_FILE_SHARE_ROOTS", "").split(":")
+        if p.startswith("/")
+    ]
 
 
 def folder_problem(path: str) -> str:
@@ -442,7 +501,9 @@ def _inside(base: str, at: str) -> tuple[Path, Path]:
     """The source's own folder and what ``at`` is in it, with links followed: never anything outside it."""
     root = Path(base).resolve()
     if folder_problem(base):
-        raise HTTPException(409, "This folder can't be opened right now. Tell whoever looks after Connectors.")
+        raise HTTPException(
+            409, "This folder can't be opened right now. Tell whoever looks after Connectors."
+        )
     parts = [p for p in at.split("/") if p]
     if "\0" in at or any(p.startswith(".") for p in parts):
         raise HTTPException(404, "no such file or folder")
@@ -469,7 +530,9 @@ def _folder_entry(root: Path, item: os.DirEntry, where: str = "") -> dict | None
         return None
     changed = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(info.st_mtime))
     at = os.path.relpath(item.path, root)
-    return entry(at, item.name, folder=folder, size=None if folder else info.st_size, changed=changed, where=where)
+    return entry(
+        at, item.name, folder=folder, size=None if folder else info.st_size, changed=changed, where=where
+    )
 
 
 def _browse_folder(base: str, at: str, q: str) -> dict:

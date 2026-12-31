@@ -36,7 +36,12 @@ def _read_k8s_token(path_str: str) -> str:
     if cached is not None and cached[0] == path_str and (now - cached[1]) < _TOKEN_CACHE_TTL:
         return cached[4]
     st = os.stat(path_str)
-    if cached is not None and cached[0] == path_str and cached[2] == st.st_mtime_ns and cached[3] == st.st_size:
+    if (
+        cached is not None
+        and cached[0] == path_str
+        and cached[2] == st.st_mtime_ns
+        and cached[3] == st.st_size
+    ):
         _TOKEN_CACHE = (path_str, now, st.st_mtime_ns, st.st_size, cached[4])
         return cached[4]
     token = Path(path_str).read_text(encoding="utf-8").strip()
@@ -131,7 +136,6 @@ class Services:
     @asynccontextmanager
     async def connected(self) -> AsyncIterator[None]:
         """Keep connections open between calls while the app runs, instead of a new one for every call."""
-        # Idle connections go before the other side drops them (5 s in uvicorn and Node).
         limits = httpx.Limits(max_connections=200, max_keepalive_connections=50, keepalive_expiry=4.0)
         sse_limits = httpx.Limits(
             max_connections=_sse_max_connections(),
@@ -141,7 +145,9 @@ class Services:
         sse_timeout = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
         async with (
             httpx.AsyncClient(timeout=30, limits=limits, transport=self.transport) as c,
-            httpx.AsyncClient(timeout=sse_timeout, limits=sse_limits, transport=self.transport, verify=_tls()) as sse_c,
+            httpx.AsyncClient(
+                timeout=sse_timeout, limits=sse_limits, transport=self.transport, verify=_tls()
+            ) as sse_c,
         ):
             loop = asyncio.get_running_loop()
             mine = self._shared = (loop, c)
@@ -177,7 +183,6 @@ class Services:
             raise Upstream(r.status_code, detail)
         return r.json() if r.content else None
 
-    # core
     def core(self, method: str, path: str, **kw: Any):
         return self.call(method, self.session, path, **kw)
 
@@ -197,7 +202,9 @@ class Services:
         headers = _service_headers()
         if shared_sse is not None and shared_sse[0] is asyncio.get_running_loop():
             try:
-                async with shared_sse[1].stream("GET", f"{self.session}{path}", params=params, headers=headers) as r:
+                async with shared_sse[1].stream(
+                    "GET", f"{self.session}{path}", params=params, headers=headers
+                ) as r:
                     if r.status_code >= 300:
                         body = await r.aread()
                         raise Upstream(r.status_code, body.decode(errors="replace"))
@@ -262,7 +269,9 @@ def _stored_at(uri: str) -> ParseResult:
             return parsed
     elif parsed.scheme not in ("file", "s3"):
         raise ValueError(f"unsupported artifact uri {uri}")
-    logging.getLogger("conclave.edge.clients").error("%s is not under CONCLAVE_ARTIFACT_BASE; refusing it", uri)
+    logging.getLogger("conclave.edge.clients").error(
+        "%s is not under CONCLAVE_ARTIFACT_BASE; refusing it", uri
+    )
     raise OutsideStorageError("This file isn't in Conclave's file storage.")
 
 
@@ -316,7 +325,9 @@ async def open_artifact(uri: str) -> tuple[int, AsyncIterator[bytes]]:
         body: Any = await asyncio.to_thread(open, parsed.path, "rb")
         size = os.fstat(body.fileno()).st_size
     else:
-        obj = await asyncio.to_thread(_s3_client().get_object, Bucket=parsed.netloc, Key=parsed.path.lstrip("/"))
+        obj = await asyncio.to_thread(
+            _s3_client().get_object, Bucket=parsed.netloc, Key=parsed.path.lstrip("/")
+        )
         body, size = obj["Body"], int(obj["ContentLength"])
 
     async def blocks() -> AsyncIterator[bytes]:
@@ -385,7 +396,7 @@ async def delete_artifact(uri: str) -> None:
                 Bucket=parsed.netloc,
                 Key=parsed.path.lstrip("/"),
             )
-    except Exception as exc:  # noqa: BLE001 - best-effort cleanup must not mask original error
+    except Exception as exc:
         logging.getLogger("conclave.edge.clients").debug("cleanup of %s skipped: %s", uri, exc)
 
 
@@ -531,7 +542,7 @@ async def local_upload_path(uri: str, upload: Any | None = None) -> AsyncIterato
         tmp_path = Path(tmp_dir) / "upload.bin"
         try:
             await asyncio.to_thread(_copy_fileobj_to_path, upload.file, tmp_path)
-        except Exception:  # noqa: BLE001 - fall back to storage download if spool cannot be rewound
+        except Exception:
             shutil.rmtree(tmp_dir, ignore_errors=True)
         except BaseException:
             shutil.rmtree(tmp_dir, ignore_errors=True)

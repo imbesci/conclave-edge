@@ -7,10 +7,13 @@ import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 
 const FIRM = "*";
-const whole = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const whole = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
 const cents = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const usd = (n: number) => (n > 0 && n < 0.01 ? "<$0.01" : n >= 1000 ? whole.format(n) : cents.format(n));
-/** A cap is a round number somebody chose, so it shows without cents unless they gave some. */
 const capUsd = (n: number) => (Number.isInteger(n) ? whole.format(n) : cents.format(n));
 const runs = (n: number) => (n === 1 ? "1 run" : `${n.toLocaleString()} runs`);
 
@@ -25,7 +28,6 @@ const monthName = (month: string) => utc(`${month}-01`, { month: "long", year: "
 
 type By = "divisions" | "people" | "models";
 
-/** What the agents cost this month, who it went to, and the caps on it. */
 export function AdminSpendTab() {
   const [month, setMonth] = useState(thisMonth);
   const [data, setData] = useState<Spend | null>(null);
@@ -58,7 +60,6 @@ export function AdminSpendTab() {
 
   const now = month === thisMonth();
   const cap = data.caps[FIRM];
-  // Divisions that have spent nothing still show, so a cap can be set before they start.
   const divisions: SpendLine[] = [
     ...data.divisions,
     ...data.all_divisions
@@ -75,27 +76,54 @@ export function AdminSpendTab() {
       aria-busy={data.month !== month}
     >
       <div className="-ml-2 flex items-center gap-1">
-        <Button variant="ghost" size="icon" aria-label="Month before" title="Month before" onClick={() => setMonth(shift(month, -1))}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Month before"
+          title="Month before"
+          onClick={() => setMonth(shift(month, -1))}
+        >
           <ChevronLeft size={16} />
         </Button>
-        <strong className="min-w-[132px] text-center text-[14.5px] font-semibold tracking-[-0.01em]" aria-live="polite">
+        <strong
+          className="min-w-[132px] text-center text-[14.5px] font-semibold tracking-[-0.01em]"
+          aria-live="polite"
+        >
           {monthName(month)}
         </strong>
-        <Button variant="ghost" size="icon" aria-label="Month after" title="Month after" disabled={now} onClick={() => setMonth(shift(month, 1))}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Month after"
+          title="Month after"
+          disabled={now}
+          onClick={() => setMonth(shift(month, 1))}
+        >
           <ChevronRight size={16} />
         </Button>
       </div>
 
       <section className="grid grid-cols-[minmax(220px,280px)_minmax(0,1fr)] items-end gap-x-12 gap-y-5 max-[760px]:grid-cols-1 max-[760px]:gap-9">
         <div className="flex flex-col gap-1 self-start">
-          <span className="text-[38px] font-semibold leading-[1.1] tracking-[-0.035em]" data-testid="spend-total">
+          <span
+            className="text-[38px] font-semibold leading-[1.1] tracking-[-0.035em]"
+            data-testid="spend-total"
+          >
             {usd(data.usd)}
           </span>
           <span className="lbl">
             {runs(data.runs)} · {usd(data.last_month_usd)} the month before
           </span>
           {data.whole_firm && (
-            <Cap name="the firm" scope={FIRM} cap={cap} spent={data.usd} now={now} mayEdit={data.can_set_caps} onSaved={load} />
+            <Cap
+              name="the firm"
+              scope={FIRM}
+              cap={cap}
+              spent={data.usd}
+              now={now}
+              mayEdit={data.can_set_caps}
+              onSaved={load}
+            />
           )}
         </div>
         <Days month={data.month} days={data.days} />
@@ -105,7 +133,13 @@ export function AdminSpendTab() {
         <div className="page-sec-head">
           <div className="seg" role="group" aria-label="Show spend by">
             {(["divisions", "people", "models"] as const).map((b) => (
-              <button key={b} type="button" className={cn(b === by && "on")} aria-pressed={b === by} onClick={() => setBy(b)}>
+              <button
+                key={b}
+                type="button"
+                className={cn(b === by && "on")}
+                aria-pressed={b === by}
+                onClick={() => setBy(b)}
+              >
                 {b[0]!.toUpperCase() + b.slice(1)}
               </button>
             ))}
@@ -120,7 +154,10 @@ export function AdminSpendTab() {
               >
                 <span className="truncate font-medium">{l.name}</span>
                 <span className="h-1.5 max-[760px]:hidden" aria-hidden>
-                  <i className="block h-full rounded-r bg-[var(--brand-accent)]" style={{ width: `${most ? (l.usd / most) * 100 : 0}%` }} />
+                  <i
+                    className="block h-full rounded-r bg-[var(--brand-accent)]"
+                    style={{ width: `${most ? (l.usd / most) * 100 : 0}%` }}
+                  />
                 </span>
                 <span className="lbl text-right tabular-nums">{runs(l.runs)}</span>
                 <span className="text-right font-medium tabular-nums">{usd(l.usd)}</span>
@@ -147,7 +184,6 @@ export function AdminSpendTab() {
   );
 }
 
-/** The cap on a month: how much of it is used, and changing it. */
 function Cap({
   name,
   scope,
@@ -198,7 +234,10 @@ function Cap({
         }}
       >
         <label className="relative">
-          <span aria-hidden className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-[var(--muted-text)]">
+          <span
+            aria-hidden
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-[var(--muted-text)]"
+          >
             $
           </span>
           <input
@@ -223,7 +262,12 @@ function Cap({
 
   if (cap === undefined && mayEdit)
     return (
-      <div className={cn("col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-[var(--muted-text)]", !small && "mt-3.5")}>
+      <div
+        className={cn(
+          "col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-[var(--muted-text)]",
+          !small && "mt-3.5",
+        )}
+      >
         <button type="button" className="link-btn" onClick={() => setValue("")}>
           Set a monthly cap
         </button>
@@ -238,7 +282,12 @@ function Cap({
         : `${small ? "Cap" : "of a cap of"} ${capUsd(cap)} a month`;
 
   return (
-    <div className={cn("col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-[var(--muted-text)]", !small && "mt-3.5")}>
+    <div
+      className={cn(
+        "col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-[var(--muted-text)]",
+        !small && "mt-3.5",
+      )}
+    >
       {!small && cap !== undefined && (
         <div
           className="mb-1 h-1.5 flex-[1_0_100%] overflow-hidden rounded-full bg-[var(--seg)]"
@@ -276,7 +325,6 @@ function Cap({
   );
 }
 
-/** One bar per day of the month. */
 function Days({ month, days }: { month: string; days: Spend["days"] }) {
   const [at, setAt] = useState<number | null>(null);
   const [y, m] = month.split("-").map(Number);
@@ -284,7 +332,8 @@ function Days({ month, days }: { month: string; days: Spend["days"] }) {
   const spent = new Map(days.map((d) => [Number(d.day.slice(8, 10)), d.usd]));
   const all = Array.from({ length: count }, (_, i) => spent.get(i + 1) ?? 0);
   const top = Math.max(...all);
-  const label = (i: number) => utc(`${month}-${String(i + 1).padStart(2, "0")}`, { day: "numeric", month: "short" });
+  const label = (i: number) =>
+    utc(`${month}-${String(i + 1).padStart(2, "0")}`, { day: "numeric", month: "short" });
 
   return (
     <figure className="m-0 min-w-0" aria-label={`Spend per day in ${monthName(month)}`}>

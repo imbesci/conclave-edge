@@ -4,11 +4,7 @@ import { toast } from "sonner";
 
 import { useAnswerChecks } from "@/lib/feature-flags";
 import { cn } from "@/lib/utils";
-import {
-  MODE_LABELS,
-  useRoomVerificationSetting,
-  type VerificationMode,
-} from "@/lib/verification";
+import { MODE_LABELS, useRoomVerificationSetting, type VerificationMode } from "@/lib/verification";
 import { AsideSection } from "../space/AsideSection";
 
 const OPTIONS: { value: VerificationMode; short: string; compact: string; hint: string }[] = [
@@ -55,60 +51,60 @@ export function RoomVerificationSetting({
     }
   };
 
-  const body = loading && !setting ? (
-    <div className="lbl">Loading setting…</div>
-  ) : error && !setting ? (
-    <div className="lbl">
-      {error}{" "}
-      <button type="button" className="link-btn" onClick={() => void reload()}>
-        Retry
-      </button>
-    </div>
-  ) : setting ? (
-    <div className="aside-card">
+  const body =
+    loading && !setting ? (
+      <div className="lbl">Loading setting…</div>
+    ) : error && !setting ? (
       <div className="lbl">
-        {setting.effective === "required"
-          ? "Every answer is checked, and outgoing emails or releases must pass before approval."
-          : setting.effective === "on"
-            ? "Every agent answer is checked against its sources automatically."
-            : "Answers are checked only when requested on a run or message."}
+        {error}{" "}
+        <button type="button" className="link-btn" onClick={() => void reload()}>
+          Retry
+        </button>
       </div>
-
-      {RANK[setting.floor] > RANK[setting.mode] && (
-        <div className="lbl" style={{ marginTop: 6, color: "var(--accent-ink)" }}>
-          Firm-wide minimum sets this room to “{MODE_LABELS[setting.floor]}”.
+    ) : setting ? (
+      <div className="aside-card">
+        <div className="lbl">
+          {setting.effective === "required"
+            ? "Every answer is checked, and outgoing emails or releases must pass before approval."
+            : setting.effective === "on"
+              ? "Every agent answer is checked against its sources automatically."
+              : "Answers are checked only when requested on a run or message."}
         </div>
-      )}
 
-      {setting.can_change && (
-        <div
-          className="seg mt-2 !grid !w-full grid-cols-3 [&>button]:min-w-0 [&>button]:truncate [&>button]:px-1"
-          role="radiogroup"
-          aria-label="Room answer checking mode"
-        >
-          {OPTIONS.map((opt) => {
-            const active = setting.mode === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                title={opt.hint}
-                disabled={saving}
-                className={cn(active && "on")}
-                onClick={() => void onSelect(opt.value)}
-              >
-                {variant === "footer" ? opt.compact : opt.short}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  ) : null;
+        {RANK[setting.floor] > RANK[setting.mode] && (
+          <div className="lbl" style={{ marginTop: 6, color: "var(--accent-ink)" }}>
+            Firm-wide minimum sets this room to “{MODE_LABELS[setting.floor]}”.
+          </div>
+        )}
 
-  // A room set to "Before send" still holds back what leaves it, so its people must still be able to see and change that.
+        {setting.can_change && (
+          <div
+            className="seg mt-2 !grid !w-full grid-cols-3 [&>button]:min-w-0 [&>button]:truncate [&>button]:px-1"
+            role="radiogroup"
+            aria-label="Room answer checking mode"
+          >
+            {OPTIONS.map((opt) => {
+              const active = setting.mode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  title={opt.hint}
+                  disabled={saving}
+                  className={cn(active && "on")}
+                  onClick={() => void onSelect(opt.value)}
+                >
+                  {variant === "footer" ? opt.compact : opt.short}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    ) : null;
+
   if (!checks && setting?.effective !== "required") return null;
 
   if (variant === "footer") {
@@ -162,11 +158,7 @@ export function RoomVerificationSetting({
               type="button"
               role="switch"
               aria-checked={isOn}
-              aria-label={
-                isOn
-                  ? "Turn off automatic answer checking"
-                  : "Turn on automatic answer checking"
-              }
+              aria-label={isOn ? "Turn off automatic answer checking" : "Turn on automatic answer checking"}
               title={
                 setting
                   ? `${MODE_LABELS[setting.effective]} — click to toggle`

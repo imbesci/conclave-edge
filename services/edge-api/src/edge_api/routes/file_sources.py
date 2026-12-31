@@ -19,7 +19,7 @@ from .artifacts_files import store_room_file
 
 router = APIRouter()
 
-SIGNED_IN_PATH = "/connect/files"  # the page Microsoft sends people back to; it is registered with the firm's app
+SIGNED_IN_PATH = "/connect/files"
 
 
 def _redirect_uri(request: Request) -> str:

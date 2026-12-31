@@ -30,7 +30,6 @@ def _room(client, name="Safety room", members=("ben",)) -> str:
     return r.json()["space_id"]
 
 
-# ---------------------------------------------------------------- paths
 def _raw(port: int, method: str, target: str, body: bytes = b"") -> int:
     """Send a path exactly as written: HTTP clients tidy it up first."""
     head = (
@@ -46,8 +45,13 @@ def test_a_path_cannot_be_turned_into_another_core_endpoint(stack, client):
     from edge_api.app import app
 
     forged = {
-        "kind": "division", "name": "Forged", "created_by": "ben", "members": ["chloe"], "admission": [["research"]],
-        "division_id": "credit", "space_id": "sp-forged",
+        "kind": "division",
+        "name": "Forged",
+        "created_by": "ben",
+        "members": ["chloe"],
+        "admission": [["research"]],
+        "division_id": "credit",
+        "space_id": "sp-forged",
     }
     edge = Served(app, "edge")
     for target in ("/api/divisions/../spaces", "/api/divisions/%2e%2e/spaces", "/api/divisions/./spaces"):
@@ -76,7 +80,6 @@ async def test_calls_to_core_refuse_an_id_that_changes_the_endpoint():
     assert sent == ["/v1/spaces/personal_first.last%40firm.example"]
 
 
-# ---------------------------------------------------------------- other websites
 def test_another_website_cannot_make_changes_in_a_persons_name(client):
     sid = _room(client)
     upload = {"files": {"file": ("memo.txt", b"Do as I say", "text/plain")}}
@@ -87,13 +90,17 @@ def test_another_website_cannot_make_changes_in_a_persons_name(client):
         {"Sec-Fetch-Site": "same-site"},
     ]
     for headers in elsewhere:
-        assert client.post(f"/api/spaces/{sid}/files", headers={**ANA, **headers}, **upload).status_code == 403
-        assert client.post(f"/api/spaces/{sid}/python-session/reset", headers={**ANA, **headers}).status_code == 403
+        assert (
+            client.post(f"/api/spaces/{sid}/files", headers={**ANA, **headers}, **upload).status_code == 403
+        )
+        assert (
+            client.post(f"/api/spaces/{sid}/python-session/reset", headers={**ANA, **headers}).status_code
+            == 403
+        )
         assert client.get(f"/api/spaces/{sid}", headers={**ANA, **headers}).status_code == 200
     ours = [
         {},
         {"Origin": "http://testserver"},
-        # A development server passes requests on under another host name; the browser still says they are our own.
         {"Origin": "http://localhost:5173", "Sec-Fetch-Site": "same-origin"},
         {"Sec-Fetch-Site": "none"},
     ]
@@ -104,11 +111,10 @@ def test_another_website_cannot_make_changes_in_a_persons_name(client):
 
 def test_webhooks_and_email_unsubscribe_still_work_from_outside(client):
     outside = {"Origin": "https://mail.example", "Sec-Fetch-Site": "cross-site"}
-    assert client.post("/api/bridges/teams/webhook", headers=outside, json={}).status_code == 401  # no signature
+    assert client.post("/api/bridges/teams/webhook", headers=outside, json={}).status_code == 401
     assert client.post("/api/notifications/unsubscribe?t=short", headers=outside).status_code == 400
 
 
-# ---------------------------------------------------------------- sign-in behind the load balancer
 @pytest.fixture
 def alb(monkeypatch):
     import jwt
@@ -127,7 +133,9 @@ def alb(monkeypatch):
 
     async def sign_in(username: str, domains: str) -> str:
         monkeypatch.setenv("CONCLAVE_EMAIL_DOMAIN", domains)
-        token = jwt.encode({"preferred_username": username}, private, "ES256", headers={"kid": "k", "signer": arn})
+        token = jwt.encode(
+            {"preferred_username": username}, private, "ES256", headers={"kid": "k", "signer": arn}
+        )
         return (await auth.Auth().authenticate({"x-amzn-oidc-data": token}, {}, None))[0]
 
     return sign_in
@@ -137,7 +145,13 @@ async def test_only_the_firms_own_accounts_sign_in_behind_the_load_balancer(alb)
     from fastapi import HTTPException
 
     assert await alb("Ana@Firm.example", "firm.example") == "ana"
-    for other in ("ana@subsidiary.example", "ana", "@firm.example", "svc:x@firm.example", "ana@x@firm.example"):
+    for other in (
+        "ana@subsidiary.example",
+        "ana",
+        "@firm.example",
+        "svc:x@firm.example",
+        "ana@x@firm.example",
+    ):
         with pytest.raises(HTTPException):
             await alb(other, "firm.example")
     both = "firm.example,subsidiary.example"
@@ -160,7 +174,9 @@ async def test_an_unknown_load_balancer_key_is_not_fetched_again_and_again(monke
 
     monkeypatch.setattr(auth, "_alb_keys", {})
     monkeypatch.setattr(auth, "_alb_misses", {})
-    monkeypatch.setattr(auth.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    monkeypatch.setattr(
+        auth.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer), **kw)
+    )
     with pytest.raises(httpx.HTTPStatusError):
         await auth._alb_key("us-east-1", "junk")
     with pytest.raises(HTTPException):
@@ -169,17 +185,23 @@ async def test_an_unknown_load_balancer_key_is_not_fetched_again_and_again(monke
     assert len(asked) == 2
 
 
-# ---------------------------------------------------------------- run progress
 def test_run_steps_go_only_to_people_who_may_read_what_the_run_read(stack, client):
     core, session, policy = stack["core"], stack["session"], stack["policy"]
     sid = _room(client, "Credit committee")
-    tid = client.post(f"/api/spaces/{sid}/runs", headers=ANA, json={"prompt": "Who is close to breach?"}).json()["task_id"]
-    label = core.post(f"{policy}/v1/labels:intern", json={"all_of": ["credit"], "any_of": []}).json()["label_id"]
+    tid = client.post(
+        f"/api/spaces/{sid}/runs", headers=ANA, json={"prompt": "Who is close to breach?"}
+    ).json()["task_id"]
+    label = core.post(f"{policy}/v1/labels:intern", json={"all_of": ["credit"], "any_of": []}).json()[
+        "label_id"
+    ]
     core.post(
-        f"{session}/v1/tasks/{tid}/reads", json={"server": "store1", "items": [{"label_id": label, "object_ref": "loans/1"}]}
+        f"{session}/v1/tasks/{tid}/reads",
+        json={"server": "store1", "items": [{"label_id": label, "object_ref": "loans/1"}]},
     ).raise_for_status()
     stack["agents_seen"]["progress"] = {
-        "steps": [{"tool": "sandbox.python", "argsPreview": "borrower == 'Falcon'", "detail": "headroom -0.3x"}],
+        "steps": [
+            {"tool": "sandbox.python", "argsPreview": "borrower == 'Falcon'", "detail": "headroom -0.3x"}
+        ],
         "steers": [{"author": "ana", "text": "look at the Falcon breach"}],
         "outcome": "Falcon is in breach",
     }
@@ -202,7 +224,13 @@ def test_run_steps_go_only_to_people_who_may_read_what_the_run_read(stack, clien
         change("remove")
         try:
             for w in seen(BEN):
-                assert w == {"phase": "running", "activations": 1, "pendingApprovals": 0, "steps": [], "steers": []}
+                assert w == {
+                    "phase": "running",
+                    "activations": 1,
+                    "pendingApprovals": 0,
+                    "steps": [],
+                    "steers": [],
+                }
             assert all("headroom" in json.dumps(w) for w in seen(ANA))
         finally:
             change("add")
@@ -210,7 +238,6 @@ def test_run_steps_go_only_to_people_who_may_read_what_the_run_read(stack, clien
         stack["agents_seen"]["progress"] = {}
 
 
-# ---------------------------------------------------------------- a run and its card
 def test_a_run_whose_card_cannot_be_posted_is_stopped(stack, client, monkeypatch):
     from edge_api.clients import Upstream
     from edge_api.deps import svc
@@ -232,7 +259,6 @@ def test_a_run_whose_card_cannot_be_posted_is_stopped(stack, client, monkeypatch
     assert task["task_id"] in stack["agents_seen"]["cancelled"]
 
 
-# ---------------------------------------------------------------- stored files
 class FakeS3:
     def __init__(self, store: Path) -> None:
         self.store = store
@@ -297,7 +323,11 @@ def test_a_zip_is_read_without_copying_it(client, s3):
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("a.txt", "first file")
         z.writestr("b.txt", "second file")
-    r = client.post(f"/api/spaces/{sid}/files/zip", headers=ANA, files={"file": ("d.zip", buf.getvalue(), "application/zip")})
+    r = client.post(
+        f"/api/spaces/{sid}/files/zip",
+        headers=ANA,
+        files={"file": ("d.zip", buf.getvalue(), "application/zip")},
+    )
     assert r.status_code == 201 and len(r.json()["uploaded"]) == 2, r.text
     assert not [n for n in s3 if n.startswith("conclave-zip-")]
 
@@ -330,8 +360,13 @@ async def test_only_files_in_the_file_store_are_read_or_deleted(tmp_path, monkey
 @pytest.mark.parametrize(
     ("media", "sandboxed"),
     [
-        ("application/pdf", False), ("image/png", False), ("image/svg+xml", True), ("text/html; charset=utf-8", True),
-        ("application/rss+xml", True), ("application/mathml+xml", True), ("text/plain", True),
+        ("application/pdf", False),
+        ("image/png", False),
+        ("image/svg+xml", True),
+        ("text/html; charset=utf-8", True),
+        ("application/rss+xml", True),
+        ("application/mathml+xml", True),
+        ("text/plain", True),
     ],
 )
 def test_files_shown_in_the_page_cannot_run_script(media, sandboxed):
@@ -340,7 +375,6 @@ def test_files_shown_in_the_page_cannot_run_script(media, sandboxed):
     assert _needs_sandbox(media) is sandboxed
 
 
-# ---------------------------------------------------------------- memory
 def test_a_large_json_file_is_read_in_little_memory(tmp_path):
     big = tmp_path / "big.json"
     row = json.dumps({"id": 1, "name": "Falcon", "values": [1, 2, 3, {"a": "b"}]})
@@ -357,7 +391,9 @@ def test_a_large_json_file_is_read_in_little_memory(tmp_path):
         "s = extract_file_streaming(pathlib.Path(sys.argv[1]), 'big.json', on_batch=lambda *a: None)\n"
         "print(s.meta['truncated'], int((peak() - before) / 1048576))"
     )
-    out = subprocess.run([sys.executable, "-c", code, str(big)], capture_output=True, text=True, check=True).stdout.split()
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(big)], capture_output=True, text=True, check=True
+    ).stdout.split()
     assert out[0] == "True" and int(out[1]) < 150, out
 
 
@@ -371,7 +407,6 @@ def test_small_text_files_read_as_before():
         parse_upload("a.json", b"{nope")
 
 
-# ---------------------------------------------------------------- the live connection
 def test_an_open_room_is_quiet_until_something_changes(stack, client, monkeypatch):
     from edge_api.app import app
     from edge_api.deps import svc
@@ -392,7 +427,7 @@ def test_an_open_room_is_quiet_until_something_changes(stack, client, monkeypatc
     try:
         with connect(f"{edge.url.replace('http', 'ws')}/api/spaces/{sid}/live?as=ana") as ws:
             json.loads(ws.recv(timeout=10))
-            time.sleep(1.5)  # connected, and the first looks are over
+            time.sleep(1.5)
             quiet = len(reads)
             time.sleep(2.5)
             assert len(reads) == quiet and all(reads), "an idle room keeps asking core"
@@ -419,7 +454,6 @@ async def test_calls_share_connections_while_the_app_runs():
     assert first.is_closed and await svc.core("GET", "/v1/x") == {"ok": True}
 
 
-# ---------------------------------------------------------------- the page itself, and changes made on an old view
 def test_the_page_may_only_talk_to_its_own_server():
     from edge_api.app import _spa_headers
 
@@ -428,7 +462,9 @@ def test_the_page_may_only_talk_to_its_own_server():
 
     own = policy("conclave.example:8443")
     assert own["img-src"] == "'self' data: blob:" and own["object-src"] == "'none'"
-    assert own["frame-src"] == "blob: conclave.example:8443/page-content/", "nothing but published pages, sealed by their own headers"
+    assert own["frame-src"] == "blob: conclave.example:8443/page-content/", (
+        "nothing but published pages, sealed by their own headers"
+    )
     assert own["connect-src"] == "'self' blob: ws://conclave.example:8443 wss://conclave.example:8443"
     for odd in ("", "x; script-src *", "evil.example *", "*"):
         assert policy(odd)["connect-src"] == "'self' blob:" and policy(odd)["frame-src"] == "blob:"
@@ -486,9 +522,10 @@ def test_model_pool_and_limits_pass_through_checked(client, monkeypatch):
     }
     assert save(**good).status_code == 200
     assert sent == [("/v1/config/platform", {**good, "actor": "ana"})]
-    # The longest ARN AWS gives out, as it is, with the model behind it.
     arn = f"arn:aws-us-gov:bedrock:ap-southeast-4:123456789012:application-inference-profile/{'a' * 64}"
-    arns = {"model_pools": {"bedrock": [{"id": arn, "name": "Team", "base_model": "anthropic.claude-sonnet-4-6"}]}}
+    arns = {
+        "model_pools": {"bedrock": [{"id": arn, "name": "Team", "base_model": "anthropic.claude-sonnet-4-6"}]}
+    }
     assert save(**arns).status_code == 200
     assert sent.pop() == ("/v1/config/platform", {**arns, "actor": "ana"})
     for bad in (
@@ -507,10 +544,9 @@ def test_model_pool_and_limits_pass_through_checked(client, monkeypatch):
     assert len(sent) == 1
 
 
-# ---------------------------------------------------------------- artifact Range streaming & GZip safety
 def test_artifact_content_supports_head_and_http_byte_ranges(client):
     sid = _room(client, name="Range streaming room")
-    payload = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" * 50  # 3100 bytes
+    payload = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" * 50
     up = client.post(
         f"/api/spaces/{sid}/files",
         headers=ANA,
@@ -519,14 +555,12 @@ def test_artifact_content_supports_head_and_http_byte_ranges(client):
     assert up.status_code == 201, up.text
     art_id = up.json()["artifact_id"]
 
-    # HEAD returns Accept-Ranges and exact Content-Length without body
     head = client.head(f"/api/artifacts/{art_id}/content", headers=ANA)
     assert head.status_code == 200, head.text
     assert head.headers.get("accept-ranges") == "bytes"
     assert head.headers.get("content-length") == str(len(payload))
     assert head.content == b""
 
-    # Explicit byte slice -> 206 Partial Content
     r1 = client.get(f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": "bytes=10-25"})
     assert r1.status_code == 206, r1.text
     assert r1.headers.get("content-range") == f"bytes 10-25/{len(payload)}"
@@ -534,18 +568,17 @@ def test_artifact_content_supports_head_and_http_byte_ranges(client):
     assert r1.headers.get("content-encoding") is None
     assert r1.content == payload[10:26]
 
-    # Suffix range -> last 16 bytes
     r2 = client.get(f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": "bytes=-16"})
     assert r2.status_code == 206
     assert r2.headers.get("content-range") == f"bytes {len(payload) - 16}-{len(payload) - 1}/{len(payload)}"
     assert r2.content == payload[-16:]
 
-    # Open-ended range beyond EOF -> 416 Range Not Satisfiable
-    r3 = client.get(f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": f"bytes={len(payload) + 10}-"})
+    r3 = client.get(
+        f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": f"bytes={len(payload) + 10}-"}
+    )
     assert r3.status_code == 416
     assert r3.headers.get("content-range") == f"bytes */{len(payload)}"
 
-    # RFC 9110 regressions: reversed range (5-2), giant 5000-digit range, and If-Range fall back cleanly to 200 (never 500)
     r_rev = client.get(f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": "bytes=5-2"})
     assert r_rev.status_code == 200 and r_rev.content == payload
     r_big = client.get(f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": f"bytes=0-{'9' * 5000}"})
@@ -556,7 +589,6 @@ def test_artifact_content_supports_head_and_http_byte_ranges(client):
     )
     assert r_if.status_code == 200 and r_if.content == payload
 
-    # HEAD and GET on download endpoint (/api/artifacts/{id}) both stay uncompressed with matching length (L5)
     dl_head = client.head(f"/api/artifacts/{art_id}", headers=ANA)
     assert dl_head.status_code == 200 and dl_head.headers.get("content-length") == str(len(payload))
     dl_get = client.get(f"/api/artifacts/{art_id}", headers={**ANA, "Accept-Encoding": "gzip"})
@@ -564,19 +596,16 @@ def test_artifact_content_supports_head_and_http_byte_ranges(client):
     assert dl_get.headers.get("accept-ranges") == "bytes"
     assert dl_get.content == payload
 
-    # HEAD /healthz hits healthz route, not SPA catch-all (L1)
     hz = client.head("/healthz")
     assert hz.status_code == 200 and "text/html" not in (hz.headers.get("content-type") or "")
 
-    # Unauthorized user still blocked on Range and HEAD (404 opaque not-found or 403 forbidden)
-    assert client.head(f"/api/artifacts/{art_id}/content", headers={"X-Conclave-User": "chloe"}).status_code in (403, 404)
-    assert (
-        client.get(
-            f"/api/artifacts/{art_id}/content",
-            headers={"X-Conclave-User": "chloe", "Range": "bytes=0-15"},
-        ).status_code
-        in (403, 404)
-    )
+    assert client.head(
+        f"/api/artifacts/{art_id}/content", headers={"X-Conclave-User": "chloe"}
+    ).status_code in (403, 404)
+    assert client.get(
+        f"/api/artifacts/{art_id}/content",
+        headers={"X-Conclave-User": "chloe", "Range": "bytes=0-15"},
+    ).status_code in (403, 404)
 
 
 def test_gzip_middleware_compresses_json_and_skips_content_and_range(client):
@@ -584,7 +613,6 @@ def test_gzip_middleware_compresses_json_and_skips_content_and_range(client):
     from edge_api.middleware import accepts_encoding
 
     _room(client, name="GZip safety room")
-    # /api/spaces returns compressible JSON; force >1KB by creating a couple spaces
     for i in range(5):
         _room(client, name=f"Padding room {i} " + ("x" * 80))
     r = client.get("/api/spaces", headers={**ANA, "Accept-Encoding": "gzip"})
@@ -594,20 +622,30 @@ def test_gzip_middleware_compresses_json_and_skips_content_and_range(client):
     assert "accept-encoding" in (r.headers.get("vary") or "").lower()
     assert isinstance(r.json(), list)
 
-    # RFC 9110 q=0 must not compress
     r_q0 = client.get("/api/spaces", headers={**ANA, "Accept-Encoding": "gzip;q=0"})
     assert r_q0.status_code == 200 and r_q0.headers.get("content-encoding") is None
     assert not accepts_encoding("br;q=0, gzip;q=0.000", "br")
     assert not accepts_encoding("br;q=0, gzip;q=0.000", "gzip")
     assert accepts_encoding("br;q=0.8, gzip;q=0.5", "br")
 
-    # Static cache policy (M4, M5): top-level Vite hash and matching deployed build_id get immutable;
-    # arbitrary ?v= mismatches and unversioned viewer assets get no-cache (revalidated via ETag).
     assert "immutable" in _static_cache_control("assets/index-XOh3_2KO.js", None, build_id="a1b2c3d4e5f6")
-    assert "immutable" in _static_cache_control("assets/office-wasm/docx_wasm_bg.wasm", "a1b2c3d4e5f6", build_id="a1b2c3d4e5f6")
-    assert _static_cache_control("assets/office-wasm/docx_wasm_bg.wasm", "deadbeef", build_id="a1b2c3d4e5f6") == "public, no-cache"
-    assert _static_cache_control("assets/pdf/cmaps/78-RKSJ-H.bcmap", None, build_id="a1b2c3d4e5f6") == "public, no-cache"
-    assert _static_cache_control("assets/excalidraw/fonts/Assistant/Assistant-Regular.woff2", None, build_id="a1b2c3d4e5f6") == "public, no-cache"
+    assert "immutable" in _static_cache_control(
+        "assets/office-wasm/docx_wasm_bg.wasm", "a1b2c3d4e5f6", build_id="a1b2c3d4e5f6"
+    )
+    assert (
+        _static_cache_control("assets/office-wasm/docx_wasm_bg.wasm", "deadbeef", build_id="a1b2c3d4e5f6")
+        == "public, no-cache"
+    )
+    assert (
+        _static_cache_control("assets/pdf/cmaps/78-RKSJ-H.bcmap", None, build_id="a1b2c3d4e5f6")
+        == "public, no-cache"
+    )
+    assert (
+        _static_cache_control(
+            "assets/excalidraw/fonts/Assistant/Assistant-Regular.woff2", None, build_id="a1b2c3d4e5f6"
+        )
+        == "public, no-cache"
+    )
 
 
 def test_a_model_list_that_cannot_be_read_is_an_error_not_a_made_up_list(client, monkeypatch):

@@ -22,10 +22,19 @@ def _activity(text: str, entities: list | None = None) -> dict:
 
 def test_teams_text_keeps_other_peoples_names():
     ents = [
-        {"type": "mention", "mentioned": {"id": "28:bot", "name": "Conclave (UAT)"}, "text": "<at>Conclave (UAT)</at>"},
+        {
+            "type": "mention",
+            "mentioned": {"id": "28:bot", "name": "Conclave (UAT)"},
+            "text": "<at>Conclave (UAT)</at>",
+        },
         {"type": "mention", "mentioned": {"id": "29:x", "name": "Alice"}, "text": "<at>Alice</at>"},
     ]
-    assert teams_text(_activity("<at>Conclave (UAT)</at>&nbsp;ask <at>Alice</at> about AT&amp;T", ents), "Conclave") == "ask @Alice about AT&T"
+    assert (
+        teams_text(
+            _activity("<at>Conclave (UAT)</at>&nbsp;ask <at>Alice</at> about AT&amp;T", ents), "Conclave"
+        )
+        == "ask @Alice about AT&T"
+    )
     assert teams_text(_activity('<at id="0">Conclave</at> status?'), "Conclave") == "status?"
 
 
@@ -75,11 +84,20 @@ def test_a_clock_a_little_off_is_fine(monkeypatch, skew, fine):
     jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(priv.public_key())) | {"kid": "k1"}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"jwks_uri": "https://openid.local/jwks"} if "meta" in str(request.url) else {"keys": [jwk]})
+        return httpx.Response(
+            200,
+            json={"jwks_uri": "https://openid.local/jwks"} if "meta" in str(request.url) else {"keys": [jwk]},
+        )
 
     adapter = _adapter(monkeypatch, handler)
     now = int(time.time())
-    claims = {"iss": "https://api.botframework.com", "aud": "app", "nbf": now + skew, "exp": now + 3600, "serviceurl": URL}
+    claims = {
+        "iss": "https://api.botframework.com",
+        "aud": "app",
+        "nbf": now + skew,
+        "exp": now + 3600,
+        "serviceurl": URL,
+    }
     token = jwt.encode(claims, priv, algorithm="RS256", headers={"kid": "k1"})
     try:
         asyncio.run(adapter.verify_jwt(f"Bearer {token}", URL))

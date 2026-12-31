@@ -3,7 +3,14 @@ import { ChevronRight, FileText, Folder, Loader2, Search, X } from "lucide-react
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { SIGN_IN_WINDOW, onSignIn, sourcesApi, type BroughtIn, type FileSource, type SourceItem } from "@/lib/file-sources";
+import {
+  SIGN_IN_WINDOW,
+  onSignIn,
+  sourcesApi,
+  type BroughtIn,
+  type FileSource,
+  type SourceItem,
+} from "@/lib/file-sources";
 import { cn, formatBytes } from "@/lib/utils";
 import { useDialogLayerProps } from "../ui/Modal";
 import { Button } from "../ui/primitives";
@@ -11,9 +18,7 @@ import { Button } from "../ui/primitives";
 type Props = {
   spaceId: string;
   sources: FileSource[];
-  /** Signing in changed what is open. */
   onSourcesChanged: () => Promise<void>;
-  /** Data rooms take many files at once: they are read afterwards, and ones already there are left out. */
   many?: boolean;
   onBrought: (files: BroughtIn[]) => void;
   onClose: () => void;
@@ -21,8 +26,14 @@ type Props = {
 
 const AT_ONCE = 3;
 
-/** Pick files from SharePoint, OneDrive or a network folder, and copy them into the room. */
-export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = false, onBrought, onClose }: Props) {
+export function FileSourcePicker({
+  spaceId,
+  sources,
+  onSourcesChanged,
+  many = false,
+  onBrought,
+  onClose,
+}: Props) {
   const [sourceId, setSourceId] = useState(sources[0]?.source_id ?? "");
   const source = sources.find((s) => s.source_id === sourceId) ?? sources[0];
   const [path, setPath] = useState<{ at: string; name: string }[]>([]);
@@ -40,7 +51,9 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
   const loading = useRef<AbortController | null>(null);
   const { modal, contentProps } = useDialogLayerProps({
     dismissOnOutside: !bringing,
-    onEscapeKeyDown: (e) => { if (bringing) e.preventDefault(); },
+    onEscapeKeyDown: (e) => {
+      if (bringing) e.preventDefault();
+    },
   });
 
   const load = useCallback(
@@ -73,7 +86,6 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
     };
   }, [load, q]);
 
-  // Noted before the search field takes the focus, so it goes back to the button that opened this.
   const [before] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => () => before?.focus?.(), [before]);
   useEffect(() => {
@@ -94,7 +106,6 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
   if (!source) return null;
 
   const signIn = async () => {
-    // Opened right on the click, or the browser blocks it.
     const win = window.open("", SIGN_IN_WINDOW, "popup,width=520,height=680");
     setSigningIn(true);
     try {
@@ -176,7 +187,13 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
   const n = picked.size;
 
   return (
-    <Dialog.Root open modal={modal} onOpenChange={(next) => { if (!next && !bringing) onClose(); }}>
+    <Dialog.Root
+      open
+      modal={modal}
+      onOpenChange={(next) => {
+        if (!next && !bringing) onClose();
+      }}
+    >
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" style={{ zIndex: 100 }}>
           <Dialog.Content
@@ -185,8 +202,15 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
             aria-describedby={undefined}
             data-testid="conclave-source-picker"
             onOpenAutoFocus={(e) => {
-              const root = e.currentTarget instanceof Element ? e.currentTarget : e.target instanceof Element ? e.target : null;
-              const inp = root?.querySelector<HTMLInputElement>('input[type="search"], input[placeholder*="Search"]');
+              const root =
+                e.currentTarget instanceof Element
+                  ? e.currentTarget
+                  : e.target instanceof Element
+                    ? e.target
+                    : null;
+              const inp = root?.querySelector<HTMLInputElement>(
+                'input[type="search"], input[placeholder*="Search"]',
+              );
               if (inp) {
                 e.preventDefault();
                 inp.focus();
@@ -195,158 +219,195 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
             {...contentProps}
           >
             <Dialog.Title className="sr-only">Add files</Dialog.Title>
-        <header className="flex items-center justify-between gap-3 py-3 pr-3 pl-[18px]">
-          {sources.length > 1 ? (
-            <div className="seg" role="group" aria-label="Where from">
-              {sources.map((s) => (
-                <button
-                  key={s.source_id}
-                  type="button"
-                  className={cn(s.source_id === source.source_id && "on")}
-                  aria-pressed={s.source_id === source.source_id}
-                  disabled={Boolean(bringing)}
-                  onClick={() => choose(s.source_id)}
-                >
-                  {s.name}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <h2 className="m-0 text-[15px] font-semibold tracking-[-0.01em]">{source.name}</h2>
-          )}
-          <Button size="icon" variant="ghost" aria-label="Close" disabled={Boolean(bringing)} onClick={onClose}>
-            <X size={15} />
-          </Button>
-        </header>
-
-        {!source.connected ? (
-          <div className="page-empty flex-1 min-h-0 overflow-y-auto justify-center p-6">
-            <h2>Sign in to {source.name}</h2>
-            <p>You’ll see what you can open there, and nothing else. Only the files you pick are copied here.</p>
-            <Button variant="accent" onClick={() => void signIn()}>
-              {signingIn ? "Open the sign-in again" : "Sign in with Microsoft"}
-            </Button>
-          </div>
-        ) : (
-          <>
-            <div className="flex items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--line)] px-[18px] pb-2.5 max-[560px]:flex-col max-[560px]:items-stretch">
-              {path.length > 0 && (
-                <nav className="flex flex-1 min-w-0 items-center gap-1 text-[13px] text-[var(--muted-text)]" aria-label="Folder">
-                  <button type="button" className="link-btn max-w-[160px] text-inherit" onClick={() => goTo([])}>
-                    {source.name}
-                  </button>
-                  {path.map((p, i) => (
-                    <span key={p.at} className="flex min-w-0 items-center gap-1">
-                      <ChevronRight size={12} aria-hidden />
-                      <button
-                        type="button"
-                        className="link-btn truncate max-w-[160px] text-inherit disabled:text-[var(--text)] disabled:font-[550] disabled:no-underline disabled:cursor-default"
-                        disabled={i === path.length - 1}
-                        onClick={() => goTo(path.slice(0, i + 1))}
-                      >
-                        {p.name}
-                      </button>
-                    </span>
+            <header className="flex items-center justify-between gap-3 py-3 pr-3 pl-[18px]">
+              {sources.length > 1 ? (
+                <div className="seg" role="group" aria-label="Where from">
+                  {sources.map((s) => (
+                    <button
+                      key={s.source_id}
+                      type="button"
+                      className={cn(s.source_id === source.source_id && "on")}
+                      aria-pressed={s.source_id === source.source_id}
+                      disabled={Boolean(bringing)}
+                      onClick={() => choose(s.source_id)}
+                    >
+                      {s.name}
+                    </button>
                   ))}
-                </nav>
-              )}
-              <div className={cn("page-search max-[560px]:!flex-none max-[560px]:!max-w-none", path.length === 0 ? "!flex-1 !max-w-none" : "!flex-[0_1_200px]")}>
-                <Search size={14} />
-                <input autoFocus aria-label="Search files" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
-              </div>
-            </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-1.5" aria-busy={state !== "ready"}>
-              {problem && (
-                <div className="alert-box" role="alert">
-                  {problem}{" "}
-                  <button type="button" className="link-btn" onClick={() => void load()}>
-                    Try again
-                  </button>
-                </div>
-              )}
-              {state === "loading" ? (
-                <div className="lbl m-0 flex items-center justify-center gap-2 py-10">
-                  <Loader2 size={14} className="animate-spin" /> Loading…
                 </div>
               ) : (
-                <>
-                  {items.map((it) =>
-                    it.folder ? (
-                      <button key={it.at} type="button" className={ROW_CLS} onClick={() => goTo([...path, it])}>
-                        <span />
-                        <Folder size={15} className="text-[var(--muted-text)]" />
-                        <Name item={it} />
-                        <ChevronRight size={14} className="text-[var(--muted-text)]" />
-                      </button>
-                    ) : (
-                      <label
-                        key={it.at}
-                        className={cn(ROW_CLS, it.problem && "cursor-default text-[var(--muted-text)] hover:bg-transparent")}
-                        title={it.problem || it.name}
-                      >
-                        <input
-                          type="checkbox"
-                          className="m-0 size-[15px]"
-                          checked={picked.has(it.at)}
-                          disabled={Boolean(it.problem || bringing)}
-                          onChange={(e) => pick([it], e.target.checked)}
-                        />
-                        <FileText size={15} className="text-[var(--muted-text)]" />
-                        <Name item={it} failed={failed.get(it.at)} />
-                        <span className="lbl">{it.size !== null && formatBytes(it.size)}</span>
-                      </label>
-                    ),
-                  )}
-                  {!items.length && !problem && (
-                    <p className="lbl m-0 flex items-center justify-center gap-2 py-10">{q.trim() ? "Nothing here has that name." : "This folder is empty."}</p>
-                  )}
-                  {more && (
-                    <Button variant="ghost" disabled={state === "more"} onClick={() => void load(more)}>
-                      {state === "more" ? "Loading…" : "Show more"}
-                    </Button>
-                  )}
-                </>
+                <h2 className="m-0 text-[15px] font-semibold tracking-[-0.01em]">{source.name}</h2>
               )}
-            </div>
-            <footer className="flex items-center gap-3 border-t border-[var(--line)] py-2.5 pr-3 pl-[18px]">
-              <div className="mr-auto flex min-w-0 flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
-                {bringing ? (
-                  <span className="lbl" role="status">
-                    Copying {Math.min(bringing.done + 1, bringing.all)} of {bringing.all}…
-                  </span>
-                ) : failed.size ? (
-                  <span className="state is-bad lbl" role="alert">
-                    {failed.size === 1 ? "1 file wasn’t added" : `${failed.size} files weren’t added`}
-                  </span>
-                ) : (
-                  <>
-                    {files.length > 1 && (
-                      <button type="button" className="link-btn" onClick={() => pick(files, !allPicked)}>
-                        {allPicked ? "Pick none" : `Pick all ${files.length}`}
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Close"
+                disabled={Boolean(bringing)}
+                onClick={onClose}
+              >
+                <X size={15} />
+              </Button>
+            </header>
+
+            {!source.connected ? (
+              <div className="page-empty flex-1 min-h-0 overflow-y-auto justify-center p-6">
+                <h2>Sign in to {source.name}</h2>
+                <p>
+                  You’ll see what you can open there, and nothing else. Only the files you pick are copied
+                  here.
+                </p>
+                <Button variant="accent" onClick={() => void signIn()}>
+                  {signingIn ? "Open the sign-in again" : "Sign in with Microsoft"}
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--line)] px-[18px] pb-2.5 max-[560px]:flex-col max-[560px]:items-stretch">
+                  {path.length > 0 && (
+                    <nav
+                      className="flex flex-1 min-w-0 items-center gap-1 text-[13px] text-[var(--muted-text)]"
+                      aria-label="Folder"
+                    >
+                      <button
+                        type="button"
+                        className="link-btn max-w-[160px] text-inherit"
+                        onClick={() => goTo([])}
+                      >
+                        {source.name}
                       </button>
-                    )}
-                    {n > 0 ? (
-                      <span className="lbl">Everyone in the room can open what you add.</span>
-                    ) : (
-                      source.account && (
-                        <span className="lbl truncate">
-                          {source.account}{" "}
-                          <button type="button" className="link-btn" onClick={() => void signOut()}>
-                            Sign out
+                      {path.map((p, i) => (
+                        <span key={p.at} className="flex min-w-0 items-center gap-1">
+                          <ChevronRight size={12} aria-hidden />
+                          <button
+                            type="button"
+                            className="link-btn truncate max-w-[160px] text-inherit disabled:text-[var(--text)] disabled:font-[550] disabled:no-underline disabled:cursor-default"
+                            disabled={i === path.length - 1}
+                            onClick={() => goTo(path.slice(0, i + 1))}
+                          >
+                            {p.name}
                           </button>
                         </span>
-                      )
+                      ))}
+                    </nav>
+                  )}
+                  <div
+                    className={cn(
+                      "page-search max-[560px]:!flex-none max-[560px]:!max-w-none",
+                      path.length === 0 ? "!flex-1 !max-w-none" : "!flex-[0_1_200px]",
                     )}
-                  </>
-                )}
-              </div>
-              <Button variant="accent" disabled={!n || Boolean(bringing)} onClick={() => void bring()}>
-                {bringing && <Loader2 size={13} className="animate-spin" />}
-                {failed.size ? "Try again" : n > 1 ? `Add ${n} files` : "Add file"}
-              </Button>
-            </footer>
-          </>
-        )}
+                  >
+                    <Search size={14} />
+                    <input
+                      autoFocus
+                      aria-label="Search files"
+                      placeholder="Search…"
+                      value={q}
+                      onChange={(e) => setQ(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto p-1.5" aria-busy={state !== "ready"}>
+                  {problem && (
+                    <div className="alert-box" role="alert">
+                      {problem}{" "}
+                      <button type="button" className="link-btn" onClick={() => void load()}>
+                        Try again
+                      </button>
+                    </div>
+                  )}
+                  {state === "loading" ? (
+                    <div className="lbl m-0 flex items-center justify-center gap-2 py-10">
+                      <Loader2 size={14} className="animate-spin" /> Loading…
+                    </div>
+                  ) : (
+                    <>
+                      {items.map((it) =>
+                        it.folder ? (
+                          <button
+                            key={it.at}
+                            type="button"
+                            className={ROW_CLS}
+                            onClick={() => goTo([...path, it])}
+                          >
+                            <span />
+                            <Folder size={15} className="text-[var(--muted-text)]" />
+                            <Name item={it} />
+                            <ChevronRight size={14} className="text-[var(--muted-text)]" />
+                          </button>
+                        ) : (
+                          <label
+                            key={it.at}
+                            className={cn(
+                              ROW_CLS,
+                              it.problem && "cursor-default text-[var(--muted-text)] hover:bg-transparent",
+                            )}
+                            title={it.problem || it.name}
+                          >
+                            <input
+                              type="checkbox"
+                              className="m-0 size-[15px]"
+                              checked={picked.has(it.at)}
+                              disabled={Boolean(it.problem || bringing)}
+                              onChange={(e) => pick([it], e.target.checked)}
+                            />
+                            <FileText size={15} className="text-[var(--muted-text)]" />
+                            <Name item={it} failed={failed.get(it.at)} />
+                            <span className="lbl">{it.size !== null && formatBytes(it.size)}</span>
+                          </label>
+                        ),
+                      )}
+                      {!items.length && !problem && (
+                        <p className="lbl m-0 flex items-center justify-center gap-2 py-10">
+                          {q.trim() ? "Nothing here has that name." : "This folder is empty."}
+                        </p>
+                      )}
+                      {more && (
+                        <Button variant="ghost" disabled={state === "more"} onClick={() => void load(more)}>
+                          {state === "more" ? "Loading…" : "Show more"}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+                <footer className="flex items-center gap-3 border-t border-[var(--line)] py-2.5 pr-3 pl-[18px]">
+                  <div className="mr-auto flex min-w-0 flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
+                    {bringing ? (
+                      <span className="lbl" role="status">
+                        Copying {Math.min(bringing.done + 1, bringing.all)} of {bringing.all}…
+                      </span>
+                    ) : failed.size ? (
+                      <span className="state is-bad lbl" role="alert">
+                        {failed.size === 1 ? "1 file wasn’t added" : `${failed.size} files weren’t added`}
+                      </span>
+                    ) : (
+                      <>
+                        {files.length > 1 && (
+                          <button type="button" className="link-btn" onClick={() => pick(files, !allPicked)}>
+                            {allPicked ? "Pick none" : `Pick all ${files.length}`}
+                          </button>
+                        )}
+                        {n > 0 ? (
+                          <span className="lbl">Everyone in the room can open what you add.</span>
+                        ) : (
+                          source.account && (
+                            <span className="lbl truncate">
+                              {source.account}{" "}
+                              <button type="button" className="link-btn" onClick={() => void signOut()}>
+                                Sign out
+                              </button>
+                            </span>
+                          )
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <Button variant="accent" disabled={!n || Boolean(bringing)} onClick={() => void bring()}>
+                    {bringing && <Loader2 size={13} className="animate-spin" />}
+                    {failed.size ? "Try again" : n > 1 ? `Add ${n} files` : "Add file"}
+                  </Button>
+                </footer>
+              </>
+            )}
           </Dialog.Content>
         </Dialog.Overlay>
       </Dialog.Portal>
@@ -362,7 +423,16 @@ function Name({ item, failed }: { item: SourceItem; failed?: string }) {
   return (
     <span className="flex min-w-0 flex-col">
       <span className="truncate">{item.name}</span>
-      {under && <small className={cn("truncate text-[12px] text-[var(--muted-text)]", failed && "text-[var(--alert-ink)] whitespace-normal")}>{under}</small>}
+      {under && (
+        <small
+          className={cn(
+            "truncate text-[12px] text-[var(--muted-text)]",
+            failed && "text-[var(--alert-ink)] whitespace-normal",
+          )}
+        >
+          {under}
+        </small>
+      )}
     </span>
   );
 }

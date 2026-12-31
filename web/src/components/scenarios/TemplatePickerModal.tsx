@@ -42,9 +42,15 @@ export function TemplatePickerModal({
         setCalculators(res.calculators);
         if (res.calculators[0]) setSelectedId(res.calculators[0].calc_id);
       })
-      .catch((err) => { if (alive) setError((err as Error).message || "Could not load calculator library."); })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
+      .catch((err) => {
+        if (alive) setError((err as Error).message || "Could not load calculator library.");
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const activeSpace = spaceId || targetSpaceId;
@@ -79,7 +85,8 @@ export function TemplatePickerModal({
       icon={<Calculator size={16} className="text-[var(--brand-accent)]" />}
     >
       <p className="lbl mt-1.5 mb-3">
-        Choose a personal, divisional, or firm-wide calculator. You can adjust every input, save named cases, and export to Excel with live formulas.
+        Choose a personal, divisional, or firm-wide calculator. You can adjust every input, save named cases,
+        and export to Excel with live formulas.
       </p>
 
       {loading && (
@@ -98,7 +105,11 @@ export function TemplatePickerModal({
                 <button
                   key={calc.calc_id}
                   type="button"
-                  className={cn(SC_DIR_CARD, "text-left cursor-pointer", on && "border-[var(--brand-accent)] bg-[var(--accent-bg)]")}
+                  className={cn(
+                    SC_DIR_CARD,
+                    "text-left cursor-pointer",
+                    on && "border-[var(--brand-accent)] bg-[var(--accent-bg)]",
+                  )}
                   aria-pressed={on}
                   onClick={() => setSelectedId(calc.calc_id)}
                 >
@@ -106,17 +117,23 @@ export function TemplatePickerModal({
                     <strong className="text-[13.5px]">{calc.title}</strong>
                     <Badge variant={on ? "accent" : "outline"}>{calc.scope_label}</Badge>
                   </div>
-                  <div className="lbl leading-[1.45]">{calc.description || calc.when_to_use || calc.category}</div>
+                  <div className="lbl leading-[1.45]">
+                    {calc.description || calc.when_to_use || calc.category}
+                  </div>
                   <div className="flex gap-1.5 flex-wrap mt-auto items-center">
                     {calc.effectively_agent_discoverable && (
-                      <Badge variant="accent"><Bot size={10} /> Agent</Badge>
+                      <Badge variant="accent">
+                        <Bot size={10} /> Agent
+                      </Badge>
                     )}
                     {calc.headline.slice(0, 2).map((h, i) => (
                       <span
                         key={i}
                         className={cn(
                           "inline-flex items-center gap-1 px-[7px] py-px rounded-full border bg-[var(--card)] text-[11px]",
-                          h.tone === "good" ? "border-[var(--accent-line)] text-[var(--accent-ink)]" : "border-[var(--line)] text-[var(--muted-text)]",
+                          h.tone === "good"
+                            ? "border-[var(--accent-line)] text-[var(--accent-ink)]"
+                            : "border-[var(--line)] text-[var(--muted-text)]",
                         )}
                       >
                         {h.label}: <strong>{h.text}</strong>
@@ -131,8 +148,17 @@ export function TemplatePickerModal({
           <div className="flex flex-col gap-3 mt-3">
             {!spaceId && (
               <ScField label="Room" htmlFor="tpl-space-select">
-                <select id="tpl-space-select" className="sc-select !w-full !max-w-none" value={targetSpaceId} onChange={(e) => setTargetSpaceId(e.target.value)}>
-                  {memberSpaces.map((sp) => <option key={sp.space_id} value={sp.space_id}>{sp.name}</option>)}
+                <select
+                  id="tpl-space-select"
+                  className="sc-select !w-full !max-w-none"
+                  value={targetSpaceId}
+                  onChange={(e) => setTargetSpaceId(e.target.value)}
+                >
+                  {memberSpaces.map((sp) => (
+                    <option key={sp.space_id} value={sp.space_id}>
+                      {sp.name}
+                    </option>
+                  ))}
                 </select>
               </ScField>
             )}
@@ -164,8 +190,14 @@ export function TemplatePickerModal({
               <span />
             )}
             <div className="flex gap-2">
-              <Button variant="ghost" onClick={onClose}>Cancel</Button>
-              <Button variant="accent" disabled={!activeSpace || !selectedId || creating} onClick={() => void handleStart()}>
+              <Button variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button
+                variant="accent"
+                disabled={!activeSpace || !selectedId || creating}
+                onClick={() => void handleStart()}
+              >
                 {creating ? "Opening…" : "Open calculator"}
               </Button>
             </div>

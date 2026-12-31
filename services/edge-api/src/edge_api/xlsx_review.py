@@ -53,10 +53,10 @@ class Cell:
     row: int
     col: int
     node: etree._Element
-    kind: str  # number | date | text | bool | error | empty: what the cell holds, or what its formula gave
+    kind: str
     value: str
     formula: str = ""
-    locked: str = ""  # why the formula can't be replaced: an array or a data table
+    locked: str = ""
 
     @property
     def text(self) -> str:
@@ -70,11 +70,9 @@ class Sheet:
     root: etree._Element
     cells: dict[tuple[int, int], Cell] = field(default_factory=dict)
     rows: dict[int, etree._Element] = field(default_factory=dict)
-    # Array formulas and data tables: the cell that holds the formula, then the first and last row and column it fills.
     blocks: list[tuple[tuple[int, int], int, int, int, int]] = field(default_factory=list)
 
 
-# ---------------------------------------------------------------- reading
 _DATE_IDS = {14, 15, 16, 17, 22, 27, 28, 29, 30, 31, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58}
 
 
@@ -85,8 +83,8 @@ def _is_date_format(code: str) -> bool:
 
 class Style(NamedTuple):
     dated: bool = False
-    locked: bool = True  # on a protected sheet
-    text: bool = False  # the cell keeps whatever is typed as text
+    locked: bool = True
+    text: bool = False
     percent: bool = False
 
 
@@ -97,9 +95,15 @@ class Workbook:
             raise CannotEdit("This isn't an Excel workbook that can be changed here.")
         self.root = self.package.xml(WORKBOOK)
         if self.root.tag != _s("workbook"):
-            raise CannotEdit("This workbook uses a format that can't be changed here. Save it again as .xlsx in Excel first.")
+            raise CannotEdit(
+                "This workbook uses a format that can't be changed here. Save it again as .xlsx in Excel first."
+            )
         props = self.root.find(_s("workbookPr"))
-        self.epoch = date(1904, 1, 1) if props is not None and props.get("date1904") in ("1", "true") else date(1899, 12, 30)
+        self.epoch = (
+            date(1904, 1, 1)
+            if props is not None and props.get("date1904") in ("1", "true")
+            else date(1899, 12, 30)
+        )
         self._strings = self._shared_strings()
         self._formats = self._cell_formats()
         self._sheets: dict[str, Sheet] = {}
@@ -112,7 +116,9 @@ class Workbook:
         for rel in self.package.xml(rels) if rels in self.package.names else ():
             target = rel.get("Target", "")
             if rel.get("TargetMode") != "External" and str(rel.get("Type", "")).endswith("/worksheet"):
-                targets[rel.get("Id")] = target.lstrip("/") if target.startswith("/") else posixpath.normpath(f"xl/{target}")
+                targets[rel.get("Id")] = (
+                    target.lstrip("/") if target.startswith("/") else posixpath.normpath(f"xl/{target}")
+                )
         out = {}
         for el in self.root.iter(_s("sheet")):
             part = targets.get(el.get(f"{{{_R}}}id"))
@@ -139,7 +145,14 @@ class Workbook:
             dated = _is_date_format(code) if code else fmt.isdigit() and int(fmt) in _DATE_IDS
             guard = xf.find(_s("protection"))
             locked = guard is None or guard.get("locked") not in ("0", "false")
-            out.append(Style(dated, locked, fmt == "49" or code == "@", fmt in ("9", "10") or "%" in re.sub(r'"[^"]*"|\\.', "", code)))
+            out.append(
+                Style(
+                    dated,
+                    locked,
+                    fmt == "49" or code == "@",
+                    fmt in ("9", "10") or "%" in re.sub(r'"[^"]*"|\\.', "", code),
+                )
+            )
         return out
 
     def style(self, node: etree._Element) -> Style:
@@ -206,7 +219,10 @@ class Workbook:
             try:
                 cell.formula = shifted(shared[si][0], shared[si][1], cell_name(cell.row, cell.col))
             except (KeyError, ValueError):
-                cell.formula, cell.locked = "", "The formula in this cell can't be changed here. Change it in Excel."
+                cell.formula, cell.locked = (
+                    "",
+                    "The formula in this cell can't be changed here. Change it in Excel.",
+                )
         for _at, top, left, bottom, right in sheet.blocks:
             for (r, c), cell in sheet.cells.items():
                 if top <= r <= bottom and left <= c <= right:
@@ -310,14 +326,17 @@ def list_blocks(data: bytes, near: list[tuple[str, str]] = ()) -> tuple[list[dic
                 rows = [e[0] for e in ends]
                 wanted.setdefault(name, []).append((min(rows) - NEAR_ROWS, max(rows) + NEAR_ROWS))
         cells = [
-            (n, c) for n, c in cells if c.row <= (8 if n in wanted or not wanted else 3) or any(a <= c.row <= b for a, b in wanted.get(n, []))
+            (n, c)
+            for n, c in cells
+            if c.row <= (8 if n in wanted or not wanted else 3)
+            or any(a <= c.row <= b for a, b in wanted.get(n, []))
         ][:MAX_BLOCKS]
     return [
-        {"ref": f"{n}!{cell_name(c.row, c.col)}", "text": c.text, "place": f"{n}!{cell_name(c.row, c.col)}"} for n, c in cells
+        {"ref": f"{n}!{cell_name(c.row, c.col)}", "text": c.text, "place": f"{n}!{cell_name(c.row, c.col)}"}
+        for n, c in cells
     ], partial
 
 
-# ---------------------------------------------------------------- writing
 def _merged(sheet: Sheet) -> list[tuple[int, int, int, int]]:
     out = []
     for m in sheet.root.iter(_s("mergeCell")):
@@ -350,7 +369,11 @@ def _why_not(book: Workbook, sheet: Sheet, row: int, col: int, cell: Cell | None
     if cell is None and sheet.root.find(_s("sheetData")) is None:
         return "This sheet can't be changed here."
     guard = sheet.root.find(_s("sheetProtection"))
-    if guard is not None and guard.get("sheet") in ("1", "true") and (cell is None or book.style(cell.node).locked):
+    if (
+        guard is not None
+        and guard.get("sheet") in ("1", "true")
+        and (cell is None or book.style(cell.node).locked)
+    ):
         return "This sheet is protected. Unprotect it in Excel first."
     if cell is not None and cell.locked:
         return cell.locked
@@ -361,8 +384,9 @@ def _why_not(book: Workbook, sheet: Sheet, row: int, col: int, cell: Cell | None
     return ""
 
 
-# A figure as it would be typed into an empty cell: "1,250", "$4.2", "(3.1)", "18%". Not "00123", a phone number or "4.8x".
-_FIGURE_RE = re.compile(r"\(?[+-]?[$\u20ac\u00a3]?(?!0\d)(?:\d{1,3}(?:,\d{3})+|\d{1,15})?(?:\.\d{1,15})?%?\)?")
+_FIGURE_RE = re.compile(
+    r"\(?[+-]?[$\u20ac\u00a3]?(?!0\d)(?:\d{1,3}(?:,\d{3})+|\d{1,15})?(?:\.\d{1,15})?%?\)?"
+)
 
 
 def _is_figure(cell: Cell, entry: str) -> bool:
@@ -373,7 +397,7 @@ def _is_figure(cell: Cell, entry: str) -> bool:
 def _unfit(book: Workbook, sheet: Sheet, at: tuple[int, int], cell: Cell | None, entry: str) -> str:
     """Why ``entry`` can't stand in a cell of this kind, or an empty string. Stored as text, it would drop out of every sum."""
     above = sheet.cells.get((at[0] - 1, at[1]))
-    like = cell or above  # a new cell gets the format of the one above it
+    like = cell or above
     style, kind = book.style(like.node) if like else Style(), cell.kind if cell else "empty"
     if style.text:
         return ""
@@ -409,7 +433,7 @@ def _matches(cell: Cell | None, old: str) -> tuple[int, int] | None:
         typed, held = parse_number(old), parse_number(entry)
         same = typed is not None and held is not None and abs(typed - held) <= 1e-9 * max(1.0, abs(held))
         return (0, len(entry)) if same else None
-    if cell and cell.value and cell.value.strip() == old.strip():  # the result of a formula, quoted as seen
+    if cell and cell.value and cell.value.strip() == old.strip():
         return (0, len(entry))
     spans = find_spans(entry, old)
     return spans[0] if len(spans) == 1 else None
@@ -421,7 +445,9 @@ def _unshare(sheet: Sheet, si: str) -> None:
         f = cell.node.find(_s("f"))
         if f is not None and f.get("t") == "shared" and f.get("si") == si:
             if not cell.formula:
-                raise CannotEdit("A formula next to this cell can't be read, so the cell can't be changed here.")
+                raise CannotEdit(
+                    "A formula next to this cell can't be read, so the cell can't be changed here."
+                )
             for key in ("t", "si", "ref"):
                 f.attrib.pop(key, None)
             f.text = cell.formula[1:]
@@ -449,7 +475,6 @@ def _place_cell(sheet: Sheet, row: int, col: int) -> etree._Element:
         left[-1].addnext(node)
     else:
         line.insert(0, node)
-    # Look like the cell above: a new figure in a column gets the column's format.
     above = sheet.cells.get((row - 1, col))
     if above is not None and above.node.get("s"):
         node.set("s", above.node.get("s"))
@@ -492,9 +517,17 @@ def _write(book: Workbook, node: etree._Element, new: str, was: Cell | None) -> 
             book.show_percent(node)
     if number is not None and math.isfinite(number) and abs(number) < _MAX_EXCEL_NUMBER:
         value = etree.Element(_s("v"))
-        value.text = str(int(number)) if abs(number) < 1e15 and float(number).is_integer() else repr(float(number))
+        value.text = (
+            str(int(number)) if abs(number) < 1e15 and float(number).is_integer() else repr(float(number))
+        )
         node.insert(0, value)
-        return Cell(row, col, node, "date" if kind == "date" else "number", new if kind == "date" else _plain(value.text))
+        return Cell(
+            row,
+            col,
+            node,
+            "date" if kind == "date" else "number",
+            new if kind == "date" else _plain(value.text),
+        )
     node.set("t", "inlineStr")
     inline = etree.Element(_s("is"))
     text = etree.SubElement(inline, _s("t"))
@@ -518,7 +551,9 @@ def _restore_node(node: etree._Element, backup: etree._Element) -> None:
         node.append(child)
 
 
-def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = None, **_kw) -> tuple[bytes, list[dict]]:
+def apply_edits(
+    data: bytes, edits: list[dict], comments: list[dict] | None = None, **_kw
+) -> tuple[bytes, list[dict]]:
     """Write ``edits`` into their cells. ``(new file, outcome per edit)``."""
     book = Workbook(data)
     if book.package.signed:
@@ -534,7 +569,9 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = No
         place = ""
         try:
             sheet_name, _, ref = edit_str(e, "ref").rpartition("!")
-            sheet_name = sheet_name.strip("'").replace("''", "'") if sheet_name not in book.parts else sheet_name
+            sheet_name = (
+                sheet_name.strip("'").replace("''", "'") if sheet_name not in book.parts else sheet_name
+            )
             at = split_cell(ref)
             if at is None or not book.parts.get(sheet_name, ("", False))[1]:
                 outcomes.append(refuse(e, GONE))
@@ -544,7 +581,9 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = No
             old, new = edit_str(e, "old"), clean_text(edit_str(e, "new")).strip()
             action = e.get("action")
             if action == "insert_after":
-                outcomes.append(refuse(e, "Rows and cells can't be added in between. Add them in Excel.", place))
+                outcomes.append(
+                    refuse(e, "Rows and cells can't be added in between. Add them in Excel.", place)
+                )
                 continue
             if action is not None and action not in VALID_ACTIONS:
                 outcomes.append(refuse(e, BAD_ACTION, place))
@@ -617,8 +656,10 @@ def _clear_results(book: Workbook, changed: set[tuple[str, int, int]]) -> None:
     formulas = {}
     for name in book.parts:
         sheet = book.sheet(name)
-        formulas |= {(name, r, c): cell.formula for (r, c), cell in sheet.cells.items() if cell.formula or cell.locked}
-        for at, top, left, bottom, right in sheet.blocks:  # the cells an array formula fills depend on what it reads
+        formulas |= {
+            (name, r, c): cell.formula for (r, c), cell in sheet.cells.items() if cell.formula or cell.locked
+        }
+        for at, top, left, bottom, right in sheet.blocks:
             for r, c in sheet.cells:
                 if top <= r <= bottom and left <= c <= right:
                     formulas[(name, r, c)] = sheet.cells[at].formula
@@ -635,10 +676,20 @@ def _recalculate_on_open(book: Workbook) -> None:
     calc = book.root.find(_s("calcPr"))
     if calc is None:
         calc = etree.Element(_s("calcPr"))
-        before = {_s(n) for n in (
-            "fileVersion", "fileSharing", "workbookPr", "workbookProtection", "bookViews", "sheets", "functionGroups",
-            "externalReferences", "definedNames",
-        )}  # fmt: skip
+        before = {
+            _s(n)
+            for n in (
+                "fileVersion",
+                "fileSharing",
+                "workbookPr",
+                "workbookProtection",
+                "bookViews",
+                "sheets",
+                "functionGroups",
+                "externalReferences",
+                "definedNames",
+            )
+        }
         last = [n for n in book.root if n.tag in before]
         if last:
             last[-1].addnext(calc)

@@ -46,10 +46,8 @@ type InboxViewProps = {
   onNotificationsChanged?: () => void;
 };
 
-/** How long the buttons rest after the list moved, so a click meant for one request can't land on another. */
 const SETTLE_MS = 1000;
 
-/** The fresh list in the order already on screen, with requests that are new to it at the end. */
 export function keepOrder<T extends { approval_id: string }>(shown: T[], fresh: T[]): T[] {
   const byId = new Map(fresh.map((a) => [a.approval_id, a]));
   const kept = shown.flatMap((a) => byId.get(a.approval_id) ?? []);
@@ -57,10 +55,6 @@ export function keepOrder<T extends { approval_id: string }>(shown: T[], fresh: 
   return [...kept, ...fresh.filter((a) => !known.has(a.approval_id))];
 }
 
-/**
- * The fresh questions in the order already on screen. One that was answered stays while the page is open, so that
- * whoever was filling it in sees what became of it.
- */
 export function keepQuestions(shown: AgentQuestion[], fresh: AgentQuestion[]): AgentQuestion[] {
   const known = new Set(shown.map((q) => q.question_id));
   return [
@@ -98,14 +92,13 @@ export function InboxView({
     setData(shownRef.current);
   }, []);
 
-  /** A question that is on screen but not in the inbox any more: how it ended is on the page of its run. */
   const followUp = useCallback(
     async (q: AgentQuestion) => {
       let ended: AgentQuestion | undefined;
       try {
         ended = (await api.taskDetails(q.task_id!)).questions?.find((x) => x.question_id === q.question_id);
       } catch (err) {
-        if (!(err instanceof ApiError && [403, 404].includes(err.status))) return; // asked again with the next refresh
+        if (!(err instanceof ApiError && [403, 404].includes(err.status))) return;
       }
       setQuestions((list) =>
         list.flatMap((x) => {
@@ -127,7 +120,11 @@ export function InboxView({
       const before = shownRef.current;
       const waiting = d.questions ?? [];
       const next = before
-        ? { ...d, approvals: keepOrder(before.approvals, d.approvals), questions: keepQuestions(before.questions ?? [], waiting) }
+        ? {
+            ...d,
+            approvals: keepOrder(before.approvals, d.approvals),
+            questions: keepQuestions(before.questions ?? [], waiting),
+          }
         : d;
       for (const q of next.questions ?? []) {
         if (q.status === "pending" && !waiting.some((w) => w.question_id === q.question_id)) void followUp(q);
@@ -170,7 +167,6 @@ export function InboxView({
   const onNotificationsChangedRef = useRef(onNotificationsChanged);
   onNotificationsChangedRef.current = onNotificationsChanged;
 
-  // Opening a linked approval marks its notification read and settles it if already decided.
   useEffect(() => {
     if (!focusApprovalId) {
       setSettledNotice(null);
@@ -230,8 +226,7 @@ export function InboxView({
     memoryGraduationReady.length;
   const questions = data?.questions ?? [];
   const openQuestions = questions.filter((q) => q.status === "pending").length;
-  const totalCount =
-    approvalTotal + questions.length + alerts.length + mentions.length;
+  const totalCount = approvalTotal + questions.length + alerts.length + mentions.length;
 
   const showApprovals = filter === "all" || filter === "approvals";
   const showQuestions = filter === "all" || filter === "questions";
@@ -240,290 +235,294 @@ export function InboxView({
 
   return (
     <Page hub="inbox">
-        {totalCount > 0 && (
-          <div className="page-filters">
-            <div className="seg" role="group" aria-label="What to show">
-              {(
-                [
-                  ["all", "All", totalCount],
-                  ["approvals", "Approvals", approvalTotal],
-                  ["questions", "Questions", openQuestions],
-                  ["alerts", "Alerts", alerts.length],
-                  ["mentions", "Mentions", mentions.length],
-                ] as const
-              ).map(([id, label, count]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={cn(filter === id && "on")}
-                  aria-pressed={filter === id}
-                  onClick={() => setFilter(id)}
-                >
-                  {label}
-                  {count > 0 && <span className="seg-count">{count}</span>}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {settledNotice && (
-          <div
-            className="safe-note"
-            role="status"
-            style={{
-              marginBottom: 14,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-            }}
-          >
-            <span>{settledNotice}</span>
-            <Button size="sm" variant="ghost" onClick={() => setSettledNotice(null)}>
-              Dismiss
-            </Button>
-          </div>
-        )}
-
-        {loading && !data && <div className="lbl">Loading inbox…</div>}
-
-        {loadFailed && (
-          <div
-            className="alert-box"
-            role="alert"
-            style={{
-              marginBottom: 14,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              gap: 10,
-            }}
-          >
-            <span>{data ? "Could not refresh the inbox. This list may be out of date." : "Could not load the inbox."}</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>
-              Retry
-            </Button>
-          </div>
-        )}
-
-        {!loading && data && totalCount === 0 && (
-          <div className="page-empty">
-            <Inbox size={22} />
-            <h2>All caught up</h2>
-            <p>Approvals, questions, alerts, and mentions show up here.</p>
-          </div>
-        )}
-
-        {/* Approvals */}
-        {showApprovals && approvalTotal > 0 && (
-          <section className="inbox-section">
-            {filter === "all" && <h2 className="page-sec-title">To approve</h2>}
-            {newCount > 0 && (
-              <div
-                className="safe-note"
-                role="status"
-                style={{
-                  marginBottom: 10,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                }}
+      {totalCount > 0 && (
+        <div className="page-filters">
+          <div className="seg" role="group" aria-label="What to show">
+            {(
+              [
+                ["all", "All", totalCount],
+                ["approvals", "Approvals", approvalTotal],
+                ["questions", "Questions", openQuestions],
+                ["alerts", "Alerts", alerts.length],
+                ["mentions", "Mentions", mentions.length],
+              ] as const
+            ).map(([id, label, count]) => (
+              <button
+                key={id}
+                type="button"
+                className={cn(filter === id && "on")}
+                aria-pressed={filter === id}
+                onClick={() => setFilter(id)}
               >
-                <span>
-                  {newCount === 1 ? "1 new request" : `${newCount} new requests`}, added at the end of the list.
-                </span>
-                <Button size="sm" variant="ghost" onClick={() => setNewCount(0)}>
-                  Dismiss
-                </Button>
-              </div>
-            )}
-            <div className="inbox-stack">
-              {featureRequests.map((fr) => (
-                <FeatureApprovalInboxCard
-                  key={fr.request_id}
-                  request={fr}
-                  paused={settling}
-                  onDecided={() => {
-                    void load();
-                    onApprovalsChanged?.();
-                  }}
-                />
-              ))}
-              {pageShares.map((share) => (
-                <PageShareInboxCard key={share.share_id} share={share} />
-              ))}
-              {widgetShares.map((share) => (
-                <WidgetShareInboxCard
-                  key={share.share_id}
-                  share={share}
-                  onDecided={() => {
-                    void load();
-                    onApprovalsChanged?.();
-                  }}
-                />
-              ))}
-              {calculatorPromotions.map((cp) => (
-                <CalculatorPromotionInboxCard
-                  key={cp.request_id}
-                  promotion={cp}
-                  paused={settling}
-                  onDecided={() => {
-                    void load();
-                    onApprovalsChanged?.();
-                  }}
-                />
-              ))}
-              {memoryChangeRequests.map((mr) => (
-                <MemoryChangeInboxCard
-                  key={mr.request_id}
-                  request={mr}
-                  paused={settling}
-                  onDecided={() => {
-                    void load();
-                    onApprovalsChanged?.();
-                  }}
-                />
-              ))}
-              {memorySharesPending.map((sh) => (
-                <MemoryShareInboxCard
-                  key={sh.share_id}
-                  share={sh}
-                  paused={settling}
-                  onDecided={() => {
-                    void load();
-                    onApprovalsChanged?.();
-                  }}
-                />
-              ))}
-              {memoryGraduationReady.map((cand) => (
-                <MemoryGraduationInboxCard
-                  key={cand.memory_id}
-                  candidate={cand}
-                  paused={settling}
-                  onDecided={() => {
-                    void load();
-                    onApprovalsChanged?.();
-                  }}
-                />
-              ))}
-              {approvals.map((a) => (
-                <div key={a.approval_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <ApprovalCard
-                    approval={a}
-                    paused={settling}
-                    onDecided={() => {
-                      void load();
-                      onApprovalsChanged?.();
-                    }}
-                  />
-                  {a.space_id && a.space_name && (
-                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                      <button
-                        type="button"
-                        className="link-btn is-icon-link"
-                        onClick={() => onOpenSpace(a.space_id!)}
-                      >
-                        Open {a.space_name} <ExternalLink size={11} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Questions of this person's own runs */}
-        {showQuestions && questions.length > 0 && (
-          <section className="inbox-section">
-            {filter === "all" && <h2 className="page-sec-title">To answer</h2>}
-            <div className="inbox-stack">
-              {questions.map((q) => (
-                <div key={q.question_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <QuestionCard
-                    question={q}
-                    paused={settling}
-                    onAnswered={(now) => {
-                      setQuestions((list) => list.map((x) => (x.question_id === now.question_id ? { ...x, ...now } : x)));
-                      if (onApprovalsChanged) onApprovalsChanged();
-                      else onNotificationsChanged?.();
-                    }}
-                  />
-                  {q.space_id && (
-                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                      <button type="button" className="link-btn is-icon-link" onClick={() => onOpenSpace(q.space_id!)}>
-                        Open {q.space_name || "space"} <ExternalLink size={11} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Playbook brief alerts */}
-        {showAlerts && alerts.length > 0 && (
-          <section className="inbox-section">
-            {filter === "all" && <h2 className="page-sec-title">Alerts</h2>}
-            <div className="row-list">
-              {alerts.map((al) => (
-                <Row
-                  key={al.run_id}
-                  title={al.playbook_name}
-                  meta={[al.space_name, dateTime(al.completed_at)]}
-                  note={al.diff?.reasons?.join(", ")}
-                  text={al.text}
-                  onOpen={() => onOpenSpace(al.space_id)}
-                >
-                  {al.previous_run_id && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title="Compare with the run before"
-                      onClick={() =>
-                        setDiffReq({
-                          kind: "playbook_runs",
-                          playbookId: al.playbook_id,
-                          leftRunId: al.previous_run_id!,
-                          rightRunId: al.run_id,
-                        })
-                      }
-                    >
-                      What changed
-                    </Button>
-                  )}
-                  {al.message_id && <MadeButton onClick={() => setLineageId(al.message_id!)} />}
-                </Row>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Mentions */}
-        {showMentions && mentions.length > 0 && (
-          <section className="inbox-section">
-            {filter === "all" && <h2 className="page-sec-title">Mentions</h2>}
-            <div className="row-list">
-              {mentions.map((m) => (
-                <Row
-                  key={m.message_id}
-                  title={m.author_name || m.author}
-                  meta={[m.space_name, dateTime(m.created_at)]}
-                  text={m.text}
-                  onOpen={() => onOpenSpace(m.space_id)}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-      {citation && (
-        <CitationDrawer target={citation} onClose={() => setCitation(null)} />
+                {label}
+                {count > 0 && <span className="seg-count">{count}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
+
+      {settledNotice && (
+        <div
+          className="safe-note"
+          role="status"
+          style={{
+            marginBottom: 14,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <span>{settledNotice}</span>
+          <Button size="sm" variant="ghost" onClick={() => setSettledNotice(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+
+      {loading && !data && <div className="lbl">Loading inbox…</div>}
+
+      {loadFailed && (
+        <div
+          className="alert-box"
+          role="alert"
+          style={{
+            marginBottom: 14,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 10,
+          }}
+        >
+          <span>
+            {data
+              ? "Could not refresh the inbox. This list may be out of date."
+              : "Could not load the inbox."}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => void load()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {!loading && data && totalCount === 0 && (
+        <div className="page-empty">
+          <Inbox size={22} />
+          <h2>All caught up</h2>
+          <p>Approvals, questions, alerts, and mentions show up here.</p>
+        </div>
+      )}
+
+      {showApprovals && approvalTotal > 0 && (
+        <section className="inbox-section">
+          {filter === "all" && <h2 className="page-sec-title">To approve</h2>}
+          {newCount > 0 && (
+            <div
+              className="safe-note"
+              role="status"
+              style={{
+                marginBottom: 10,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
+            >
+              <span>
+                {newCount === 1 ? "1 new request" : `${newCount} new requests`}, added at the end of the list.
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => setNewCount(0)}>
+                Dismiss
+              </Button>
+            </div>
+          )}
+          <div className="inbox-stack">
+            {featureRequests.map((fr) => (
+              <FeatureApprovalInboxCard
+                key={fr.request_id}
+                request={fr}
+                paused={settling}
+                onDecided={() => {
+                  void load();
+                  onApprovalsChanged?.();
+                }}
+              />
+            ))}
+            {pageShares.map((share) => (
+              <PageShareInboxCard key={share.share_id} share={share} />
+            ))}
+            {widgetShares.map((share) => (
+              <WidgetShareInboxCard
+                key={share.share_id}
+                share={share}
+                onDecided={() => {
+                  void load();
+                  onApprovalsChanged?.();
+                }}
+              />
+            ))}
+            {calculatorPromotions.map((cp) => (
+              <CalculatorPromotionInboxCard
+                key={cp.request_id}
+                promotion={cp}
+                paused={settling}
+                onDecided={() => {
+                  void load();
+                  onApprovalsChanged?.();
+                }}
+              />
+            ))}
+            {memoryChangeRequests.map((mr) => (
+              <MemoryChangeInboxCard
+                key={mr.request_id}
+                request={mr}
+                paused={settling}
+                onDecided={() => {
+                  void load();
+                  onApprovalsChanged?.();
+                }}
+              />
+            ))}
+            {memorySharesPending.map((sh) => (
+              <MemoryShareInboxCard
+                key={sh.share_id}
+                share={sh}
+                paused={settling}
+                onDecided={() => {
+                  void load();
+                  onApprovalsChanged?.();
+                }}
+              />
+            ))}
+            {memoryGraduationReady.map((cand) => (
+              <MemoryGraduationInboxCard
+                key={cand.memory_id}
+                candidate={cand}
+                paused={settling}
+                onDecided={() => {
+                  void load();
+                  onApprovalsChanged?.();
+                }}
+              />
+            ))}
+            {approvals.map((a) => (
+              <div key={a.approval_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <ApprovalCard
+                  approval={a}
+                  paused={settling}
+                  onDecided={() => {
+                    void load();
+                    onApprovalsChanged?.();
+                  }}
+                />
+                {a.space_id && a.space_name && (
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      className="link-btn is-icon-link"
+                      onClick={() => onOpenSpace(a.space_id!)}
+                    >
+                      Open {a.space_name} <ExternalLink size={11} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {showQuestions && questions.length > 0 && (
+        <section className="inbox-section">
+          {filter === "all" && <h2 className="page-sec-title">To answer</h2>}
+          <div className="inbox-stack">
+            {questions.map((q) => (
+              <div key={q.question_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <QuestionCard
+                  question={q}
+                  paused={settling}
+                  onAnswered={(now) => {
+                    setQuestions((list) =>
+                      list.map((x) => (x.question_id === now.question_id ? { ...x, ...now } : x)),
+                    );
+                    if (onApprovalsChanged) onApprovalsChanged();
+                    else onNotificationsChanged?.();
+                  }}
+                />
+                {q.space_id && (
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      className="link-btn is-icon-link"
+                      onClick={() => onOpenSpace(q.space_id!)}
+                    >
+                      Open {q.space_name || "space"} <ExternalLink size={11} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {showAlerts && alerts.length > 0 && (
+        <section className="inbox-section">
+          {filter === "all" && <h2 className="page-sec-title">Alerts</h2>}
+          <div className="row-list">
+            {alerts.map((al) => (
+              <Row
+                key={al.run_id}
+                title={al.playbook_name}
+                meta={[al.space_name, dateTime(al.completed_at)]}
+                note={al.diff?.reasons?.join(", ")}
+                text={al.text}
+                onOpen={() => onOpenSpace(al.space_id)}
+              >
+                {al.previous_run_id && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title="Compare with the run before"
+                    onClick={() =>
+                      setDiffReq({
+                        kind: "playbook_runs",
+                        playbookId: al.playbook_id,
+                        leftRunId: al.previous_run_id!,
+                        rightRunId: al.run_id,
+                      })
+                    }
+                  >
+                    What changed
+                  </Button>
+                )}
+                {al.message_id && <MadeButton onClick={() => setLineageId(al.message_id!)} />}
+              </Row>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {showMentions && mentions.length > 0 && (
+        <section className="inbox-section">
+          {filter === "all" && <h2 className="page-sec-title">Mentions</h2>}
+          <div className="row-list">
+            {mentions.map((m) => (
+              <Row
+                key={m.message_id}
+                title={m.author_name || m.author}
+                meta={[m.space_name, dateTime(m.created_at)]}
+                text={m.text}
+                onOpen={() => onOpenSpace(m.space_id)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {citation && <CitationDrawer target={citation} onClose={() => setCitation(null)} />}
       {diffReq && (
         <DiffDrawer
           request={diffReq}
@@ -534,14 +533,11 @@ export function InboxView({
           }}
         />
       )}
-      {lineageId && (
-        <LineageModal messageId={lineageId} onClose={() => setLineageId(null)} />
-      )}
+      {lineageId && <LineageModal messageId={lineageId} onClose={() => setLineageId(null)} />}
     </Page>
   );
 }
 
-/** One thing to read. The whole row opens where it happened; what else can be done shows on hover. */
 function Row({
   title,
   meta,
@@ -618,7 +614,9 @@ function FeatureApprovalInboxCard({
       } else if (res.applied) {
         toast.success(`Approved and applied ${request.feature_name || request.feature_key}`);
       } else {
-        toast.success(`Stage approved — advanced workflow for ${request.feature_name || request.feature_key}`);
+        toast.success(
+          `Stage approved — advanced workflow for ${request.feature_name || request.feature_key}`,
+        );
       }
       onDecided();
     } catch (err) {
@@ -634,7 +632,15 @@ function FeatureApprovalInboxCard({
       className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]"
       data-testid={`feature-approval-card-${request.request_id}`}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
+        }}
+      >
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Badge variant="outline">Feature flag</Badge>
           <strong style={{ fontSize: 13.5 }}>{request.feature_name || request.feature_key}</strong>
@@ -712,15 +718,28 @@ function CalculatorPromotionInboxCard({
         className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]"
         data-testid={`calculator-promotion-card-${promotion.request_id}`}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <Badge variant="outline">Calculator</Badge>
             <strong style={{ fontSize: 13.5 }}>{promotion.title}</strong>
             <span className="lbl">
-              {promotion.request_kind.replace("_", " ")} → {promotion.target_scope_label} (<code>{promotion.target_slug}</code>)
+              {promotion.request_kind.replace("_", " ")} → {promotion.target_scope_label} (
+              <code>{promotion.target_slug}</code>)
             </span>
             {promotion.desired_agent_discoverable && <Badge variant="accent">Agent discoverable</Badge>}
-            {promotion.desired_required_for?.map((f) => <Badge key={f} variant="accent">Required for {f}</Badge>)}
+            {promotion.desired_required_for?.map((f) => (
+              <Badge key={f} variant="accent">
+                Required for {f}
+              </Badge>
+            ))}
           </div>
           <span className="lbl">
             Stage {promotion.current_stage + 1} of {Math.max(1, promotion.stages.length)}
@@ -811,11 +830,21 @@ function MemoryChangeInboxCard({
       className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]"
       data-testid={`memory-change-card-${request.request_id}`}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
+        }}
+      >
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Badge variant="outline">Memory</Badge>
           <strong style={{ fontSize: 13.5 }}>
-            {derivedTitle ? kindTitle[request.request_kind] : request.snapshot_title || kindTitle[request.request_kind]}
+            {derivedTitle
+              ? kindTitle[request.request_kind]
+              : request.snapshot_title || kindTitle[request.request_kind]}
           </strong>
           <Badge variant={request.target_authority === "directive" ? "success" : "secondary"}>
             {request.target_authority}
@@ -850,8 +879,8 @@ function MemoryChangeInboxCard({
       )}
       {needsAttestation && (
         <label className="lbl" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
-          <input type="checkbox" checked={attested} onChange={(e) => setAttested(e.target.checked)} />
-          I reviewed this frozen memory snapshot (<code>{request.snapshot_sha256.slice(0, 12)}…</code>)
+          <input type="checkbox" checked={attested} onChange={(e) => setAttested(e.target.checked)} />I
+          reviewed this frozen memory snapshot (<code>{request.snapshot_sha256.slice(0, 12)}…</code>)
         </label>
       )}
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -904,7 +933,15 @@ function MemoryShareInboxCard({
   const derivedShareTitle = Boolean(share.body && isTitleDerivedFromBody(share.title, share.body));
   return (
     <div className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
+        }}
+      >
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Badge variant="outline">Shared memory</Badge>
           {!derivedShareTitle && <strong style={{ fontSize: 13.5 }}>{share.title}</strong>}
@@ -944,7 +981,15 @@ function MemoryGraduationInboxCard({
   const derivedCandTitle = Boolean(candidate.body && isTitleDerivedFromBody(candidate.title, candidate.body));
   return (
     <div className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
+        }}
+      >
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Badge variant="outline">Recurring preference</Badge>
           {!derivedCandTitle && <strong style={{ fontSize: 13.5 }}>{candidate.title}</strong>}

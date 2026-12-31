@@ -4,8 +4,19 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { Spinner } from "@/components/affectui/spinner";
 import { api, ApiError } from "@/lib/api";
 import {
-  checkAnswer, dropQuestionForm, formOf, hasRecommendation, MAX_OTHER, readQuestionForm, recommendedWords, saveQuestionForm,
-  settledWords, type AgentQuestion, type QuestionAnswer, type QuestionForm, type QuestionSpec,
+  checkAnswer,
+  dropQuestionForm,
+  formOf,
+  hasRecommendation,
+  MAX_OTHER,
+  readQuestionForm,
+  recommendedWords,
+  saveQuestionForm,
+  settledWords,
+  type AgentQuestion,
+  type QuestionAnswer,
+  type QuestionForm,
+  type QuestionSpec,
 } from "@/lib/questions";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
@@ -20,36 +31,76 @@ const Recommended = () => <Badge variant="accent">Recommended</Badge>;
 const isRecommended = (spec: QuestionSpec, id: string) =>
   Boolean(spec.recommended && "option" in spec.recommended && spec.recommended.option === id);
 
-/** One choice, with the whole row to click on. */
 function Choice({
-  type, name, checked, onChange, disabled, label, note, recommended,
+  type,
+  name,
+  checked,
+  onChange,
+  disabled,
+  label,
+  note,
+  recommended,
 }: {
-  type: "radio" | "checkbox"; name: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean;
-  label: ReactNode; note?: string | null; recommended?: boolean;
+  type: "radio" | "checkbox";
+  name: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  disabled?: boolean;
+  label: ReactNode;
+  note?: string | null;
+  recommended?: boolean;
 }) {
   return (
     <label className="q-option">
-      <input type={type} name={name} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <input
+        type={type}
+        name={name}
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       <span className="q-option-text">
-        <span className="q-option-name">{label} {recommended && <Recommended />}</span>
+        <span className="q-option-name">
+          {label} {recommended && <Recommended />}
+        </span>
         {note && <span className="q-note">{note}</span>}
       </span>
     </label>
   );
 }
 
-/** "Other", and what somebody means by it. */
-function Other({ type, name, form, disabled, onChange }: { type: "radio" | "checkbox"; name: string; form: QuestionForm; disabled?: boolean; onChange: Change }) {
+function Other({
+  type,
+  name,
+  form,
+  disabled,
+  onChange,
+}: {
+  type: "radio" | "checkbox";
+  name: string;
+  form: QuestionForm;
+  disabled?: boolean;
+  onChange: Change;
+}) {
   return (
     <>
       <Choice
-        type={type} name={name} checked={Boolean(form.otherOn)} disabled={disabled} label="Other"
-        onChange={(on) => onChange(type === "radio" ? { otherOn: true, option: undefined } : { otherOn: on, none: false })}
+        type={type}
+        name={name}
+        checked={Boolean(form.otherOn)}
+        disabled={disabled}
+        label="Other"
+        onChange={(on) =>
+          onChange(type === "radio" ? { otherOn: true, option: undefined } : { otherOn: on, none: false })
+        }
       />
       {form.otherOn && (
         <Input
-          aria-label="Your own answer" placeholder="Your own answer" maxLength={MAX_OTHER}
-          value={form.other ?? ""} onChange={(e) => onChange({ other: e.target.value })}
+          aria-label="Your own answer"
+          placeholder="Your own answer"
+          maxLength={MAX_OTHER}
+          value={form.other ?? ""}
+          onChange={(e) => onChange({ other: e.target.value })}
         />
       )}
     </>
@@ -62,8 +113,13 @@ function YesNo({ spec, form, onChange, name }: ControlProps) {
     <div className="q-options">
       {[true, false].map((yes) => (
         <Choice
-          key={String(yes)} type="radio" name={name} checked={form.yes === yes} recommended={recommended === yes}
-          label={yes ? spec.yes_label : spec.no_label} onChange={() => onChange({ yes })}
+          key={String(yes)}
+          type="radio"
+          name={name}
+          checked={form.yes === yes}
+          recommended={recommended === yes}
+          label={yes ? spec.yes_label : spec.no_label}
+          onChange={() => onChange({ yes })}
         />
       ))}
     </div>
@@ -75,8 +131,14 @@ function PickOne({ spec, form, onChange, name }: ControlProps) {
     <div className="q-options">
       {spec.options?.map((o) => (
         <Choice
-          key={o.id} type="radio" name={name} checked={form.option === o.id} label={o.label} note={o.description}
-          recommended={isRecommended(spec, o.id)} onChange={() => onChange({ option: o.id, otherOn: false })}
+          key={o.id}
+          type="radio"
+          name={name}
+          checked={form.option === o.id}
+          label={o.label}
+          note={o.description}
+          recommended={isRecommended(spec, o.id)}
+          onChange={() => onChange({ option: o.id, otherOn: false })}
         />
       ))}
       <Other type="radio" name={name} form={form} onChange={onChange} />
@@ -90,7 +152,8 @@ function PickSeveral({ spec, form, onChange, name }: ControlProps) {
   const most = spec.max_picks ?? Infinity;
   const full = picked.length + (form.otherOn ? 1 : 0) >= most;
   const recommended = spec.recommended && "options" in spec.recommended ? spec.recommended.options : [];
-  const range = least === most ? `Choose ${least}.` : least > 0 ? `Choose ${least} to ${most}.` : `Choose up to ${most}.`;
+  const range =
+    least === most ? `Choose ${least}.` : least > 0 ? `Choose ${least} to ${most}.` : `Choose up to ${most}.`;
   return (
     <div className="q-options">
       {Number.isFinite(most) && <span className="q-note">{range}</span>}
@@ -98,16 +161,27 @@ function PickSeveral({ spec, form, onChange, name }: ControlProps) {
         const on = picked.includes(o.id);
         return (
           <Choice
-            key={o.id} type="checkbox" name={name} checked={on} disabled={full && !on} label={o.label} note={o.description}
+            key={o.id}
+            type="checkbox"
+            name={name}
+            checked={on}
+            disabled={full && !on}
+            label={o.label}
+            note={o.description}
             recommended={recommended.includes(o.id)}
-            onChange={() => onChange({ options: on ? picked.filter((id) => id !== o.id) : [...picked, o.id], none: false })}
+            onChange={() =>
+              onChange({ options: on ? picked.filter((id) => id !== o.id) : [...picked, o.id], none: false })
+            }
           />
         );
       })}
       <Other type="checkbox" name={name} form={form} disabled={full && !form.otherOn} onChange={onChange} />
       {least === 0 && (
         <Choice
-          type="checkbox" name={name} checked={Boolean(form.none)} label="None of these"
+          type="checkbox"
+          name={name}
+          checked={Boolean(form.none)}
+          label="None of these"
           onChange={(none) => onChange({ none, options: [], otherOn: false })}
         />
       )}
@@ -120,18 +194,27 @@ function Compare({ spec, form, onChange, name }: ControlProps) {
   const options = spec.options ?? [];
   return (
     <div className="q-options">
-      <div className="q-compare" style={{ "--q-options": options.length, "--q-rows": points.length + 1 } as React.CSSProperties}>
+      <div
+        className="q-compare"
+        style={{ "--q-options": options.length, "--q-rows": points.length + 1 } as React.CSSProperties}
+      >
         {options.map((o) => {
           const id = `${name}-${o.id}`;
           return (
             <label key={o.id} className="q-option">
               <span className="q-compare-head">
                 <input
-                  type="radio" name={name} checked={form.option === o.id} aria-labelledby={id} aria-describedby={`${id}-points`}
+                  type="radio"
+                  name={name}
+                  checked={form.option === o.id}
+                  aria-labelledby={id}
+                  aria-describedby={`${id}-points`}
                   onChange={() => onChange({ option: o.id, otherOn: false })}
                 />
                 <span className="q-option-text">
-                  <span className="q-option-name"><span id={id}>{o.label}</span> {isRecommended(spec, o.id) && <Recommended />}</span>
+                  <span className="q-option-name">
+                    <span id={id}>{o.label}</span> {isRecommended(spec, o.id) && <Recommended />}
+                  </span>
                   {o.description && <span className="q-note">{o.description}</span>}
                 </span>
               </span>
@@ -159,14 +242,13 @@ function Rank({ spec, form, onChange, inside }: ControlProps) {
   const listRef = useRef<HTMLOListElement>(null);
   const movedRef = useRef<{ id: string; way: "up" | "down" } | null>(null);
 
-  // A row that moves loses its focus. Keep it on the row, on the other button if this one can't be pressed any more.
   useLayoutEffect(() => {
     const moved = movedRef.current;
     movedRef.current = null;
     if (!moved) return;
-    const buttons = [...(listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-item]") ?? [])].filter(
-      (b) => b.dataset.item === moved.id && !b.disabled,
-    );
+    const buttons = [
+      ...(listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-item]") ?? []),
+    ].filter((b) => b.dataset.item === moved.id && !b.disabled);
     (buttons.find((b) => b.dataset.way === moved.way) ?? buttons[0])?.focus();
   }, [form.order]);
 
@@ -193,8 +275,14 @@ function Rank({ spec, form, onChange, inside }: ControlProps) {
               </span>
               {(["up", "down"] as const).map((way) => (
                 <Button
-                  key={way} size="icon" variant="ghost" data-item={id} data-way={way} aria-label={`Move ${o?.label} ${way}`}
-                  disabled={way === "up" ? i === 0 : i === order.length - 1} onClick={() => move(i, way)}
+                  key={way}
+                  size="icon"
+                  variant="ghost"
+                  data-item={id}
+                  data-way={way}
+                  aria-label={`Move ${o?.label} ${way}`}
+                  disabled={way === "up" ? i === 0 : i === order.length - 1}
+                  onClick={() => move(i, way)}
                 >
                   {way === "up" ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
                 </Button>
@@ -203,10 +291,14 @@ function Rank({ spec, form, onChange, inside }: ControlProps) {
           );
         })}
       </ol>
-      <span className="sr-only" role="status">{said}</span>
+      <span className="sr-only" role="status">
+        {said}
+      </span>
       {inside && !form.order && (
         <div className="q-buttons">
-          <Button size="sm" onClick={() => onChange({ order })}><Check size={13} /> Keep this order</Button>
+          <Button size="sm" onClick={() => onChange({ order })}>
+            <Check size={13} /> Keep this order
+          </Button>
         </div>
       )}
     </>
@@ -224,9 +316,11 @@ function Written({ spec, form, onChange, invalid }: ControlProps) {
   const left = (spec.max_length ?? Infinity) - (form.text ?? "").length;
   return (
     <>
-      {spec.long
-        ? <textarea {...shared} className="q-text" onChange={(e) => onChange({ text: e.target.value })} />
-        : <Input {...shared} onChange={(e) => onChange({ text: e.target.value })} />}
+      {spec.long ? (
+        <textarea {...shared} className="q-text" onChange={(e) => onChange({ text: e.target.value })} />
+      ) : (
+        <Input {...shared} onChange={(e) => onChange({ text: e.target.value })} />
+      )}
       {left <= 50 && <span className="q-note">{left} characters left</span>}
     </>
   );
@@ -236,21 +330,33 @@ function NumberField({ spec, form, onChange, invalid, name }: ControlProps) {
   const limits = [
     spec.min != null && `at least ${spec.min}`,
     spec.max != null && `at most ${spec.max}`,
-    spec.decimals === 0 ? "a whole number" : spec.decimals != null && `up to ${spec.decimals} ${spec.decimals === 1 ? "decimal" : "decimals"}`,
-  ].filter(Boolean).join(", ");
+    spec.decimals === 0
+      ? "a whole number"
+      : spec.decimals != null && `up to ${spec.decimals} ${spec.decimals === 1 ? "decimal" : "decimals"}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <>
       <span className="q-number">
-        {/* A text field: a number field drops what it can't read, and turns with the mouse wheel. */}
         <Input
-          type="text" inputMode={spec.min != null && !spec.min.startsWith("-") ? "decimal" : "text"} autoComplete="off" maxLength={40}
-          aria-label={spec.unit ? `${spec.question} (${spec.unit})` : spec.question} aria-invalid={invalid || undefined}
+          type="text"
+          inputMode={spec.min != null && !spec.min.startsWith("-") ? "decimal" : "text"}
+          autoComplete="off"
+          maxLength={40}
+          aria-label={spec.unit ? `${spec.question} (${spec.unit})` : spec.question}
+          aria-invalid={invalid || undefined}
           aria-describedby={limits ? `${name}-limits` : undefined}
-          value={form.number ?? ""} onChange={(e) => onChange({ number: e.target.value })}
+          value={form.number ?? ""}
+          onChange={(e) => onChange({ number: e.target.value })}
         />
         {spec.unit && <span aria-hidden="true">{spec.unit}</span>}
       </span>
-      {limits && <span id={`${name}-limits`} className="q-note">{limits[0]!.toUpperCase() + limits.slice(1)}</span>}
+      {limits && (
+        <span id={`${name}-limits`} className="q-note">
+          {limits[0]!.toUpperCase() + limits.slice(1)}
+        </span>
+      )}
     </>
   );
 }
@@ -258,34 +364,53 @@ function NumberField({ spec, form, onChange, invalid, name }: ControlProps) {
 function Assumptions({ spec, form, onChange, inside, name }: ControlProps) {
   const list = spec.assumptions ?? [];
   const items = form.items ?? {};
-  const set = (id: string, part: { keep?: boolean; correction?: string }) => onChange({ items: { ...items, [id]: { ...items[id], ...part } } });
+  const set = (id: string, part: { keep?: boolean; correction?: string }) =>
+    onChange({ items: { ...items, [id]: { ...items[id], ...part } } });
   return (
     <div className="q-options">
       {list.map((a) => (
         <fieldset key={a.id} className="q-assumption">
-          <legend>{a.text}: {a.value}</legend>
+          <legend>
+            {a.text}: {a.value}
+          </legend>
           {a.source && <span className="q-note">Source: {a.source}</span>}
           <div className="q-inline">
             <label>
-              <input type="radio" name={`${name}-${a.id}`} checked={items[a.id]?.keep === true} onChange={() => set(a.id, { keep: true })} />
+              <input
+                type="radio"
+                name={`${name}-${a.id}`}
+                checked={items[a.id]?.keep === true}
+                onChange={() => set(a.id, { keep: true })}
+              />
               Correct
             </label>
             <label>
-              <input type="radio" name={`${name}-${a.id}`} checked={items[a.id]?.keep === false} onChange={() => set(a.id, { keep: false })} />
+              <input
+                type="radio"
+                name={`${name}-${a.id}`}
+                checked={items[a.id]?.keep === false}
+                onChange={() => set(a.id, { keep: false })}
+              />
               Not right
             </label>
           </div>
           {items[a.id]?.keep === false && (
             <Input
-              aria-label={`What is right for “${a.text}”`} placeholder="What is right" maxLength={MAX_OTHER}
-              value={items[a.id]?.correction ?? ""} onChange={(e) => set(a.id, { correction: e.target.value })}
+              aria-label={`What is right for “${a.text}”`}
+              placeholder="What is right"
+              maxLength={MAX_OTHER}
+              value={items[a.id]?.correction ?? ""}
+              onChange={(e) => set(a.id, { correction: e.target.value })}
             />
           )}
         </fieldset>
       ))}
       {inside && (
         <div className="q-buttons">
-          <Button size="sm" onClick={() => onChange({ items: Object.fromEntries(list.map((a) => [a.id, { keep: true }])) })}>
+          <Button
+            size="sm"
+            onClick={() => onChange({ items: Object.fromEntries(list.map((a) => [a.id, { keep: true }])) })}
+          >
             <Check size={13} /> All correct
           </Button>
         </div>
@@ -295,19 +420,33 @@ function Assumptions({ spec, form, onChange, inside, name }: ControlProps) {
 }
 
 const CONTROLS: Partial<Record<QuestionSpec["kind"], (props: ControlProps) => ReactNode>> = {
-  yes_no: YesNo, pick_one: PickOne, pick_several: PickSeveral, compare: Compare, rank: Rank, text: Written, number: NumberField,
+  yes_no: YesNo,
+  pick_one: PickOne,
+  pick_several: PickSeveral,
+  compare: Compare,
+  rank: Rank,
+  text: Written,
+  number: NumberField,
   assumptions: Assumptions,
 };
-/** Kinds whose recommendation is filled in with a button, rather than marked on the choice itself. */
 const FILLED_IN = ["pick_several", "rank", "text", "number"];
 
-/** One question with its controls. `inside` is set for a part of a questionnaire. */
-function Field({ spec, form, onChange, problem, inside }: FieldProps & { inside?: { id: string; required?: boolean } }) {
+function Field({
+  spec,
+  form,
+  onChange,
+  problem,
+  inside,
+}: FieldProps & { inside?: { id: string; required?: boolean } }) {
   const name = useId();
   const Control = CONTROLS[spec.kind];
   const words = spec.kind === "assumptions" ? null : recommendedWords(spec);
   return (
-    <fieldset className="q-field" data-question={inside?.id} aria-describedby={problem ? `${name}-problem` : undefined}>
+    <fieldset
+      className="q-field"
+      data-question={inside?.id}
+      aria-describedby={problem ? `${name}-problem` : undefined}
+    >
       <legend>
         {spec.question} {inside && !inside.required && <span className="q-optional">Optional</span>}
       </legend>
@@ -315,41 +454,63 @@ function Field({ spec, form, onChange, problem, inside }: FieldProps & { inside?
         {spec.why && <p className="q-why">{spec.why}</p>}
         {words && (
           <p className="q-recommended">
-            Recommended: {words}{spec.recommended_reason && ` — ${spec.recommended_reason}`}{" "}
+            Recommended: {words}
+            {spec.recommended_reason && ` — ${spec.recommended_reason}`}{" "}
             {FILLED_IN.includes(spec.kind) && !form.decide && (
-              <button type="button" className="link-btn" onClick={() => onChange(formOf(spec.recommended!))}>Fill this in</button>
+              <button type="button" className="link-btn" onClick={() => onChange(formOf(spec.recommended!))}>
+                Fill this in
+              </button>
             )}
           </p>
         )}
         {!form.decide && Control && (
-          <Control spec={spec} form={form} onChange={onChange} name={name} inside={Boolean(inside)} invalid={Boolean(problem)} />
+          <Control
+            spec={spec}
+            form={form}
+            onChange={onChange}
+            name={name}
+            inside={Boolean(inside)}
+            invalid={Boolean(problem)}
+          />
         )}
         {inside && (
           <div className="q-inline">
             <label>
-              <input type="checkbox" checked={Boolean(form.decide)} onChange={(e) => onChange({ decide: e.target.checked })} />
+              <input
+                type="checkbox"
+                checked={Boolean(form.decide)}
+                onChange={(e) => onChange({ decide: e.target.checked })}
+              />
               You decide
             </label>
           </div>
         )}
-        {problem && <p id={`${name}-problem`} className="q-problem" role="alert">{problem}</p>}
+        {problem && (
+          <p id={`${name}-problem`} className="q-problem" role="alert">
+            {problem}
+          </p>
+        )}
       </div>
     </fieldset>
   );
 }
 
-/** Put the focus where something has to be put right. */
 const focusIn = (el: Element | null | undefined) =>
-  (el?.querySelector<HTMLElement>("input, textarea") ?? el?.querySelector<HTMLElement>("button:not(.link-btn)"))?.focus();
+  (
+    el?.querySelector<HTMLElement>("input, textarea") ??
+    el?.querySelector<HTMLElement>("button:not(.link-btn)")
+  )?.focus();
 
-/**
- * A question an agent waits on. Anyone who can see it can answer, and the first answer counts.
- * A click sends: nothing recommended is ever sent by itself.
- */
 export function QuestionCard({
-  question, compact = false, paused = false, onAnswered,
+  question,
+  compact = false,
+  paused = false,
+  onAnswered,
 }: {
-  question: AgentQuestion; compact?: boolean; paused?: boolean; onAnswered?: (settled: AgentQuestion) => void;
+  question: AgentQuestion;
+  compact?: boolean;
+  paused?: boolean;
+  onAnswered?: (settled: AgentQuestion) => void;
 }) {
   const { me, closed } = useSpace();
   const { question_id: id, spec } = question;
@@ -357,7 +518,6 @@ export function QuestionCard({
   const [form, setForm] = useState<QuestionForm>(() => readQuestionForm(me, id));
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<{ question: string | null; reason: string }[]>([]);
-  /** How it ended, as the answer to our own request: it can be here before the room says so. */
   const [settled, setSettled] = useState<AgentQuestion | null>(null);
   const [notSent, setNotSent] = useState(false);
   const [said, setSaid] = useState("");
@@ -379,9 +539,8 @@ export function QuestionCard({
     setSaid(`${settledWords(shown)}.`);
     if (touchedRef.current && !busyRef.current) setNotSent(true);
     const at = document.activeElement;
-    // The form that had the focus is gone.
-    if (withinRef.current && (!at || at === document.body || cardRef.current?.contains(at))) settledRef.current?.focus({ preventScroll: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (withinRef.current && (!at || at === document.body || cardRef.current?.contains(at)))
+      settledRef.current?.focus({ preventScroll: true });
   }, [open, me, id]);
 
   const change = (part: QuestionForm) => {
@@ -395,7 +554,11 @@ export function QuestionCard({
   const showProblems = (found: typeof problems) => {
     setProblems(found);
     const first = found[0]?.question;
-    focusIn(first ? cardRef.current?.querySelector(`[data-question="${CSS.escape(first)}"]`) : cardRef.current?.querySelector(".q-field"));
+    focusIn(
+      first
+        ? cardRef.current?.querySelector(`[data-question="${CSS.escape(first)}"]`)
+        : cardRef.current?.querySelector(".q-field"),
+    );
   };
 
   const send = async (answer: QuestionAnswer) => {
@@ -419,7 +582,9 @@ export function QuestionCard({
       } else if (err instanceof ApiError && err.status === 404) {
         setProblems([{ question: null, reason: "This question is not open to you any more." }]);
       } else {
-        setProblems([{ question: null, reason: `Your answer was not sent. ${(err as Error).message || "Try again."}` }]);
+        setProblems([
+          { question: null, reason: `Your answer was not sent. ${(err as Error).message || "Try again."}` },
+        ]);
       }
     } finally {
       busyRef.current = false;
@@ -428,8 +593,8 @@ export function QuestionCard({
   };
 
   const submit = () => {
-    // The order on screen is the answer, also if nothing had to be moved.
-    const filled = spec.kind === "rank" && !form.order ? { ...form, order: spec.options?.map((o) => o.id) } : form;
+    const filled =
+      spec.kind === "rank" && !form.order ? { ...form, order: spec.options?.map((o) => o.id) } : form;
     const checked = checkAnswer(spec, { ...filled, decide: false });
     if (checked.answer) void send(checked.answer);
     else showProblems(checked.problems);
@@ -451,15 +616,26 @@ export function QuestionCard({
       ref={cardRef}
       role="group"
       aria-labelledby={titleId}
-      className={cn("approval-card approval-card-enhanced question-card", compact && "is-compact", open && "is-pending", shown.status === "answered" && "is-approved")}
+      className={cn(
+        "approval-card approval-card-enhanced question-card",
+        compact && "is-compact",
+        open && "is-pending",
+        shown.status === "answered" && "is-approved",
+      )}
       data-testid="conclave-question-card"
-      onFocus={() => { withinRef.current = true; }}
-      onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) withinRef.current = false; }}
+      onFocus={() => {
+        withinRef.current = true;
+      }}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) withinRef.current = false;
+      }}
     >
       <div className="approval-card-head" style={{ marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <MessageCircleQuestion size={15} aria-hidden="true" />
-          <strong id={titleId} style={{ fontSize: 13 }}>{open ? "The agent has a question" : "Question from the agent"}</strong>
+          <strong id={titleId} style={{ fontSize: 13 }}>
+            {open ? "The agent has a question" : "Question from the agent"}
+          </strong>
           <Badge live={open} variant={open ? "warning" : shown.status === "answered" ? "success" : "outline"}>
             {open ? "Waiting for an answer" : shown.status === "answered" ? "Answered" : "Closed"}
           </Badge>
@@ -470,9 +646,14 @@ export function QuestionCard({
       {open && !closed ? (
         <form
           noValidate
-          onSubmit={(e) => { e.preventDefault(); submit(); }}
-          // An answer can't be changed once sent, so Enter in one field doesn't send a form of several.
-          onKeyDown={(e) => { if (spec.kind === "questionnaire" && e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+          onKeyDown={(e) => {
+            if (spec.kind === "questionnaire" && e.key === "Enter" && e.target instanceof HTMLInputElement)
+              e.preventDefault();
+          }}
         >
           {spec.kind === "questionnaire" ? (
             <div className="q-parts">
@@ -480,12 +661,21 @@ export function QuestionCard({
               {spec.why && <p className="q-why">{spec.why}</p>}
               {spec.questions?.map((q) => (
                 <Field
-                  key={q.id} spec={q} inside={q} form={form.answers?.[q.id] ?? {}}
+                  key={q.id}
+                  spec={q}
+                  inside={q}
+                  form={form.answers?.[q.id] ?? {}}
                   problem={problems.find((p) => p.question === q.id)?.reason}
-                  onChange={(part) => change({ answers: { ...form.answers, [q.id]: { ...form.answers?.[q.id], ...part } } })}
+                  onChange={(part) =>
+                    change({ answers: { ...form.answers, [q.id]: { ...form.answers?.[q.id], ...part } } })
+                  }
                 />
               ))}
-              {whole && <p className="q-problem" role="alert">{whole}</p>}
+              {whole && (
+                <p className="q-problem" role="alert">
+                  {whole}
+                </p>
+              )}
             </div>
           ) : spec.kind === "yes_no" ? (
             <fieldset className="q-field">
@@ -493,33 +683,61 @@ export function QuestionCard({
               {spec.why && <p className="q-why">{spec.why}</p>}
               {yes !== undefined && (
                 <p className="q-recommended">
-                  Recommended: {recommendedWords(spec)}{spec.recommended_reason && ` — ${spec.recommended_reason}`}
+                  Recommended: {recommendedWords(spec)}
+                  {spec.recommended_reason && ` — ${spec.recommended_reason}`}
                 </p>
               )}
-              {whole && <p className="q-problem" role="alert">{whole}</p>}
+              {whole && (
+                <p className="q-problem" role="alert">
+                  {whole}
+                </p>
+              )}
             </fieldset>
           ) : (
             <Field spec={spec} form={form} onChange={change} problem={whole} />
           )}
 
           <div className="q-buttons">
-            {spec.kind === "yes_no" && [true, false].map((v) => (
-              <Button key={String(v)} size="sm" variant="outline" disabled={blocked} onClick={() => void send({ yes: v })}>
-                {v ? spec.yes_label : spec.no_label} {yes === v && <Recommended />}
-              </Button>
-            ))}
+            {spec.kind === "yes_no" &&
+              [true, false].map((v) => (
+                <Button
+                  key={String(v)}
+                  size="sm"
+                  variant="outline"
+                  disabled={blocked}
+                  onClick={() => void send({ yes: v })}
+                >
+                  {v ? spec.yes_label : spec.no_label} {yes === v && <Recommended />}
+                </Button>
+              ))}
             {spec.kind === "assumptions" && !corrected && (
               <Button
-                size="sm" variant="accent" disabled={blocked}
-                onClick={() => void send({ items: (spec.assumptions ?? []).map((a) => ({ id: a.id, keep: true })) })}
+                size="sm"
+                variant="accent"
+                disabled={blocked}
+                onClick={() =>
+                  void send({ items: (spec.assumptions ?? []).map((a) => ({ id: a.id, keep: true })) })
+                }
               >
                 <Check size={13} /> All correct
               </Button>
             )}
             {spec.kind === "assumptions"
               ? corrected && sendButton("Send corrections")
-              : spec.kind !== "yes_no" && sendButton(spec.kind === "questionnaire" ? "Send answers" : spec.kind === "rank" ? "Send this order" : "Send answer")}
-            <Button size="sm" variant="ghost" disabled={blocked} onClick={() => void send({ you_decide: true })}>
+              : spec.kind !== "yes_no" &&
+                sendButton(
+                  spec.kind === "questionnaire"
+                    ? "Send answers"
+                    : spec.kind === "rank"
+                      ? "Send this order"
+                      : "Send answer",
+                )}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={blocked}
+              onClick={() => void send({ you_decide: true })}
+            >
               {spec.kind === "questionnaire" ? "You decide all of it" : "You decide"}
             </Button>
           </div>
@@ -542,14 +760,17 @@ export function QuestionCard({
             <>
               {shown.answer_text && <p className="q-answer">{shown.answer_text}</p>}
               <p className="q-note">
-                {settledWords(shown)}{shown.settled_at && ` · ${dateTime(shown.settled_at)}`}
+                {settledWords(shown)}
+                {shown.settled_at && ` · ${dateTime(shown.settled_at)}`}
               </p>
               {notSent && <p className="q-problem">Your answer was not sent.</p>}
             </>
           )}
         </div>
       )}
-      <span className="sr-only" role="status">{said}</span>
+      <span className="sr-only" role="status">
+        {said}
+      </span>
     </div>
   );
 }

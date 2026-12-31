@@ -12,7 +12,7 @@ from lxml import etree
 
 from .uploads import MAX_OOXML_UNCOMPRESSED, _open_ooxml_zip, _read_zip_member_bounded
 
-MAX_PART_BYTES = 16 * 1024 * 1024  # a parsed part takes about ten times its size in memory
+MAX_PART_BYTES = 16 * 1024 * 1024
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 _CONTENT_TYPES = "http://schemas.openxmlformats.org/package/2006/content-types"
 _RELS = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -26,7 +26,9 @@ def parse_xml(raw: bytes) -> etree._Element:
     """Parse one part without entities, a DTD, the network, or unusually deep nesting."""
     if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw or b"<!DOCTYPE" in raw.replace(b"\x00", b""):
         raise CannotEdit("This file contains content that isn't allowed in Office documents.")
-    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False, remove_blank_text=False)
+    parser = etree.XMLParser(
+        resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False, remove_blank_text=False
+    )
     try:
         return etree.fromstring(raw, parser)
     except etree.XMLSyntaxError as exc:
@@ -82,7 +84,9 @@ class Package:
             self.names.add(name)
             self._added.append(name)
             types = self.xml("[Content_Types].xml")
-            etree.SubElement(types, f"{{{_CONTENT_TYPES}}}Override", PartName=f"/{name}", ContentType=content_type)
+            etree.SubElement(
+                types, f"{{{_CONTENT_TYPES}}}Override", PartName=f"/{name}", ContentType=content_type
+            )
             self.touch("[Content_Types].xml")
 
     def drop(self, name: str) -> None:
@@ -111,7 +115,9 @@ class Package:
         for rel in self.xml(name) if name in self.names else ():
             if rel.get("Type") == kind and rel.get("TargetMode") != "External":
                 target = rel.get("Target", "")
-                full = target.lstrip("/") if target.startswith("/") else posixpath.normpath(f"{folder}/{target}")
+                full = (
+                    target.lstrip("/") if target.startswith("/") else posixpath.normpath(f"{folder}/{target}")
+                )
                 if full in self.names:
                     return full
         return None
@@ -191,15 +197,33 @@ def edit_str(edit: dict, key: str) -> str:
 
 def refuse(edit: object, reason: str, place: str = "") -> dict:
     if not isinstance(edit, dict):
-        return {"comment_id": "", "status": "refused", "place": place, "reason": reason, "before": "", "after": ""}
+        return {
+            "comment_id": "",
+            "status": "refused",
+            "place": place,
+            "reason": reason,
+            "before": "",
+            "after": "",
+        }
     return {
-        "comment_id": edit_str(edit, "comment_id"), "status": "refused", "place": place, "reason": reason,
-        "before": edit_str(edit, "old"), "after": edit_str(edit, "new"),
+        "comment_id": edit_str(edit, "comment_id"),
+        "status": "refused",
+        "place": place,
+        "reason": reason,
+        "before": edit_str(edit, "old"),
+        "after": edit_str(edit, "new"),
     }
 
 
 def applied(edit: dict, place: str, before: str, after: str) -> dict:
-    return {"comment_id": edit_str(edit, "comment_id"), "status": "applied", "place": place, "reason": "", "before": before, "after": after}
+    return {
+        "comment_id": edit_str(edit, "comment_id"),
+        "status": "applied",
+        "place": place,
+        "reason": "",
+        "before": before,
+        "after": after,
+    }
 
 
 def pick_spans(edits: list[dict], find: Callable[[dict], tuple[str, str] | None]) -> list[dict]:
@@ -212,7 +236,9 @@ def pick_spans(edits: list[dict], find: Callable[[dict], tuple[str, str] | None]
     out = []
     for e in edits:
         if not isinstance(e, dict):
-            out.append({"comment_id": "", "old": "", "new": "", "span": None, "refused": BAD_EDIT, "place": ""})
+            out.append(
+                {"comment_id": "", "old": "", "new": "", "span": None, "refused": BAD_EDIT, "place": ""}
+            )
             continue
         place = find(e)
         row = {**e, "span": None, "refused": "", "place": place[1] if place else ""}

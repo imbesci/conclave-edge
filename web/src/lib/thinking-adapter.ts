@@ -16,17 +16,24 @@ import {
 import type { ThinkingSource, ThinkingStep } from "@/components/affectui/thinking-state";
 import type { GroupedCitation } from "./utils";
 
-/** Verbs that strictly read/search external or internal sources (never mutate or send). */
 const READ_VERB_RE =
   /^(?:search|read|get|fetch|query|list|lookup|find|aggregate|browse|retrieve|quote|view|describe|pull|sync|check)(?:_|$)/i;
 
-/** Verbs that mutate, send, post, or export — never classified as a source search. */
 const WRITE_VERB_RE =
   /(?:^|_)(?:send|post|create|write|update|delete|remove|mutate|revise|edit|export|approve|put|patch|insert|drop|publish|reply|comment|schedule|book|submit|release|reset)(?:_|$)/i;
 
-const WEB_FETCH_PREFIXES = new Set(["web", "search", "browser", "fetch", "google", "bing", "exa", "tavily", "perplexity"]);
+const WEB_FETCH_PREFIXES = new Set([
+  "web",
+  "search",
+  "browser",
+  "fetch",
+  "google",
+  "bing",
+  "exa",
+  "tavily",
+  "perplexity",
+]);
 
-/** Precompiled arg extractors matching real harness `summarizeArgs` keys + common MCP keys (M1). */
 const ARG_KEYS = [
   "url",
   "href",
@@ -131,11 +138,11 @@ function humanTitleFromUrl(url?: string): string | undefined {
   }
 }
 
-/**
- * Only returns a linkable URL when it comes from an explicit URL argument on a web tool,
- * or when the URL's resolved provider matches the step's connector (M4).
- */
-function trustedStepUrl(prefix: string, rawUrl: string | undefined, resolvedPrefix: KnownSourceProvider): string | undefined {
+function trustedStepUrl(
+  prefix: string,
+  rawUrl: string | undefined,
+  resolvedPrefix: KnownSourceProvider,
+): string | undefined {
   if (!rawUrl || !HTTP_URL_RE.test(rawUrl)) return undefined;
   if (WEB_FETCH_PREFIXES.has(prefix)) return rawUrl;
   const urlProvider = resolveSourceProvider({ url: rawUrl });
@@ -143,25 +150,34 @@ function trustedStepUrl(prefix: string, rawUrl: string | undefined, resolvedPref
   return undefined;
 }
 
-/** Converts one Conclave `RunStep` into a rich `ThinkingSource` chip using real harness argument keys. */
 export function runStepToThinkingSource(step: RunStep, files?: Artifact[]): ThinkingSource | null {
   const prefix = (step.tool.split(".")[0] ?? "").toLowerCase();
   const explicitUrl = parseArgValue(step.args, ["url", "href", "link"]);
   const resolvedPrefix = resolveSourceProvider({ provider: prefix });
   const safeUrl = trustedStepUrl(prefix, explicitUrl, resolvedPrefix);
 
-  // Separate file paths from free-text titles so titles containing "/" (e.g. "Q1/Q2 comparison") are never truncated (L5)
   const rawPath = parseArgValue(step.args, ["path", "out", "output_path", "file", "filename"]);
   const explicitTitle = parseArgValue(step.args, ["title", "name", "subject", "slug"]);
   const artifactRef = parseArgValue(step.args, ["artifact", "artifact_id"]);
-  const recordRef = parseArgValue(step.args, ["doc", "doc_id", "record", "record_id", "grid", "grid_id", "diagram", "diagram_id", "id", "object_ref", "ref"]);
+  const recordRef = parseArgValue(step.args, [
+    "doc",
+    "doc_id",
+    "record",
+    "record_id",
+    "grid",
+    "grid_id",
+    "diagram",
+    "diagram_id",
+    "id",
+    "object_ref",
+    "ref",
+  ]);
   const query = parseArgValue(step.args, ["query", "q", "search", "channel", "table", "ticker", "symbol"]);
   const sheet = parseArgValue(step.args, ["sheet"]);
 
   const lookupId = (artifactRef ?? recordRef)?.split("#")[0];
   const matchedFile = lookupId && files ? files.find((f) => f.artifact_id === lookupId) : undefined;
 
-  // For artifacts.read / room_files.read, harness often places the filename in step.detail
   const detailFilename = extractFilenameFromText(step.detail);
   const pathLeaf = rawPath ? rawPath.split("/").pop() : undefined;
   const filename =
@@ -191,14 +207,14 @@ export function runStepToThinkingSource(step: RunStep, files?: Artifact[]): Thin
     step.label ||
     step.tool;
 
-  const cleanTitle = (sheet && baseTitle && !baseTitle.includes(sheet) ? `${baseTitle} (${sheet})` : baseTitle).trim();
+  const cleanTitle = (
+    sheet && baseTitle && !baseTitle.includes(sheet) ? `${baseTitle} (${sheet})` : baseTitle
+  ).trim();
   if (!cleanTitle) return null;
 
   const redundantPrefix =
-    cleanTitle.toLowerCase().startsWith(providerName.toLowerCase()) ||
-    Boolean(isFileServer && filename);
+    cleanTitle.toLowerCase().startsWith(providerName.toLowerCase()) || Boolean(isFileServer && filename);
 
-  // Stable deduplication key (without step.id) so repeated reads of the same file/doc collapse cleanly (H3)
   const dedupeRef = (matchedFile?.artifact_id ?? lookupId ?? safeUrl ?? cleanTitle).toLowerCase();
 
   return {
@@ -212,7 +228,6 @@ export function runStepToThinkingSource(step: RunStep, files?: Artifact[]): Thin
   };
 }
 
-/** Converts a Conclave `GroupedCitation` (from `groupCitations`) into a `ThinkingSource` with rich badge props. */
 export function groupedCitationToSource(group: GroupedCitation): ThinkingSource {
   const first = group.items[0];
   const candidateUrl = HTTP_URL_RE.test(group.baseRef)
@@ -241,7 +256,6 @@ export function groupedCitationToSource(group: GroupedCitation): ThinkingSource 
   };
 }
 
-/** Shared `SourceBadge` props for `CiteStrip` and `ProofDrawer` pills. */
 export function sourceBadgePropsForCitation(group: GroupedCitation): SourceBadgeProps {
   const src = groupedCitationToSource(group);
   return {
@@ -258,7 +272,10 @@ type InternalStep = ThinkingStep & {
 
 function firstLine(text?: string): string | undefined {
   if (!text) return undefined;
-  const line = text.split(/\r?\n/).find((l) => l.trim())?.trim();
+  const line = text
+    .split(/\r?\n/)
+    .find((l) => l.trim())
+    ?.trim();
   if (!line) return undefined;
   return line.length > 120 ? `${line.slice(0, 119)}…` : line;
 }
@@ -285,7 +302,6 @@ function stepGroupToInternalStep(
   const waitingStep = group.running ? group.steps.find((s) => s.status === "waiting") : undefined;
   const firstErr = group.steps.find((s) => s.error)?.error;
 
-  // Settle interrupted steps when the run ended as failed/cancelled (M2)
   let status: ThinkingStep["status"];
   let interrupted = false;
   if (group.running) {
@@ -301,7 +317,6 @@ function stepGroupToInternalStep(
     status = allFailed ? "error" : "done";
   }
 
-  // Require EVERY step in the group to be a read/gather step so writes are never labelled "Searched" (H4)
   const isSearch = group.steps.length > 0 && group.steps.every(isGatherStep);
 
   const sources: ThinkingSource[] = [];
@@ -316,16 +331,13 @@ function stepGroupToInternalStep(
     }
   }
 
-  const label = isSearch && sources.length > 0
-    ? (status === "active" ? "Searching" : "Searched")
-    : group.title;
+  const label =
+    isSearch && sources.length > 0 ? (status === "active" ? "Searching" : "Searched") : group.title;
 
   let detail: string | undefined;
   if (interrupted) {
     detail =
-      runOutcome === "cancelled"
-        ? "Stopped before it finished."
-        : (firstLine(firstErr) ?? "Interrupted.");
+      runOutcome === "cancelled" ? "Stopped before it finished." : (firstLine(firstErr) ?? "Interrupted.");
   } else if (waitingStep) {
     detail = waitingStep.detail || "Waiting for approval";
   } else if (allFailed) {
@@ -348,14 +360,13 @@ function stepGroupToInternalStep(
 
 function subagentToInternalStep(run: SubagentRun, files?: Artifact[], showFailures = false): InternalStep {
   const isFailed = showFailures && run.status === "failed";
-  const status: ThinkingStep["status"] =
-    isFailed
-      ? "error"
-      : run.status === "done" || run.status === "failed"
-        ? "done"
-        : run.status === "queued"
-          ? "pending"
-          : "active";
+  const status: ThinkingStep["status"] = isFailed
+    ? "error"
+    : run.status === "done" || run.status === "failed"
+      ? "done"
+      : run.status === "queued"
+        ? "pending"
+        : "active";
 
   const sources: ThinkingSource[] = [];
   const seen = new Set<string>();
@@ -369,14 +380,13 @@ function subagentToInternalStep(run: SubagentRun, files?: Artifact[], showFailur
   }
 
   const label = run.brief ? `${run.title}: ${run.brief}` : run.title;
-  const detail =
-    isFailed
-      ? firstLine(run.error)
-      : run.status === "waiting"
-        ? "Waiting for approval"
-        : run.stepCount > 0
-          ? `${run.stepCount} step${run.stepCount === 1 ? "" : "s"}`
-          : undefined;
+  const detail = isFailed
+    ? firstLine(run.error)
+    : run.status === "waiting"
+      ? "Waiting for approval"
+      : run.stepCount > 0
+        ? `${run.stepCount} step${run.stepCount === 1 ? "" : "s"}`
+        : undefined;
 
   return {
     id: `sub:${run.id}`,
@@ -398,18 +408,12 @@ export type BuildRunThinkingOptions = {
   phase?: StreamDraft["phase"];
   writing?: StreamDraft["writing"];
   isActive: boolean;
-  /** Terminal outcome used to settle unfinished steps accurately on failed/cancelled runs (M2). */
   runOutcome?: RunOutcome;
   quietSec?: number;
   files?: Artifact[];
-  /** Exclude subagents from timeline steps when rendered in dedicated subagent cards directly below. */
   omitSubagents?: boolean;
 };
 
-/**
- * Translates a live or completed Conclave agent run into concise, dynamic `ThinkingStep[]`
- * with rich self-hosted source chips and an active shimmering phase line.
- */
 export function buildRunThinkingSteps(
   steps: RunStep[],
   {
@@ -432,7 +436,6 @@ export function buildRunThinkingSteps(
     if (item.kind === "group") {
       const next = stepGroupToInternalStep(item.group, files, outcome);
       const prev = out[out.length - 1];
-      // Coalesce consecutive search/gather steps across heterogeneous connectors into one "Searched" chip group (M3)
       if (prev && prev.kind === "search" && next.kind === "search") {
         const seen = new Set((prev.sources ?? []).map((s) => s.id));
         const mergedSources = [...(prev.sources ?? [])];
@@ -443,7 +446,6 @@ export function buildRunThinkingSteps(
           }
         }
         const running = prev.status === "active" || next.status === "active";
-        // Only mark the merged search row as full error when BOTH groups failed completely (M3)
         const bothErrored = !running && prev.status === "error" && next.status === "error";
         const totalFailed = prev._failedCount + next._failedCount;
         const firstErr = prev._firstError ?? next._firstError;
@@ -466,7 +468,6 @@ export function buildRunThinkingSteps(
     }
   }
 
-  // While active and no timeline step is actively running, append the live model phase
   const hasActiveTimelineStep = out.some((s) => s.status === "active");
   const hasRunningSubagent = nested.some(
     (i) => i.kind === "subagent" && i.run.status !== "done" && i.run.status !== "failed",
@@ -477,11 +478,7 @@ export function buildRunThinkingSteps(
     (!omitSubagents || !hasRunningSubagent || phase === "writing" || phase === "thinking")
   ) {
     const words = phaseWords({ phase, writing }, quietSec);
-    // Stable announcement key avoids screen-reader counter spam when line/byte counts tick (M5)
-    const announcement =
-      phase === "writing" && writing
-        ? words.split(" · ")[0] ?? words
-        : words;
+    const announcement = phase === "writing" && writing ? (words.split(" · ")[0] ?? words) : words;
     out.push({
       id: "phase:live",
       label: words,

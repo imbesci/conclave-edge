@@ -46,7 +46,9 @@ it("no code uses the browser's own popups", () => {
     .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
     .filter((f) => {
       const code = fs.readFileSync(path.join(src, f), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
-      return /\b(?:window|globalThis)\.(?:confirm|alert|prompt)\b|(?<![\w.])(?:confirm|alert|prompt)\(\s*["'`]/.test(code);
+      return /\b(?:window|globalThis)\.(?:confirm|alert|prompt)\b|(?<![\w.])(?:confirm|alert|prompt)\(\s*["'`]/.test(
+        code,
+      );
     });
   expect(found, "use confirmDialog from @/lib/confirm").toEqual([]);
 });

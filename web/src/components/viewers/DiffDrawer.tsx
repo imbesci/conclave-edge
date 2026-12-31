@@ -29,8 +29,10 @@ export function fmtNum(v: number): string {
   if (Math.abs(v) >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
   if (Math.abs(v) >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
   if (Math.abs(v) >= 1_000) return v.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  // A rate such as 0.045 keeps its digits: rounded to 0.05 it would be another rate.
-  return v.toLocaleString(undefined, Math.abs(v) < 1 ? { maximumSignificantDigits: 4 } : { maximumFractionDigits: 4 });
+  return v.toLocaleString(
+    undefined,
+    Math.abs(v) < 1 ? { maximumSignificantDigits: 4 } : { maximumFractionDigits: 4 },
+  );
 }
 
 type DiffDrawerProps = {
@@ -44,12 +46,7 @@ type DiffDrawerProps = {
   }) => void;
 };
 
-export function DiffDrawer({
-  request,
-  onClose,
-  onOpenFile,
-  onInspectCitation,
-}: DiffDrawerProps) {
+export function DiffDrawer({ request, onClose, onOpenFile, onInspectCitation }: DiffDrawerProps) {
   const [layout, setLayout] = useState<"split" | "unified">(() =>
     typeof window !== "undefined" && window.innerWidth <= 740 ? "unified" : "split",
   );
@@ -124,12 +121,7 @@ export function DiffDrawer({
       aria-label="Side-by-side diff viewer"
       onClick={onClose}
     >
-      <div
-        ref={modalRef}
-        className="diff-modal"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div ref={modalRef} className="diff-modal" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <header className="diff-head">
           <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
             <GitCompare size={18} color="var(--brand-accent)" />
@@ -230,8 +222,8 @@ export function DiffDrawer({
                     color: "var(--warn-ink)",
                   }}
                 >
-                  One or both documents have no extracted text (for example, image-only scanned PDFs).
-                  They cannot be confirmed identical by text comparison.
+                  One or both documents have no extracted text (for example, image-only scanned PDFs). They
+                  cannot be confirmed identical by text comparison.
                 </div>
               ) : diff.truncated ? (
                 <div
@@ -275,9 +267,7 @@ export function DiffDrawer({
                       <tbody>
                         {diff.metric_diff.numeric_deltas!.map((nd) => (
                           <tr key={nd.metric}>
-                            <td style={{ fontWeight: 500, textTransform: "capitalize" }}>
-                              {nd.metric}
-                            </td>
+                            <td style={{ fontWeight: 500, textTransform: "capitalize" }}>{nd.metric}</td>
                             <td className="num">{fmtNum(nd.before)}</td>
                             <td className="num">{fmtNum(nd.after)}</td>
                             <td className="num" style={{ color: deltaColor(nd.metric, nd.delta) }}>
@@ -402,9 +392,7 @@ export function DiffDrawer({
                             className="link-btn"
                             type="button"
                             style={{ fontSize: 11.5 }}
-                            onClick={() =>
-                              onOpenFile({ artifactId: leftArtifactId, page: hk.left_page })
-                            }
+                            onClick={() => onOpenFile({ artifactId: leftArtifactId, page: hk.left_page })}
                           >
                             Left p.{hk.left_page}
                           </button>

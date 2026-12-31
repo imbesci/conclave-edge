@@ -9,7 +9,6 @@ import { Badge, Button } from "../ui/primitives";
 
 type Tab = "mine" | "others";
 
-/** Every page this person can open. */
 export function PagesView({ navigate }: { navigate: (route: AppRoute, replace?: boolean) => void }) {
   const [pages, setPages] = useState<PageInfo[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -18,14 +17,19 @@ export function PagesView({ navigate }: { navigate: (route: AppRoute, replace?: 
 
   const load = useCallback(() => {
     setProblem(null);
-    pagesApi.list().then(setPages).catch((err) => setProblem((err as Error).message || "Could not load pages."));
+    pagesApi
+      .list()
+      .then(setPages)
+      .catch((err) => setProblem((err as Error).message || "Could not load pages."));
   }, []);
   useEffect(load, [load]);
 
   const mine = useMemo(() => (pages ?? []).filter((p) => p.is_owner), [pages]);
   const others = useMemo(() => (pages ?? []).filter((p) => !p.is_owner), [pages]);
   const q = query.trim().toLowerCase();
-  const shown = (tab === "mine" ? mine : others).filter((p) => !q || `${p.title} ${p.description} ${p.owner_name}`.toLowerCase().includes(q));
+  const shown = (tab === "mine" ? mine : others).filter(
+    (p) => !q || `${p.title} ${p.description} ${p.owner_name}`.toLowerCase().includes(q),
+  );
 
   return (
     <Page
@@ -46,7 +50,12 @@ export function PagesView({ navigate }: { navigate: (route: AppRoute, replace?: 
       actions={
         <div className="page-search">
           <Search size={14} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search pages" aria-label="Search pages" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search pages"
+            aria-label="Search pages"
+          />
         </div>
       }
     >
@@ -63,7 +72,9 @@ export function PagesView({ navigate }: { navigate: (route: AppRoute, replace?: 
         <div className="page-empty">
           <AppWindow size={22} />
           <h2>{q ? "No pages match" : tab === "mine" ? "No pages yet" : "Nothing shared with you yet"}</h2>
-          {!q && tab === "mine" && <p>Ask in any chat for a page, such as “Build a page that compares our three lenders”.</p>}
+          {!q && tab === "mine" && (
+            <p>Ask in any chat for a page, such as “Build a page that compares our three lenders”.</p>
+          )}
         </div>
       )}
       {shown.length > 0 && (
@@ -76,7 +87,11 @@ export function PagesView({ navigate }: { navigate: (route: AppRoute, replace?: 
               onClick={() => navigate({ view: "page", pageId: p.page_id })}
             >
               <strong className="text-[14px] [overflow-wrap:anywhere]">{p.title}</strong>
-              {p.description && <span className="line-clamp-2 text-[13px] leading-[1.45] text-[var(--soft)]">{p.description}</span>}
+              {p.description && (
+                <span className="line-clamp-2 text-[13px] leading-[1.45] text-[var(--soft)]">
+                  {p.description}
+                </span>
+              )}
               <span className="lbl mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
                 <span>{p.is_owner ? audienceWords(p) : p.owner_name}</span>
                 <span>{dateTime(p.updated_at)}</span>

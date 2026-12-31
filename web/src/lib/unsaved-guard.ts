@@ -1,5 +1,3 @@
-/** Single source of truth for guarding unsaved document edits across drawers, tabs, navigation, and unload. */
-
 import { confirmDialog } from "./confirm";
 
 export type DirtyReasonFn = () => string | null;
@@ -26,7 +24,6 @@ function syncBeforeUnloadListener() {
   }
 }
 
-/** Register an active editor's dirty check; returns an unregister callback. */
 export function registerUnsavedSource(check: DirtyReasonFn): () => void {
   const id = nextEntryId++;
   dirtySources.set(id, check);
@@ -37,7 +34,6 @@ export function registerUnsavedSource(check: DirtyReasonFn): () => void {
   };
 }
 
-/** Return the first unsaved-changes message (from a specific check or any mounted editor), or null if clean. */
 export function getUnsavedReason(scopeCheck?: DirtyReasonFn): string | null {
   if (scopeCheck) return scopeCheck();
   for (const check of dirtySources.values()) {
@@ -51,10 +47,6 @@ export function hasAnyUnsavedChanges(scopeCheck?: DirtyReasonFn): boolean {
   return getUnsavedReason(scopeCheck) !== null;
 }
 
-/**
- * The single question used everywhere an action would close or replace a dirty document.
- * Resolves true if there are no unsaved edits or the person chose to discard them.
- */
 export async function confirmDiscardUnsaved(scopeCheck?: DirtyReasonFn): Promise<boolean> {
   const reason = getUnsavedReason(scopeCheck);
   if (!reason) return true;
@@ -67,7 +59,6 @@ export async function confirmDiscardUnsaved(scopeCheck?: DirtyReasonFn): Promise
   });
 }
 
-/** Runs `proceed` right away if nothing would be lost, otherwise only once the person agrees to discard their edits. */
 export function ifDiscardable(proceed: () => void, scopeCheck?: DirtyReasonFn): void {
   if (!hasAnyUnsavedChanges(scopeCheck)) proceed();
   else void confirmDiscardUnsaved(scopeCheck).then((yes) => yes && proceed());

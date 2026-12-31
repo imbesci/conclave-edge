@@ -37,7 +37,6 @@ const ROLE_INPUT_CLS =
 
 type Props = { me: string; divisions: Division[] };
 
-/** Who may do what: a list of roles, and what the open one allows and who has it. */
 export function AdminRolesTab({ me, divisions }: Props) {
   const [data, setData] = useState<AccessRoles | null>(null);
   const [problem, setProblem] = useState("");
@@ -65,7 +64,6 @@ export function AdminRolesTab({ me, divisions }: Props) {
   const isNew = openId === NEW;
   useEffect(() => {
     if (!isNew && role) setDraft(draftOf(role));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role?.role_id, isNew]);
 
   const groups = useMemo(() => {
@@ -76,7 +74,9 @@ export function AdminRolesTab({ me, divisions }: Props) {
 
   const changed = isNew ? !sameDraft(draft, EMPTY) : Boolean(role && !sameDraft(draft, draftOf(role)));
   const unsaved = useRef<string | null>(null);
-  unsaved.current = changed ? `Your changes to the role “${draft.name.trim() || "New role"}” aren’t saved.` : null;
+  unsaved.current = changed
+    ? `Your changes to the role “${draft.name.trim() || "New role"}” aren’t saved.`
+    : null;
   useEffect(() => registerUnsavedSource(() => unsaved.current), []);
 
   if (!data)
@@ -132,7 +132,9 @@ export function AdminRolesTab({ me, divisions }: Props) {
     const n = role.members.length;
     const yes = await confirmDialog({
       title: `Delete “${role.name}”?`,
-      body: n ? `${n === 1 ? "1 person loses" : `${n} people lose`} what it allows right away.` : "Nobody has this role.",
+      body: n
+        ? `${n === 1 ? "1 person loses" : `${n} people lose`} what it allows right away.`
+        : "Nobody has this role.",
       confirm: "Delete role",
       danger: true,
     });
@@ -147,7 +149,10 @@ export function AdminRolesTab({ me, divisions }: Props) {
   };
 
   const toggle = (p: Permission, on: boolean) =>
-    setDraft((d) => ({ ...d, permissions: on ? [...d.permissions, p] : d.permissions.filter((x) => x !== p) }));
+    setDraft((d) => ({
+      ...d,
+      permissions: on ? [...d.permissions, p] : d.permissions.filter((x) => x !== p),
+    }));
 
   const listItem = (r: AccessRole) => {
     const active = !isNew && r.role_id === role?.role_id;
@@ -160,7 +165,10 @@ export function AdminRolesTab({ me, divisions }: Props) {
         onClick={() => void open(r.role_id)}
       >
         <span className="truncate">{r.name}</span>
-        <span className="text-[12px] font-normal tabular-nums text-[var(--muted-text)]" title={`${r.members.length} with this role`}>
+        <span
+          className="text-[12px] font-normal tabular-nums text-[var(--muted-text)]"
+          title={`${r.members.length} with this role`}
+        >
           {r.members.length || ""}
         </span>
       </button>
@@ -189,7 +197,13 @@ export function AdminRolesTab({ me, divisions }: Props) {
         >
           <span className="max-[820px]:hidden">Your roles</span>
           {data.can_create && (
-            <button type="button" className="icon-tiny" title="New role" aria-label="New role" onClick={() => void open(NEW)}>
+            <button
+              type="button"
+              className="icon-tiny"
+              title="New role"
+              aria-label="New role"
+              onClick={() => void open(NEW)}
+            >
               <Plus size={14} />
             </button>
           )}
@@ -258,7 +272,13 @@ export function AdminRolesTab({ me, divisions }: Props) {
                   </Button>
                 )}
                 {role!.can_edit && (
-                  <Button variant="ghost" size="icon" title="Delete role" aria-label="Delete role" onClick={() => void remove()}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    title="Delete role"
+                    aria-label="Delete role"
+                    onClick={() => void remove()}
+                  >
                     <Trash2 size={14} />
                   </Button>
                 )}
@@ -275,7 +295,9 @@ export function AdminRolesTab({ me, divisions }: Props) {
                 <span className="lbl inline-flex items-center gap-1.5">
                   <Lock size={12} />
                   {role!.built_in
-                    ? data.can_create ? "Built in. Copy it to change it." : "Built in"
+                    ? data.can_create
+                      ? "Built in. Copy it to change it."
+                      : "Built in"
                     : data.can_create
                       ? "It allows things you can’t do yourself."
                       : "Only people who manage roles can change it."}
@@ -297,7 +319,11 @@ export function AdminRolesTab({ me, divisions }: Props) {
                           onClick={() =>
                             setDraft((d) => {
                               const rest = d.permissions.filter((x) => !may.some((p) => p.id === x));
-                              return { ...d, permissions: on.length === may.length ? rest : [...rest, ...may.map((p) => p.id)] };
+                              return {
+                                ...d,
+                                permissions:
+                                  on.length === may.length ? rest : [...rest, ...may.map((p) => p.id)],
+                              };
                             })
                           }
                         >
@@ -326,10 +352,15 @@ export function AdminRolesTab({ me, divisions }: Props) {
                           />
                           <span>
                             <strong className="block text-[13px] font-medium">{p.name}</strong>
-                            <small className="block text-[12.5px] leading-[1.45] text-[var(--muted-text)]">{p.detail}</small>
+                            <small className="block text-[12.5px] leading-[1.45] text-[var(--muted-text)]">
+                              {p.detail}
+                            </small>
                           </span>
                           {p.per_division && (
-                            <em className="self-center whitespace-nowrap text-[12px] not-italic text-[var(--muted-text)] max-[520px]:hidden" title="Can be given for one division">
+                            <em
+                              className="self-center whitespace-nowrap text-[12px] not-italic text-[var(--muted-text)] max-[520px]:hidden"
+                              title="Can be given for one division"
+                            >
                               Per division
                             </em>
                           )}
@@ -388,7 +419,11 @@ function RolePeople({
   const [at, setAt] = useState(0);
   const [scope, setScope] = useState(FIRM);
   const [busy, setBusy] = useState(false);
-  const chosen = role.firm_only ? FIRM : scope === FIRM && oneDivision ? (divisions[0]?.division_id ?? "") : scope;
+  const chosen = role.firm_only
+    ? FIRM
+    : scope === FIRM && oneDivision
+      ? (divisions[0]?.division_id ?? "")
+      : scope;
 
   useEffect(() => {
     setQuery("");
@@ -507,7 +542,9 @@ function RolePeople({
                   role="listbox"
                 >
                   {found.map((p, i) => {
-                    const has = role.members.some((m) => m.principal_id === p.principal_id && m.scope_id === chosen);
+                    const has = role.members.some(
+                      (m) => m.principal_id === p.principal_id && m.scope_id === chosen,
+                    );
                     return (
                       <button
                         key={p.principal_id}

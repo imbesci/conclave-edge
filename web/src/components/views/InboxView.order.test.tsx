@@ -6,13 +6,21 @@ import { verificationApi } from "@/lib/verification";
 import { InboxView } from "./InboxView";
 
 const inbox = (...ids: string[]): InboxData => ({
-  approvals: ids.map((id) => ({ approval_id: id, task_id: "t", approver: "ana", tool: "crm.write", status: "pending", summary: { action: id } })),
+  approvals: ids.map((id) => ({
+    approval_id: id,
+    task_id: "t",
+    approver: "ana",
+    tool: "crm.write",
+    status: "pending",
+    summary: { action: id },
+  })),
   alerts: [],
   finished: [],
   mentions: [],
 });
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-const shown = () => screen.getAllByTestId("conclave-approval-card").map((c) => c.querySelector("strong")!.textContent);
+const shown = () =>
+  screen.getAllByTestId("conclave-approval-card").map((c) => c.querySelector("strong")!.textContent);
 const approve = () => screen.getAllByRole("button", { name: /Approve$/ }) as HTMLButtonElement[];
 
 beforeEach(() => {
@@ -36,7 +44,7 @@ it("adds new requests at the end, and rests the buttons while the list moves", a
   expect(approve().every((b) => b.disabled)).toBe(true);
   await wait(1000);
   expect(approve().every((b) => !b.disabled)).toBe(true);
-  get.mockResolvedValue(inbox("Newest", "Second")); // decided elsewhere: the others move up
+  get.mockResolvedValue(inbox("Newest", "Second"));
   await wait(3000);
   expect(shown()).toEqual(["Second", "Newest"]);
   expect(approve().every((b) => b.disabled)).toBe(true);
@@ -61,10 +69,15 @@ it("offers the room only to somebody who is in it", async () => {
   const [mine, outside] = inbox("Mine", "Outside").approvals;
   vi.spyOn(api, "inbox").mockResolvedValue({
     ...inbox(),
-    approvals: [{ ...mine!, space_id: "s1", space_name: "Harbor" }, { ...outside!, space_id: "s2", space_name: null }],
+    approvals: [
+      { ...mine!, space_id: "s1", space_name: "Harbor" },
+      { ...outside!, space_id: "s2", space_name: null },
+    ],
   });
   render(<InboxView onOpenSpace={() => {}} onOpenTask={() => {}} />);
   await wait(10);
   expect(shown()).toEqual(["Mine", "Outside"]);
-  expect(screen.getAllByRole("button", { name: /^Open / }).map((b) => b.textContent!.trim())).toEqual(["Open Harbor"]);
+  expect(screen.getAllByRole("button", { name: /^Open / }).map((b) => b.textContent!.trim())).toEqual([
+    "Open Harbor",
+  ]);
 });

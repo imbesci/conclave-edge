@@ -9,9 +9,7 @@ import { verificationApi, type DeskApprovalList } from "@/lib/verification";
 import { Button } from "../ui/primitives";
 import { VERIF_INLINE_ACTIONS_CLS, VERIF_INLINE_INPUT_CLS } from "./verification-shared";
 
-/** Desk-approval control mounted in the artifact drawer toolbar for the current file version. */
 export function ArtifactDeskApproval({ artifact }: { artifact: Artifact }) {
-  // A fresh control per version, so the sign-off of one version is never shown on another.
   return <VersionDeskApproval key={artifact.artifact_id} artifact={artifact} />;
 }
 
@@ -79,7 +77,15 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
   };
 
   const withdraw = async (id: string) => {
-    if (!(await confirmDialog({ title: "Withdraw your desk approval?", body: "This file version will no longer show your approval.", confirm: "Withdraw", danger: true }))) return;
+    if (
+      !(await confirmDialog({
+        title: "Withdraw your desk approval?",
+        body: "This file version will no longer show your approval.",
+        confirm: "Withdraw",
+        danger: true,
+      }))
+    )
+      return;
     setBusy(true);
     try {
       await verificationApi.withdrawDeskApproval(id);
@@ -93,7 +99,11 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
   };
 
   return (
-    <div ref={rootRef} className="relative inline-flex items-center" data-testid="conclave-artifact-desk-approval">
+    <div
+      ref={rootRef}
+      className="relative inline-flex items-center"
+      data-testid="conclave-artifact-desk-approval"
+    >
       <Button
         size="sm"
         variant={approvals.length > 0 ? "secondary" : "ghost"}
@@ -145,7 +155,12 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
                     {a.note && <div className="mt-0.5">{a.note}</div>}
                   </div>
                   {a.mine && (
-                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => void withdraw(a.desk_approval_id)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => void withdraw(a.desk_approval_id)}
+                    >
                       Withdraw
                     </Button>
                   )}

@@ -69,9 +69,17 @@ def _validate_pointer(raw: Any) -> dict[str, Any] | None:
         fx, fy = float(rx), float(ry)
     except (TypeError, ValueError, OverflowError):
         return None
-    if not (math.isfinite(fx) and math.isfinite(fy)) or abs(fx) > MAX_POINTER_COORD or abs(fy) > MAX_POINTER_COORD:
+    if (
+        not (math.isfinite(fx) and math.isfinite(fy))
+        or abs(fx) > MAX_POINTER_COORD
+        or abs(fy) > MAX_POINTER_COORD
+    ):
         return None
-    return {"x": round(fx, 2), "y": round(fy, 2), "tool": "laser" if raw.get("tool") == "laser" else "pointer"}
+    return {
+        "x": round(fx, 2),
+        "y": round(fy, 2),
+        "tool": "laser" if raw.get("tool") == "laser" else "pointer",
+    }
 
 
 class _TokenBucket:
@@ -157,7 +165,6 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
     async def _authorize(sess) -> dict[str, Any]:
         if not _ART_ID_RE.fullmatch(diagram_id):
             raise HTTPException(404, "diagram not found")
-        # Core's GET /v1/diagrams/{id} enforces both room membership and space-scoped `diagrams` feature flags.
         return await svc.core("GET", f"/v1/diagrams/{diagram_id}", params={"viewer": sess.principal_id})
 
     relay, initial_detail = await open_ws_relay(ws, authorize=_authorize)
@@ -198,7 +205,9 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
             if batch_id:
                 is_version_race = exc.status == 409 and "latest diagram version" in msg.lower()
                 retryable = exc.status >= 500 or exc.status in (408, 429) or is_version_race
-                await relay.send_safe({"type": "nack", "batch_id": batch_id, "retryable": retryable, "detail": msg})
+                await relay.send_safe(
+                    {"type": "nack", "batch_id": batch_id, "retryable": retryable, "detail": msg}
+                )
             elif exc.status in (400, 409, 413, 422):
                 await relay.send_safe({"type": "error", "detail": msg})
             return None
@@ -315,7 +324,9 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
                         }
                     )
                 else:
-                    await relay.send_safe({"type": "error", "detail": "Too many live edits — slowing down sync."})
+                    await relay.send_safe(
+                        {"type": "error", "detail": "Too many live edits — slowing down sync."}
+                    )
                 return True
             res = await _post_op({"op": "elements", "elements": data["elements"]}, batch_id=batch_id)
             if res is not None and batch_id:

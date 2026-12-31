@@ -1,7 +1,3 @@
-/** Finding quoted words in the text of a PDF page. The page's text comes as many small pieces, and a quote rarely has the
- * same spaces, dashes or quote marks as the page, so both sides are compared without them. */
-
-/** Characters `start` to `end` of the page's text piece number `item`. */
 export type TextRange = { item: number; start: number; end: number };
 
 const DASH = /[\u2010-\u2015\u2212\u00ad]/g;
@@ -9,7 +5,13 @@ const SINGLE = /[\u2018\u2019\u201a\u2032]/g;
 const DOUBLE = /[\u201c\u201d\u201e\u2033]/g;
 
 function plain(ch: string): string {
-  return ch.normalize("NFKC").replace(DASH, "-").replace(SINGLE, "'").replace(DOUBLE, '"').toLowerCase().replace(/\s+/g, "");
+  return ch
+    .normalize("NFKC")
+    .replace(DASH, "-")
+    .replace(SINGLE, "'")
+    .replace(DOUBLE, '"')
+    .toLowerCase()
+    .replace(/\s+/g, "");
 }
 
 type Flat = { text: string; item: number[]; at: number[] };
@@ -40,13 +42,16 @@ function rangesOf(flat: Flat, from: number, to: number): TextRange[] {
   return out;
 }
 
-/** Every place the words appear, in reading order. */
 export function findAll(items: readonly string[], query: string, limit = 500): TextRange[][] {
   const want = plain(query);
   if (!want) return [];
   const flat = flatten(items);
   const out: TextRange[][] = [];
-  for (let i = flat.text.indexOf(want); i >= 0 && out.length < limit; i = flat.text.indexOf(want, i + want.length)) {
+  for (
+    let i = flat.text.indexOf(want);
+    i >= 0 && out.length < limit;
+    i = flat.text.indexOf(want, i + want.length)
+  ) {
     out.push(rangesOf(flat, i, i + want.length));
   }
   return out;
@@ -54,8 +59,6 @@ export function findAll(items: readonly string[], query: string, limit = 500): T
 
 const words = (s: string): string[] => s.split(/\s+/).map(plain).filter(Boolean);
 
-/** Where a quote stands on the page. When the page has the same words in a slightly different order or form, as tables
- * often do, the closest passage counts if at least three quarters of the quote is in it. */
 export function findQuoteRanges(items: readonly string[], quote: string): TextRange[] {
   const exact = findAll(items, quote, 1)[0];
   if (exact) return exact;

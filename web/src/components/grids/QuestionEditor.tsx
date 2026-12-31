@@ -15,7 +15,15 @@ import { GRID_INPUT, GRID_TEXTAREA } from "./ui";
 const UNIT_PRESETS = ["$m", "x", "%", "bps", "months", "$", "sq ft"];
 
 export function emptyQuestion(): GridQuestion {
-  return { title: "", question: "", answer_type: "text", unit: "", options: [], guidance: "", flag_rule: null };
+  return {
+    title: "",
+    question: "",
+    answer_type: "text",
+    unit: "",
+    options: [],
+    guidance: "",
+    flag_rule: null,
+  };
 }
 
 type SingleQuestionFormProps = {
@@ -85,7 +93,9 @@ export function SingleQuestionForm({
             onChange={(e) => setType(e.target.value as AnswerType)}
           >
             {(Object.keys(ANSWER_TYPE_LABELS) as AnswerType[]).map((t) => (
-              <option key={t} value={t}>{ANSWER_TYPE_LABELS[t]}</option>
+              <option key={t} value={t}>
+                {ANSWER_TYPE_LABELS[t]}
+              </option>
             ))}
           </select>
         </div>
@@ -101,7 +111,9 @@ export function SingleQuestionForm({
             onChange={(e) => onChange({ ...value, unit: e.target.value })}
           />
           <datalist id="conclave-grid-units">
-            {UNIT_PRESETS.map((u) => <option key={u} value={u} />)}
+            {UNIT_PRESETS.map((u) => (
+              <option key={u} value={u} />
+            ))}
           </datalist>
         </div>
       </div>
@@ -129,7 +141,17 @@ export function SingleQuestionForm({
             onChange={(e) => {
               const raw = e.target.value;
               setOptionsText(raw);
-              onChange({ ...value, options: [...new Set(raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))].slice(0, 20) });
+              onChange({
+                ...value,
+                options: [
+                  ...new Set(
+                    raw
+                      .split(/\r?\n/)
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  ),
+                ].slice(0, 20),
+              });
             }}
           />
         </div>
@@ -149,9 +171,17 @@ export function SingleQuestionForm({
       <div className="flex gap-2 flex-wrap items-end">
         <div className="min-w-[150px]">
           <label className="lbl block mb-1">Flag rule (optional)</label>
-          <select className="grids-select !w-full !max-w-none" value={activeRule?.when ?? ""} onChange={(e) => setRuleWhen(e.target.value)}>
+          <select
+            className="grids-select !w-full !max-w-none"
+            value={activeRule?.when ?? ""}
+            onChange={(e) => setRuleWhen(e.target.value)}
+          >
             <option value="">No automatic flag</option>
-            {rules.map((r) => <option key={r.value} value={r.value}>Flag when: {r.label}</option>)}
+            {rules.map((r) => (
+              <option key={r.value} value={r.value}>
+                Flag when: {r.label}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -174,7 +204,11 @@ export function SingleQuestionForm({
                 onChange={(e) => onChange({ ...value, flag_rule: { ...activeRule, value: e.target.value } })}
               >
                 <option value="">Pick choice…</option>
-                {value.options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                {value.options.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
               </select>
             ) : (
               <input
@@ -204,12 +238,20 @@ export function SingleQuestionForm({
 
       {(onSubmit || onCancel) && (
         <div className="flex justify-end gap-2 mt-0.5">
-          {onCancel && <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>}
+          {onCancel && (
+            <Button size="sm" variant="ghost" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
           {onSubmit && (
             <Button
               size="sm"
               variant="accent"
-              disabled={!value.title.trim() || !value.question.trim() || (value.answer_type === "choice" && value.options.length < 2)}
+              disabled={
+                !value.title.trim() ||
+                !value.question.trim() ||
+                (value.answer_type === "choice" && value.options.length < 2)
+              }
               onClick={onSubmit}
             >
               {submitLabel || "Save question"}
@@ -243,16 +285,31 @@ export function QuestionListBuilder({
   return (
     <div className="flex flex-col gap-2">
       {questions.map((q, idx) => (
-        <div key={`${q.title}-${idx}`} className="flex items-start justify-between gap-2.5 px-3 py-[9px] border border-[var(--line)] rounded-lg bg-[var(--card)]">
+        <div
+          key={`${q.title}-${idx}`}
+          className="flex items-start justify-between gap-2.5 px-3 py-[9px] border border-[var(--line)] rounded-lg bg-[var(--card)]"
+        >
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <strong className="text-[13px]">{q.title}</strong>
-              <Badge variant="outline">{ANSWER_TYPE_LABELS[q.answer_type]}{q.unit ? ` · ${q.unit}` : ""}</Badge>
-              {q.flag_rule && <Badge variant="warning">Flag: {q.flag_rule.when.replace("_", " ")} {q.flag_rule.value}</Badge>}
+              <Badge variant="outline">
+                {ANSWER_TYPE_LABELS[q.answer_type]}
+                {q.unit ? ` · ${q.unit}` : ""}
+              </Badge>
+              {q.flag_rule && (
+                <Badge variant="warning">
+                  Flag: {q.flag_rule.when.replace("_", " ")} {q.flag_rule.value}
+                </Badge>
+              )}
             </div>
             <div className="lbl mt-0.5">{q.question}</div>
           </div>
-          <Button size="icon" variant="ghost" aria-label={`Remove ${q.title}`} onClick={() => onChange(questions.filter((_, i) => i !== idx))}>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={`Remove ${q.title}`}
+            onClick={() => onChange(questions.filter((_, i) => i !== idx))}
+          >
             <Trash2 size={13} />
           </Button>
         </div>

@@ -27,19 +27,56 @@ import { AdminSpendTab } from "./AdminSpendTab";
 
 type AdminData = Parameters<typeof setCachedAdmin>[0];
 
-/** What belongs together in Admin. A group with one part open to this person shows that part alone. */
 const GROUPS: { id: string; label: string; tabs: { id: AdminTab; label: string }[] }[] = [
-  { id: "access", label: "Access", tabs: [{ id: "roles", label: "Roles" }, { id: "divisions", label: "Divisions" }] },
-  { id: "rules", label: "Rules", tabs: [{ id: "approvals", label: "Approval rules" }, { id: "playbooks", label: "Playbooks" }] },
-  { id: "connections", label: "Connections", tabs: [{ id: "connectors", label: "Connectors" }, { id: "bridges", label: "Microsoft Teams" }] },
-  { id: "platform", label: "Platform", tabs: [{ id: "platform", label: "Settings" }, { id: "runs", label: "Running agents" }, { id: "features", label: "Features" }, { id: "quality", label: "Model quality" }] },
+  {
+    id: "access",
+    label: "Access",
+    tabs: [
+      { id: "roles", label: "Roles" },
+      { id: "divisions", label: "Divisions" },
+    ],
+  },
+  {
+    id: "rules",
+    label: "Rules",
+    tabs: [
+      { id: "approvals", label: "Approval rules" },
+      { id: "playbooks", label: "Playbooks" },
+    ],
+  },
+  {
+    id: "connections",
+    label: "Connections",
+    tabs: [
+      { id: "connectors", label: "Connectors" },
+      { id: "bridges", label: "Microsoft Teams" },
+    ],
+  },
+  {
+    id: "platform",
+    label: "Platform",
+    tabs: [
+      { id: "platform", label: "Settings" },
+      { id: "runs", label: "Running agents" },
+      { id: "features", label: "Features" },
+      { id: "quality", label: "Model quality" },
+    ],
+  },
   { id: "slide-packs", label: "Slide packs", tabs: [{ id: "slide-packs", label: "Slide packs" }] },
   { id: "spend", label: "Spend", tabs: [{ id: "spend", label: "Spend" }] },
 ];
 
 const EMPTY_ADMIN: AdminData = {
-  policies: [], playbooks: [], schedules: [], divisions: [], platform: undefined,
-  platformHistory: [], connectors: [], bindings: [], adminDivSpaces: [], secrets: undefined,
+  policies: [],
+  playbooks: [],
+  schedules: [],
+  divisions: [],
+  platform: undefined,
+  platformHistory: [],
+  connectors: [],
+  bindings: [],
+  adminDivSpaces: [],
+  secrets: undefined,
 };
 
 type AdminViewProps = {
@@ -52,7 +89,15 @@ type AdminViewProps = {
   onOpenTask?: (taskId: string) => void;
 };
 
-export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpacesChanged, onApprovalsChanged, onOpenTask }: AdminViewProps) {
+export function AdminView({
+  me,
+  spaces,
+  initialTab = "roles",
+  onTabChange,
+  onSpacesChanged,
+  onApprovalsChanged,
+  onOpenTask,
+}: AdminViewProps) {
   const canViewPlatform = seesPlatform(me);
   const mayManageKeys = can(me, "keys.manage");
   const features = useFeatures();
@@ -74,7 +119,13 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
   const group = groups.find((g) => g.tabs.some((t) => t.id === chosenTab)) ?? groups[0];
   const tab = group?.tabs.some((t) => t.id === chosenTab) ? chosenTab : group?.tabs[0]?.id;
   const opens = (id: AdminTab) => groups.some((g) => g.tabs.some((t) => t.id === id));
-  const setTab = useCallback((next: AdminTab) => { setTabState(next); onTabChange?.(next); }, [onTabChange]);
+  const setTab = useCallback(
+    (next: AdminTab) => {
+      setTabState(next);
+      onTabChange?.(next);
+    },
+    [onTabChange],
+  );
   useEffect(() => setTabState(initialTab), [initialTab]);
 
   const [refreshing, setRefreshing] = useState(false);
@@ -96,12 +147,24 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
         ["playbooks", "Playbooks", () => (canPlaybooks ? api.playbooks() : Promise.resolve([]))],
         ["schedules", "Schedules", () => (canPlaybooks ? api.schedules() : Promise.resolve([]))],
         ["divisions", "Divisions", () => api.divisions()],
-        ["platform", "Platform config", () => (canViewPlatform ? api.platformConfig() : Promise.resolve(undefined))],
-        ["platformHistory", "Platform history", () => (canViewPlatform ? api.platformConfigHistory() : Promise.resolve([]))],
+        [
+          "platform",
+          "Platform config",
+          () => (canViewPlatform ? api.platformConfig() : Promise.resolve(undefined)),
+        ],
+        [
+          "platformHistory",
+          "Platform history",
+          () => (canViewPlatform ? api.platformConfigHistory() : Promise.resolve([])),
+        ],
         ["connectors", "Connectors", () => (canViewPlatform ? api.connectors() : Promise.resolve([]))],
         ["bindings", "Channel bridges", () => (canTeams ? api.channelBindings() : Promise.resolve([]))],
         ["adminDivSpaces", "Division spaces", () => api.adminDivisionSpaces()],
-        ["secrets", "Provider secrets", () => (mayManageKeys ? api.providerSecrets() : Promise.resolve(undefined))],
+        [
+          "secrets",
+          "Provider secrets",
+          () => (mayManageKeys ? api.providerSecrets() : Promise.resolve(undefined)),
+        ],
       ] as const;
 
       const settled = await Promise.allSettled(specs.map(([, , fn]) => fn()));
@@ -133,8 +196,10 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
     const p = data.platform;
     return [
       p?.actions_frozen && "Outgoing actions are stopped",
-      p?.disabled_servers?.length && `${p.disabled_servers.length} tool ${p.disabled_servers.length === 1 ? "source" : "sources"} turned off`,
-      p?.disabled_tools?.length && `${p.disabled_tools.length} blocked ${p.disabled_tools.length === 1 ? "tool" : "tools"}`,
+      p?.disabled_servers?.length &&
+        `${p.disabled_servers.length} tool ${p.disabled_servers.length === 1 ? "source" : "sources"} turned off`,
+      p?.disabled_tools?.length &&
+        `${p.disabled_tools.length} blocked ${p.disabled_tools.length === 1 ? "tool" : "tools"}`,
       p?.export_deny_regex?.trim() && "Exports are checked for banned text",
     ].filter(Boolean) as string[];
   }, [data.platform]);
@@ -149,7 +214,14 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
       title="Admin"
       testId="conclave-admin"
       actions={
-        <Button size="icon" variant="ghost" title="Refresh" aria-label="Refresh" disabled={refreshing} onClick={() => void loadAll()}>
+        <Button
+          size="icon"
+          variant="ghost"
+          title="Refresh"
+          aria-label="Refresh"
+          disabled={refreshing}
+          onClick={() => void loadAll()}
+        >
           <RefreshCw size={14} className={refreshing ? "animate-spin" : undefined} />
         </Button>
       }
@@ -163,7 +235,14 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
       }
     >
       {loadErrors.length > 0 && (
-        <AdminAlertBanner role="alert" action={<Button size="sm" variant="outline" onClick={() => void loadAll()}>Retry</Button>}>
+        <AdminAlertBanner
+          role="alert"
+          action={
+            <Button size="sm" variant="outline" onClick={() => void loadAll()}>
+              Retry
+            </Button>
+          }
+        >
           <div className="flex flex-wrap items-center gap-2">
             <AlertTriangle size={15} />
             <strong>Could not load:</strong>
@@ -177,7 +256,9 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
           tone={data.platform?.actions_frozen ? "danger" : "warn"}
           action={
             canViewPlatform && tab !== "platform" ? (
-              <Button size="sm" variant="outline" onClick={() => setTab("platform")}>Review</Button>
+              <Button size="sm" variant="outline" onClick={() => setTab("platform")}>
+                Review
+              </Button>
             ) : undefined
           }
         >
@@ -192,19 +273,34 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
       {group && group.tabs.length > 1 && (
         <div className="seg admin-parts mb-4 self-start" role="group" aria-label={group.label}>
           {group.tabs.map((t) => (
-            <button key={t.id} type="button" className={cn(t.id === tab && "on")} aria-pressed={t.id === tab} onClick={() => setTab(t.id)}>
+            <button
+              key={t.id}
+              type="button"
+              className={cn(t.id === tab && "on")}
+              aria-pressed={t.id === tab}
+              onClick={() => setTab(t.id)}
+            >
               {t.label}
             </button>
           ))}
         </div>
       )}
 
-      {/* Mounted hidden panels so in-flight mutations & one-time HMAC secrets survive tab switches */}
-      {opens("roles") && <div hidden={tab !== "roles"}><AdminRolesTab me={me.principal_id} divisions={data.divisions} /></div>}
+      {opens("roles") && (
+        <div hidden={tab !== "roles"}>
+          <AdminRolesTab me={me.principal_id} divisions={data.divisions} />
+        </div>
+      )}
       {tab === "spend" && <AdminSpendTab />}
       {opens("connectors") && (
         <div hidden={tab !== "connectors"}>
-          <AdminConnectorsTab connectors={data.connectors} divisions={data.divisions} spaces={allSpacesForSelectors} mayEdit={can(me, "connectors.manage")} onChanged={() => void loadAll()} />
+          <AdminConnectorsTab
+            connectors={data.connectors}
+            divisions={data.divisions}
+            spaces={allSpacesForSelectors}
+            mayEdit={can(me, "connectors.manage")}
+            onChanged={() => void loadAll()}
+          />
         </div>
       )}
       {opens("approvals") && (
@@ -237,7 +333,12 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
       )}
       {opens("bridges") && (
         <div hidden={tab !== "bridges"}>
-          <AdminBridgesTab bindings={data.bindings} spaces={allSpacesForSelectors} canViewPlatform={canViewPlatform} onChanged={() => void loadAll()} />
+          <AdminBridgesTab
+            bindings={data.bindings}
+            spaces={allSpacesForSelectors}
+            canViewPlatform={canViewPlatform}
+            onChanged={() => void loadAll()}
+          />
         </div>
       )}
       {opens("divisions") && (
@@ -250,7 +351,10 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
             manageIn={divisionsFrom(data.divisions, me, "divisions.manage")}
             mayRelax={can(me, "sharing.relax")}
             platform={data.platform}
-            onChanged={() => { void loadAll(); onSpacesChanged(); }}
+            onChanged={() => {
+              void loadAll();
+              onSpacesChanged();
+            }}
           />
         </div>
       )}
@@ -261,7 +365,12 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
             platformHistory={data.platformHistory ?? []}
             connectors={data.connectors}
             secrets={data.secrets}
-            may={{ models: can(me, "models.manage"), safety: can(me, "safety.pause"), relax: can(me, "sharing.relax"), keys: mayManageKeys }}
+            may={{
+              models: can(me, "models.manage"),
+              safety: can(me, "safety.pause"),
+              relax: can(me, "sharing.relax"),
+              keys: mayManageKeys,
+            }}
             onChanged={() => void loadAll()}
           />
         </div>
@@ -289,7 +398,10 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
         <DiffDrawer
           request={diffReq}
           onClose={() => setDiffReq(null)}
-          onInspectCitation={(t) => { setDiffReq(null); setCitation({ source: t.source, messageId: t.messageId, taskId: t.taskId }); }}
+          onInspectCitation={(t) => {
+            setDiffReq(null);
+            setCitation({ source: t.source, messageId: t.messageId, taskId: t.taskId });
+          }}
         />
       )}
       {lineageId && <LineageModal messageId={lineageId} onClose={() => setLineageId(null)} />}

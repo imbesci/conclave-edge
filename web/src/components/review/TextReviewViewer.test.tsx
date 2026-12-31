@@ -5,7 +5,14 @@ import type { ArtifactComment } from "@/lib/api";
 import { TextReviewViewer } from "./TextReviewViewer";
 
 const comment = (id: string, anchor: object) =>
-  ({ comment_id: id, status: "open", author: "ana", author_name: "Ana", body: "Check", anchor }) as unknown as ArtifactComment;
+  ({
+    comment_id: id,
+    status: "open",
+    author: "ana",
+    author_name: "Ana",
+    body: "Check",
+    anchor,
+  }) as unknown as ArtifactComment;
 
 const base = { selectedCommentId: null, focusAnchor: null, onRequestComment: () => {} };
 const shown = (root: HTMLElement, id: string) =>
@@ -20,9 +27,19 @@ describe("TextReviewViewer", () => {
 
   it("marks a quote across bold text, a link and paragraphs, and keeps it through every redraw", () => {
     const onClick = vi.fn();
-    const comments = [comment("c1", { kind: "text", quote: "leverage is 4.5x today.\n\nIt falls" }), comment("c2", { kind: "text", quote: "one two" })];
+    const comments = [
+      comment("c1", { kind: "text", quote: "leverage is 4.5x today.\n\nIt falls" }),
+      comment("c2", { kind: "text", quote: "one two" }),
+    ];
     const view = (extra: object) => (
-      <TextReviewViewer {...base} mode="markdown" content={content} comments={comments} onClickCommentMark={onClick} {...extra} />
+      <TextReviewViewer
+        {...base}
+        mode="markdown"
+        content={content}
+        comments={comments}
+        onClickCommentMark={onClick}
+        {...extra}
+      />
     );
     const { container, rerender } = render(view({}));
     expect(shown(container, "c1")).toBe("leverage| is |4.5x| today.|It falls");
@@ -38,7 +55,14 @@ describe("TextReviewViewer", () => {
 
   it("shows a cited passage", () => {
     const { container } = render(
-      <TextReviewViewer {...base} mode="markdown" content={content} comments={[]} highlight="falls to 4.0x" onClickCommentMark={() => {}} />,
+      <TextReviewViewer
+        {...base}
+        mode="markdown"
+        content={content}
+        comments={[]}
+        highlight="falls to 4.0x"
+        onClickCommentMark={() => {}}
+      />,
     );
     expect(container.querySelector("mark[data-cite-hit]")?.textContent).toBe("falls to 4.0x");
   });
@@ -51,7 +75,14 @@ describe("TextReviewViewer", () => {
     expect(container.querySelector('[data-csv-cell="A3"]')?.textContent).toBe("TLB");
     expect(container.querySelector('[data-csv-cell="B800"]')).toBeNull();
     rerender(
-      <TextReviewViewer {...base} mode="csv" content={csv} comments={[]} focusAnchor={{ kind: "cell", range: "B800" } as any} onClickCommentMark={() => {}} />,
+      <TextReviewViewer
+        {...base}
+        mode="csv"
+        content={csv}
+        comments={[]}
+        focusAnchor={{ kind: "cell", range: "B800" } as any}
+        onClickCommentMark={() => {}}
+      />,
     );
     expect(container.querySelector('[data-csv-cell="B800"]')?.textContent).toBe("796");
   });
@@ -66,8 +97,16 @@ describe("TextReviewViewer", () => {
       unmount();
       return got;
     };
-    expect(table('\uFEFFName;Amount\r\nAcme;1.250,50\r\n"Beta; Co";300\r\n')).toEqual(["Acme", "1.250,50", undefined]);
-    expect(table("Name,Notes\nAcme,senior; secured\nBeta,none\n")).toEqual(["Acme", "senior; secured", undefined]);
+    expect(table('\uFEFFName;Amount\r\nAcme;1.250,50\r\n"Beta; Co";300\r\n')).toEqual([
+      "Acme",
+      "1.250,50",
+      undefined,
+    ]);
+    expect(table("Name,Notes\nAcme,senior; secured\nBeta,none\n")).toEqual([
+      "Acme",
+      "senior; secured",
+      undefined,
+    ]);
     expect(table('Name,"Notes; other"\nAcme,"a; b"\nBeta,"c; d"\n')).toEqual(["Acme", "a; b", undefined]);
     expect(table("US;CA,5\nFR;DE,6\n")).toEqual(["FR;DE", "6", undefined]);
     expect(table("Notes\nsenior; secured\nnone\n")).toEqual(["senior; secured", undefined, undefined]);

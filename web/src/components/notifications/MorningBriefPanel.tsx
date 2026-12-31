@@ -13,11 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import {
-  notificationsApi,
-  parseNotificationLink,
-  type MorningBrief,
-} from "@/lib/notifications";
+import { notificationsApi, parseNotificationLink, type MorningBrief } from "@/lib/notifications";
 import type { AppRoute } from "@/lib/router";
 import { dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
@@ -46,10 +42,7 @@ function SectionIcon({ id }: { id: string }) {
   }
 }
 
-export function MorningBriefPanel({
-  navigate,
-  onOpenSettings,
-}: MorningBriefPanelProps) {
+export function MorningBriefPanel({ navigate, onOpenSettings }: MorningBriefPanelProps) {
   const [brief, setBrief] = useState<MorningBrief | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -125,8 +118,8 @@ export function MorningBriefPanel({
           <Sun size={22} className="text-muted-foreground" />
           <strong>All clear for now</strong>
           <span className="lbl">
-            Approvals waiting for you, alerts, unread mentions, finished work, and scheduled items
-            will appear here as they arise.
+            Approvals waiting for you, alerts, unread mentions, finished work, and scheduled items will appear
+            here as they arise.
           </span>
         </div>
       ) : (

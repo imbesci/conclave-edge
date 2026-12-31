@@ -104,7 +104,6 @@ async def _require_internal_core(
 ) -> str:
     mode = os.environ.get("CONCLAVE_SERVICE_AUTH", "static").strip().lower()
     if mode == "k8s":
-        # Defense-in-depth alongside ALB fixed-response 404: never serve /internal over external ingress hops.
         if request.headers.get("x-amzn-oidc-data") or request.headers.get("x-forwarded-for"):
             raise HTTPException(404, "not found")
         if not authorization.lower().startswith("bearer "):
@@ -117,7 +116,6 @@ async def _require_internal_core(
     if mode != "static":
         raise HTTPException(503, f"unsupported CONCLAVE_SERVICE_AUTH mode {mode!r}")
 
-    # Fail closed: never fall back to a hardcoded/public default token.
     expected = os.environ.get("CONCLAVE_SERVICE_TOKEN", "").strip()
     if not expected:
         raise HTTPException(503, "CONCLAVE_SERVICE_TOKEN is not configured")

@@ -116,10 +116,7 @@ export const featureFlagsApi = {
       scoped_pilots?: string[];
       version: number;
       private_room_policy: PrivateRoomPolicy;
-    }>(
-      "GET",
-      `/api/features${spaceId ? `?space_id=${enc(spaceId)}` : ""}`,
-    ),
+    }>("GET", `/api/features${spaceId ? `?space_id=${enc(spaceId)}` : ""}`),
   catalog: () => req<FeatureCatalogResponse>("GET", "/api/features/catalog"),
   updateSettings: (private_room_policy: PrivateRoomPolicy) =>
     req("PUT", "/api/features/settings", { private_room_policy }),
@@ -154,12 +151,7 @@ export const featureFlagsApi = {
     reason?: string;
     scheduled_for?: string;
     expires_at?: string;
-  }) =>
-    req<{ applied: boolean; request: FeatureChangeRequest }>(
-      "POST",
-      "/api/feature-requests",
-      body,
-    ),
+  }) => req<{ applied: boolean; request: FeatureChangeRequest }>("POST", "/api/feature-requests", body),
   decideRequest: (requestId: string, allow: boolean, reason = "") =>
     req<{ applied: boolean; request: FeatureChangeRequest }>(
       "POST",
@@ -170,18 +162,9 @@ export const featureFlagsApi = {
     req<FeatureChangeRequest>("POST", `/api/feature-requests/${enc(requestId)}/cancel`, { reason }),
 };
 
-// ------------------------------------------------------------------ React context & gates
-
-/** Default-open map when a key isn't present yet, as nearly every feature is on by default. */
 export const FeaturesContext = createContext<FeatureFlagMap>({});
 
-export function FeaturesProvider({
-  features,
-  children,
-}: {
-  features: FeatureFlagMap;
-  children: ReactNode;
-}) {
+export function FeaturesProvider({ features, children }: { features: FeatureFlagMap; children: ReactNode }) {
   return <FeaturesContext value={features}>{children}</FeaturesContext>;
 }
 
@@ -189,17 +172,12 @@ export function useFeatures(): FeatureFlagMap {
   return useContext(FeaturesContext);
 }
 
-/** True unless the server explicitly resolved this feature flag to false. */
 export function useFeature(flag: string | undefined): boolean {
   const map = useContext(FeaturesContext);
   if (!flag) return true;
   return map[flag] !== false;
 }
 
-/**
- * Whether agents' answers are checked claim by claim. This one is off until somebody turns it on, so it also stays off while
- * the flags are still loading.
- */
 export function useAnswerChecks(): boolean {
   const map = useContext(FeaturesContext);
   return map["verification"] !== false && map["verification.answers"] === true;
@@ -210,18 +188,10 @@ export function useAnyFeature(...flags: string[]): boolean {
   return flags.some((f) => map[f] !== false);
 }
 
-/** Completely hides children when `flag` is disabled. */
-export function FeatureGate({
-  flag,
-  children,
-}: {
-  flag: string;
-  children: ReactNode;
-}) {
+export function FeatureGate({ flag, children }: { flag: string; children: ReactNode }) {
   return useFeature(flag) ? <>{children}</> : null;
 }
 
-/** Returns the gating feature key for a top-level route, or null if it's always-on baseline. */
 export function featureForRoute(route: AppRoute): string | null {
   switch (route.view) {
     case "grids":

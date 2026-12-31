@@ -50,7 +50,9 @@ export function SegmentedControl<T extends string = string>({
     });
   }, [rawOptions]);
 
-  const [inner, setInner] = useState<T | undefined>(() => defaultValue ?? options.find((o) => !o.disabled)?.value);
+  const [inner, setInner] = useState<T | undefined>(
+    () => defaultValue ?? options.find((o) => !o.disabled)?.value,
+  );
   const current = value !== undefined ? value : inner;
   const btnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
@@ -67,10 +69,14 @@ export function SegmentedControl<T extends string = string>({
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const enabled = options.filter((o) => !o.disabled);
     if (!enabled.length) return;
-    const idx = Math.max(0, enabled.findIndex((o) => o.value === current));
+    const idx = Math.max(
+      0,
+      enabled.findIndex((o) => o.value === current),
+    );
     let next: SegmentOption<T> | undefined;
     if (e.key === "ArrowRight" || e.key === "ArrowDown") next = enabled[(idx + 1) % enabled.length];
-    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = enabled[(idx - 1 + enabled.length) % enabled.length];
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp")
+      next = enabled[(idx - 1 + enabled.length) % enabled.length];
     else if (e.key === "Home") next = enabled[0];
     else if (e.key === "End") next = enabled[enabled.length - 1];
     if (next) {

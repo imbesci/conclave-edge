@@ -1,5 +1,3 @@
-/* Conclave web push service worker: displays push notifications and routes open tabs in-app on click. */
-
 self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
@@ -13,9 +11,10 @@ self.addEventListener("push", (event) => {
   }
   const title = typeof data.title === "string" && data.title ? data.title : "Conclave";
   const body = typeof data.body === "string" ? data.body : "";
-  const link = typeof data.link === "string" && data.link.startsWith("/") && !data.link.startsWith("//")
-    ? data.link
-    : "/notifications";
+  const link =
+    typeof data.link === "string" && data.link.startsWith("/") && !data.link.startsWith("//")
+      ? data.link
+      : "/notifications";
   const tag = typeof data.tag === "string" && data.tag ? data.tag : "conclave";
   const requireInteraction = Boolean(data.urgent);
 
@@ -54,8 +53,7 @@ self.addEventListener("notificationclick", (event) => {
         sameOrigin[0];
 
       if (target) {
-        const focusPromise =
-          "focus" in target ? target.focus().catch(() => target) : Promise.resolve(target);
+        const focusPromise = "focus" in target ? target.focus().catch(() => target) : Promise.resolve(target);
         return focusPromise.then((focused) => {
           const receiver = focused || target;
           if (receiver && typeof receiver.postMessage === "function") {

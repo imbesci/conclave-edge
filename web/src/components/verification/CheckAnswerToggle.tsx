@@ -4,7 +4,6 @@ import { useAnswerChecks } from "@/lib/feature-flags";
 import { cn } from "@/lib/utils";
 import { useRoomVerificationSetting } from "@/lib/verification";
 
-/** Compact per-run verification toggle placed next to the send box. */
 export function CheckAnswerToggle(props: CheckAnswerToggleProps) {
   return useAnswerChecks() ? <Toggle {...props} /> : null;
 }
@@ -16,12 +15,7 @@ type CheckAnswerToggleProps = {
   disabled?: boolean;
 };
 
-function Toggle({
-  spaceId,
-  checked,
-  onChange,
-  disabled = false,
-}: CheckAnswerToggleProps) {
+function Toggle({ spaceId, checked, onChange, disabled = false }: CheckAnswerToggleProps) {
   const { setting } = useRoomVerificationSetting(spaceId);
   const autoOn = setting?.effective === "on" || setting?.effective === "required";
 

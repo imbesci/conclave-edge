@@ -93,13 +93,17 @@ register_proxy_routes(
             user_key="created_by",
         ),
         ProxySpec("GET", "/api/monitors/{monitor_id}", id_checks=_MON_CHECK, user_key="viewer"),
-        ProxySpec("PUT", "/api/monitors/{monitor_id}", id_checks=_MON_CHECK, body=MonitorEditIn, user_key="actor"),
+        ProxySpec(
+            "PUT", "/api/monitors/{monitor_id}", id_checks=_MON_CHECK, body=MonitorEditIn, user_key="actor"
+        ),
         ProxySpec("DELETE", "/api/monitors/{monitor_id}", id_checks=_MON_CHECK, user_key="actor"),
         ProxySpec(
             "POST",
             "/api/monitors/{monitor_id}/{action}",
             id_checks=_MON_CHECK,
-            path_types={"action": Literal["pause", "resume", "confirm", "check", "share", "follow", "unfollow"]},
+            path_types={
+                "action": Literal["pause", "resume", "confirm", "check", "share", "follow", "unfollow"]
+            },
             user_key="actor",
         ),
         ProxySpec(

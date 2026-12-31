@@ -1,5 +1,3 @@
-/** Typed client for Autonomous Memory governance, pre-flight inspector, sharing, and change requests. */
-
 import { req } from "./api";
 
 export type MemoryScope = "session" | "personal" | "space" | "division" | "shared";
@@ -47,7 +45,6 @@ export type GovernedMemory = {
   pending_request_id?: string | null;
   can_edit?: boolean;
   can_delete?: boolean;
-  // Present when effective_scope === "shared"
   share_id?: string;
   share_status?: "offered" | "accepted" | "declined" | "muted" | "revoked";
   share_owner_id?: string;
@@ -307,7 +304,9 @@ export const memoriesApi = {
     return req("POST", `/api/memories/${encodeURIComponent(memoryId)}/confirm`, body);
   },
 
-  undo(memoryId: string): Promise<{ undone: boolean; memory_id: string; restored_memory_id?: string | null }> {
+  undo(
+    memoryId: string,
+  ): Promise<{ undone: boolean; memory_id: string; restored_memory_id?: string | null }> {
     return req("POST", `/api/memories/${encodeURIComponent(memoryId)}/undo`, {});
   },
 
@@ -315,7 +314,10 @@ export const memoriesApi = {
     return req("DELETE", `/api/memories/${encodeURIComponent(memoryId)}`);
   },
 
-  eligible(spaceId: string, opts?: { threadRootId?: string; prompt?: string }): Promise<EligibleMemoriesResponse> {
+  eligible(
+    spaceId: string,
+    opts?: { threadRootId?: string; prompt?: string },
+  ): Promise<EligibleMemoriesResponse> {
     return req("POST", `/api/spaces/${encodeURIComponent(spaceId)}/memories/eligible`, {
       ...(opts?.threadRootId ? { thread_root_id: opts.threadRootId } : {}),
       ...(opts?.prompt ? { prompt: opts.prompt } : {}),
@@ -384,8 +386,6 @@ function normMemoryText(text?: string | null): string {
     .toLowerCase();
 }
 
-/** True when `title` is identical to `body` or is an auto-truncated verbatim prefix of `body`,
- * so UI surfaces render the rule text once instead of repeating identical bold + muted lines. */
 export function isTitleDerivedFromBody(title?: string | null, body?: string | null): boolean {
   const nt = normMemoryText(title);
   const nb = normMemoryText(body);

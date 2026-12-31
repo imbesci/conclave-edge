@@ -35,7 +35,9 @@ class PeopleIn(BaseModel):
 register_proxy_routes(
     router,
     [
-        ProxySpec("POST", "/api/search", body=SearchIn, exclude_none=True, user_key="viewer", user_in="params"),
+        ProxySpec(
+            "POST", "/api/search", body=SearchIn, exclude_none=True, user_key="viewer", user_in="params"
+        ),
         ProxySpec(
             "POST",
             "/api/search/people",

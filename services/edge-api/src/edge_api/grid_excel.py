@@ -113,7 +113,6 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
     num_rows = len(rows)
     last_ans_row = num_rows + 1
 
-    # ------------------------------------------------------------------ Answers & Flags headers
     ws_answers.freeze_panes = "B2"
     ws_flags.freeze_panes = "B2"
     ws_sources.freeze_panes = "A2"
@@ -128,7 +127,9 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
     ws_flags.cell(1, 1).fill = _HEADER_FILL
 
     figures = {
-        col["column_id"]: [((row.get("cells") or {}).get(col["column_id"]) or {}).get("value") for row in rows]
+        col["column_id"]: [
+            ((row.get("cells") or {}).get(col["column_id"]) or {}).get("value") for row in rows
+        ]
         for col in columns
         if col["answer_type"] == "number"
     }
@@ -161,7 +162,6 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
     ans_widths[flags_total_col] = 10
     ws_answers.row_dimensions[1].height = 26
 
-    # ------------------------------------------------------------------ Sources headers
     src_headers = [
         ("Ref", 10),
         ("File", 28),
@@ -182,7 +182,6 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
         ws_sources.column_dimensions[get_column_letter(ci)].width = width
     ws_sources.row_dimensions[1].height = 24
 
-    # ------------------------------------------------------------------ Populate Answers, Flags, Sources
     src_row = 2
     last_q_letter = get_column_letter(num_cols + 1) if num_cols else "B"
 
@@ -261,14 +260,11 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
                 if flag_reason:
                     ac.comment = Comment(safe_excel_text(flag_reason, max_len=600), "Conclave")
 
-            # Write source rows and hyperlink the answer cell to its first source row.
             sources: list[dict[str, Any]] = list(cell_data.get("sources") or [])
             checked_by = cell_data.get("by") or ""
             correction_reason = cell_data.get("reason") or ""
             checked_note = (
-                f"{checked_by}: {correction_reason}".strip(": ")
-                if checked_by or correction_reason
-                else ""
+                f"{checked_by}: {correction_reason}".strip(": ") if checked_by or correction_reason else ""
             )
             conf_txt = (
                 "Confirmed"
@@ -304,7 +300,6 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
                     if not flag_kind and stated is True:
                         ac.font = _FONT_LINK
 
-        # Per-file live flag count formula on Answers
         rc = ws_answers.cell(ri, flags_total_col)
         rc.border = _BORDER
         rc.alignment = Alignment(horizontal="right", vertical="top")
@@ -319,7 +314,6 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
     _set_col_widths(ws_answers, ans_widths)
     _set_col_widths(ws_flags, flag_widths)
 
-    # ------------------------------------------------------------------ Summary sheet (live formulas)
     _write_text_cell(ws_summary.cell(1, 1), title)
     ws_summary.cell(1, 1).font = _FONT_TITLE
     meta_line = f"Data room: {space_name}" if space_name else "Conclave review grid"
@@ -385,7 +379,9 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
         ws_summary.cell(r, 2).font = _FONT_SUB
 
         if num_rows:
-            ws_summary.cell(r, 3).value = f'=COUNTA({rng})-COUNTIF({rng},"Not stated")-COUNTIF({rng},"Error:*")'
+            ws_summary.cell(
+                r, 3
+            ).value = f'=COUNTA({rng})-COUNTIF({rng},"Not stated")-COUNTIF({rng},"Error:*")'
             ws_summary.cell(r, 4).value = f'=COUNTIF({rng},"Not stated")'
             ws_summary.cell(r, 5).value = f'=COUNTIF({frng},"<>")'
         else:
@@ -403,7 +399,7 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
             ws_summary.cell(r, 9).value = f'=IF(COUNT({rng})>0,SUM({rng}),"")'
             for ci in (6, 7, 8, 9):
                 ws_summary.cell(r, ci).number_format = nfmt
-            ws_summary.cell(r, 6).number_format = _number_format(unit, figures[col["column_id"]], least=1)  # an average rarely comes out even
+            ws_summary.cell(r, 6).number_format = _number_format(unit, figures[col["column_id"]], least=1)
         elif num_rows and kind == "yes_no":
             ws_summary.cell(r, 6).value = f'=COUNTIF({rng},"Yes")'
             ws_summary.cell(r, 7).value = f'=COUNTIF({rng},"No")'

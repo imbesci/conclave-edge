@@ -20,8 +20,16 @@ from .features import require_feature
 router = APIRouter(dependencies=[Depends(require_feature("board"))])
 
 _WIDGET_CHK = {"widget_id": (re.compile(r"^wg_[a-zA-Z0-9]{4,64}$"), 404, "widget not found")}
-_BOARD_CHK = {"board_id": (re.compile(r"^tb_[a-zA-Z0-9]{4,64}$"), 404, "this board isn't shared with you, or not any more")}
-_SHARE_CHK = {"share_id": (re.compile(r"^wgs_[a-zA-Z0-9]{4,64}$"), 404, "this isn't shared with you any more")}
+_BOARD_CHK = {
+    "board_id": (
+        re.compile(r"^tb_[a-zA-Z0-9]{4,64}$"),
+        404,
+        "this board isn't shared with you, or not any more",
+    )
+}
+_SHARE_CHK = {
+    "share_id": (re.compile(r"^wgs_[a-zA-Z0-9]{4,64}$"), 404, "this isn't shared with you any more")
+}
 
 
 class WidgetBody(BaseModel):
@@ -89,22 +97,73 @@ register_proxy_routes(
         ProxySpec("GET", "/api/widget-sources", user_key="viewer"),
         ProxySpec("POST", "/api/widget-drafts", body=DraftsBody, exclude_none=True, user_key="viewer"),
         ProxySpec("POST", "/api/widgets", body=WidgetBody, user_key="actor", status_code=201),
-        ProxySpec("PATCH", "/api/widgets/{widget_id}", id_checks=_WIDGET_CHK, body=WidgetPatch, exclude_none=True, user_key="actor"),
+        ProxySpec(
+            "PATCH",
+            "/api/widgets/{widget_id}",
+            id_checks=_WIDGET_CHK,
+            body=WidgetPatch,
+            exclude_none=True,
+            user_key="actor",
+        ),
         ProxySpec("DELETE", "/api/widgets/{widget_id}", id_checks=_WIDGET_CHK, user_key="actor"),
-        ProxySpec("GET", "/api/widgets/{widget_id}/shares", id_checks=_WIDGET_CHK, user_key="viewer", response_model=list[dict[str, Any]]),
-        ProxySpec("POST", "/api/widgets/{widget_id}/shares", id_checks=_WIDGET_CHK, body=ShareBody, user_key="actor", status_code=201),
-        ProxySpec("GET", "/api/widget-shares", user_key="viewer", query={"share_id": (str | None, None)}, response_model=list[dict[str, Any]]),
+        ProxySpec(
+            "GET",
+            "/api/widgets/{widget_id}/shares",
+            id_checks=_WIDGET_CHK,
+            user_key="viewer",
+            response_model=list[dict[str, Any]],
+        ),
+        ProxySpec(
+            "POST",
+            "/api/widgets/{widget_id}/shares",
+            id_checks=_WIDGET_CHK,
+            body=ShareBody,
+            user_key="actor",
+            status_code=201,
+        ),
+        ProxySpec(
+            "GET",
+            "/api/widget-shares",
+            user_key="viewer",
+            query={"share_id": (str | None, None)},
+            response_model=list[dict[str, Any]],
+        ),
         ProxySpec("GET", "/api/widget-shares/targets", user_key="viewer"),
-        ProxySpec("GET", "/api/widget-shares/to-check", user_key="viewer", response_model=list[dict[str, Any]]),
-        ProxySpec("POST", "/api/widget-shares/{share_id}/add", id_checks=_SHARE_CHK, user_key="actor", status_code=201),
-        ProxySpec("POST", "/api/widget-shares/{share_id}/decide", id_checks=_SHARE_CHK, body=ShareDecision, user_key="principal_id"),
+        ProxySpec(
+            "GET", "/api/widget-shares/to-check", user_key="viewer", response_model=list[dict[str, Any]]
+        ),
+        ProxySpec(
+            "POST",
+            "/api/widget-shares/{share_id}/add",
+            id_checks=_SHARE_CHK,
+            user_key="actor",
+            status_code=201,
+        ),
+        ProxySpec(
+            "POST",
+            "/api/widget-shares/{share_id}/decide",
+            id_checks=_SHARE_CHK,
+            body=ShareDecision,
+            user_key="principal_id",
+        ),
         ProxySpec("POST", "/api/widget-shares/{share_id}/end", id_checks=_SHARE_CHK, user_key="actor"),
         ProxySpec("GET", "/api/boards", user_key="viewer", response_model=list[dict[str, Any]]),
         ProxySpec("POST", "/api/boards", body=BoardBody, user_key="actor", status_code=201),
         ProxySpec("GET", "/api/boards/{board_id}", id_checks=_BOARD_CHK, user_key="viewer"),
-        ProxySpec("POST", "/api/boards/{board_id}", id_checks=_BOARD_CHK, body=BoardBody, user_key="actor", status_code=201),
         ProxySpec(
-            "POST", "/api/boards/{board_id}/widgets/{widget_id}/add", id_checks={**_BOARD_CHK, **_WIDGET_CHK}, user_key="actor", status_code=201
+            "POST",
+            "/api/boards/{board_id}",
+            id_checks=_BOARD_CHK,
+            body=BoardBody,
+            user_key="actor",
+            status_code=201,
+        ),
+        ProxySpec(
+            "POST",
+            "/api/boards/{board_id}/widgets/{widget_id}/add",
+            id_checks={**_BOARD_CHK, **_WIDGET_CHK},
+            user_key="actor",
+            status_code=201,
         ),
     ],
 )
@@ -113,12 +172,16 @@ register_proxy_routes(
 @router.post("/api/board/refresh")
 async def refresh(body: RefreshBody, user: str = Depends(current_user)) -> dict[str, Any]:
     """Read the widgets that are due again, or the ones named, and return the board."""
-    await svc.agents_call("POST", "/v1/widgets/refresh", json={"viewer": user, **body.model_dump(exclude_none=True)})
+    await svc.agents_call(
+        "POST", "/v1/widgets/refresh", json={"viewer": user, **body.model_dump(exclude_none=True)}
+    )
     return await svc.core("GET", "/v1/board", params={"viewer": user})
 
 
 @router.post("/api/boards/{board_id}/refresh")
-async def refresh_board(board_id: str, body: BoardRefresh, user: str = Depends(current_user)) -> dict[str, Any]:
+async def refresh_board(
+    board_id: str, body: BoardRefresh, user: str = Depends(current_user)
+) -> dict[str, Any]:
     """The same for this person's copies of what is on a team board."""
     if not _BOARD_CHK["board_id"][0].match(board_id):
         raise HTTPException(404, _BOARD_CHK["board_id"][2])

@@ -13,10 +13,6 @@ type ResetPythonButtonProps = {
   onReset?: () => void;
 };
 
-/**
- * Small control shown wherever Python steps appear, letting a member clear
- * running Python variables and working files with inline confirmation.
- */
 export function ResetPythonButton({
   spaceId,
   threadRootId,

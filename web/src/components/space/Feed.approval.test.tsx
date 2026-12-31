@@ -6,7 +6,6 @@ import { api, ApiError, type Approval, type Message } from "@/lib/api";
 import { verificationApi } from "@/lib/verification";
 import { MessageRow } from "./Feed";
 
-/** What core writes when an approval is asked for. It never says what became of it. */
 const message: Message = {
   message_id: "msg_1",
   epoch: 1,
@@ -82,7 +81,9 @@ it("does not report success when someone else decided first", async () => {
   const bad = vi.spyOn(toast, "error");
   render(row([approval("pending")]));
   fireEvent.click(screen.getByRole("button", { name: /Decline/ }));
-  await waitFor(() => expect(bad).toHaveBeenCalledWith("This was already approved by ben. Your decision was not recorded."));
+  await waitFor(() =>
+    expect(bad).toHaveBeenCalledWith("This was already approved by ben. Your decision was not recorded."),
+  );
   expect(ok).not.toHaveBeenCalled();
   await screen.findByText("approved");
 });
@@ -105,16 +106,30 @@ it("counts a first approval of two as recorded", async () => {
 });
 
 const scoped: Message = { ...message, body: { approval_id: "apr_1", scoped: true, waiting_for: "Ana Diaz" } };
-const start = (more: Partial<Approval> = {}): Approval => approval("pending", {
-  tool: "conclave.start_session",
-  summary: {
-    action: "Start a private session",
-    confirm: { fields: [["Title", "Covenant review"], ["Who can see it", "Only you"]], text: "Check the reset dates.\nThen list them." },
-  },
-  ...more,
-});
+const start = (more: Partial<Approval> = {}): Approval =>
+  approval("pending", {
+    tool: "conclave.start_session",
+    summary: {
+      action: "Start a private session",
+      confirm: {
+        fields: [
+          ["Title", "Covenant review"],
+          ["Who can see it", "Only you"],
+        ],
+        text: "Check the reset dates.\nThen list them.",
+      },
+    },
+    ...more,
+  });
 const scopedRow = (approvals: Approval[], status?: string) => (
-  <MessageRow message={scoped} me="ben" people={[]} files={[]} approvals={approvals} taskStatuses={status ? { tsk_1: status } : {}} />
+  <MessageRow
+    message={scoped}
+    me="ben"
+    people={[]}
+    files={[]}
+    approvals={approvals}
+    taskStatuses={status ? { tsk_1: status } : {}}
+  />
 );
 
 it("tells others in the room only whom it waits for", async () => {
@@ -130,7 +145,9 @@ it("tells others in the room only whom it waits for", async () => {
 
 it("shows the person the whole text before they confirm", async () => {
   render(scopedRow([start()]));
-  expect(screen.getByRole("group", { name: "Full text" }).textContent).toBe("Check the reset dates.\nThen list them.");
+  expect(screen.getByRole("group", { name: "Full text" }).textContent).toBe(
+    "Check the reset dates.\nThen list them.",
+  );
   expect(screen.getByText("Only you")).toBeTruthy();
   expect(screen.getByRole("button", { name: /Confirm/ })).toBeTruthy();
 });
@@ -148,27 +165,52 @@ it("names the role that decides after them", async () => {
 });
 
 it("links to what would be copied, and only within the app", () => {
-  const copy = (href: string) => start({
-    tool: "conclave.copy_to_room",
-    summary: { action: "Copy to another room", confirm: { fields: [["Room", "Falcon"]], text: "", link: { label: "Open this calculator", href } } },
-  });
+  const copy = (href: string) =>
+    start({
+      tool: "conclave.copy_to_room",
+      summary: {
+        action: "Copy to another room",
+        confirm: { fields: [["Room", "Falcon"]], text: "", link: { label: "Open this calculator", href } },
+      },
+    });
   const { unmount } = render(scopedRow([copy("/scenarios/art_1")]));
-  expect(screen.getByRole("link", { name: "Open this calculator" }).getAttribute("href")).toBe("/scenarios/art_1");
+  expect(screen.getByRole("link", { name: "Open this calculator" }).getAttribute("href")).toBe(
+    "/scenarios/art_1",
+  );
   unmount();
   render(scopedRow([copy("https://elsewhere.test")]));
   expect(screen.queryByRole("link")).toBeNull();
 });
 
 it("shows everybody in the room a request that is about this room", () => {
-  const body = { approval_id: "apr_1", tool: "conclave.create_grid", action: "Set up a review grid", confirm: { fields: [["Title", "Lease terms"]], text: "1. Law" } };
+  const body = {
+    approval_id: "apr_1",
+    tool: "conclave.create_grid",
+    action: "Set up a review grid",
+    confirm: { fields: [["Title", "Lease terms"]], text: "1. Law" },
+  };
   vi.spyOn(api, "approval").mockRejectedValue(new ApiError(403, "no"));
-  render(<MessageRow message={{ ...message, body }} me="ben" people={[]} files={[]} approvals={[]} taskStatuses={{}} />);
+  render(
+    <MessageRow
+      message={{ ...message, body }}
+      me="ben"
+      people={[]}
+      files={[]}
+      approvals={[]}
+      taskStatuses={{}}
+    />,
+  );
   expect(screen.getByText("Lease terms")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Confirm|Decline/ })).toBeNull();
 });
 
 it("says who shared an answer, and that an agent did it for them", () => {
-  const shared = { ...message, kind: "agent" as const, author: "agent:lead", body: { text: "4.4x", shared_by_name: "Ana Diaz", shared_from: "their workspace", by_agent: true } };
+  const shared = {
+    ...message,
+    kind: "agent" as const,
+    author: "agent:lead",
+    body: { text: "4.4x", shared_by_name: "Ana Diaz", shared_from: "their workspace", by_agent: true },
+  };
   render(<MessageRow message={shared} me="ben" people={[]} files={[]} />);
   expect(screen.getByText(/Shared by Ana Diaz from their workspace, through an agent/)).toBeTruthy();
 });

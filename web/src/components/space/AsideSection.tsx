@@ -14,10 +14,6 @@ function readClosed(): string[] {
   }
 }
 
-/**
- * One group in the room's side panel. It folds to a single line, remembers that,
- * and stays a single line while there is nothing in it.
- */
 export function AsideSection({
   id,
   title,
@@ -39,7 +35,6 @@ export function AsideSection({
   testId?: string;
   children: ReactNode;
 }) {
-  // What is stored is "differs from the default", so a new default reaches people who never touched it.
   const [flipped, setFlipped] = useState(() => readClosed().includes(id));
   const empty = count === 0;
   const open = forceOpen || (!empty && flipped === defaultClosed);
@@ -50,9 +45,7 @@ export function AsideSection({
     try {
       const rest = readClosed().filter((x) => x !== id);
       localStorage.setItem(KEY, JSON.stringify(next ? [...rest, id] : rest));
-    } catch {
-      /* the panel still works without storage */
-    }
+    } catch {}
   };
 
   return (

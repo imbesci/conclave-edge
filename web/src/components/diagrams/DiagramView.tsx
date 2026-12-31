@@ -47,11 +47,7 @@ import {
   LiveStatusPill,
 } from "./DiagramCard";
 
-export function DiagramView({
-  diagramId,
-  me,
-  navigate,
-}: FeatureViewProps & { diagramId: string }) {
+export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { diagramId: string }) {
   const canvasRef = useRef<DiagramCanvasHandle>(null);
   const shownIdRef = useRef<string | null>(null);
   const loadSeqRef = useRef(0);
@@ -67,27 +63,23 @@ export function DiagramView({
   const [reconnectKey, setReconnectKey] = useState(0);
   const [collaborators, setCollaborators] = useState<DiagramCollaboratorWire[]>([]);
 
-  // Save version modal + conflict handling
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveNote, setSaveNote] = useState("");
   const [postToRoom, setPostToRoom] = useState(true);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState<DiagramVersionConflict | null>(null);
 
-  // Ask agent to collaborate / revise
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentPrompt, setAgentPrompt] = useState("");
   const [agentBusy, setAgentBusy] = useState(false);
   const [selectedElements, setSelectedElements] = useState<SelectedDiagramElement[]>([]);
   const [scopeToSelection, setScopeToSelection] = useState(true);
 
-  // Comments side drawer
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [artifactDetail, setArtifactDetail] = useState<ArtifactDetail | null>(null);
   const [comments, setComments] = useState<ArtifactComment[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
 
-  // M18: Guard navigation and browser close when diagram has unsaved edits.
   useEffect(() => {
     return registerUnsavedSource(() =>
       dirtyRef.current ? "You have unsaved diagram changes. Save a new version or discard them?" : null,
@@ -102,7 +94,6 @@ export function DiagramView({
       const data = await diagramsApi.get(id);
       if (loadSeqRef.current !== seq) return;
       if (shownIdRef.current !== data.diagram_id) {
-        // The previous diagram's comments must not stay open here: a new comment or reply would go to that diagram.
         setArtifactDetail(null);
         setComments([]);
       }
@@ -147,9 +138,7 @@ export function DiagramView({
       if (loadSeqRef.current !== seq) return;
       setArtifactDetail(ad);
       setComments(ad.comments ?? []);
-    } catch {
-      /* ignore */
-    }
+    } catch {}
   }, [detail]);
 
   const isOldVersion = Boolean(detail && detail.diagram_id !== detail.latest_diagram_id);
@@ -200,7 +189,6 @@ export function DiagramView({
     }
   };
 
-  // C2 / M10: Explicit restore copies ONLY persisted historical elements server-side.
   const handleRestoreVersion = async () => {
     if (!detail || saving || !isOldVersion) return;
     setSaving(true);
@@ -276,10 +264,11 @@ export function DiagramView({
 
   const handleExport = async (fmt: "png" | "jpeg" | "svg" | "json") => {
     if (!detail || !canvasRef.current) return;
-    const slug = (titleDraft || detail.title || "diagram")
-      .toLowerCase()
-      .replace(/[^a-z0-9._-]+/g, "-")
-      .replace(/^-|-$/g, "") || "diagram";
+    const slug =
+      (titleDraft || detail.title || "diagram")
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, "-")
+        .replace(/^-|-$/g, "") || "diagram";
     try {
       if (fmt === "png") {
         const blob = await canvasRef.current.exportPngBlob();
@@ -289,7 +278,10 @@ export function DiagramView({
         triggerBlobDownload(blob, `${slug}-v${detail.version}.jpg`);
       } else if (fmt === "svg") {
         const svg = await canvasRef.current.exportSvgString();
-        triggerBlobDownload(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${slug}-v${detail.version}.svg`);
+        triggerBlobDownload(
+          new Blob([svg], { type: "image/svg+xml;charset=utf-8" }),
+          `${slug}-v${detail.version}.svg`,
+        );
       } else {
         const json = canvasRef.current.exportJsonString(titleDraft || detail.title, detail.description);
         triggerBlobDownload(
@@ -389,7 +381,10 @@ export function DiagramView({
           )}
           <LiveStatusPill isLatest={!isOldVersion} status={connStatus} hideLabelOnMobile />
           {!isOldVersion && uniquePeopleOnline.length > 0 && (
-            <div className="inline-flex items-center gap-1 max-[740px]:hidden" aria-label="Active collaborators">
+            <div
+              className="inline-flex items-center gap-1 max-[740px]:hidden"
+              aria-label="Active collaborators"
+            >
               <Users size={12} className="text-muted-foreground" />
               {uniquePeopleOnline.slice(0, 5).map((c) => (
                 <span
@@ -406,7 +401,12 @@ export function DiagramView({
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2 max-[740px]:w-full max-[740px]:flex-nowrap max-[740px]:gap-1.5 max-[740px]:overflow-x-auto max-[740px]:pb-px max-[740px]:[scrollbar-width:none] max-[740px]:[&::-webkit-scrollbar]:hidden max-[740px]:[&>*]:shrink-0">
-          <Button size="sm" variant="ghost" onClick={() => canvasRef.current?.zoomToFit()} title="Fit diagram to view">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => canvasRef.current?.zoomToFit()}
+            title="Fit diagram to view"
+          >
             <Maximize2 size={13} />
             Fit
           </Button>
@@ -484,8 +484,8 @@ export function DiagramView({
           <div className="flex items-center gap-2">
             <History size={15} />
             <span>
-              Viewing historical snapshot <strong>v{detail.version}</strong> (read-only). Live edits happen on the
-              latest version{latestVersionObj ? ` (v${latestVersionObj.version})` : ""}.
+              Viewing historical snapshot <strong>v{detail.version}</strong> (read-only). Live edits happen on
+              the latest version{latestVersionObj ? ` (v${latestVersionObj.version})` : ""}.
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -498,7 +498,12 @@ export function DiagramView({
               Open latest{latestVersionObj ? ` (v${latestVersionObj.version})` : ""}
             </Button>
             {detail.can_edit && (
-              <Button size="sm" variant="accent" onClick={() => void handleRestoreVersion()} disabled={saving}>
+              <Button
+                size="sm"
+                variant="accent"
+                onClick={() => void handleRestoreVersion()}
+                disabled={saving}
+              >
                 <RotateCcw size={12} />
                 Restore v{detail.version}
               </Button>
@@ -524,7 +529,8 @@ export function DiagramView({
           <div className="flex items-center gap-2">
             <AlertTriangle size={15} />
             <span>
-              This diagram was updated and live editing on this view is paused. Refresh to view available versions.
+              This diagram was updated and live editing on this view is paused. Refresh to view available
+              versions.
             </span>
           </div>
           <Button
@@ -667,7 +673,8 @@ export function DiagramView({
           >
             <strong className="text-[15.5px]">Save diagram as v{detail.version + 1}</strong>
             <div className="lbl text-[12.5px]">
-              Saves an immutable version snapshot to {detail.space_name} with full provenance and version history.
+              Saves an immutable version snapshot to {detail.space_name} with full provenance and version
+              history.
             </div>
             <label className="flex flex-col gap-[5px] text-[12.5px]">
               <span>Version note (optional)</span>
@@ -679,11 +686,7 @@ export function DiagramView({
               />
             </label>
             <label className="flex items-center gap-[7px] text-[12.5px]">
-              <input
-                type="checkbox"
-                checked={postToRoom}
-                onChange={(e) => setPostToRoom(e.target.checked)}
-              />
+              <input type="checkbox" checked={postToRoom} onChange={(e) => setPostToRoom(e.target.checked)} />
               Post updated diagram card to room feed
             </label>
             <div className="flex justify-end gap-2">

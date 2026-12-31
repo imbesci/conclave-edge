@@ -70,29 +70,24 @@ def _env(overrides: dict[str, str | None]):
                 os.environ[k] = prev
 
 
-# ------------------------------------------------------------------ edge-api notifications & read state
-
-
 def test_room_read_state_respects_membership_epochs_labels_and_mute(client, stack):
     core, policy = stack["core"], stack["policy"]
-    _drain_core_events()  # on an empty database a reader of events starts at its first run
+    _drain_core_events()
 
-    # Create a private room with Ana & Ben (Chloe is outside; later Chloe joins in a new epoch).
     room = client.post("/api/spaces", json={"name": "Notify Room", "members": ["ben"]}, headers=as_("ana"))
     assert room.status_code == 201, room.text
     sid = room.json()["space_id"]
 
-    # Non-member cannot set read state (404, never 403).
     assert client.post(f"/api/spaces/{sid}/read-state", json={}, headers=as_("chloe")).status_code == 404
 
-    # Mark Ben caught up first, then Ana mentions Ben.
     assert client.post(f"/api/spaces/{sid}/read-state", json={}, headers=as_("ben")).status_code == 200
-    msg = client.post(f"/api/spaces/{sid}/messages", json={"text": "@ben please review Q4"}, headers=as_("ana"))
+    msg = client.post(
+        f"/api/spaces/{sid}/messages", json={"text": "@ben please review Q4"}, headers=as_("ana")
+    )
     assert msg.status_code == 201
     mid = msg.json()["message_id"]
     _drain_core_events()
 
-    # Restricted message labeled deal-falcon (Ana has deal-falcon; Ben does NOT).
     deal_label = core.post(f"{policy}/v1/labels:intern", json={"all_of": ["deal-falcon"]}).json()["label_id"]
     from session_svc.app import db
 
@@ -105,34 +100,33 @@ def test_room_read_state_respects_membership_epochs_labels_and_mute(client, stac
         )
     _drain_core_events()
 
-    # Ben's unread count must be 1 (only the readable message), never counting the deal-falcon message!
     unread_ben = client.get("/api/unread", headers=as_("ben")).json()
     rm_ben = next(r for r in unread_ben["rooms"] if r["space_id"] == sid)
     assert rm_ben["unread"] == 1
     assert rm_ben["mentions"] == 1
 
-    # Notifications list shows the mention for Ben (and not the deal-falcon one).
     ntfs = client.get("/api/notifications", params={"unread": "true"}, headers=as_("ben")).json()
     mention_rows = [n for n in ntfs["items"] if n["space_id"] == sid and n["kind"] == "mention"]
     assert len(mention_rows) == 1
     assert "please review Q4" in mention_rows[0]["body"]
 
-    # Muting the room keeps mentions counting.
     muted = client.post(f"/api/spaces/{sid}/read-state", json={"muted": True}, headers=as_("ben")).json()
     assert muted["muted"] is True and muted["mentions"] == 1
 
-    # Reading up to mid clears unread, mention count, and the mention notification.
     read_res = client.post(
         f"/api/spaces/{sid}/read-state", json={"message_id": mid}, headers=as_("ben")
     ).json()
     assert read_res["unread"] == 0 and read_res["mentions"] == 0
 
-    # Mark room unread sets marked_unread = true.
     mu = client.post(f"/api/spaces/{sid}/read-state", json={"unread": True}, headers=as_("ben")).json()
     assert mu["marked_unread"] is True
 
-    # Invite Chloe later: pre-join messages from earlier epoch must NOT be counted as unread for Chloe.
-    assert client.post(f"/api/spaces/{sid}/members", json={"principal_id": "chloe"}, headers=as_("ana")).status_code == 200
+    assert (
+        client.post(
+            f"/api/spaces/{sid}/members", json={"principal_id": "chloe"}, headers=as_("ana")
+        ).status_code
+        == 200
+    )
     unread_chloe = client.get("/api/unread", headers=as_("chloe")).json()
     assert not any(r["space_id"] == sid and r["unread"] > 0 for r in unread_chloe["rooms"])
 
@@ -140,13 +134,11 @@ def test_room_read_state_respects_membership_epochs_labels_and_mute(client, stac
 def test_notification_actions_brief_settings_push_unsubscribe_and_admin(client, stack):
     core, sess = stack["core"], stack["session"]
 
-    # Without VAPID key, push is hidden in settings.
     with _env({"CONCLAVE_VAPID_PRIVATE_KEY": None, "CONCLAVE_VAPID_SUBJECT": None}):
         s0 = client.get("/api/notification-settings", headers=as_("ben")).json()
         assert s0["push_key"] is None
         assert all(c["id"] != "push" for c in s0["channels"])
 
-    # Settings: time_zone only_if_unset, quiet hours, morning brief schedule.
     saved = client.put(
         "/api/notification-settings",
         json={
@@ -167,7 +159,6 @@ def test_notification_actions_brief_settings_push_unsubscribe_and_admin(client, 
     assert saved.json()["time_zone"] == "America/New_York"
     assert saved.json()["brief_enabled"] is True
 
-    # only_if_unset does not overwrite an existing time zone.
     s2 = client.put(
         "/api/notification-settings",
         json={"time_zone": "Europe/London", "only_if_unset": True},
@@ -175,19 +166,26 @@ def test_notification_actions_brief_settings_push_unsubscribe_and_admin(client, 
     ).json()
     assert s2["time_zone"] == "America/New_York"
 
-    # With VAPID configured, push_key is exposed and subscribe/remove work.
     priv_key = ec.generate_private_key(ec.SECP256R1())
     import base64
 
-    vapid_priv = base64.urlsafe_b64encode(
-        priv_key.private_numbers().private_value.to_bytes(32, "big")
-    ).rstrip(b"=").decode()
+    vapid_priv = (
+        base64.urlsafe_b64encode(priv_key.private_numbers().private_value.to_bytes(32, "big"))
+        .rstrip(b"=")
+        .decode()
+    )
     dev_key = ec.generate_private_key(ec.SECP256R1())
     from cryptography.hazmat.primitives import serialization
 
-    p256dh = base64.urlsafe_b64encode(
-        dev_key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
-    ).rstrip(b"=").decode()
+    p256dh = (
+        base64.urlsafe_b64encode(
+            dev_key.public_key().public_bytes(
+                serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+            )
+        )
+        .rstrip(b"=")
+        .decode()
+    )
     auth_b64 = base64.urlsafe_b64encode(b"0123456789abcdef").rstrip(b"=").decode()
     with _env(
         {
@@ -215,12 +213,12 @@ def test_notification_actions_brief_settings_push_unsubscribe_and_admin(client, 
         )
         assert rem.status_code == 200 and rem.json()["removed"] == 1
 
-    # Morning brief endpoint works and returns headline + sections.
     brief = client.get("/api/morning-brief", headers=as_("ben"))
     assert brief.status_code == 200 and "headline" in brief.json() and "sections" in brief.json()
 
-    # Opening an already-decided approval settles its notification.
-    room = client.post("/api/spaces", json={"name": "Settle Room", "members": ["ben"]}, headers=as_("ana")).json()
+    room = client.post(
+        "/api/spaces", json={"name": "Settle Room", "members": ["ben"]}, headers=as_("ana")
+    ).json()
     run = client.post(
         f"/api/spaces/{room['space_id']}/runs",
         json={"prompt": "Send email"},
@@ -236,24 +234,23 @@ def test_notification_actions_brief_settings_push_unsubscribe_and_admin(client, 
         },
     ).json()["approval_id"]
     _drain_core_events()
-    # Ana decides the approval, then opening via mark(approval_id) settles it even without another drain!
     assert client.post(f"/api/approvals/{apr}", json={"allow": True}, headers=as_("ana")).status_code == 200
     assert (
-        client.post("/api/notifications/mark", json={"approval_id": apr, "action": "read"}, headers=as_("ana")).status_code
+        client.post(
+            "/api/notifications/mark", json={"approval_id": apr, "action": "read"}, headers=as_("ana")
+        ).status_code
         == 200
     )
     ntfs_ana = client.get("/api/notifications", headers=as_("ana")).json()["items"]
     waiting = next(n for n in ntfs_ana if n["link"] == f"/inbox/{apr}" and n["kind"] == "approval.waiting")
     assert waiting["read"] is True and "Approved" in waiting["settled"]
 
-    # One-click email unsubscribe: GET returns confirmation form without mutating; POST unsubscribes without auth!
     from session_svc.app import db
     from session_svc.notify_delivery import unsubscribe_link
 
     with _env({"CONCLAVE_PUBLIC_URL": "https://conclave.firm.example"}), db.tx() as conn:
         link = unsubscribe_link(conn, "ben", "brief")
     tok = link.split("t=")[1]
-    # Enable email in brief_channels first
     client.put(
         "/api/notification-settings",
         json={"brief_enabled": True, "brief_channels": ["email"]},
@@ -261,23 +258,24 @@ def test_notification_actions_brief_settings_push_unsubscribe_and_admin(client, 
     )
     get_page = client.get(f"/api/notifications/unsubscribe?t={tok}")
     assert get_page.status_code == 200 and "<form" in get_page.text
-    # Still subscribed after GET!
     assert "email" in client.get("/api/notification-settings", headers=as_("ben")).json()["brief_channels"]
-    # POST with RFC 8058 body (no user header!) unsubscribes.
     post_res = client.post(
         f"/api/notifications/unsubscribe?t={tok}",
         content="List-Unsubscribe=One-Click",
         headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
     )
     assert post_res.status_code == 200 and post_res.json() == {"what": "brief"}
-    assert "email" not in client.get("/api/notification-settings", headers=as_("ben")).json()["brief_channels"]
+    assert (
+        "email" not in client.get("/api/notification-settings", headers=as_("ben")).json()["brief_channels"]
+    )
 
-    # Admin notification channels: regular user 403, compliance admin read-only, platform admin can edit.
     assert client.get("/api/notification-channels", headers=as_("ben")).status_code == 403
     comp_get = client.get("/api/notification-channels", headers=as_("elena"))
     assert comp_get.status_code == 200 and comp_get.json()["can_edit"] is False
     assert (
-        client.patch("/api/notification-channels/email", json={"enabled": False}, headers=as_("elena")).status_code
+        client.patch(
+            "/api/notification-channels/email", json={"enabled": False}, headers=as_("elena")
+        ).status_code
         == 403
     )
     plat_get = client.get("/api/notification-channels", headers=as_("frank"))
@@ -287,12 +285,10 @@ def test_notification_actions_brief_settings_push_unsubscribe_and_admin(client, 
     )
     assert patched.status_code == 200
     assert next(c for c in patched.json()["channels"] if c["channel"] == "email")["allow_body"] is True
-    # Reset back to default
     client.patch("/api/notification-channels/email", json={"allow_body": False}, headers=as_("frank"))
 
 
 def test_me_live_websocket_auth_updates_and_revocation(client, stack):
-    # Bad origin rejected with 4403 before accept.
     with (
         pytest.raises(WebSocketDisconnect) as exc_origin,
         client.websocket_connect("/api/me/live?as=ben", headers={"origin": "https://evil.example"}),
@@ -300,19 +296,19 @@ def test_me_live_websocket_auth_updates_and_revocation(client, stack):
         pass
     assert exc_origin.value.code == 4403
 
-    # Missing user closes with 4401 (after non-sensitive subprotocol accept so browsers see 4401 not 1006).
     with client.websocket_connect("/api/me/live") as ws, pytest.raises(WebSocketDisconnect) as exc_unauth:
         ws.receive_json()
     assert exc_unauth.value.code == 4401
 
-    room = client.post("/api/spaces", json={"name": "Live Room", "members": ["ben"]}, headers=as_("ana")).json()
+    room = client.post(
+        "/api/spaces", json={"name": "Live Room", "members": ["ben"]}, headers=as_("ana")
+    ).json()
     sid = room["space_id"]
     client.post(f"/api/spaces/{sid}/read-state", json={}, headers=as_("ben"))
 
     with client.websocket_connect("/api/me/live?as=ben") as ws:
         first = ws.receive_json()
         assert first["type"] == "changed" and first["what"] == ["all"] and "unread" in first
-        # Ana posts a message -> Ben's personal live stream pushes updated room unread count!
         client.post(f"/api/spaces/{sid}/messages", json={"text": "@ben live ping"}, headers=as_("ana"))
         updated = None
         for _ in range(5):
@@ -324,7 +320,6 @@ def test_me_live_websocket_auth_updates_and_revocation(client, stack):
                 break
         assert updated is not None and updated["unread"] >= 1
 
-    # Entra expired JWT closes /api/me/live with 4401!
     priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pub_jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(priv.public_key()))
     pub_jwk.update({"kid": "live-k1", "use": "sig", "alg": "RS256"})
@@ -367,7 +362,6 @@ def test_me_live_websocket_auth_updates_and_revocation(client, stack):
             }
         ):
             reset_auth()
-            # Query-string bearer token is never accepted on WebSockets.
             with (
                 client.websocket_connect(f"/api/me/live?access_token={tok}") as bad_ws,
                 pytest.raises(WebSocketDisconnect) as exc_qs,
@@ -388,9 +382,6 @@ def test_me_live_websocket_auth_updates_and_revocation(client, stack):
         reset_auth()
 
 
-# ------------------------------------------------------------------ chat-adapter: off without credentials
-
-
 def test_chat_adapter_is_off_without_credentials(stack):
     with _env(
         {
@@ -401,11 +392,10 @@ def test_chat_adapter_is_off_without_credentials(stack):
         app = create_chat_app(session_url=stack["session"], start_loops=False)
         tc = TestClient(app)
         assert tc.get("/healthz").json() == {"ok": True, "teams": False}
-        assert tc.post("/slack/events", json={"type": "url_verification", "challenge": "x"}).status_code == 404  # dropped
+        assert (
+            tc.post("/slack/events", json={"type": "url_verification", "challenge": "x"}).status_code == 404
+        )
         assert tc.post("/teams/messages", json={"type": "message"}).status_code == 404
-
-
-# ------------------------------------------------------------------ Teams adapter vs fake Bot Framework server
 
 
 def test_teams_adapter_jwt_validation_proactive_outbox_and_cards(client, stack):
@@ -486,46 +476,66 @@ def test_teams_adapter_jwt_validation_proactive_outbox_and_cards(client, stack):
             "type": "message",
             "id": "t-act-1",
             "serviceUrl": teams_srv.url,
-            "conversation": {"id": "a:personal-chloe", "conversationType": "personal", "tenantId": "tenant-firm-1"},
+            "conversation": {
+                "id": "a:personal-chloe",
+                "conversationType": "personal",
+                "tenantId": "tenant-firm-1",
+            },
             "from": {"id": "29:chloe", "aadObjectId": "aad-chloe", "name": "Chloe Teams"},
             "recipient": {"id": "28:bot"},
             "text": "hello",
         }
 
-        # JWT validation: missing header, wrong audience, wrong issuer, expired, mismatched serviceurl, untrusted serviceUrl!
         assert tc.post("/teams/messages", json=base_act).status_code == 401
         assert tc.post("/teams/messages", json=base_act, headers=make_jwt(aud="wrong-app")).status_code == 401
-        assert tc.post("/teams/messages", json=base_act, headers=make_jwt(iss="https://evil.example")).status_code == 401
+        assert (
+            tc.post(
+                "/teams/messages", json=base_act, headers=make_jwt(iss="https://evil.example")
+            ).status_code
+            == 401
+        )
         assert tc.post("/teams/messages", json=base_act, headers=make_jwt(exp_delta=-600)).status_code == 401
         assert (
-            tc.post("/teams/messages", json=base_act, headers=make_jwt(serviceurl="https://smba.trafficmanager.net/amer")).status_code
+            tc.post(
+                "/teams/messages",
+                json=base_act,
+                headers=make_jwt(serviceurl="https://smba.trafficmanager.net/amer"),
+            ).status_code
             == 401
         )
         evil_act = {**base_act, "serviceUrl": "https://attacker.example"}
-        assert tc.post("/teams/messages", json=evil_act, headers=make_jwt(serviceurl="https://attacker.example")).status_code == 401
+        assert (
+            tc.post(
+                "/teams/messages", json=evil_act, headers=make_jwt(serviceurl="https://attacker.example")
+            ).status_code
+            == 401
+        )
 
-        # Unlinked user in a Teams channel gets no link (to protect against leaking it to everyone in the channel).
         chan_act = {
             **base_act,
             "id": "t-chan-unlinked",
-            "conversation": {"id": "19:desk@thread.tacv2;messageid=88", "conversationType": "channel", "tenantId": "tenant-firm-1"},
+            "conversation": {
+                "id": "19:desk@thread.tacv2;messageid=88",
+                "conversationType": "channel",
+                "tenantId": "tenant-firm-1",
+            },
             "channelData": {"tenant": {"id": "tenant-firm-1"}, "channel": {"id": "19:desk@thread.tacv2"}},
             "text": "<at>Conclave</at> status?",
         }
         assert tc.post("/teams/messages", json=chan_act, headers=make_jwt()).status_code == 200
         assert "direct message" in teams_calls[-1][2]["text"]
 
-        # DM from Chloe -> gets Adaptive Card with /connect/teams#<token> -> confirms -> sends code -> linked!
         assert tc.post("/teams/messages", json=base_act, headers=make_jwt()).status_code == 200
         card_json = json.dumps(teams_calls[-1][2])
         assert "/connect/teams#" in card_json
         token = card_json.split("/connect/teams#")[1].split('"')[0]
-        code = client.post("/api/chat-accounts/confirm", json={"token": token}, headers=as_("chloe")).json()["code"]
+        code = client.post("/api/chat-accounts/confirm", json={"token": token}, headers=as_("chloe")).json()[
+            "code"
+        ]
         code_act = {**base_act, "id": "t-act-2", "text": code}
         assert tc.post("/teams/messages", json=code_act, headers=make_jwt()).status_code == 200
         assert "Connected as Chloe Park" in teams_calls[-1][2]["text"]
 
-        # Enable Teams decisions + opted-in approval policy, create an approval for Chloe in div-eq, and test proactive DM + Action.Submit!
         client.patch("/api/notification-channels/teams", json={"allow_decisions": True}, headers=as_("frank"))
         teams_pol = client.post(
             "/api/approval-policies",
@@ -541,7 +551,9 @@ def test_teams_adapter_jwt_validation_proactive_outbox_and_cards(client, stack):
         assert teams_pol.status_code == 201, teams_pol.text
         teams_pol_id = teams_pol.json()["policy_id"]
         assert (
-            client.put(f"/api/approval-policies/{teams_pol_id}/outside", json={"allowed": True}, headers=as_("elena")).status_code
+            client.put(
+                f"/api/approval-policies/{teams_pol_id}/outside", json={"allowed": True}, headers=as_("elena")
+            ).status_code
             == 200
         )
         try:
@@ -565,7 +577,6 @@ def test_teams_adapter_jwt_validation_proactive_outbox_and_cards(client, stack):
             proactive_card = json.dumps(proactive[-1][2])
             assert '"Approve"' in proactive_card and apr_id in proactive_card
 
-            # Adaptive Card Action.Submit press decides approval and replaces original card via PUT!
             decide_act = {
                 **base_act,
                 "id": "t-act-decide-1",
@@ -579,7 +590,9 @@ def test_teams_adapter_jwt_validation_proactive_outbox_and_cards(client, stack):
             assert core.get(f"{sess}/v1/approvals/{apr_id}").json()["status"] == "declined"
         finally:
             client.delete(f"/api/approval-policies/{teams_pol_id}", headers=as_("elena"))
-            client.patch("/api/notification-channels/teams", json={"allow_decisions": False}, headers=as_("frank"))
+            client.patch(
+                "/api/notification-channels/teams", json={"allow_decisions": False}, headers=as_("frank")
+            )
 
 
 def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
@@ -587,7 +600,6 @@ def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
     from chat_adapter.teams import TeamsAdapter, service_url_ok
     from fastapi import HTTPException
 
-    # Exact Microsoft commercial and US Government cloud connector hosts on https:443 are accepted.
     for ok_url in (
         "https://smba.trafficmanager.net/amer/",
         "https://smba.trafficmanager.net:443/emea/",
@@ -597,7 +609,6 @@ def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
     ):
         assert service_url_ok(ok_url), ok_url
 
-    # Arbitrary subdomains, non-443 ports, plain HTTP, credentials, and query strings are rejected.
     for bad_url in (
         "https://attacker-controlled.trafficmanager.net/",
         "https://evil.botframework.com/",
@@ -645,9 +656,12 @@ def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
 
     core = _FakeCore()
     adapter = TeamsAdapter(core, transport=httpx.MockTransport(handler))
-    # 1) Entra tenant token lacking `serviceurl` claim pointing to attacker trafficmanager host -> 401, zero exfil.
     entra_token = jwt.encode(
-        {"iss": f"https://login.microsoftonline.com/{tenant}/v2.0", "aud": app_id, "exp": int(time.time()) + 300},
+        {
+            "iss": f"https://login.microsoftonline.com/{tenant}/v2.0",
+            "aud": app_id,
+            "exp": int(time.time()) + 300,
+        },
         priv,
         algorithm="RS256",
         headers={"kid": "k1"},
@@ -661,7 +675,6 @@ def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
         "recipient": {"id": "bot-1"},
         "text": "hello",
     }
-    # 2) Even a Bot Framework issuer token lacking `serviceurl` on a valid Microsoft host -> 401.
     bf_no_surl = jwt.encode(
         {"iss": "https://api.botframework.com", "aud": app_id, "exp": int(time.time()) + 300},
         priv,
@@ -685,7 +698,6 @@ def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
         with pytest.raises(HTTPException) as exc2:
             asyncio.run(adapter.handle_activity_http(json.dumps(valid_act).encode(), f"Bearer {bf_no_surl}"))
         assert exc2.value.status_code == 401
-        # 3) Proactive outbox delivery with a poisoned DB service_url must refuse before requesting OAuth2 token!
         asyncio.run(
             adapter._deliver_item(
                 {
@@ -711,7 +723,6 @@ def test_teams_adapter_rejects_foreign_tenant_events():
     from chat_adapter.teams import TeamsAdapter
     from fastapi import HTTPException
 
-    # Teams cross-tenant activity rejected when CONCLAVE_TEAMS_TENANT_ID is set.
     priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pub_jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(priv.public_key()))
     pub_jwk.update({"kid": "k1", "use": "sig"})
@@ -742,7 +753,12 @@ def test_teams_adapter_rejects_foreign_tenant_events():
     teams_core = _FakeCore()
     teams = TeamsAdapter(teams_core, transport=httpx.MockTransport(teams_handler))
     token = jwt.encode(
-        {"iss": "https://api.botframework.com", "aud": app_id, "exp": int(time.time()) + 300, "serviceurl": service_url},
+        {
+            "iss": "https://api.botframework.com",
+            "aud": app_id,
+            "exp": int(time.time()) + 300,
+            "serviceurl": service_url,
+        },
         priv,
         algorithm="RS256",
         headers={"kid": "k1"},
@@ -751,7 +767,11 @@ def test_teams_adapter_rejects_foreign_tenant_events():
         "type": "message",
         "id": "msg-foreign",
         "serviceUrl": service_url,
-        "conversation": {"id": "19:chan@thread.tacv2", "conversationType": "channel", "tenantId": foreign_tenant},
+        "conversation": {
+            "id": "19:chan@thread.tacv2",
+            "conversationType": "channel",
+            "tenantId": foreign_tenant,
+        },
         "channelData": {"tenant": {"id": foreign_tenant}, "channel": {"id": "19:chan@thread.tacv2"}},
         "from": {"id": "u-foreign", "aadObjectId": "aad-foreign", "name": "Outsider"},
         "recipient": {"id": "bot-1"},
@@ -776,11 +796,12 @@ def test_teams_adapter_rejects_foreign_tenant_events():
             asyncio.run(teams.handle_activity_http(json.dumps(foreign_act).encode(), f"Bearer {token}"))
         assert exc_f.value.status_code == 403
         with pytest.raises(HTTPException) as exc_m:
-            asyncio.run(teams.handle_activity_http(json.dumps(missing_tenant_act).encode(), f"Bearer {token}"))
+            asyncio.run(
+                teams.handle_activity_http(json.dumps(missing_tenant_act).encode(), f"Bearer {token}")
+            )
         assert exc_m.value.status_code == 403
         assert not teams_core.events
 
-        # The same message id in two conversations is two questions.
         for chat in ("a:one", "a:two"):
             ours = {
                 **foreign_act,

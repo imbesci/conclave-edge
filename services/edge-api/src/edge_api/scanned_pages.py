@@ -22,7 +22,7 @@ from typing import Any, Self
 PAGE_SECONDS = 90
 START_SECONDS = 60
 DPI = 170
-MAX_SIDE = 3000  # pixels: a large drawing is read at a lower resolution
+MAX_SIDE = 3000
 MAX_LINES = 1500
 MAX_CRASHES = 3
 
@@ -34,8 +34,8 @@ def _minutes(said: str) -> float:
         return 30.0
 
 
-FILE_SECONDS = 60 * _minutes(os.environ.get("CONCLAVE_SCAN_MINUTES", ""))  # then the rest of the file's scans are left
-MIN_SCORE = 0.5  # below this a line is a smudge or part of a picture, not words
+FILE_SECONDS = 60 * _minutes(os.environ.get("CONCLAVE_SCAN_MINUTES", ""))
+MIN_SCORE = 0.5
 
 
 def available() -> bool:
@@ -47,7 +47,7 @@ def available() -> bool:
 @dataclass
 class ScannedPage:
     text: str = ""
-    lines: list[list[Any]] = field(default_factory=list)  # [text, left, top, width, height], as parts of the page
+    lines: list[list[Any]] = field(default_factory=list)
 
 
 class PageReader:
@@ -122,9 +122,7 @@ class PageReader:
         return None if got.get("error") else ScannedPage(got.get("text", ""), got.get("lines", []))
 
 
-# ---------------------------------------------------------------- putting lines in the order they are read
-
-Box = tuple[float, float, float, float, str]  # left, top, right, bottom, text
+Box = tuple[float, float, float, float, str]
 
 
 def _gutter(boxes: list[Box]) -> float | None:
@@ -190,8 +188,6 @@ def in_reading_order(boxes: list[Box]) -> tuple[list[Box], str]:
     return ordered, text
 
 
-# ---------------------------------------------------------------- the other process
-
 def _turn_back(x: float, y: float, quarter_turns: int) -> tuple[float, float]:
     """Where a point of a page turned by ``quarter_turns`` (against the clock) was before."""
     return [(x, y), (1 - y, x), (1 - x, 1 - y), (y, 1 - x)][quarter_turns]
@@ -218,7 +214,11 @@ class _Reader:
         found = self.engine(image, use_cls=False)
         if found.txts is None:
             return 0.0, []
-        lines = [(b, t.strip(), s) for b, t, s in zip(found.boxes, found.txts, found.scores, strict=True) if t.strip()]
+        lines = [
+            (b, t.strip(), s)
+            for b, t, s in zip(found.boxes, found.txts, found.scores, strict=True)
+            if t.strip()
+        ]
         size = sum(len(t) for _, t, _ in lines)
         sure = sum(s * len(t) for _, t, s in lines) / size if size else 0.0
         return float(sure), [(b, t) for b, t, s in lines if s >= MIN_SCORE]
@@ -241,10 +241,10 @@ class _Reader:
         image = page.render(scale=scale, grayscale=True).to_numpy()
         image = image.reshape(image.shape[0], image.shape[1])
         if int(image.max()) - int(image.min()) < 24:
-            return {"text": "", "lines": []}  # a blank page
+            return {"text": "", "lines": []}
         turns = 0
         sure, lines = self._look(image)
-        if sure and sure < 0.85:  # on its side or upside down?
+        if sure and sure < 0.85:
             for k in (1, 3, 2):
                 other = self._look(np.ascontiguousarray(np.rot90(image, k)))
                 if other[0] > sure + 0.05:
@@ -260,16 +260,17 @@ class _Reader:
             (x1, y1), (x2, y2) = _turn_back(left, top, turns), _turn_back(right, bottom, turns)
             x, y = max(0.0, min(x1, x2)), max(0.0, min(y1, y2))
             width, height = min(1.0, max(x1, x2)) - x, min(1.0, max(y1, y2)) - y
-            out.append([text, round(x, 4), round(y, 4), round(max(0.0, width), 4), round(max(0.0, height), 4)])
+            out.append(
+                [text, round(x, 4), round(y, 4), round(max(0.0, width), 4), round(max(0.0, height), 4)]
+            )
         return {"text": whole, "lines": out}
 
 
 def main() -> None:
-    try:  # if memory runs out, this process goes before the edge does
+    try:
         Path("/proc/self/oom_score_adj").write_text("1000")
     except OSError:
         pass
-    # Only answers go to the parent, whatever a library prints.
     answers = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)
     reader = None
@@ -278,7 +279,7 @@ def main() -> None:
         try:
             reader = reader or _Reader(sys.argv[1])
             got = reader.page(int(ask["page"]), bool(ask["unless_text"]))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             got = {"error": type(exc).__name__}
         answers.write(json.dumps(got) + "\n")
         answers.flush()

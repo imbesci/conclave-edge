@@ -1,18 +1,32 @@
-/** Notifications, room read state, morning brief, browser push, chat linking, and live badges. */
-
 import { enc, openWsStream, qs, req } from "./api";
 import { parseRoute, type AppRoute } from "./router";
 
 export type NotificationSeverity = "info" | "action" | "alert";
 export type OutsideChannel = "push" | "email" | "teams";
 export type NotificationItem = {
-  notification_id: string; kind: string; category: string; severity: NotificationSeverity;
-  title: string; body: string; link: string; count: number; settled: string;
-  space_id: string | null; space_name: string | null; created_at: string; updated_at: string; read: boolean;
+  notification_id: string;
+  kind: string;
+  category: string;
+  severity: NotificationSeverity;
+  title: string;
+  body: string;
+  link: string;
+  count: number;
+  settled: string;
+  space_id: string | null;
+  space_name: string | null;
+  created_at: string;
+  updated_at: string;
+  read: boolean;
 };
 export type NotificationsPage = { items: NotificationItem[]; next: string | null };
 export type RoomUnread = {
-  space_id: string; muted: boolean; marked_unread: boolean; last_read_at: string; unread: number; mentions: number;
+  space_id: string;
+  muted: boolean;
+  marked_unread: boolean;
+  last_read_at: string;
+  unread: number;
+  mentions: number;
 };
 export type UnreadSummary = {
   rooms: RoomUnread[];
@@ -20,19 +34,46 @@ export type UnreadSummary = {
   approval_notifications?: number;
   cap: number;
 };
-export type NotificationCategoryPref = { id: string; name: string; channels: Record<OutsideChannel, boolean> };
-export type NotificationChannelOffer = { id: OutsideChannel; reachable: boolean; account: string; bot_name: string };
+export type NotificationCategoryPref = {
+  id: string;
+  name: string;
+  channels: Record<OutsideChannel, boolean>;
+};
+export type NotificationChannelOffer = {
+  id: OutsideChannel;
+  reachable: boolean;
+  account: string;
+  bot_name: string;
+};
 export type NotificationSettings = {
-  categories: NotificationCategoryPref[]; channels: NotificationChannelOffer[]; push_key: string | null;
-  time_zone: string; quiet_enabled: boolean; quiet_start: string; quiet_end: string; urgent_in_quiet: boolean;
-  brief_enabled: boolean; brief_time: string; brief_days: number[]; brief_channels: OutsideChannel[];
-  brief_when_empty: "short" | "none"; next_brief_at: string | null;
+  categories: NotificationCategoryPref[];
+  channels: NotificationChannelOffer[];
+  push_key: string | null;
+  time_zone: string;
+  quiet_enabled: boolean;
+  quiet_start: string;
+  quiet_end: string;
+  urgent_in_quiet: boolean;
+  brief_enabled: boolean;
+  brief_time: string;
+  brief_days: number[];
+  brief_channels: OutsideChannel[];
+  brief_when_empty: "short" | "none";
+  next_brief_at: string | null;
 };
 export type NotificationSettingsPatch = {
-  channels?: Record<string, Partial<Record<OutsideChannel, boolean>>>; time_zone?: string;
-  only_if_unset?: boolean; quiet_enabled?: boolean; quiet_start?: string; quiet_end?: string;
-  urgent_in_quiet?: boolean; brief_enabled?: boolean; brief_time?: string; brief_days?: number[];
-  brief_channels?: OutsideChannel[]; brief_when_empty?: "short" | "none";
+  channels?: Record<string, Partial<Record<OutsideChannel, boolean>>>;
+  time_zone?: string;
+  only_if_unset?: boolean;
+  quiet_enabled?: boolean;
+  quiet_start?: string;
+  quiet_end?: string;
+  urgent_in_quiet?: boolean;
+  brief_enabled?: boolean;
+  brief_time?: string;
+  brief_days?: number[];
+  brief_channels?: OutsideChannel[];
+  brief_when_empty?: "short" | "none";
 };
 export type BriefLine = { text: string; safe: string; link: string; at: string | null };
 export type BriefSection = { id: string; title: string; total: number; lines: BriefLine[] };
@@ -40,20 +81,38 @@ export type MorningBrief = { date: string; since: string; headline: string; sect
 export type ChatLinkPreview = { provider: "teams"; external_name: string; workspace_name: string };
 export type ChatLinkConfirm = { provider: "teams"; code: string; expires_at: string };
 export type AdminChannelStatus = {
-  channel: OutsideChannel; state: "ready" | "off" | "problem"; detail: string; enabled: boolean;
-  allow_body: boolean; allow_decisions: boolean; workspace_name: string; bot_name: string;
-  linked_people: number; retrying: number; failed: number; last_sent_at: string | null;
+  channel: OutsideChannel;
+  state: "ready" | "off" | "problem";
+  detail: string;
+  enabled: boolean;
+  allow_body: boolean;
+  allow_decisions: boolean;
+  workspace_name: string;
+  bot_name: string;
+  linked_people: number;
+  retrying: number;
+  failed: number;
+  last_sent_at: string | null;
 };
 export type AdminPolicyOutside = {
-  policy_id: string; name: string; owner_tier: "platform" | "compliance" | "division";
-  division_id: string | null; tool_pattern: string; decide_outside_app: boolean; can_edit: boolean;
+  policy_id: string;
+  name: string;
+  owner_tier: "platform" | "compliance" | "division";
+  division_id: string | null;
+  tool_pattern: string;
+  decide_outside_app: boolean;
+  can_edit: boolean;
 };
 export type AdminNotificationChannels = {
-  channels: AdminChannelStatus[]; can_edit: boolean; policies: AdminPolicyOutside[];
+  channels: AdminChannelStatus[];
+  can_edit: boolean;
+  policies: AdminPolicyOutside[];
 };
 
 export const CHANNEL_LABELS: Record<OutsideChannel, string> = {
-  push: "Browser push", email: "Email", teams: "Microsoft Teams",
+  push: "Browser push",
+  email: "Email",
+  teams: "Microsoft Teams",
 };
 
 export const formatBadgeCount = (n: number, cap = 100): string => (n >= cap ? `${cap - 1}+` : String(n));
@@ -69,43 +128,66 @@ export const notificationsApi = {
     req<NotificationsPage>(
       "GET",
       `/api/notifications${qs({
-        unread: opts?.unread || undefined, category: opts?.category,
-        before: opts?.before, limit: opts?.limit || undefined,
+        unread: opts?.unread || undefined,
+        category: opts?.category,
+        before: opts?.before,
+        limit: opts?.limit || undefined,
       })}`,
     ),
-  mark: (body: { ids?: string[]; all?: boolean; action?: "read" | "unread" | "clear"; approval_id?: string; link?: string }) =>
-    req<{ changed: number }>("POST", "/api/notifications/mark", body),
+  mark: (body: {
+    ids?: string[];
+    all?: boolean;
+    action?: "read" | "unread" | "clear";
+    approval_id?: string;
+    link?: string;
+  }) => req<{ changed: number }>("POST", "/api/notifications/mark", body),
   unread: () => req<UnreadSummary>("GET", "/api/unread"),
-  setRoomReadState: (spaceId: string, body: { message_id?: string; thread_root_id?: string; unread?: boolean; muted?: boolean }) =>
-    req<RoomUnread>("POST", `/api/spaces/${enc(spaceId)}/read-state`, body),
+  setRoomReadState: (
+    spaceId: string,
+    body: { message_id?: string; thread_root_id?: string; unread?: boolean; muted?: boolean },
+  ) => req<RoomUnread>("POST", `/api/spaces/${enc(spaceId)}/read-state`, body),
   settings: () => req<NotificationSettings>("GET", "/api/notification-settings"),
-  saveSettings: (patch: NotificationSettingsPatch) => req<NotificationSettings>("PUT", "/api/notification-settings", patch),
+  saveSettings: (patch: NotificationSettingsPatch) =>
+    req<NotificationSettings>("PUT", "/api/notification-settings", patch),
   addPush: (body: { endpoint: string; p256dh: string; auth: string; device?: string }) =>
     req<{ subscription_id: string }>("POST", "/api/push-subscriptions", body),
-  removePush: (endpoint: string) => req<{ removed: number }>("POST", "/api/push-subscriptions/remove", { endpoint }),
+  removePush: (endpoint: string) =>
+    req<{ removed: number }>("POST", "/api/push-subscriptions/remove", { endpoint }),
   brief: () => req<MorningBrief>("GET", "/api/morning-brief"),
   previewChatLink: (token: string) => req<ChatLinkPreview>("POST", "/api/chat-accounts/link", { token }),
   confirmChatLink: (token: string) => req<ChatLinkConfirm>("POST", "/api/chat-accounts/confirm", { token }),
-  unlinkChat: (provider: "teams") => req<{ unlinked: boolean }>("POST", `/api/chat-accounts/${provider}/unlink`, {}),
+  unlinkChat: (provider: "teams") =>
+    req<{ unlinked: boolean }>("POST", `/api/chat-accounts/${provider}/unlink`, {}),
   adminChannels: () => req<AdminNotificationChannels>("GET", "/api/notification-channels"),
-  patchAdminChannel: (channel: OutsideChannel, patch: { enabled?: boolean; allow_body?: boolean; allow_decisions?: boolean }) =>
-    req<{ channels: AdminChannelStatus[] }>("PATCH", `/api/notification-channels/${channel}`, patch),
+  patchAdminChannel: (
+    channel: OutsideChannel,
+    patch: { enabled?: boolean; allow_body?: boolean; allow_decisions?: boolean },
+  ) => req<{ channels: AdminChannelStatus[] }>("PATCH", `/api/notification-channels/${channel}`, patch),
   setPolicyOutside: (policyId: string, allowed: boolean) =>
-    req<{ policy_id: string; decide_outside_app: boolean }>("PUT", `/api/approval-policies/${enc(policyId)}/outside`, { allowed }),
+    req<{ policy_id: string; decide_outside_app: boolean }>(
+      "PUT",
+      `/api/approval-policies/${enc(policyId)}/outside`,
+      { allowed },
+    ),
   approvalDetail: (approvalId: string) =>
     req<{
-      approval_id: string; status: string; tool: string; approver: string; summary: Record<string, any>;
+      approval_id: string;
+      status: string;
+      tool: string;
+      approver: string;
+      summary: Record<string, any>;
       stages?: { role: string; status?: string; decided_by?: string | null; reason?: string | null }[];
       decision_reason?: string | null;
     }>("GET", `/api/approvals/${enc(approvalId)}`),
 };
 
-// ------------------------------------------------------------------ live per-person WebSocket
-
 export type MeLiveUpdate = {
-  type?: "changed"; what?: string[]; unread?: UnreadSummary;
-  features?: Record<string, boolean>; reconnected?: boolean; closedCode?: number;
-  /** Whether changes are being told at the moment. */
+  type?: "changed";
+  what?: string[];
+  unread?: UnreadSummary;
+  features?: Record<string, boolean>;
+  reconnected?: boolean;
+  closedCode?: number;
   connected?: boolean;
 };
 export type MeLiveHandle = { close: () => void; reconnect: () => void };
@@ -115,17 +197,21 @@ export function liveMe(onUpdate: (u: MeLiveUpdate) => void): MeLiveHandle {
     retryMs: 1500,
     backoffFactor: 2,
     maxRetryMs: 15_000,
-    onOpen: (reconnected) => { onUpdate({ connected: true }); if (reconnected) onUpdate({ reconnected: true }); },
+    onOpen: (reconnected) => {
+      onUpdate({ connected: true });
+      if (reconnected) onUpdate({ reconnected: true });
+    },
     onMessage: (u: MeLiveUpdate) => onUpdate(u),
     onClose: (code) => {
       onUpdate({ connected: false });
-      if (code === 4401 || code === 4403 || code === 4404) { onUpdate({ closedCode: code }); return true; }
+      if (code === 4401 || code === 4403 || code === 4404) {
+        onUpdate({ closedCode: code });
+        return true;
+      }
     },
   });
   return { close: stream.close, reconnect: stream.reconnect };
 }
-
-// ------------------------------------------------------------------ browser Web Push helpers
 
 function base64UrlToUint8Array(base64Url: string): Uint8Array {
   const pad = "=".repeat((4 - (base64Url.length % 4)) % 4);
@@ -143,21 +229,35 @@ function arrayBufferToBase64Url(buf: ArrayBuffer | null): string {
 }
 
 export const pushSupported = (): boolean =>
-  typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  typeof window !== "undefined" &&
+  "serviceWorker" in navigator &&
+  "PushManager" in window &&
+  "Notification" in window;
 
 const PUSH_OWNER_KEY = "conclave_push_owner";
-const pushOwner = (): string | null => { try { return localStorage.getItem(PUSH_OWNER_KEY); } catch { return null; } };
+const pushOwner = (): string | null => {
+  try {
+    return localStorage.getItem(PUSH_OWNER_KEY);
+  } catch {
+    return null;
+  }
+};
 const setPushOwner = (principalId: string | null): void => {
   try {
     if (principalId) localStorage.setItem(PUSH_OWNER_KEY, principalId);
     else localStorage.removeItem(PUSH_OWNER_KEY);
-  } catch { /* storage may be off; the subscription itself still works */ }
+  } catch {}
 };
 
 async function currentSubscription(): Promise<PushSubscription | null> {
   if (!pushSupported()) return null;
-  try { return (await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription()) ?? null; }
-  catch { return null; }
+  try {
+    return (
+      (await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription()) ?? null
+    );
+  } catch {
+    return null;
+  }
 }
 
 const madeForAnotherKey = (sub: PushSubscription, vapidPublicKey: string): boolean => {
@@ -205,7 +305,15 @@ export async function enableBrowserPush(me: string, vapidPublicKey: string): Pro
     });
   }
   const ua = navigator.userAgent;
-  const device = ua.includes("Edg") ? "Edge" : ua.includes("Chrome") ? "Chrome" : ua.includes("Firefox") ? "Firefox" : ua.includes("Safari") ? "Safari" : "Browser";
+  const device = ua.includes("Edg")
+    ? "Edge"
+    : ua.includes("Chrome")
+      ? "Chrome"
+      : ua.includes("Firefox")
+        ? "Firefox"
+        : ua.includes("Safari")
+          ? "Safari"
+          : "Browser";
   await notificationsApi.addPush({
     endpoint: sub.endpoint,
     p256dh: arrayBufferToBase64Url(sub.getKey("p256dh")),

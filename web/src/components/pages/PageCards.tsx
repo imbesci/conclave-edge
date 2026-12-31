@@ -7,11 +7,12 @@ import { NavigateContext } from "@/lib/navigate-context";
 import { audienceWords, pageLink, pagesApi, type PageInfo } from "@/lib/pages";
 import { Button } from "../ui/primitives";
 
-/** The pages an answer published. One this person can't open, or that was taken down, isn't shown. */
 export function PageCards({ pages }: { pages: unknown }) {
   const on = useFeature("pages");
   if (!on || !Array.isArray(pages)) return null;
-  const ids = pages.map((p) => (p as { page_id?: unknown } | null)?.page_id).filter((id): id is string => typeof id === "string");
+  const ids = pages
+    .map((p) => (p as { page_id?: unknown } | null)?.page_id)
+    .filter((id): id is string => typeof id === "string");
   return ids.map((id) => <PageCard key={id} pageId={id} />);
 }
 
@@ -63,7 +64,9 @@ function PageCard({ pageId }: { pageId: string }) {
         </span>
         <span className="flex min-w-0 flex-col">
           <strong className="truncate text-[14px]">{page.title}</strong>
-          <span className="lbl truncate">Page · {page.via === "shared" ? "Shared with you" : audienceWords(page)}</span>
+          <span className="lbl truncate">
+            Page · {page.via === "shared" ? "Shared with you" : audienceWords(page)}
+          </span>
         </span>
       </a>
       <Button size="sm" variant="ghost" onClick={() => void copy()}>

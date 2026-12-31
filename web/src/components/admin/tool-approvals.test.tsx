@@ -72,22 +72,20 @@ it("lets an admin promote a no-approval tool, unpromote an approval tool, and re
     />,
   );
 
-  // Switch to the Tool Approval Modes view
   fireEvent.click(screen.getByTestId("tab-tool-approval-modes"));
   await screen.findByTestId("tool-approval-row-conclave.list_rooms");
   expect(screen.getByTestId("tool-approval-row-monitors.delete")).toBeTruthy();
 
-  // Promote conclave.list_rooms from "none" -> "required" (Temporal approval)
   fireEvent.click(screen.getByTestId("tool-approval-toggle-conclave.list_rooms"));
-  await waitFor(() => expect(setSpy).toHaveBeenCalledWith("conclave.list_rooms", "required", expect.any(String)));
+  await waitFor(() =>
+    expect(setSpy).toHaveBeenCalledWith("conclave.list_rooms", "required", expect.any(String)),
+  );
   expect(await screen.findByTestId("tool-approval-reset-conclave.list_rooms")).toBeTruthy();
 
-  // Unpromote monitors.delete from "required" -> "none" (auto-run)
   fireEvent.click(screen.getByTestId("tool-approval-toggle-monitors.delete"));
   await waitFor(() => expect(setSpy).toHaveBeenCalledWith("monitors.delete", "none", expect.any(String)));
   expect(await screen.findByTestId("tool-approval-reset-monitors.delete")).toBeTruthy();
 
-  // Reset monitors.delete back to built-in default ("required")
   fireEvent.click(screen.getByTestId("tool-approval-reset-monitors.delete"));
   await waitFor(() => expect(resetSpy).toHaveBeenCalledWith("monitors.delete"));
   await waitFor(() => expect(screen.queryByTestId("tool-approval-reset-monitors.delete")).toBeNull());

@@ -14,7 +14,9 @@ from .helpers import create_room
 @pytest.fixture
 def run(client):
     room = create_room(client, "ana", "Project Falcon", ["ana", "ben"])
-    r = client.post(f"/api/spaces/{room}/runs", json={"prompt": "Price Falcon", "can_ask": True}, headers=u("ana"))
+    r = client.post(
+        f"/api/spaces/{room}/runs", json={"prompt": "Price Falcon", "can_ask": True}, headers=u("ana")
+    )
     assert r.status_code == 201, r.text
     yield r.json()["task_id"]
     client.post(f"/api/runs/{r.json()['task_id']}/cancel", headers=u("ana"))
@@ -37,10 +39,19 @@ def test_only_who_may_manage_runs(client, run):
 
 def test_it_shows_who_and_how_it_goes_but_not_what_about(stack, client, run):
     stack["agents_seen"]["activity"][run] = {
-        "held": True, "steps": 4, "lastStepAt": _ago(20), "tool": "sandbox.python", "toolStatus": "running",
-    }  # fmt: skip
+        "held": True,
+        "steps": 4,
+        "lastStepAt": _ago(20),
+        "tool": "sandbox.python",
+        "toolStatus": "running",
+    }
     r = _seen(client, run)
-    assert (r["requested_by_name"], r["state"], r["steps"], r["tool"]) == ("Ana Reyes", "working", 4, "sandbox.python")
+    assert (r["requested_by_name"], r["state"], r["steps"], r["tool"]) == (
+        "Ana Reyes",
+        "working",
+        4,
+        "sandbox.python",
+    )
     assert "Falcon" not in str(r)
 
 
@@ -49,7 +60,12 @@ def test_it_shows_who_and_how_it_goes_but_not_what_about(stack, client, run):
     [(True, 700, "quiet"), (False, 700, "lost"), (False, 100, "working"), (True, 400, "working")],
 )
 def test_a_run_that_hangs_stands_out(stack, client, run, held, quiet, state):
-    stack["agents_seen"]["activity"][run] = {"held": held, "steps": 1, "lastStepAt": _ago(quiet), "tool": "docs.read"}
+    stack["agents_seen"]["activity"][run] = {
+        "held": held,
+        "steps": 1,
+        "lastStepAt": _ago(quiet),
+        "tool": "docs.read",
+    }
     r = _seen(client, run)
     assert r["state"] == state and abs(r["quiet_seconds"] - quiet) < 30
 
@@ -57,7 +73,10 @@ def test_a_run_that_hangs_stands_out(stack, client, run, held, quiet, state):
 def test_a_run_nobody_took_up_says_so():
     waiting = {"waits_for_approval": False, "waits_for_answer": False, "created_at": _ago(400)}
     assert _state(waiting, {"held": False, "steps": 0}, datetime.now(UTC))[0] == "not_started"
-    assert _state({**waiting, "created_at": _ago(100)}, {"held": False, "steps": 0}, datetime.now(UTC))[0] == "working"
+    assert (
+        _state({**waiting, "created_at": _ago(100)}, {"held": False, "steps": 0}, datetime.now(UTC))[0]
+        == "working"
+    )
 
 
 def test_a_run_that_waits_for_a_person_is_not_taken_for_one_that_hangs(stack, client, run):

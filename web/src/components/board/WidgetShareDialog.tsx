@@ -11,13 +11,30 @@ import { Modal } from "../ui/Modal";
 import { Button, Input } from "../ui/primitives";
 
 const KINDS = [
-  { kind: "layout", icon: LayoutTemplate, label: "Just the look", body: "The chart, its size and its shape. They choose what it shows. No approval needed." },
-  { kind: "connected", icon: Plug, label: "The whole widget", body: "What it reads as well, ready to use. Someone else checks it first." },
+  {
+    kind: "layout",
+    icon: LayoutTemplate,
+    label: "Just the look",
+    body: "The chart, its size and its shape. They choose what it shows. No approval needed.",
+  },
+  {
+    kind: "connected",
+    icon: Plug,
+    label: "The whole widget",
+    body: "What it reads as well, ready to use. Someone else checks it first.",
+  },
 ] as const;
 const loadTeams = () => widgetsApi.shareTargets();
 
-/** The owner's side of a widget: who it is shared with, and sharing it with others. */
-export function WidgetShareDialog({ widget, me, onClose }: { widget: Widget; me: string; onClose: () => void }) {
+export function WidgetShareDialog({
+  widget,
+  me,
+  onClose,
+}: {
+  widget: Widget;
+  me: string;
+  onClose: () => void;
+}) {
   const [shares, setShares] = useState<WidgetShare[] | null>(null);
   const [problem, setProblem] = useState("");
   const [kind, setKind] = useState<(typeof KINDS)[number]["kind"]>("layout");
@@ -51,7 +68,12 @@ export function WidgetShareDialog({ widget, me, onClose }: { widget: Widget; me:
   };
   const share = async () => {
     const body = { kind, targets: picked.map((t) => t.target), reason: reason.trim() };
-    if (await run(() => widgetsApi.share(widget.widget_id, body), kind === "layout" ? "Look shared" : "Sent for approval")) {
+    if (
+      await run(
+        () => widgetsApi.share(widget.widget_id, body),
+        kind === "layout" ? "Look shared" : "Sent for approval",
+      )
+    ) {
       setPicked([]);
       setReason("");
     }
@@ -59,27 +81,52 @@ export function WidgetShareDialog({ widget, me, onClose }: { widget: Widget; me:
   const end = async (s: WidgetShare) => {
     const live = s.status === "approved";
     const yes = await confirmDialog({
-      title: live ? `Stop sharing with ${s.targets.map((t) => t.name).join(", ")}?` : "Withdraw this request?",
-      body: live ? "Nobody else can add it from now on. People who already added it keep their own copy." : undefined,
+      title: live
+        ? `Stop sharing with ${s.targets.map((t) => t.name).join(", ")}?`
+        : "Withdraw this request?",
+      body: live
+        ? "Nobody else can add it from now on. People who already added it keep their own copy."
+        : undefined,
       confirm: live ? "Stop sharing" : "Withdraw",
       danger: live,
     });
-    if (yes) await run(() => widgetsApi.endShare(s.share_id), live ? "No longer shared" : "Request withdrawn");
+    if (yes)
+      await run(() => widgetsApi.endShare(s.share_id), live ? "No longer shared" : "Request withdrawn");
   };
   const copy = (s: WidgetShare) =>
-    navigator.clipboard.writeText(shareLink(s.share_id)).then(() => toast.success("Link copied"), () => toast.error("Could not copy the link."));
+    navigator.clipboard.writeText(shareLink(s.share_id)).then(
+      () => toast.success("Link copied"),
+      () => toast.error("Could not copy the link."),
+    );
 
   const current = (shares ?? []).filter((s) => s.status === "pending" || s.status === "approved");
   const past = (shares ?? []).filter((s) => s.status === "declined" || s.status === "expired").slice(0, 3);
   const waiting = kind === "connected" && current.some((s) => s.status === "pending");
 
   return (
-    <Modal open onOpenChange={(open) => !open && onClose()} title={`Share “${widget.title}”`} size="md" bodyClassName="!gap-5">
-      {problem && <div className="alert-box" role="alert">{problem}</div>}
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={`Share “${widget.title}”`}
+      size="md"
+      bodyClassName="!gap-5"
+    >
+      {problem && (
+        <div className="alert-box" role="alert">
+          {problem}
+        </div>
+      )}
       <section className="flex flex-col gap-2.5">
         <div className="widget-gallery" role="radiogroup" aria-label="What to share">
           {KINDS.map(({ kind: k, icon: Icon, label, body }) => (
-            <button key={k} type="button" role="radio" aria-checked={kind === k} className={cn(kind === k && "is-on")} onClick={() => setKind(k)}>
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={kind === k}
+              className={cn(kind === k && "is-on")}
+              onClick={() => setKind(k)}
+            >
               <Icon size={16} />
               <strong>{label}</strong>
               <span>{body}</span>
@@ -87,7 +134,9 @@ export function WidgetShareDialog({ widget, me, onClose }: { widget: Widget; me:
           ))}
         </div>
         {waiting ? (
-          <p className="lbl leading-[1.5]">A request to share this widget is already waiting. Withdraw it below to ask again.</p>
+          <p className="lbl leading-[1.5]">
+            A request to share this widget is already waiting. Withdraw it below to ask again.
+          </p>
         ) : (
           <>
             <AudiencePicker load={loadTeams} picked={picked} onPick={setPicked} except={me} />
@@ -120,11 +169,21 @@ export function WidgetShareDialog({ widget, me, onClose }: { widget: Widget; me:
         <section className="flex flex-col gap-2">
           <h3 className="text-[13px] font-semibold">Shared with</h3>
           {[...current, ...past].map((s) => (
-            <ShareRow key={s.share_id} share={s} note={s.kind === "layout" ? "Just the look" : "The whole widget"}>
+            <ShareRow
+              key={s.share_id}
+              share={s}
+              note={s.kind === "layout" ? "Just the look" : "The whole widget"}
+            >
               {current.includes(s) && (
                 <div className="flex flex-none items-center gap-1">
                   {s.status === "approved" && (
-                    <Button size="icon" variant="ghost" aria-label="Copy link" title="Copy link" onClick={() => void copy(s)}>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Copy link"
+                      title="Copy link"
+                      onClick={() => void copy(s)}
+                    >
                       <Link2 size={14} />
                     </Button>
                   )}

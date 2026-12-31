@@ -2,12 +2,17 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { dateTime } from "@/lib/utils";
-import { describeSpec, widgetsApi, type WidgetDraft, type WidgetShare, type WidgetSources } from "@/lib/widgets";
+import {
+  describeSpec,
+  widgetsApi,
+  type WidgetDraft,
+  type WidgetShare,
+  type WidgetSources,
+} from "@/lib/widgets";
 import { Modal } from "../ui/Modal";
 import { Badge, Button, Input } from "../ui/primitives";
 import { Preview } from "./WidgetDialog";
 
-/** A widget, or a team board, that waits for this person's check before others can add it. */
 export function WidgetShareInboxCard({ share, onDecided }: { share: WidgetShare; onDecided: () => void }) {
   const [open, setOpen] = useState(false);
   const board = share.kind === "board";
@@ -22,7 +27,8 @@ export function WidgetShareInboxCard({ share, onDecided }: { share: WidgetShare;
           <strong className="text-[13.5px] [overflow-wrap:anywhere]">{share.title}</strong>
         </div>
         <span className="text-[13px] text-[var(--soft)]">
-          {share.requested_by_name} wants to {board && share.replaces ? "change it for" : "share it with"} {share.targets.map((t) => t.name).join(", ")}
+          {share.requested_by_name} wants to {board && share.replaces ? "change it for" : "share it with"}{" "}
+          {share.targets.map((t) => t.name).join(", ")}
         </span>
         {share.reason && <span className="text-[13px]">“{share.reason}”</span>}
         <span className="lbl">{dateTime(share.created_at)}</span>
@@ -35,19 +41,34 @@ export function WidgetShareInboxCard({ share, onDecided }: { share: WidgetShare;
   );
 }
 
-function CheckDialog({ share, onClose, onDecided }: { share: WidgetShare; onClose: () => void; onDecided: () => void }) {
+function CheckDialog({
+  share,
+  onClose,
+  onDecided,
+}: {
+  share: WidgetShare;
+  onClose: () => void;
+  onDecided: () => void;
+}) {
   const [sources, setSources] = useState<WidgetSources | null>(null);
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    widgetsApi.sources().then(setSources).catch((err) => setProblem((err as Error).message || "Couldn't load what this reads."));
+    widgetsApi
+      .sources()
+      .then(setSources)
+      .catch((err) => setProblem((err as Error).message || "Couldn't load what this reads."));
   }, []);
 
   const decide = async (allow: boolean) => {
     setBusy(true);
     try {
-      await widgetsApi.decide(share.share_id, { allow, reviewed_sha256: share.content_sha256, reason: note.trim() });
+      await widgetsApi.decide(share.share_id, {
+        allow,
+        reviewed_sha256: share.content_sha256,
+        reason: note.trim(),
+      });
       toast.success(allow ? `“${share.title}” is shared` : `“${share.title}” was not shared`);
       onClose();
       onDecided();
@@ -84,10 +105,18 @@ function CheckDialog({ share, onClose, onDecided }: { share: WidgetShare; onClos
       }
     >
       <p className="text-[13px] leading-[1.5]">
-        <strong>{share.requested_by_name}</strong> wants to {share.kind === "board" && share.replaces ? "change this board for" : `share this ${share.kind === "board" ? "board" : "widget"} with`} <strong>{share.targets.map((t) => t.name).join(", ")}</strong>.
+        <strong>{share.requested_by_name}</strong> wants to{" "}
+        {share.kind === "board" && share.replaces
+          ? "change this board for"
+          : `share this ${share.kind === "board" ? "board" : "widget"} with`}{" "}
+        <strong>{share.targets.map((t) => t.name).join(", ")}</strong>.
         {share.reason && <> “{share.reason}”</>}
       </p>
-      {problem && <div className="alert-box" role="alert">{problem}</div>}
+      {problem && (
+        <div className="alert-box" role="alert">
+          {problem}
+        </div>
+      )}
       {sources && share.kind === "connected" && share.content && (
         <div className="widget-editor">
           <div>
@@ -113,7 +142,8 @@ function CheckDialog({ share, onClose, onDecided }: { share: WidgetShare; onClos
 function NoFigures() {
   return (
     <p className="lbl leading-[1.5]">
-      Previews read with your access. No figures are shared: whoever opens it sees only what they are allowed to see.
+      Previews read with your access. No figures are shared: whoever opens it sees only what they are allowed
+      to see.
     </p>
   );
 }
@@ -131,25 +161,35 @@ function Facts({ widget, sources }: { widget: WidgetDraft; sources: WidgetSource
   );
 }
 
-/** What a new version changes besides the widgets it shows: its name, its people, and what is gone. */
 function BoardChanges({ share }: { share: Extract<WidgetShare, { kind: "board" }> }) {
   const was = share.replaces;
   if (!was) return null;
   const names = (targets: typeof share.targets) => targets.map((t) => t.name).join(", ");
-  const gone = was.content.widgets.filter((w) => !share.content!.widgets.some((x) => x.source === w.source)).map((w) => w.title);
+  const gone = was.content.widgets
+    .filter((w) => !share.content!.widgets.some((x) => x.source === w.source))
+    .map((w) => w.title);
   const lines = [
     was.title !== share.title && `Its name was “${was.title}”.`,
     names(was.targets) !== names(share.targets) && `Until now it was for ${names(was.targets)}.`,
     gone.length > 0 && `Taken off: ${gone.join(", ")}.`,
-    was.hidden && `It also had ${was.hidden === 1 ? "a widget" : `${was.hidden} widgets`} that you may not see.`,
+    was.hidden &&
+      `It also had ${was.hidden === 1 ? "a widget" : `${was.hidden} widgets`} that you may not see.`,
   ].filter(Boolean);
   return lines.length ? <p className="text-[13px] leading-[1.5]">{lines.join(" ")}</p> : null;
 }
 
-const plain = ({ title, spec, size, refresh_minutes }: WidgetDraft) => JSON.stringify([title, spec, size, refresh_minutes]);
+const plain = ({ title, spec, size, refresh_minutes }: WidgetDraft) =>
+  JSON.stringify([title, spec, size, refresh_minutes]);
 
-function BoardWidget({ widget, was, sources }: { widget: WidgetDraft & { source: string }; was?: (WidgetDraft & { source: string })[]; sources: WidgetSources }) {
-  // Each preview is a read of its own, so they are asked for one by one.
+function BoardWidget({
+  widget,
+  was,
+  sources,
+}: {
+  widget: WidgetDraft & { source: string };
+  was?: (WidgetDraft & { source: string })[];
+  sources: WidgetSources;
+}) {
   const [shown, setShown] = useState(false);
   const before = was?.find((w) => w.source === widget.source);
   const tag = !was ? "" : !before ? "New" : plain(before) !== plain(widget) ? "Changed" : "";

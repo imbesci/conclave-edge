@@ -10,7 +10,6 @@ type State = {
   hasError: boolean;
 };
 
-/** Isolates unexpected render exceptions inside rich artifact / diagram / markdown blocks. */
 export class RenderErrorBoundary extends Component<Props, State> {
   state: State = { hasError: false };
 
@@ -25,7 +24,6 @@ export class RenderErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // Emit structured client error name only (never raw error.message or unrelated API trace IDs).
     console.error("[conclave.ui.render_error]", {
       name: error?.name ?? "Error",
       componentStack: info?.componentStack?.slice(0, 600),
@@ -34,7 +32,13 @@ export class RenderErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
-      return this.props.fallback ?? <div className="alert-box" role="alert">Could not render this block.</div>;
+      return (
+        this.props.fallback ?? (
+          <div className="alert-box" role="alert">
+            Could not render this block.
+          </div>
+        )
+      );
     }
     return this.props.children;
   }

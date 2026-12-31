@@ -3,8 +3,17 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Input } from "../../ui/primitives";
 
-/** A labelled control. The label is quiet, so a row of them reads as values, not as a form. */
-export function Field({ label, hint, className, children }: { label: string; hint?: ReactNode; className?: string; children: ReactNode }) {
+export function Field({
+  label,
+  hint,
+  className,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <label className={cn("flex min-w-0 flex-col gap-1", className)}>
       <span className="text-[11.5px] font-medium text-[var(--muted-text)]">{label}</span>
@@ -15,7 +24,12 @@ export function Field({ label, hint, className, children }: { label: string; hin
 }
 
 export function Select<T extends string>({
-  value, options, onChange, ariaLabel, className, disabled,
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  className,
+  disabled,
 }: {
   value: T;
   options: readonly { value: T; label: string }[];
@@ -32,14 +46,28 @@ export function Select<T extends string>({
       disabled={disabled}
       onChange={(e) => onChange(e.target.value as T)}
     >
-      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
     </select>
   );
 }
 
 export function Switch({
-  checked, onChange, label, disabled, testId,
-}: { checked: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean; testId?: string }) {
+  checked,
+  onChange,
+  label,
+  disabled,
+  testId,
+}: {
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  label: string;
+  disabled?: boolean;
+  testId?: string;
+}) {
   return (
     <button
       type="button"
@@ -56,15 +84,15 @@ export function Switch({
   );
 }
 
-/**
- * A text box that only reports what it can read. While someone types "1." or clears the box, nothing is sent and
- * nothing snaps back; leaving the box shows the stored value again.
- */
 export function DraftBox<T>({
-  value, read, write, onChange, className, ...rest
+  value,
+  read,
+  write,
+  onChange,
+  className,
+  ...rest
 }: {
   value: T;
-  /** The value typed, or `undefined` when the text is not one yet. */
   read: (text: string) => T | undefined;
   write: (value: T) => string;
   onChange: (value: T) => void;
@@ -103,9 +131,12 @@ const readNumber = (text: string): number | undefined => {
   return t !== "" && Number.isFinite(Number(t)) ? Number(t) : undefined;
 };
 
-/** A number. With `optional`, an empty box means "not set". */
 export function NumberBox({
-  value, onChange, optional, className, ...rest
+  value,
+  onChange,
+  optional,
+  className,
+  ...rest
 }: {
   value: number | undefined;
   onChange: (value: number | undefined) => void;
@@ -124,10 +155,15 @@ export function NumberBox({
   );
 }
 
-/** Text that is stored when the box is left, for values that must be checked whole, such as a name. */
 export function CommitBox({
-  value, onCommit, className, ...rest
-}: { value: string; onCommit: (text: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+  value,
+  onCommit,
+  className,
+  ...rest
+}: { value: string; onCommit: (text: string) => void } & Omit<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  "value" | "onChange"
+>) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   return (
@@ -146,8 +182,18 @@ export function CommitBox({
 }
 
 export function Section({
-  title, hint, action, children, testId,
-}: { title: string; hint?: string; action?: ReactNode; children: ReactNode; testId?: string }) {
+  title,
+  hint,
+  action,
+  children,
+  testId,
+}: {
+  title: string;
+  hint?: string;
+  action?: ReactNode;
+  children: ReactNode;
+  testId?: string;
+}) {
   return (
     <section className="flex min-w-0 flex-col gap-2" data-testid={testId}>
       <div className="flex flex-col gap-0.5 sm:flex-row sm:min-h-7 sm:flex-wrap sm:items-baseline sm:gap-x-2.5 sm:gap-y-1">
@@ -162,12 +208,16 @@ export function Section({
   );
 }
 
-/** The red line under a row that says what is wrong with it. */
 export function Problems({ items }: { items: string[] | undefined }) {
   if (!items?.length) return null;
   return (
-    <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-[12.5px] leading-snug text-[var(--alert-ink)]" role="alert">
-      {items.map((p, i) => <li key={i}>{p}</li>)}
+    <ul
+      className="m-0 flex list-none flex-col gap-0.5 p-0 text-[12.5px] leading-snug text-[var(--alert-ink)]"
+      role="alert"
+    >
+      {items.map((p, i) => (
+        <li key={i}>{p}</li>
+      ))}
     </ul>
   );
 }

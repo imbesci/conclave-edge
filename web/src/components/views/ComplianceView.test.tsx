@@ -14,7 +14,14 @@ it("says that requests could not be loaded instead of showing an empty queue", a
   vi.spyOn(api, "releases").mockResolvedValue([]);
   vi.spyOn(api, "auditExports").mockResolvedValue([]);
   vi.spyOn(api, "barrierConflicts").mockResolvedValue([]);
-  await act(async () => void render(<ComplianceView me={{ principal_id: "chloe", display_name: "Chloe", is_compliance: true } as Person} />));
+  await act(
+    async () =>
+      void render(
+        <ComplianceView
+          me={{ principal_id: "chloe", display_name: "Chloe", is_compliance: true } as Person}
+        />,
+      ),
+  );
   expect(screen.getByRole("alert").textContent).toContain("Could not load wall-crossings.");
   expect(screen.queryByText("No wall-crossing requests")).toBeNull();
   expect(getCachedCompliance()).toBeUndefined();

@@ -4,37 +4,64 @@ import { cn } from "@/lib/utils";
 
 import { formulaPieces, prettySigns, suggest, wordAt, type Named, type Suggestion } from "./formula-text";
 
-/** A formula as people read it: each name as a chip with its label, operators as written by hand. */
-export function FormulaChips({ formula, names, onOpen }: { formula: string; names: Named[]; onOpen?: (name: string) => void }) {
+export function FormulaChips({
+  formula,
+  names,
+  onOpen,
+}: {
+  formula: string;
+  names: Named[];
+  onOpen?: (name: string) => void;
+}) {
   const byName = useMemo(() => new Map(names.map((n) => [n.name, n])), [names]);
   if (!formula.trim()) return <span className="text-[var(--muted-text)]">No formula yet</span>;
   return (
     <span className="cb-chips">
       {formulaPieces(formula).map((p, i) => {
-        if (!p.name) return <span key={i} className={p.fn ? "cb-fn" : undefined}>{p.fn || p.fixed ? p.text : prettySigns(p.text)}</span>;
+        if (!p.name)
+          return (
+            <span key={i} className={p.fn ? "cb-fn" : undefined}>
+              {p.fn || p.fixed ? p.text : prettySigns(p.text)}
+            </span>
+          );
         const known = byName.get(p.name);
-        if (!known) return <span key={i} className="cb-chip is-unknown">{p.text}</span>;
+        if (!known)
+          return (
+            <span key={i} className="cb-chip is-unknown">
+              {p.text}
+            </span>
+          );
         return onOpen ? (
-          <button key={i} type="button" className={cn("cb-chip", `is-${known.kind}`)} onClick={() => onOpen(known.name)}>{known.label}</button>
+          <button
+            key={i}
+            type="button"
+            className={cn("cb-chip", `is-${known.kind}`)}
+            onClick={() => onOpen(known.name)}
+          >
+            {known.label}
+          </button>
         ) : (
-          <span key={i} className={cn("cb-chip", `is-${known.kind}`)}>{known.label}</span>
+          <span key={i} className={cn("cb-chip", `is-${known.kind}`)}>
+            {known.label}
+          </span>
         );
       })}
     </span>
   );
 }
 
-/**
- * Where a formula is typed. Names the calculator knows are tinted, ones it does not are underlined, and a list
- * of matching names and functions opens under the caret's word.
- */
 export function FormulaField({
-  value, onChange, names, self, invalid, autoFocus, testId,
+  value,
+  onChange,
+  names,
+  self,
+  invalid,
+  autoFocus,
+  testId,
 }: {
   value: string;
   onChange: (formula: string) => void;
   names: Named[];
-  /** The step being edited, which cannot read itself. */
   self?: string;
   invalid?: boolean;
   autoFocus?: boolean;
@@ -49,7 +76,7 @@ export function FormulaField({
   const others = useMemo(() => names.filter((n) => n.name !== self), [names, self]);
   const kinds = useMemo(() => new Map(others.map((n) => [n.name, n.kind])), [others]);
   const word = caret === null || closed ? null : wordAt(value, caret);
-  const options = useMemo(() => (word ? suggest(word.word, others) : []), [word?.word, others]); // eslint-disable-line react-hooks/exhaustive-deps
+  const options = useMemo(() => (word ? suggest(word.word, others) : []), [word?.word, others]);
   const chosen = Math.min(pick, options.length - 1);
 
   useLayoutEffect(() => {
@@ -74,12 +101,27 @@ export function FormulaField({
         <div className="cb-formula-ink" aria-hidden="true">
           {formulaPieces(value).map((p, i) => {
             const end = (at += p.text.length);
-            if (p.fn) return <span key={i} className="cb-fn">{p.text}</span>;
+            if (p.fn)
+              return (
+                <span key={i} className="cb-fn">
+                  {p.text}
+                </span>
+              );
             if (!p.name) return <span key={i}>{p.text}</span>;
             const kind = kinds.get(p.name);
-            // The word still being typed is not wrong yet.
-            if (!kind) return end === caret ? <span key={i}>{p.text}</span> : <mark key={i} className="is-unknown">{p.text}</mark>;
-            return <mark key={i} className={`is-${kind}`}>{p.text}</mark>;
+            if (!kind)
+              return end === caret ? (
+                <span key={i}>{p.text}</span>
+              ) : (
+                <mark key={i} className="is-unknown">
+                  {p.text}
+                </mark>
+              );
+            return (
+              <mark key={i} className={`is-${kind}`}>
+                {p.text}
+              </mark>
+            );
           })}
           {"\u200b"}
         </div>
@@ -110,7 +152,6 @@ export function FormulaField({
               e.preventDefault();
               setPick((chosen + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
             } else if (e.key === "Tab" && word && kinds.has(word.word.toLowerCase())) {
-              // The word is already a whole name, so Tab moves on instead of turning `fee` into `fee_cap`.
             } else if (e.key === "Enter" || e.key === "Tab") {
               e.preventDefault();
               accept(options[chosen]!);

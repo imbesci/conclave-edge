@@ -166,7 +166,9 @@ export function NotificationsView({
 
   const handleOpen = (item: NotificationItem) => {
     if (!item.read) {
-      setItems((prev) => prev.map((x) => (x.notification_id === item.notification_id ? { ...x, read: true } : x)));
+      setItems((prev) =>
+        prev.map((x) => (x.notification_id === item.notification_id ? { ...x, read: true } : x)),
+      );
       void notificationsApi
         .mark({ ids: [item.notification_id], action: "read" })
         .then(() => onChanged?.())
@@ -181,11 +183,15 @@ export function NotificationsView({
       setItems((prev) =>
         action === "clear" || (unreadOnly && action === "read")
           ? prev.filter((x) => x.notification_id !== item.notification_id)
-          : prev.map((x) => (x.notification_id === item.notification_id ? { ...x, read: action === "read" } : x)),
+          : prev.map((x) =>
+              x.notification_id === item.notification_id ? { ...x, read: action === "read" } : x,
+            ),
       );
       onChanged?.();
     } catch (err) {
-      toast.error((err as Error).message || `Could not ${action === "clear" ? "clear" : "update"} notification`);
+      toast.error(
+        (err as Error).message || `Could not ${action === "clear" ? "clear" : "update"} notification`,
+      );
     }
   };
 
@@ -236,7 +242,9 @@ export function NotificationsView({
         )
       }
     >
-      {activeTab === "brief" && <MorningBriefPanel navigate={navigate} onOpenSettings={() => setTab("settings")} />}
+      {activeTab === "brief" && (
+        <MorningBriefPanel navigate={navigate} onOpenSettings={() => setTab("settings")} />
+      )}
       {activeTab === "settings" && <NotificationSettingsPanel me={me.principal_id} />}
 
       {activeTab === "list" && (
@@ -252,7 +260,9 @@ export function NotificationsView({
                   onClick={() => setUnreadOnly(only)}
                 >
                   {only ? "Unread" : "All"}
-                  {only && unreadCount > 0 && <span className="seg-count">{formatBadgeCount(unreadCount, cap)}</span>}
+                  {only && unreadCount > 0 && (
+                    <span className="seg-count">{formatBadgeCount(unreadCount, cap)}</span>
+                  )}
                 </button>
               ))}
             </div>
@@ -348,7 +358,9 @@ export function NotificationsView({
                           <span
                             className={cn(
                               "text-[13.5px] [overflow-wrap:anywhere]",
-                              item.read ? "font-medium text-[var(--soft)]" : "font-semibold text-[var(--text)]",
+                              item.read
+                                ? "font-medium text-[var(--soft)]"
+                                : "font-semibold text-[var(--text)]",
                             )}
                           >
                             {item.title}

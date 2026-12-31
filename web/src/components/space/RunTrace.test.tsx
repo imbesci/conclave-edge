@@ -30,7 +30,6 @@ describe("RunTrace failed sandbox behavior", () => {
     expect(btn.textContent).toContain("Failed");
     expect(container.querySelector(".ui-tool__sections")).toBeNull();
 
-    // Clicking manually reveals the traceback
     fireEvent.click(btn);
     expect(btn.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector(".ui-tool__sections")?.textContent).toContain("ZeroDivisionError");
@@ -65,7 +64,6 @@ describe("RunTrace failed sandbox behavior", () => {
     expect(singleBtn.textContent).toContain("Failed");
     expect(container.querySelector(".ui-tool__sections")).toBeNull();
 
-    // Second attempt starts -> grouped, remains collapsed, reports and announces 1 failed
     rerender(<RunTrace steps={[failedFirst, runningRetry]} />);
     const runningGroupBtn = screen.getByRole("button", { name: /Running Python/i });
     expect(runningGroupBtn.getAttribute("aria-expanded")).toBe("false");
@@ -73,7 +71,6 @@ describe("RunTrace failed sandbox behavior", () => {
     expect(container.querySelector(".ui-tool-group__list")).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("1 failed");
 
-    // Second attempt succeeds -> still collapsed, reports and announces 1 failed
     rerender(<RunTrace steps={[failedFirst, succeededRetry]} />);
     const doneGroupBtn = screen.getByRole("button", { name: /Ran Python/i });
     expect(doneGroupBtn.getAttribute("aria-expanded")).toBe("false");
@@ -81,7 +78,6 @@ describe("RunTrace failed sandbox behavior", () => {
     expect(container.querySelector(".ui-tool-group__list")).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("Ran Python, 1 failed");
 
-    // Expanding the group shows both steps collapsed, with the first clearly marked Failed
     fireEvent.click(doneGroupBtn);
     expect(doneGroupBtn.getAttribute("aria-expanded")).toBe("true");
     const stepButtons = screen.getAllByRole("button", { name: /Run Python analysis in sandbox/i });
@@ -91,7 +87,6 @@ describe("RunTrace failed sandbox behavior", () => {
     expect(stepButtons[1]!.getAttribute("aria-expanded")).toBe("false");
     expect(container.querySelector(".ui-tool__sections")).toBeNull();
 
-    // Clicking the failed step inside reveals the traceback on demand
     fireEvent.click(stepButtons[0]!);
     expect(stepButtons[0]!.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector(".ui-tool__sections")?.textContent).toContain("NameError");
@@ -120,7 +115,6 @@ describe("RunTrace failed sandbox behavior", () => {
     expect(singleBtn.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector(".ui-tool__sections")?.textContent).toContain("KeyError");
 
-    // Retry arrives -> group mounts open and preserves the opened traceback while keeping retry collapsed
     rerender(<RunTrace steps={[failedFirst, runningRetry]} />);
     const groupBtn = screen.getByRole("button", { name: /Running Python/i });
     expect(groupBtn.getAttribute("aria-expanded")).toBe("true");
@@ -130,7 +124,6 @@ describe("RunTrace failed sandbox behavior", () => {
     expect(stepButtons[1]!.getAttribute("aria-expanded")).toBe("false");
     expect(container.querySelector(".ui-tool__sections")?.textContent).toContain("KeyError");
 
-    // Closing the failed step does not unexpectedly collapse the group itself
     fireEvent.click(stepButtons[0]!);
     expect(stepButtons[0]!.getAttribute("aria-expanded")).toBe("false");
     expect(groupBtn.getAttribute("aria-expanded")).toBe("true");
@@ -139,22 +132,59 @@ describe("RunTrace failed sandbox behavior", () => {
 
 describe("RunTrace subagents", () => {
   const act = (step_id: string, over: Partial<StreamActivity> = {}): StreamActivity => ({
-    step_id, tool: "docs.read", label: `Step ${step_id}`, role: "lead", status: "done", agent_task_id: "root", ...over,
+    step_id,
+    tool: "docs.read",
+    label: `Step ${step_id}`,
+    role: "lead",
+    status: "done",
+    agent_task_id: "root",
+    ...over,
   });
   const of = (task: string, role: string) => ({ agent_task_id: task, parent_task_id: "root", role });
   const mixed: StreamActivity[] = [
     act("r1", { label: "Look around" }),
-    act("d1", { tool: "delegate.researcher", label: "Delegate to researcher", status: "running", child_task_id: "one", args_preview: "Find the covenants" }),
-    act("d2", { tool: "delegate.analyst", label: "Delegate to analyst", status: "running", child_task_id: "two", args_preview: "Compare the margins" }),
+    act("d1", {
+      tool: "delegate.researcher",
+      label: "Delegate to researcher",
+      status: "running",
+      child_task_id: "one",
+      args_preview: "Find the covenants",
+    }),
+    act("d2", {
+      tool: "delegate.analyst",
+      label: "Delegate to analyst",
+      status: "running",
+      child_task_id: "two",
+      args_preview: "Compare the margins",
+    }),
     act("a1", { ...of("one", "researcher"), label: "Read filing A" }),
     act("b1", { ...of("two", "analyst"), tool: "sandbox.python", label: "Compute margins" }),
     act("a2", { ...of("one", "researcher"), label: "Read filing B" }),
-    act("b2", { ...of("two", "analyst"), tool: "sandbox.export", label: "Save the table", status: "waiting" }),
-    act("a3", { ...of("one", "researcher"), tool: "sandbox.python", label: "Check dates", status: "running" }),
+    act("b2", {
+      ...of("two", "analyst"),
+      tool: "sandbox.export",
+      label: "Save the table",
+      status: "waiting",
+    }),
+    act("a3", {
+      ...of("one", "researcher"),
+      tool: "sandbox.python",
+      label: "Check dates",
+      status: "running",
+    }),
   ];
   const saved = (a: StreamActivity): TaskStep => ({
-    stepId: a.step_id, rootTaskId: "root", taskId: a.agent_task_id!, role: a.role, tool: a.tool, label: a.label,
-    replaySafe: true, status: a.status as TaskStep["status"], argsPreview: a.args_preview, detail: a.detail, error: a.error,
+    stepId: a.step_id,
+    rootTaskId: "root",
+    taskId: a.agent_task_id!,
+    role: a.role,
+    tool: a.tool,
+    label: a.label,
+    replaySafe: true,
+    status: a.status as TaskStep["status"],
+    argsPreview: a.args_preview,
+    detail: a.detail,
+    error: a.error,
     childTaskId: a.child_task_id ?? undefined,
   });
   const cards = () => screen.getAllByTestId("conclave-subagent");
@@ -190,7 +220,10 @@ describe("RunTrace subagents", () => {
   });
 
   it("holds the steps of a subagent whose start isn't known yet, and stays open once it is", () => {
-    const steps = [act("r1", { label: "Look around" }), act("a1", { ...of("one", "researcher"), label: "Read filing A", status: "running" })];
+    const steps = [
+      act("r1", { label: "Look around" }),
+      act("a1", { ...of("one", "researcher"), label: "Read filing A", status: "running" }),
+    ];
     const { rerender } = render(<RunTrace steps={steps.map(fromActivity)} rootTaskId="root" />);
     expect(head(cards()[0]!).textContent).toBe("ResearchRunning· 1 step");
     fireEvent.click(head(cards()[0]!));
@@ -203,7 +236,12 @@ describe("RunTrace subagents", () => {
   });
 
   it("stays open when a queued subagent gets its turn, and closes for good", () => {
-    const queued = act("d1", { tool: "delegate.researcher", label: "Delegate to researcher", status: "queued", args_preview: "Find the covenants" });
+    const queued = act("d1", {
+      tool: "delegate.researcher",
+      label: "Delegate to researcher",
+      status: "queued",
+      args_preview: "Find the covenants",
+    });
     const started = { ...queued, status: "running", child_task_id: "one" };
     const step = act("a1", { ...of("one", "researcher"), label: "Read filing A", status: "running" });
     const { rerender } = render(<RunTrace steps={[queued].map(fromActivity)} rootTaskId="root" />);
@@ -221,24 +259,50 @@ describe("RunTrace subagents", () => {
   });
 
   it("says how a subagent stands", () => {
-    const delegate = (over: Partial<StreamActivity>) => fromActivity(act("d1", { tool: "delegate.researcher", label: "Delegate to researcher", child_task_id: "one", ...over }));
+    const delegate = (over: Partial<StreamActivity>) =>
+      fromActivity(
+        act("d1", {
+          tool: "delegate.researcher",
+          label: "Delegate to researcher",
+          child_task_id: "one",
+          ...over,
+        }),
+      );
     const step = fromActivity(act("a1", { ...of("one", "researcher"), status: "running" }));
     const { rerender } = render(
-      <RunTrace steps={[delegate({ child_task_id: undefined, status: "queued", detail: "No room yet" })]} rootTaskId="root" />,
+      <RunTrace
+        steps={[delegate({ child_task_id: undefined, status: "queued", detail: "No room yet" })]}
+        rootTaskId="root"
+      />,
     );
     const shows = (words: string) => expect(head(cards()[0]!).textContent).toContain(words);
     shows("Queued");
     rerender(<RunTrace steps={[delegate({ status: "queued" }), step]} rootTaskId="root" />);
     shows("Queued");
-    rerender(<RunTrace steps={[delegate({ status: "waiting", detail: "Approve the slot booking" }), step]} rootTaskId="root" />);
+    rerender(
+      <RunTrace
+        steps={[delegate({ status: "waiting", detail: "Approve the slot booking" }), step]}
+        rootTaskId="root"
+      />,
+    );
     shows("Waiting for approval");
-    rerender(<RunTrace steps={[delegate({ status: "waiting", detail: "Waiting for approval decision" }), step]} rootTaskId="root" />);
+    rerender(
+      <RunTrace
+        steps={[delegate({ status: "waiting", detail: "Waiting for approval decision" }), step]}
+        rootTaskId="root"
+      />,
+    );
     shows("Waiting for approval");
     rerender(<RunTrace steps={[delegate({ status: "running" }), step]} rootTaskId="root" />);
     shows("Running");
     rerender(<RunTrace steps={[delegate({ status: "done" }), step]} rootTaskId="root" />);
     shows("Done");
-    rerender(<RunTrace steps={[delegate({ status: "failed", error: "Ran out of turns" }), step]} rootTaskId="root" />);
+    rerender(
+      <RunTrace
+        steps={[delegate({ status: "failed", error: "Ran out of turns" }), step]}
+        rootTaskId="root"
+      />,
+    );
     shows("Failed");
     fireEvent.click(head(cards()[0]!));
     expect(within(cards()[0]!).getByText("Ran out of turns")).toBeTruthy();
@@ -246,9 +310,16 @@ describe("RunTrace subagents", () => {
   });
 
   it("knows from the live run that a subagent ended before its last steps say so", () => {
-    const steps = [mixed[1]!, act("a1", { ...of("one", "researcher"), label: "Read filing A", status: "running" })].map(fromActivity);
+    const steps = [
+      mixed[1]!,
+      act("a1", { ...of("one", "researcher"), label: "Read filing A", status: "running" }),
+    ].map(fromActivity);
     const { container } = render(
-      <RunTrace steps={steps} rootTaskId="root" subagents={[{ task_id: "one", status: "cancelled", step_count: 57 }]} />,
+      <RunTrace
+        steps={steps}
+        rootTaskId="root"
+        subagents={[{ task_id: "one", status: "cancelled", step_count: 57 }]}
+      />,
     );
     expect(head(cards()[0]!).textContent).toBe("ResearchFind the covenantsFailed· 57 steps");
     fireEvent.click(head(cards()[0]!));
@@ -257,24 +328,45 @@ describe("RunTrace subagents", () => {
 
   it("is headed by what the lead calls the work, said once", () => {
     const title = "Build Q4 Credit Deck";
-    const start = act("d1", { tool: "delegate.subagent", label: title, title, status: "running", child_task_id: "one", args_preview: "Make 8 slides" });
+    const start = act("d1", {
+      tool: "delegate.subagent",
+      label: title,
+      title,
+      status: "running",
+      child_task_id: "one",
+      args_preview: "Make 8 slides",
+    });
     const work = act("a1", { ...of("one", "subagent"), label: "Compute margins", title });
-    const { rerender, container } = render(<RunTrace steps={[start, work].map(fromActivity)} rootTaskId="root" />);
+    const { rerender, container } = render(
+      <RunTrace steps={[start, work].map(fromActivity)} rootTaskId="root" />,
+    );
     expect(head(cards()[0]!).textContent).toBe(`${title}Make 8 slidesRunning· 1 step`);
     fireEvent.click(head(cards()[0]!));
     expect(within(cards()[0]!).getByText("Compute margins")).toBeTruthy();
     expect(container.textContent).not.toMatch(/subagent/i);
 
-    rerender(<RunTrace steps={[{ ...start, args_preview: title }, work].map(fromActivity)} rootTaskId="root" />);
-    expect(container.textContent!.split(title)).toHaveLength(3); // the card and what a screen reader hears
-    rerender(<RunTrace steps={[work].map(fromActivity)} rootTaskId="root" subagents={[{ task_id: "one", status: "running", title }]} />);
+    rerender(
+      <RunTrace steps={[{ ...start, args_preview: title }, work].map(fromActivity)} rootTaskId="root" />,
+    );
+    expect(container.textContent!.split(title)).toHaveLength(3);
+    rerender(
+      <RunTrace
+        steps={[work].map(fromActivity)}
+        rootTaskId="root"
+        subagents={[{ task_id: "one", status: "running", title }]}
+      />,
+    );
     expect(head(cards()[0]!).textContent).toBe(`${title}Running· 1 step`);
-    rerender(<RunTrace steps={[work].map((w) => ({ ...fromActivity(w), title: undefined }))} rootTaskId="root" />);
+    rerender(
+      <RunTrace steps={[work].map((w) => ({ ...fromActivity(w), title: undefined }))} rootTaskId="root" />,
+    );
     expect(head(cards()[0]!).textContent).toBe("SubtaskDone· 1 step");
   });
 
   it("leaves a run without subagents as it was", () => {
-    const own = [act("r1"), act("r2"), act("m1", { tool: "sandbox.export", label: "Export" })].map(fromActivity);
+    const own = [act("r1"), act("r2"), act("m1", { tool: "sandbox.export", label: "Export" })].map(
+      fromActivity,
+    );
     const plain = own.map(({ taskId: _t, parentTaskId: _p, childTaskId: _c, ...s }) => s);
     const html = (steps: RunStep[], rootTaskId?: string) => {
       const { container, unmount } = render(<RunTrace steps={steps} rootTaskId={rootTaskId} />);

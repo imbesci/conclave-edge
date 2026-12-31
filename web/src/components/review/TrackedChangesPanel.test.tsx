@@ -67,7 +67,9 @@ describe("TrackedChangesPanel (A69)", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Reject all/i }));
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reject all" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reject all" }),
+    );
     const saveAnyway = await screen.findByRole("button", { name: /Save anyway/i });
     fireEvent.click(saveAnyway);
 
@@ -106,7 +108,6 @@ describe("TrackedChangesPanel (A69)", () => {
       />,
     );
 
-    // Tick Reject on tc_1, then click Accept all
     const card1 = screen.getByTestId("tracked-change-tc_1");
     fireEvent.click(card1.querySelectorAll("button")[1]!);
     fireEvent.click(screen.getByRole("button", { name: /Accept all/i }));

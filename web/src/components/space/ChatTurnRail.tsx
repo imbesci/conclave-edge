@@ -14,7 +14,6 @@ export type ChatTurnItem = {
   meta: string;
 };
 
-/** Strip Markdown syntax for plain-text previews without altering numbers like `3-5%`, `-5%`, or `>10%`. */
 export function stripMarkdownPreview(raw: string): string {
   return raw
     .replace(/```[\s\S]*?```/g, " [code] ")
@@ -41,10 +40,7 @@ function cachedAgentPreview(m: Message): string {
   return computed;
 }
 
-export function buildChatTurns(
-  messages: readonly Message[],
-  people: readonly Person[],
-): ChatTurnItem[] {
+export function buildChatTurns(messages: readonly Message[], people: readonly Person[]): ChatTurnItem[] {
   const agentReplyByTask = new Map<string, string>();
   for (const m of messages) {
     if (m.kind === "agent" && m.task_id) {
@@ -55,7 +51,9 @@ export function buildChatTurns(
   const turns: ChatTurnItem[] = [];
   for (const m of messages) {
     if (m.kind !== "task" && m.kind !== "chat") continue;
-    const rawPrompt = String(m.body?.prompt ?? m.body?.text ?? "").replace(/\s+/g, " ").trim();
+    const rawPrompt = String(m.body?.prompt ?? m.body?.text ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
     const title = rawPrompt || (m.body?.file_name ? `Attached ${String(m.body.file_name)}` : "Message");
     const isTask = m.kind === "task" && Boolean(m.task_id);
     const finalReply = isTask && m.task_id ? agentReplyByTask.get(m.task_id) : undefined;
@@ -94,7 +92,6 @@ export function ChatTurnRail({
   feedListRef?: React.RefObject<MessageFeedHandle | null>;
   onSelectTurn: (messageId: string) => void;
 }) {
-  // Never depend on `drafts` here so streaming tokens don't re-parse history or rebind scroll listeners.
   const turns = useMemo(() => buildChatTurns(messages, people), [messages, people]);
   const turnsRef = useRef<ChatTurnItem[]>(turns);
   turnsRef.current = turns;
@@ -153,7 +150,6 @@ export function ChatTurnRail({
     setActiveId((prev) => (prev === next ? prev : next));
   }, [feedRef, feedListRef]);
 
-  // Attach scroll and user-input listeners once per feed element.
   useEffect(() => {
     const feedEl = feedRef.current;
     if (!feedEl) return;
@@ -182,12 +178,10 @@ export function ChatTurnRail({
     };
   }, [feedRef, syncActiveFromScroll]);
 
-  // Re-sync when the turn list itself changes (e.g., new message added or older page loaded).
   useEffect(() => {
     syncActiveFromScroll();
   }, [turns, syncActiveFromScroll]);
 
-  // Keep the active tick scrolled into view inside the rail track when long chats overflow the track.
   useEffect(() => {
     if (!activeId) return;
     const track = trackRef.current;
@@ -233,7 +227,6 @@ export function ChatTurnRail({
     const railRect = rail?.getBoundingClientRect();
     const btnRect = el.getBoundingClientRect();
     const rawTop = railRect ? btnRect.top - railRect.top + btnRect.height / 2 : 0;
-    // Clamp vertical center so the preview card stays inside the feed stage on first/last ticks.
     if (railRect && stage) {
       const stageRect = stage.getBoundingClientRect();
       const halfCard = 52;
@@ -339,9 +332,7 @@ export function ChatTurnRail({
           data-testid="conclave-turn-rail-preview"
         >
           <div className="turn-rail-preview-title">{hoveredTurn.title}</div>
-          {hoveredLivePreview && (
-            <div className="turn-rail-preview-body">{hoveredLivePreview}</div>
-          )}
+          {hoveredLivePreview && <div className="turn-rail-preview-body">{hoveredLivePreview}</div>}
         </div>
       )}
     </nav>

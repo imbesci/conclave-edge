@@ -13,13 +13,11 @@ from .browser_driver import ChromeSession
 from .conftest import Served
 from .helpers import as_user, create_room
 
-_DEFAULT_POLICY_SQL = (
-    """update feature_flag
+_DEFAULT_POLICY_SQL = """update feature_flag
        set default_enabled = true, kill_switched = false, kill_reason = '', killed_by = null, killed_at = null,
            private_room_policy = null,
            owners = '[{"kind":"role","id":"platform_admin"}]'::jsonb,
            approval_policy = '{"enable_stages":[{"kind":"owner","label":"Feature owner"}],"disable_requires_approval":false,"allow_owner_self_approve":true,"reminder_hours":24,"ttl_hours":168}'::jsonb"""
-)
 
 
 def _sql(q: str, *args) -> None:
@@ -69,7 +67,9 @@ def ff_users(stack):
             f"{base}/v1/principals", json={"principal_id": pid, "display_name": pid, "groups": groups}
         ).raise_for_status()
     for pid, role in (("ff_super", "super_admin"), ("ff_plat", "platform_admin")):
-        core.post(f"{base}/v1/roles", json={"principal_id": pid, "role": role, "scope_id": "*"}).raise_for_status()
+        core.post(
+            f"{base}/v1/roles", json={"principal_id": pid, "role": role, "scope_id": "*"}
+        ).raise_for_status()
     yield stack
     _reset_flags(full=True)
 
@@ -78,15 +78,12 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
     h_user, h_other = as_user("ff_user"), as_user("ff_other")
     h_plat, h_super, h_owner = as_user("ff_plat"), as_user("ff_super"), as_user("ff_owner")
 
-    # 1. /api/me carries resolved features (all ON by default) and scenarios route works
     me = client.get("/api/me", headers=h_user).json()
     assert me["features"]["calculators"] is True
     assert client.get("/api/scenarios", headers=h_user).status_code == 200
 
-    # H6: Regular user cannot read full governance catalog
     assert client.get("/api/features/catalog", headers=h_user).status_code == 403
 
-    # 2. Configure named owner for calculators with 4-eyes approval so re-enabling needs an approval
     r = client.put(
         "/api/features/calculators/governance",
         headers=h_super,
@@ -103,7 +100,6 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
     )
     assert r.status_code == 200, r.text
 
-    # 3. Open live /api/me/live WebSocket for ff_user and disable calculators
     received: list[dict] = []
     with client.websocket_connect("/api/me/live?as=ff_user") as ws:
         assert ws.receive_json()["type"] == "changed"
@@ -125,11 +121,9 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
     assert feat_events, f"expected live features event, got {received}"
     assert feat_events[-1]["features"]["calculators"] is False
 
-    # Route guard immediately rejects disabled feature — even if caller spoofs ?space_id=div-credit (M1)!
     assert client.get("/api/scenarios", headers=h_user).status_code == 403
     assert client.get("/api/scenarios?space_id=div-credit", headers=h_user).status_code == 403
 
-    # 4. Request re-enable -> owner approves -> applied synchronously (M7)!
     req = client.post(
         "/api/feature-requests",
         headers=h_plat,
@@ -146,10 +140,8 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
     assert dec.status_code == 200 and dec.json()["applied"] is True, dec.text
     assert client.get("/api/scenarios", headers=h_user).status_code == 200
 
-    # 5. C1 & H1 regression check: disabling document_review and data_rooms must NEVER break baseline chat or room files!
     sid = create_room(client, "ff_user", "Baseline Safety")
 
-    # M2: Non-member cannot query GET /api/features?space_id=<private room>
     assert client.get(f"/api/features?space_id={sid}", headers=h_other).status_code == 404
 
     for key, reason in (("document_review", "Test C1"), ("data_rooms", "Test H1")):
@@ -159,15 +151,15 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
             json={"feature_key": key, "action": "disable", "reason": reason},
         ).raise_for_status()
 
-    # Baseline chat /send, /address, and room /files MUST continue returning 200/201!
     addr = client.post(f"/api/spaces/{sid}/address", headers=h_user, json={"text": "hello", "to": "people"})
     assert addr.status_code == 200, addr.text
-    sent = client.post(f"/api/spaces/{sid}/send", headers=h_user, json={"text": "still works!", "to": "people"})
+    sent = client.post(
+        f"/api/spaces/{sid}/send", headers=h_user, json={"text": "still works!", "to": "people"}
+    )
     assert sent.status_code == 201, sent.text
     files = client.get(f"/api/spaces/{sid}/files", headers=h_user)
     assert files.status_code == 200, files.text
 
-    # Meanwhile actual grid & review endpoints ARE properly blocked with 403!
     assert client.get("/api/grids", headers=h_user).status_code == 403
     assert client.get(f"/api/spaces/{sid}/artifacts/art_fake/reviews", headers=h_user).status_code == 403
 
@@ -179,7 +171,9 @@ def test_chrome_admin_features_kill_modal_and_instant_sidebar_toggle(ff_users, c
 
     _reset_flags()
     has_calc_js = "Array.from(document.querySelectorAll('nav.nav button')).some(b => b.textContent.trim() === 'Calculators')"
-    kill_dialog_js = 'Boolean(document.querySelector(\'[role="dialog"][aria-label*="Emergency kill switch"]\'))'
+    kill_dialog_js = (
+        'Boolean(document.querySelector(\'[role="dialog"][aria-label*="Emergency kill switch"]\'))'
+    )
 
     def card_btn_js(label: str) -> str:
         return (
@@ -194,10 +188,8 @@ def test_chrome_admin_features_kill_modal_and_instant_sidebar_toggle(ff_users, c
             Served(edge_app, "edge-ff-chrome") as edge_srv,
             ChromeSession(edge_srv.url, width=1280, height=860) as browser,
         ):
-            # 1. Sign in as frank (platform_admin)
             browser.sign_in_dev("frank")
 
-            # 2. Verify Calculators is initially shown in sidebar, then open Admin -> Platform -> Features
             browser.wait_for(has_calc_js, timeout=8.0)
             browser.wait_for(
                 "Array.from(document.querySelectorAll('nav.nav button')).some(b => b.textContent.includes('Admin config'))",
@@ -219,7 +211,6 @@ def test_chrome_admin_features_kill_modal_and_instant_sidebar_toggle(ff_users, c
                 timeout=8.0,
             )
 
-            # 3. H5: Click Kill -> in-app modal opens -> Cancel -> Calculators MUST stay visible & NOT killed!
             browser.eval(f"{card_btn_js('Kill')}?.click()")
             browser.wait_for(kill_dialog_js, timeout=8.0)
             browser.click_text('[role="dialog"] button', "Cancel", exact=True)
@@ -227,7 +218,6 @@ def test_chrome_admin_features_kill_modal_and_instant_sidebar_toggle(ff_users, c
             time.sleep(0.3)
             assert browser.eval(has_calc_js), "H5 regression: cancelling kill modal still killed Calculators!"
 
-            # 4. Click Kill again -> submit in-app modal -> Calculators disappears from sidebar INSTANTLY (no reload)!
             browser.eval(f"{card_btn_js('Kill')}?.click()")
             browser.wait_for(kill_dialog_js, timeout=8.0)
             browser.click_text('[role="dialog"] button', "Activate kill switch")
@@ -237,10 +227,11 @@ def test_chrome_admin_features_kill_modal_and_instant_sidebar_toggle(ff_users, c
                 desc="Calculators should vanish from sidebar instantaneously after kill switch",
             )
 
-            # 5. Click Lift kill -> confirm in-app dialog -> Calculators reappears INSTANTLY!
             browser.wait_for(f"Boolean({card_btn_js('Lift kill')})", timeout=8.0)
             browser.eval(f"{card_btn_js('Lift kill')}?.click()")
-            browser.wait_for('Boolean(document.querySelector(\'[data-testid="conclave-confirm"]\'))', timeout=8.0)
+            browser.wait_for(
+                "Boolean(document.querySelector('[data-testid=\"conclave-confirm\"]'))", timeout=8.0
+            )
             browser.click_text('[data-testid="conclave-confirm"] button', "Lift kill switch")
             browser.wait_for(
                 has_calc_js,
@@ -275,7 +266,9 @@ def test_edge_whole_feature_route_guards_comprehensive(ff_users, client):
             )
             assert r_kill.status_code == 200, f"failed killing {flag_key}: {r_kill.text}"
             resp = client.request(method, path, headers=h_user)
-            assert resp.status_code == 403, f"expected 403 on {method} {path} when {flag_key} killed, got {resp.status_code}"
+            assert resp.status_code == 403, (
+                f"expected 403 on {method} {path} when {flag_key} killed, got {resp.status_code}"
+            )
             client.post(
                 f"/api/features/{flag_key}/kill",
                 headers=h_plat,

@@ -17,10 +17,21 @@ describe("Modal layering & affectui regressions (Opus 5.6 audit)", () => {
     function Harness() {
       const [open, setOpen] = useState(true);
       return (
-        <Modal open={open} onOpenChange={(v) => { onOpenChange(v); setOpen(v); }} title="Edit source">
+        <Modal
+          open={open}
+          onOpenChange={(v) => {
+            onOpenChange(v);
+            setOpen(v);
+          }}
+          title="Edit source"
+        >
           <button
             type="button"
-            onClick={() => { void confirmDialog({ title: "Remove source?", confirm: "Remove", danger: true }).then((ok) => { result = ok; }); }}
+            onClick={() => {
+              void confirmDialog({ title: "Remove source?", confirm: "Remove", danger: true }).then((ok) => {
+                result = ok;
+              });
+            }}
           >
             Trigger remove
           </button>
@@ -58,7 +69,6 @@ describe("Modal layering & affectui regressions (Opus 5.6 audit)", () => {
     document.body.appendChild(plain);
     expect(isExemptOutsideTarget(plain)).toBe(false);
     plain.remove();
-    // Detached element (e.g. icon replaced on click before Radix outside-click handler runs — M-1)
     expect(isExemptOutsideTarget(plain)).toBe(true);
   });
 
@@ -70,7 +80,6 @@ describe("Modal layering & affectui regressions (Opus 5.6 audit)", () => {
       </Modal>,
     );
     act(() => setEvidencePanelOpen(true));
-    // Must stay mounted and preserve input value while evidence panel is open
     expect(screen.getByText("Monitor")).toBeTruthy();
     expect((screen.getByLabelText("Monitor name") as HTMLInputElement).value).toBe("Draft alert");
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -80,9 +89,7 @@ describe("Modal layering & affectui regressions (Opus 5.6 audit)", () => {
   });
 
   it("auto-opens ToolCallCard on running -> error transition and shows waiting placeholder (M2)", () => {
-    const { rerender } = render(
-      <ToolCallCard name="sandbox.exec" status="running" args={{ code: "1+1" }} />,
-    );
+    const { rerender } = render(<ToolCallCard name="sandbox.exec" status="running" args={{ code: "1+1" }} />);
     const btn = screen.getByRole("button", { name: /sandbox\.exec/i });
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(btn);
@@ -90,7 +97,9 @@ describe("Modal layering & affectui regressions (Opus 5.6 audit)", () => {
     fireEvent.click(btn);
     expect(btn.getAttribute("aria-expanded")).toBe("false");
 
-    rerender(<ToolCallCard name="sandbox.exec" status="error" args={{ code: "1+1" }} error="unsupported op" />);
+    rerender(
+      <ToolCallCard name="sandbox.exec" status="error" args={{ code: "1+1" }} error="unsupported op" />,
+    );
     expect(btn.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("unsupported op")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain("sandbox.exec failed");
@@ -100,7 +109,9 @@ describe("Modal layering & affectui regressions (Opus 5.6 audit)", () => {
     const { container } = render(
       <CodeBlock
         language="ts"
-        code={'// comment\nconst n = 42;\nconst ok = true;\nexport function greet(s: string) { return "hi"; }'}
+        code={
+          '// comment\nconst n = 42;\nconst ok = true;\nexport function greet(s: string) { return "hi"; }'
+        }
       />,
     );
     const colorVars = new Set(
@@ -119,7 +130,10 @@ describe("Modal layering & affectui regressions (Opus 5.6 audit)", () => {
           aria-label="View"
           defaultValue="a"
           onChange={onChange}
-          options={[{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }]}
+          options={[
+            { value: "a", label: "Alpha" },
+            { value: "b", label: "Beta" },
+          ]}
         />
         <ThinkingLoader phases={["Checking"]} />
         <NumberTicker value={42} duration={0} />

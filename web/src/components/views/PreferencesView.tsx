@@ -1,6 +1,4 @@
-import {
-  Check,
-} from "lucide-react";
+import { Check } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -51,11 +49,7 @@ const THINKING_CHOICES: { id: ThinkingLevel | ""; label: string }[] = [
   })),
 ];
 
-export function PreferencesView({
-  me,
-  modelsCatalog,
-  onOpenNotifications,
-}: PreferencesViewProps) {
+export function PreferencesView({ me, modelsCatalog, onOpenNotifications }: PreferencesViewProps) {
   const { preference: themePref, setPreference: setThemePref } = useTheme();
   const { preferences, loaded, updatePreferences } = useUserPreferences();
   const canModelPicker = useFeature("model_picker");
@@ -149,263 +143,279 @@ export function PreferencesView({
       testId="preferences-view"
       actions={
         savedFlag && (
-          <span className="lbl" role="status" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <span
+            className="lbl"
+            role="status"
+            style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+          >
             <Check size={13} /> Saved
           </span>
         )
       }
     >
-
-        <section className="page-sec">
-          <h2 className="page-sec-title">Appearance</h2>
-          <div className="set-list">
-            <div className="set-row">
-              <div className="set-text">
-                <strong>Theme</strong>
-              </div>
-              <div className="seg" role="radiogroup" aria-label="Theme">
-                {THEME_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={themePref === opt.id}
-                    className={cn(themePref === opt.id && "on")}
-                    onClick={() => handleThemePick(opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+      <section className="page-sec">
+        <h2 className="page-sec-title">Appearance</h2>
+        <div className="set-list">
+          <div className="set-row">
+            <div className="set-text">
+              <strong>Theme</strong>
             </div>
-            <div className="set-row">
-              <div className="set-text">
-                <strong>Density</strong>
-                <span>Compact fits more in the sidebar and in chats</span>
-              </div>
-              <div className="seg" role="radiogroup" aria-label="Interface density">
-                {DENSITY_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={preferences.density === opt.id}
-                    className={cn(preferences.density === opt.id && "on")}
-                    disabled={!loaded || savingKey === "density"}
-                    onClick={() => void persist("density", { density: opt.id })}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="page-sec">
-          <h2 className="page-sec-title">Chat</h2>
-          <div className="set-list">
-            <label className="set-row">
-              <div className="set-text">
-                <strong>Press Enter to send</strong>
-                <span>
-                  {preferences.enter_to_send
-                    ? "Shift+Enter starts a new line"
-                    : "Enter starts a new line, ⌘+Enter or Ctrl+Enter sends"}
-                </span>
-              </div>
-              <input
-                type="checkbox"
-                className="switch"
-                disabled={!loaded || savingKey === "enter_to_send"}
-                checked={preferences.enter_to_send}
-                onChange={(e) => void persist("enter_to_send", { enter_to_send: e.target.checked })}
-              />
-            </label>
-            {hasBoard && (
-              <div className="set-row">
-                <div className="set-text">
-                  <strong>Start page</strong>
-                  <span>What you see when you open Conclave</span>
-                </div>
-                <select
-                  aria-label="Start page"
-                  disabled={!loaded || savingKey === "start_page"}
-                  value={startsOnBoard(preferences) ? "board" : "chat"}
-                  onChange={(e) => void persist("start_page", { extras: { start_page: e.target.value === "chat" ? "chat" : null } })}
+            <div className="seg" role="radiogroup" aria-label="Theme">
+              {THEME_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={themePref === opt.id}
+                  className={cn(themePref === opt.id && "on")}
+                  onClick={() => handleThemePick(opt.id)}
                 >
-                  <option value="board">Home, with your widgets</option>
-                  <option value="chat">Your chats</option>
-                </select>
-              </div>
-            )}
-            <label className="set-row">
-              <div className="set-text">
-                <strong>Show sources in answers</strong>
-                <span>
-                  {showCitations
-                    ? "Numbers in an answer open the exact place each statement came from"
-                    : "Answers show without source numbers or a list of sources"}
-                </span>
-              </div>
-              <input
-                type="checkbox"
-                className="switch"
-                disabled={!loaded || savingKey === "show_citations"}
-                checked={showCitations}
-                onChange={(e) => void persist("show_citations", { extras: { show_citations: e.target.checked } })}
-              />
-            </label>
-            <label className="set-row">
-              <div className="set-text">
-                <strong>Show the agent's steps</strong>
-                <span>
-                  {showAgentSteps
-                    ? "Chats show the agent's tools, code and thinking"
-                    : "Chats show only that the agent is working, then its answer"}
-                </span>
-              </div>
-              <input
-                type="checkbox"
-                className="switch"
-                disabled={!loaded || savingKey === "show_agent_steps"}
-                checked={showAgentSteps}
-                onChange={(e) => void persist("show_agent_steps", { extras: { show_agent_steps: e.target.checked } })}
-              />
-            </label>
-            {canModelPicker && (
-              <>
-                <div className="set-row">
-                  <div className="set-text">
-                    <strong>Default model</strong>
-                    <span>Used unless you pick another in a chat</span>
-                  </div>
-                  <select
-                    aria-label="Default model"
-                    disabled={!loaded || savingKey === "default_model"}
-                    value={preferences.default_model}
-                    onChange={(e) => {
-                      const nextModel = e.target.value;
-                      void persist("default_model", {
-                        default_model: nextModel,
-                        extras: {
-                          default_model_provider: nextModel ? (modelsCatalog?.provider ?? null) : null,
-                        },
-                      });
-                    }}
-                  >
-                    <option value="">
-                      Workspace default{modelsCatalog?.default_model ? ` (${formatModelShortName(modelsCatalog.default_model, modelsCatalog)})` : ""}
-                    </option>
-                    {modelChoices.cur && !modelChoices.hasCur && (
-                      <option value={modelChoices.cur}>{formatModelShortName(modelChoices.cur)} (not available now)</option>
-                    )}
-                    {modelChoices.list.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.group})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="set-row">
-                  <div className="set-text">
-                    <strong>Thinking effort</strong>
-                    <span>More effort takes longer and costs more</span>
-                  </div>
-                  <select
-                    aria-label="Default thinking effort"
-                    disabled={!loaded || savingKey === "default_thinking"}
-                    value={preferences.default_thinking}
-                    onChange={(e) =>
-                      void persist("default_thinking", {
-                        default_thinking: e.target.value as ThinkingLevel | "",
-                      })
-                    }
-                  >
-                    {THINKING_CHOICES.map((c) => (
-                      <option key={c.id || "default"} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </>
-            )}
-          </div>
-        </section>
-
-        {canCustomConnectors && connections.length > 0 && (
-          <section className="page-sec">
-            <h2 className="page-sec-title">Connected accounts</h2>
-            <div className="set-list">
-              {connections.map((c) => (
-                <div key={c.server_id} className="set-row">
-                  <div className="set-text">
-                    <strong>{c.display_name}</strong>
-                    {(c.description || !c.allow_shared_room_reads) && (
-                      <span>
-                        {[c.description, !c.allow_shared_room_reads && "Works in your private chats only"]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    )}
-                  </div>
-                  <span className={cn("state lbl", c.expired ? "is-warn" : c.connected && "is-ok")}>
-                    {c.expired
-                      ? "Token expired"
-                      : c.connected
-                        ? `Connected${c.key_hint ? ` (${c.key_hint})` : ""}`
-                        : "Not connected"}
-                  </span>
-                  <div style={{ display: "flex", gap: 8, flex: "1 1 100%", minWidth: 0 }}>
-                    <Input
-                      type="password"
-                      autoComplete="new-password"
-                      className="min-w-0 flex-1"
-                      aria-label={`Personal token for ${c.display_name}`}
-                      value={tokenInputs[c.server_id] ?? ""}
-                      onChange={(e) => setTokenInputs((prev) => ({ ...prev, [c.server_id]: e.target.value }))}
-                      placeholder={c.connected ? "Paste a new token to replace it" : "Paste your access token"}
-                    />
-                    <Button
-                      variant="outline"
-                      disabled={connBusy === c.server_id || !(tokenInputs[c.server_id] ?? "").trim()}
-                      onClick={() => void handleSaveToken(c.server_id)}
-                    >
-                      {c.connected ? "Update" : "Connect"}
-                    </Button>
-                    {c.connected && (
-                      <Button
-                        variant="ghost"
-                        disabled={connBusy === c.server_id}
-                        onClick={() => void handleDisconnect(c.server_id)}
-                      >
-                        Disconnect
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                  {opt.label}
+                </button>
               ))}
             </div>
-            <p className="lbl" style={{ margin: 0 }}>
-              Your tokens are encrypted and only used for you.
-            </p>
-          </section>
-        )}
-
-        <section className="page-sec">
-          <h2 className="page-sec-title">Notifications</h2>
-          <div className="set-list">
-            <div className="set-row">
-              <div className="set-text">
-                <strong>Alerts, quiet hours and the morning brief</strong>
-              </div>
-              <Button variant="outline" onClick={onOpenNotifications}>
-                Notification settings
-              </Button>
+          </div>
+          <div className="set-row">
+            <div className="set-text">
+              <strong>Density</strong>
+              <span>Compact fits more in the sidebar and in chats</span>
+            </div>
+            <div className="seg" role="radiogroup" aria-label="Interface density">
+              {DENSITY_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={preferences.density === opt.id}
+                  className={cn(preferences.density === opt.id && "on")}
+                  disabled={!loaded || savingKey === "density"}
+                  onClick={() => void persist("density", { density: opt.id })}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
+        </div>
+      </section>
+
+      <section className="page-sec">
+        <h2 className="page-sec-title">Chat</h2>
+        <div className="set-list">
+          <label className="set-row">
+            <div className="set-text">
+              <strong>Press Enter to send</strong>
+              <span>
+                {preferences.enter_to_send
+                  ? "Shift+Enter starts a new line"
+                  : "Enter starts a new line, ⌘+Enter or Ctrl+Enter sends"}
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              className="switch"
+              disabled={!loaded || savingKey === "enter_to_send"}
+              checked={preferences.enter_to_send}
+              onChange={(e) => void persist("enter_to_send", { enter_to_send: e.target.checked })}
+            />
+          </label>
+          {hasBoard && (
+            <div className="set-row">
+              <div className="set-text">
+                <strong>Start page</strong>
+                <span>What you see when you open Conclave</span>
+              </div>
+              <select
+                aria-label="Start page"
+                disabled={!loaded || savingKey === "start_page"}
+                value={startsOnBoard(preferences) ? "board" : "chat"}
+                onChange={(e) =>
+                  void persist("start_page", {
+                    extras: { start_page: e.target.value === "chat" ? "chat" : null },
+                  })
+                }
+              >
+                <option value="board">Home, with your widgets</option>
+                <option value="chat">Your chats</option>
+              </select>
+            </div>
+          )}
+          <label className="set-row">
+            <div className="set-text">
+              <strong>Show sources in answers</strong>
+              <span>
+                {showCitations
+                  ? "Numbers in an answer open the exact place each statement came from"
+                  : "Answers show without source numbers or a list of sources"}
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              className="switch"
+              disabled={!loaded || savingKey === "show_citations"}
+              checked={showCitations}
+              onChange={(e) =>
+                void persist("show_citations", { extras: { show_citations: e.target.checked } })
+              }
+            />
+          </label>
+          <label className="set-row">
+            <div className="set-text">
+              <strong>Show the agent's steps</strong>
+              <span>
+                {showAgentSteps
+                  ? "Chats show the agent's tools, code and thinking"
+                  : "Chats show only that the agent is working, then its answer"}
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              className="switch"
+              disabled={!loaded || savingKey === "show_agent_steps"}
+              checked={showAgentSteps}
+              onChange={(e) =>
+                void persist("show_agent_steps", { extras: { show_agent_steps: e.target.checked } })
+              }
+            />
+          </label>
+          {canModelPicker && (
+            <>
+              <div className="set-row">
+                <div className="set-text">
+                  <strong>Default model</strong>
+                  <span>Used unless you pick another in a chat</span>
+                </div>
+                <select
+                  aria-label="Default model"
+                  disabled={!loaded || savingKey === "default_model"}
+                  value={preferences.default_model}
+                  onChange={(e) => {
+                    const nextModel = e.target.value;
+                    void persist("default_model", {
+                      default_model: nextModel,
+                      extras: {
+                        default_model_provider: nextModel ? (modelsCatalog?.provider ?? null) : null,
+                      },
+                    });
+                  }}
+                >
+                  <option value="">
+                    Workspace default
+                    {modelsCatalog?.default_model
+                      ? ` (${formatModelShortName(modelsCatalog.default_model, modelsCatalog)})`
+                      : ""}
+                  </option>
+                  {modelChoices.cur && !modelChoices.hasCur && (
+                    <option value={modelChoices.cur}>
+                      {formatModelShortName(modelChoices.cur)} (not available now)
+                    </option>
+                  )}
+                  {modelChoices.list.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.group})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="set-row">
+                <div className="set-text">
+                  <strong>Thinking effort</strong>
+                  <span>More effort takes longer and costs more</span>
+                </div>
+                <select
+                  aria-label="Default thinking effort"
+                  disabled={!loaded || savingKey === "default_thinking"}
+                  value={preferences.default_thinking}
+                  onChange={(e) =>
+                    void persist("default_thinking", {
+                      default_thinking: e.target.value as ThinkingLevel | "",
+                    })
+                  }
+                >
+                  {THINKING_CHOICES.map((c) => (
+                    <option key={c.id || "default"} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      {canCustomConnectors && connections.length > 0 && (
+        <section className="page-sec">
+          <h2 className="page-sec-title">Connected accounts</h2>
+          <div className="set-list">
+            {connections.map((c) => (
+              <div key={c.server_id} className="set-row">
+                <div className="set-text">
+                  <strong>{c.display_name}</strong>
+                  {(c.description || !c.allow_shared_room_reads) && (
+                    <span>
+                      {[c.description, !c.allow_shared_room_reads && "Works in your private chats only"]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
+                </div>
+                <span className={cn("state lbl", c.expired ? "is-warn" : c.connected && "is-ok")}>
+                  {c.expired
+                    ? "Token expired"
+                    : c.connected
+                      ? `Connected${c.key_hint ? ` (${c.key_hint})` : ""}`
+                      : "Not connected"}
+                </span>
+                <div style={{ display: "flex", gap: 8, flex: "1 1 100%", minWidth: 0 }}>
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    className="min-w-0 flex-1"
+                    aria-label={`Personal token for ${c.display_name}`}
+                    value={tokenInputs[c.server_id] ?? ""}
+                    onChange={(e) => setTokenInputs((prev) => ({ ...prev, [c.server_id]: e.target.value }))}
+                    placeholder={c.connected ? "Paste a new token to replace it" : "Paste your access token"}
+                  />
+                  <Button
+                    variant="outline"
+                    disabled={connBusy === c.server_id || !(tokenInputs[c.server_id] ?? "").trim()}
+                    onClick={() => void handleSaveToken(c.server_id)}
+                  >
+                    {c.connected ? "Update" : "Connect"}
+                  </Button>
+                  {c.connected && (
+                    <Button
+                      variant="ghost"
+                      disabled={connBusy === c.server_id}
+                      onClick={() => void handleDisconnect(c.server_id)}
+                    >
+                      Disconnect
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="lbl" style={{ margin: 0 }}>
+            Your tokens are encrypted and only used for you.
+          </p>
         </section>
+      )}
+
+      <section className="page-sec">
+        <h2 className="page-sec-title">Notifications</h2>
+        <div className="set-list">
+          <div className="set-row">
+            <div className="set-text">
+              <strong>Alerts, quiet hours and the morning brief</strong>
+            </div>
+            <Button variant="outline" onClick={onOpenNotifications}>
+              Notification settings
+            </Button>
+          </div>
+        </div>
+      </section>
     </Page>
   );
 }

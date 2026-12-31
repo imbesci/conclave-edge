@@ -82,14 +82,22 @@ function cellProof(cell: GridCellBrief) {
   });
 }
 
-function compareCells(a: GridCellBrief | undefined, b: GridCellBrief | undefined, col: GridColumn, dir: 1 | -1): number {
+function compareCells(
+  a: GridCellBrief | undefined,
+  b: GridCellBrief | undefined,
+  col: GridColumn,
+  dir: 1 | -1,
+): number {
   const aHas = a?.stated === true;
   const bHas = b?.stated === true;
   if (aHas !== bHas) return aHas ? -1 : 1;
   if (!aHas) return 0;
-  if (col.answer_type === "number" && typeof a?.value === "number" && typeof b?.value === "number") return (a.value - b.value) * dir;
-  if (col.answer_type === "date" && typeof a?.value === "string" && typeof b?.value === "string") return a.value.localeCompare(b.value) * dir;
-  if (col.answer_type === "yes_no" && typeof a?.value === "boolean" && typeof b?.value === "boolean") return (Number(a.value) - Number(b.value)) * dir;
+  if (col.answer_type === "number" && typeof a?.value === "number" && typeof b?.value === "number")
+    return (a.value - b.value) * dir;
+  if (col.answer_type === "date" && typeof a?.value === "string" && typeof b?.value === "string")
+    return a.value.localeCompare(b.value) * dir;
+  if (col.answer_type === "yes_no" && typeof a?.value === "boolean" && typeof b?.value === "boolean")
+    return (Number(a.value) - Number(b.value)) * dir;
   return String(a?.text ?? "").localeCompare(String(b?.text ?? "")) * dir;
 }
 
@@ -154,7 +162,9 @@ function GridDataCell({
             <Loader2 size={11} className="animate-spin" /> Reading…
           </span>
         ) : cell?.state === "failed" ? (
-          <span className="text-[11.5px] text-[var(--alert-ink)] truncate min-w-0 flex-1">{cell.error || "Failed"}</span>
+          <span className="text-[11.5px] text-[var(--alert-ink)] truncate min-w-0 flex-1">
+            {cell.error || "Failed"}
+          </span>
         ) : (
           <span className="text-[12.5px] text-[var(--muted-text)] italic truncate min-w-0 flex-1">
             {cell?.state === "queued" ? "Queued" : cell?.state === "cancelled" ? "Stopped" : "—"}
@@ -176,9 +186,17 @@ function GridDataCell({
             {cell.checked_by_person ? (
               <Check size={11} className="text-[var(--ok)] shrink-0" />
             ) : proof && proof.tone !== "pending" ? (
-              <span className={cn("w-[7px] h-[7px] rounded-full shrink-0 inline-block", CONF_DOT[proof.tone])} />
+              <span
+                className={cn("w-[7px] h-[7px] rounded-full shrink-0 inline-block", CONF_DOT[proof.tone])}
+              />
             ) : null}
-            <span className={cn("truncate", proof?.tone === "alert" && "text-[var(--alert-ink)] font-medium", proof?.tone === "warn" && "text-[var(--warn-ink)] font-medium")}>
+            <span
+              className={cn(
+                "truncate",
+                proof?.tone === "alert" && "text-[var(--alert-ink)] font-medium",
+                proof?.tone === "warn" && "text-[var(--warn-ink)] font-medium",
+              )}
+            >
               {proof?.shortLabel ?? ""}
             </span>
           </span>
@@ -187,7 +205,10 @@ function GridDataCell({
               type="button"
               className={SOURCE_CHIP}
               title={`Check it in the document, ${cell.where}`}
-              onClick={(e) => { e.stopPropagation(); onReview(); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onReview();
+              }}
             >
               {cell.where}
             </button>
@@ -221,13 +242,22 @@ function GridPhoneView({
 }) {
   const phoneRow = filteredRows[phoneRowIdx];
   return (
-    <div className="hidden max-[680px]:flex flex-1 min-h-0 overflow-y-auto p-3 flex-col gap-2.5" data-testid="grid-phone-view">
+    <div
+      className="hidden max-[680px]:flex flex-1 min-h-0 overflow-y-auto p-3 flex-col gap-2.5"
+      data-testid="grid-phone-view"
+    >
       {filteredRows.length === 0 ? (
         <div className="lbl p-3">No files match the current filter.</div>
       ) : (
         <>
           <div className="flex items-center gap-1.5">
-            <Button size="icon" variant="outline" aria-label="Previous file" disabled={phoneRowIdx <= 0} onClick={() => onPhoneRowIdx(Math.max(0, phoneRowIdx - 1))}>
+            <Button
+              size="icon"
+              variant="outline"
+              aria-label="Previous file"
+              disabled={phoneRowIdx <= 0}
+              onClick={() => onPhoneRowIdx(Math.max(0, phoneRowIdx - 1))}
+            >
               <ChevronLeft size={15} />
             </Button>
             <select
@@ -236,9 +266,19 @@ function GridPhoneView({
               value={phoneRowIdx}
               onChange={(e) => onPhoneRowIdx(Number(e.target.value))}
             >
-              {filteredRows.map((r, i) => <option key={r.row_id} value={i}>{i + 1}/{filteredRows.length} · {r.name}</option>)}
+              {filteredRows.map((r, i) => (
+                <option key={r.row_id} value={i}>
+                  {i + 1}/{filteredRows.length} · {r.name}
+                </option>
+              ))}
             </select>
-            <Button size="icon" variant="outline" aria-label="Next file" disabled={phoneRowIdx >= filteredRows.length - 1} onClick={() => onPhoneRowIdx(Math.min(filteredRows.length - 1, phoneRowIdx + 1))}>
+            <Button
+              size="icon"
+              variant="outline"
+              aria-label="Next file"
+              disabled={phoneRowIdx >= filteredRows.length - 1}
+              onClick={() => onPhoneRowIdx(Math.min(filteredRows.length - 1, phoneRowIdx + 1))}
+            >
               <ChevronRight size={15} />
             </Button>
           </div>
@@ -246,10 +286,19 @@ function GridPhoneView({
           {phoneRow && (
             <>
               <div className="flex items-center justify-between gap-2 flex-wrap min-w-0">
-                <span className="lbl">{phoneRow.kind.toUpperCase()}{phoneRow.page_count ? ` · ${phoneRow.page_count} pages` : ""}</span>
+                <span className="lbl">
+                  {phoneRow.kind.toUpperCase()}
+                  {phoneRow.page_count ? ` · ${phoneRow.page_count} pages` : ""}
+                </span>
                 <div className="flex gap-1.5">
-                  <Button size="sm" variant="outline" onClick={() => onOpenFile(phoneRow)}><FileText size={12} /> Open file</Button>
-                  {grid.can_ask && <Button size="sm" variant="ghost" onClick={() => onRerunRow(phoneRow.row_id)}><RefreshCw size={12} /> Rerun</Button>}
+                  <Button size="sm" variant="outline" onClick={() => onOpenFile(phoneRow)}>
+                    <FileText size={12} /> Open file
+                  </Button>
+                  {grid.can_ask && (
+                    <Button size="sm" variant="ghost" onClick={() => onRerunRow(phoneRow.row_id)}>
+                      <RefreshCw size={12} /> Rerun
+                    </Button>
+                  )}
                 </div>
               </div>
 
@@ -282,9 +331,19 @@ function GridPhoneView({
                             {cell?.checked_by_person ? (
                               <Check size={11} className="text-[var(--ok)]" />
                             ) : proof.tone !== "pending" ? (
-                              <span className={cn("w-[7px] h-[7px] rounded-full shrink-0 inline-block", CONF_DOT[proof.tone])} />
+                              <span
+                                className={cn(
+                                  "w-[7px] h-[7px] rounded-full shrink-0 inline-block",
+                                  CONF_DOT[proof.tone],
+                                )}
+                              />
                             ) : null}
-                            <span className={cn(proof.tone === "alert" && "text-[var(--alert-ink)] font-medium", proof.tone === "warn" && "text-[var(--warn-ink)] font-medium")}>
+                            <span
+                              className={cn(
+                                proof.tone === "alert" && "text-[var(--alert-ink)] font-medium",
+                                proof.tone === "warn" && "text-[var(--warn-ink)] font-medium",
+                              )}
+                            >
                               {proof.shortLabel}
                             </span>
                           </span>
@@ -309,11 +368,28 @@ function GridPhoneView({
                       className="flex flex-col justify-center gap-1 w-full min-h-[28px] py-0.5 border-0 bg-transparent text-left cursor-pointer font-[inherit]"
                       onClick={() => onSelect({ rowId: phoneRow.row_id, columnId: col.column_id })}
                     >
-                      <div className={cn("text-sm font-medium [overflow-wrap:anywhere]", cell?.stated === false ? "text-[var(--muted-text)] italic" : "text-[var(--text)]")}>
-                        {cell?.text || (cell?.state === "running" ? "Reading…" : cell?.state === "queued" ? "Queued" : cell?.error || "—")}
+                      <div
+                        className={cn(
+                          "text-sm font-medium [overflow-wrap:anywhere]",
+                          cell?.stated === false ? "text-[var(--muted-text)] italic" : "text-[var(--text)]",
+                        )}
+                      >
+                        {cell?.text ||
+                          (cell?.state === "running"
+                            ? "Reading…"
+                            : cell?.state === "queued"
+                              ? "Queued"
+                              : cell?.error || "—")}
                       </div>
                       {cell?.flag_reason && (
-                        <div className={cn("text-xs", isAlertCard ? "text-[var(--alert-ink)]" : "text-[var(--warn-ink)]")}>{cell.flag_reason}</div>
+                        <div
+                          className={cn(
+                            "text-xs",
+                            isAlertCard ? "text-[var(--alert-ink)]" : "text-[var(--warn-ink)]",
+                          )}
+                        >
+                          {cell.flag_reason}
+                        </div>
                       )}
                     </button>
                   </div>
@@ -343,7 +419,14 @@ export function GridView({
   const openEvidence = useOpenEvidence();
   const [grid, setGrid] = useState<GridDetail | null>(null);
   const [rows, setRows] = useState<GridRow[]>([]);
-  const [progress, setProgress] = useState<GridProgress>({ files: 0, files_done: 0, files_failed: 0, open: 0, answered: 0, flagged: 0 });
+  const [progress, setProgress] = useState<GridProgress>({
+    files: 0,
+    files_done: 0,
+    files_failed: 0,
+    open: 0,
+    answered: 0,
+    flagged: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [accessLost, setAccessLost] = useState(false);
@@ -431,7 +514,10 @@ export function GridView({
   }, [gridId, catchUp]);
 
   const refreshChanges = useCallback(async () => {
-    if (refreshingRef.current || fullLoadsRef.current > 0) { missedRef.current = true; return; }
+    if (refreshingRef.current || fullLoadsRef.current > 0) {
+      missedRef.current = true;
+      return;
+    }
     if (!cursorRef.current) return;
     refreshingRef.current = true;
     try {
@@ -455,7 +541,11 @@ export function GridView({
   }, [gridId, loadFull, catchUp]);
   refreshRef.current = () => void refreshChanges();
 
-  useEffect(() => { setLoading(true); setSelected(null); void loadFull(); }, [loadFull]);
+  useEffect(() => {
+    setLoading(true);
+    setSelected(null);
+    void loadFull();
+  }, [loadFull]);
 
   useEffect(() => {
     if (!grid?.space_id || accessLost) return;
@@ -466,7 +556,10 @@ export function GridView({
         probeTimesRef.current = probeTimesRef.current.filter((t) => now - t < 10_000);
         if (probeTimesRef.current.length >= 2) return void onAuthExpiredRef.current?.();
         probeTimesRef.current.push(now);
-        void api.me().then(() => handle.reconnect()).catch(() => onAuthExpiredRef.current?.());
+        void api
+          .me()
+          .then(() => handle.reconnect())
+          .catch(() => onAuthExpiredRef.current?.());
         return;
       }
       if (u.reconnected) return void loadFull();
@@ -479,7 +572,8 @@ export function GridView({
     return () => handle.close();
   }, [grid?.space_id, accessLost, loadFull, refreshChanges, signInCount]);
 
-  const isActive = progress.open > 0 || rows.some((r) => r.text_state === "waiting" || r.text_state === "reading");
+  const isActive =
+    progress.open > 0 || rows.some((r) => r.text_state === "waiting" || r.text_state === "reading");
   useEffect(() => {
     if (!grid || !isActive || accessLost) return;
     return startVisibleInterval(() => void refreshChanges(), 4000);
@@ -488,15 +582,23 @@ export function GridView({
   useEffect(() => {
     if (!colMenu) return;
     const onDoc = () => setColMenu(null);
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setColMenu(null); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setColMenu(null);
+    };
     window.addEventListener("click", onDoc);
     window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("click", onDoc); window.removeEventListener("keydown", onKey); };
+    return () => {
+      window.removeEventListener("click", onDoc);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [colMenu]);
 
   const columns = grid?.columns ?? [];
   const filterCol = filterColId ? columns.find((c) => c.column_id === filterColId) : undefined;
-  const valueTest = useMemo(() => (filterCol ? valueFilter(filterVal, filterCol) : null), [filterCol, filterVal]);
+  const valueTest = useMemo(
+    () => (filterCol ? valueFilter(filterVal, filterCol) : null),
+    [filterCol, filterVal],
+  );
 
   const filteredRows = useMemo(() => {
     const fq = fileQuery.trim().toLowerCase();
@@ -505,8 +607,21 @@ export function GridView({
       const cells = Object.values(r.cells);
       if (quickFilter === "unchecked" && !columns.some((c) => needsCheck(r, c.column_id))) return false;
       if (quickFilter === "flagged" && !cells.some((c) => Boolean(c.flag))) return false;
-      if (quickFilter === "unanswered" && !columns.some((col) => { const c = r.cells[col.column_id]; return !c || c.stated === false || c.state !== "answered"; })) return false;
-      if (quickFilter === "failed" && r.text_state !== "failed" && r.text_state !== "no_text" && !cells.some((c) => c.state === "failed" || Boolean(c.error))) return false;
+      if (
+        quickFilter === "unanswered" &&
+        !columns.some((col) => {
+          const c = r.cells[col.column_id];
+          return !c || c.stated === false || c.state !== "answered";
+        })
+      )
+        return false;
+      if (
+        quickFilter === "failed" &&
+        r.text_state !== "failed" &&
+        r.text_state !== "no_text" &&
+        !cells.some((c) => c.state === "failed" || Boolean(c.error))
+      )
+        return false;
       if (filterCol && valueTest && !valueTest.test(r.cells[filterCol.column_id])) return false;
       return true;
     });
@@ -524,7 +639,8 @@ export function GridView({
 
   const reviewIdsRef = useRef<string[] | null>(null);
   if (!reviewing) reviewIdsRef.current = null;
-  else if (!reviewIdsRef.current && rows.length) reviewIdsRef.current = (filteredRows.length ? filteredRows : rows).map((r) => r.row_id);
+  else if (!reviewIdsRef.current && rows.length)
+    reviewIdsRef.current = (filteredRows.length ? filteredRows : rows).map((r) => r.row_id);
   const reviewRows = useMemo(() => {
     const byId = new Map(rows.map((r) => [r.row_id, r]));
     const kept = (reviewIdsRef.current ?? []).flatMap((id) => byId.get(id) ?? []);
@@ -532,7 +648,8 @@ export function GridView({
   }, [rows, reviewing]);
 
   useEffect(() => {
-    if (phoneRowIdx >= filteredRows.length && filteredRows.length > 0) setPhoneRowIdx(filteredRows.length - 1);
+    if (phoneRowIdx >= filteredRows.length && filteredRows.length > 0)
+      setPhoneRowIdx(filteredRows.length - 1);
   }, [filteredRows.length, phoneRowIdx]);
 
   const rowVirtualizer = useVirtualizer({
@@ -563,9 +680,26 @@ export function GridView({
 
   const handleGridKeyDown = (e: React.KeyboardEvent) => {
     if (!filteredRows.length || !columns.length) return;
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
-    if (e.key === "Escape") { if (selected) { e.preventDefault(); setSelected(null); } return; }
-    if (e.key === "Enter") { if (selected && !(e.target instanceof Element && e.target.closest("button"))) { e.preventDefault(); review(selected); } return; }
+    if (
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      e.target instanceof HTMLSelectElement
+    )
+      return;
+    if (e.key === "Escape") {
+      if (selected) {
+        e.preventDefault();
+        setSelected(null);
+      }
+      return;
+    }
+    if (e.key === "Enter") {
+      if (selected && !(e.target instanceof Element && e.target.closest("button"))) {
+        e.preventDefault();
+        review(selected);
+      }
+      return;
+    }
     const navKeys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"];
     if (!navKeys.includes(e.key)) return;
     e.preventDefault();
@@ -591,7 +725,9 @@ export function GridView({
   };
 
   const toggleSort = (key: "file" | string) =>
-    setSort((prev) => (!prev || prev.key !== key ? { key, dir: "asc" } : prev.dir === "asc" ? { key, dir: "desc" } : null));
+    setSort((prev) =>
+      !prev || prev.key !== key ? { key, dir: "asc" } : prev.dir === "asc" ? { key, dir: "desc" } : null,
+    );
 
   const handleRename = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -608,7 +744,12 @@ export function GridView({
     }
   };
 
-  const handleAskAgain = async (opts: { row_ids?: string[]; column_ids?: string[]; only?: "all" | "failed" | "flagged" | "not_stated"; replace_corrections?: boolean }) => {
+  const handleAskAgain = async (opts: {
+    row_ids?: string[];
+    column_ids?: string[];
+    only?: "all" | "failed" | "flagged" | "not_stated";
+    replace_corrections?: boolean;
+  }) => {
     try {
       const res = await gridsApi.askAgain(gridId, opts);
       if (res.corrected_kept > 0 && !opts.replace_corrections) {
@@ -621,7 +762,9 @@ export function GridView({
           });
           if (replace) return await handleAskAgain({ ...opts, replace_corrections: true });
         } else {
-          toast.info(`Queued ${res.asked} cell${res.asked === 1 ? "" : "s"}. Kept ${res.corrected_kept} corrected cell${res.corrected_kept === 1 ? "" : "s"} unchanged.`);
+          toast.info(
+            `Queued ${res.asked} cell${res.asked === 1 ? "" : "s"}. Kept ${res.corrected_kept} corrected cell${res.corrected_kept === 1 ? "" : "s"} unchanged.`,
+          );
         }
       } else if (res.asked > 0) {
         toast.success(`Queued ${res.asked} cell${res.asked === 1 ? "" : "s"} to be answered`);
@@ -652,8 +795,13 @@ export function GridView({
       if (res.saved) {
         toast.success(`Downloaded ${res.filename} and saved a copy in ${grid?.space_name}`);
       } else {
-        toast.success(res.saveReason ? `Downloaded ${res.filename}. ${res.saveReason}` : `Downloaded ${res.filename}`);
-        if (res.saveReason) setGrid((prev) => (prev ? { ...prev, can_save_export: false, export_save_reason: res.saveReason } : prev));
+        toast.success(
+          res.saveReason ? `Downloaded ${res.filename}. ${res.saveReason}` : `Downloaded ${res.filename}`,
+        );
+        if (res.saveReason)
+          setGrid((prev) =>
+            prev ? { ...prev, can_save_export: false, export_save_reason: res.saveReason } : prev,
+          );
       }
     } catch (err) {
       toast.error((err as Error).message || "Could not export to Excel");
@@ -681,7 +829,9 @@ export function GridView({
     if (addingCol || !newColDraft.title.trim() || !newColDraft.question.trim()) return;
     setAddingCol(true);
     try {
-      await gridsApi.addColumns(gridId, [{ ...newColDraft, title: newColDraft.title.trim(), question: newColDraft.question.trim() }]);
+      await gridsApi.addColumns(gridId, [
+        { ...newColDraft, title: newColDraft.title.trim(), question: newColDraft.question.trim() },
+      ]);
       setAddColOpen(false);
       toast.success(`Added question “${newColDraft.title.trim()}”`);
       await loadFull();
@@ -718,7 +868,13 @@ export function GridView({
       setEditCol(null);
       await loadFull();
       if (res.should_ask_again && grid?.can_ask) {
-        if (await confirmDialog({ title: "Ask this question again?", body: "The wording changed. The agent will answer it again for every file.", confirm: "Ask again" })) {
+        if (
+          await confirmDialog({
+            title: "Ask this question again?",
+            body: "The wording changed. The agent will answer it again for every file.",
+            confirm: "Ask again",
+          })
+        ) {
           await handleAskAgain({ column_ids: [editCol.columnId] });
         }
       } else {
@@ -737,12 +893,24 @@ export function GridView({
     const nextIdx = idx + delta;
     if (idx < 0 || nextIdx < 0 || nextIdx >= ids.length) return;
     [ids[idx], ids[nextIdx]] = [ids[nextIdx]!, ids[idx]!];
-    try { await gridsApi.orderColumns(gridId, ids); await loadFull(); }
-    catch (err) { toast.error((err as Error).message || "Could not move column"); }
+    try {
+      await gridsApi.orderColumns(gridId, ids);
+      await loadFull();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not move column");
+    }
   };
 
   const handleRemoveCol = async (col: GridColumn) => {
-    if (!(await confirmDialog({ title: `Remove column “${col.title}”?`, body: "All its answers are removed from this grid too.", confirm: "Remove", danger: true }))) return;
+    if (
+      !(await confirmDialog({
+        title: `Remove column “${col.title}”?`,
+        body: "All its answers are removed from this grid too.",
+        confirm: "Remove",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await gridsApi.removeColumn(gridId, col.column_id);
       if (selected?.columnId === col.column_id) setSelected(null);
@@ -754,7 +922,15 @@ export function GridView({
   };
 
   const handleRemoveRow = async (row: GridRow) => {
-    if (!(await confirmDialog({ title: `Remove “${row.name}” from this grid?`, body: "The file itself stays in the room.", confirm: "Remove", danger: true }))) return;
+    if (
+      !(await confirmDialog({
+        title: `Remove “${row.name}” from this grid?`,
+        body: "The file itself stays in the room.",
+        confirm: "Remove",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await gridsApi.removeRow(gridId, row.row_id);
       if (selected?.rowId === row.row_id) setSelected(null);
@@ -792,9 +968,15 @@ export function GridView({
       <GridShell>
         <div className="px-6 py-10 text-center flex flex-col items-center gap-2.5">
           <AlertTriangle size={28} className="text-[var(--warn-ink)]" />
-          <h2 className="m-0 text-base font-semibold text-[var(--text)]">This review grid isn&apos;t available</h2>
-          <p className="m-0 max-w-[440px] text-[13px] text-[var(--muted-text)] leading-normal">It may have been deleted, or you may no longer have access to this space.</p>
-          <Button variant="outline" onClick={() => navigate({ view: "grids" })}><ArrowLeft size={14} /> Back to Data rooms</Button>
+          <h2 className="m-0 text-base font-semibold text-[var(--text)]">
+            This review grid isn&apos;t available
+          </h2>
+          <p className="m-0 max-w-[440px] text-[13px] text-[var(--muted-text)] leading-normal">
+            It may have been deleted, or you may no longer have access to this space.
+          </p>
+          <Button variant="outline" onClick={() => navigate({ view: "grids" })}>
+            <ArrowLeft size={14} /> Back to Data rooms
+          </Button>
         </div>
       </GridShell>
     );
@@ -820,8 +1002,12 @@ export function GridView({
         <div className="alert-box flex justify-between items-center gap-2.5">
           <span>{error || "Could not load this review grid."}</span>
           <div className="flex gap-1.5">
-            <Button size="sm" variant="outline" onClick={() => void loadFull()}><RefreshCw size={12} /> Try again</Button>
-            <Button size="sm" variant="ghost" onClick={() => navigate({ view: "grids" })}>Back</Button>
+            <Button size="sm" variant="outline" onClick={() => void loadFull()}>
+              <RefreshCw size={12} /> Try again
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => navigate({ view: "grids" })}>
+              Back
+            </Button>
           </div>
         </div>
       </GridShell>
@@ -842,20 +1028,39 @@ export function GridView({
   const selectedCell = selectedRow && selected ? selectedRow.cells[selected.columnId] : undefined;
   const selectedCellSig = selected
     ? JSON.stringify([
-        selectedRow?.text_state ?? "", selectedRow?.text_error ?? "", selectedRow?.notice ?? "",
-        selectedCell?.state ?? "", selectedCell?.stated ?? null, selectedCell?.text ?? "",
-        selectedCell?.value ?? null, selectedCell?.flag ?? "", selectedCell?.flag_reason ?? "",
-        selectedCell?.error ?? "", selectedCell?.checked_by_person ?? "", selectedCell?.confidence ?? "", selectedCell?.where ?? "",
+        selectedRow?.text_state ?? "",
+        selectedRow?.text_error ?? "",
+        selectedRow?.notice ?? "",
+        selectedCell?.state ?? "",
+        selectedCell?.stated ?? null,
+        selectedCell?.text ?? "",
+        selectedCell?.value ?? null,
+        selectedCell?.flag ?? "",
+        selectedCell?.flag_reason ?? "",
+        selectedCell?.error ?? "",
+        selectedCell?.checked_by_person ?? "",
+        selectedCell?.confidence ?? "",
+        selectedCell?.where ?? "",
       ])
     : "";
   const openDoc = (row: GridRow) =>
-    openEvidence({ server: "room_files", object_ref: row.artifact_id, artifact_id: row.artifact_id }, { spaceId: grid.space_id });
+    openEvidence(
+      { server: "room_files", object_ref: row.artifact_id, artifact_id: row.artifact_id },
+      { spaceId: grid.space_id },
+    );
 
   return (
     <div className="grid-workspace h-full flex flex-col min-h-0 overflow-hidden bg-[var(--bg)]">
       <header className="flex items-center justify-between gap-3 max-[680px]:gap-2 px-4 py-2.5 max-[680px]:px-3 max-[680px]:py-2 border-b border-[var(--line)] bg-[var(--card)] flex-wrap max-[680px]:flex-nowrap">
         <div className="flex items-center gap-2.5 max-[680px]:gap-1.5 min-w-0 max-w-full flex-[1_1_320px] max-[680px]:flex-[1_1_0%]">
-          <Button size="icon" variant="ghost" className="shrink-0" title="Back to Data rooms" aria-label="Back to Data rooms" onClick={() => navigate({ view: "grids" })}>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="shrink-0"
+            title="Back to Data rooms"
+            aria-label="Back to Data rooms"
+            onClick={() => navigate({ view: "grids" })}
+          >
             <ArrowLeft size={16} />
           </Button>
           {renaming ? (
@@ -867,7 +1072,13 @@ export function GridView({
                 maxLength={160}
                 onChange={(e) => setRenameVal(e.target.value)}
                 onBlur={(e) => void handleRename(e)}
-                onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); renameDoneRef.current = true; setRenaming(false); } }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    renameDoneRef.current = true;
+                    setRenaming(false);
+                  }
+                }}
                 aria-label="Grid name"
               />
             </form>
@@ -876,7 +1087,13 @@ export function GridView({
               type="button"
               className="text-base max-[680px]:text-[15px] font-semibold text-[var(--text)] bg-transparent border-0 px-1.5 py-0.5 rounded-md cursor-pointer truncate min-w-0 max-w-[min(360px,100%)] max-[680px]:flex-1 max-[680px]:max-w-none text-left hover:bg-[var(--hover)]"
               title={`${grid.title} — click to rename`}
-              onClick={() => { if (grid.can_edit) { setRenameVal(grid.title); renameDoneRef.current = false; setRenaming(true); } }}
+              onClick={() => {
+                if (grid.can_edit) {
+                  setRenameVal(grid.title);
+                  renameDoneRef.current = false;
+                  setRenaming(true);
+                }
+              }}
             >
               {grid.title}
             </button>
@@ -891,14 +1108,46 @@ export function GridView({
             <span className="truncate max-w-[min(140px,45vw)]">{grid.space_name}</span>
             <ExternalLink size={11} className="shrink-0" />
           </Button>
-          {grid.agent_made_for && <span className="lbl truncate max-[680px]:hidden">Set up by an agent for {grid.agent_made_for}</span>}
+          {grid.agent_made_for && (
+            <span className="lbl truncate max-[680px]:hidden">
+              Set up by an agent for {grid.agent_made_for}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap max-[680px]:flex-nowrap max-[680px]:shrink-0">
-          {progress.open > 0 && <Button size="sm" variant="outline" onClick={() => void handleStop()}><Square size={11} /> Stop</Button>}
-          {grid.can_ask && <Button size="sm" variant="outline" className="max-[680px]:hidden" onClick={() => { setPickedArtifacts([]); setAddFilesOpen(true); }}>Add files</Button>}
+          {progress.open > 0 && (
+            <Button size="sm" variant="outline" onClick={() => void handleStop()}>
+              <Square size={11} /> Stop
+            </Button>
+          )}
           {grid.can_ask && (
-            <Button size="sm" variant="outline" className="max-[680px]:hidden" onClick={() => { setNewColDraft(emptyQuestion()); setAddColOpen(true); void gridsApi.listQuestionSets().then(setQuestionSets).catch(() => undefined); }}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="max-[680px]:hidden"
+              onClick={() => {
+                setPickedArtifacts([]);
+                setAddFilesOpen(true);
+              }}
+            >
+              Add files
+            </Button>
+          )}
+          {grid.can_ask && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="max-[680px]:hidden"
+              onClick={() => {
+                setNewColDraft(emptyQuestion());
+                setAddColOpen(true);
+                void gridsApi
+                  .listQuestionSets()
+                  .then(setQuestionSets)
+                  .catch(() => undefined);
+              }}
+            >
               Add question
             </Button>
           )}
@@ -907,18 +1156,29 @@ export function GridView({
             variant="outline"
             className="max-[680px]:hidden"
             disabled={exporting}
-            title={exportSaveReason || (canSaveExport ? "Export to Excel and keep a copy in the space" : "Download as Excel")}
+            title={
+              exportSaveReason ||
+              (canSaveExport ? "Export to Excel and keep a copy in the space" : "Download as Excel")
+            }
             data-testid="grid-export-excel"
             onClick={() => void handleExport()}
           >
             {exporting ? "Exporting…" : canSaveExport ? "Export Excel" : "Download Excel"}
           </Button>
-          <Menu label="More for this data room" align="end" className="max-[680px]:order-last" triggerClassName="head-icon-btn">
+          <Menu
+            label="More for this data room"
+            align="end"
+            className="max-[680px]:order-last"
+            triggerClassName="head-icon-btn"
+          >
             {grid.can_ask && (
               <MenuItem
                 className="hidden max-[680px]:flex"
                 icon={<FilePlus size={14} />}
-                onClick={() => { setPickedArtifacts([]); setAddFilesOpen(true); }}
+                onClick={() => {
+                  setPickedArtifacts([]);
+                  setAddFilesOpen(true);
+                }}
               >
                 Add files
               </MenuItem>
@@ -927,7 +1187,14 @@ export function GridView({
               <MenuItem
                 className="hidden max-[680px]:flex"
                 icon={<Plus size={14} />}
-                onClick={() => { setNewColDraft(emptyQuestion()); setAddColOpen(true); void gridsApi.listQuestionSets().then(setQuestionSets).catch(() => undefined); }}
+                onClick={() => {
+                  setNewColDraft(emptyQuestion());
+                  setAddColOpen(true);
+                  void gridsApi
+                    .listQuestionSets()
+                    .then(setQuestionSets)
+                    .catch(() => undefined);
+                }}
               >
                 Add question
               </MenuItem>
@@ -942,13 +1209,34 @@ export function GridView({
             </MenuItem>
             {grid.can_ask && (
               <>
-                <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "failed" })}>Ask failed cells again</MenuItem>
-                <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "flagged" })}>Ask flagged cells again</MenuItem>
-                <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "not_stated" })}>Ask “Not stated” cells again</MenuItem>
+                <MenuItem
+                  icon={<RefreshCw size={14} />}
+                  onClick={() => void handleAskAgain({ only: "failed" })}
+                >
+                  Ask failed cells again
+                </MenuItem>
+                <MenuItem
+                  icon={<RefreshCw size={14} />}
+                  onClick={() => void handleAskAgain({ only: "flagged" })}
+                >
+                  Ask flagged cells again
+                </MenuItem>
+                <MenuItem
+                  icon={<RefreshCw size={14} />}
+                  onClick={() => void handleAskAgain({ only: "not_stated" })}
+                >
+                  Ask “Not stated” cells again
+                </MenuItem>
                 <MenuItem
                   icon={<RefreshCw size={14} />}
                   onClick={async () => {
-                    if (await confirmDialog({ title: "Ask every cell in this grid again?", body: "Cells a person corrected are kept.", confirm: "Ask again" })) {
+                    if (
+                      await confirmDialog({
+                        title: "Ask every cell in this grid again?",
+                        body: "Cells a person corrected are kept.",
+                        confirm: "Ask again",
+                      })
+                    ) {
                       void handleAskAgain({ only: "all" });
                     }
                   }}
@@ -957,17 +1245,33 @@ export function GridView({
                 </MenuItem>
               </>
             )}
-            <MenuItem icon={<ExternalLink size={14} />} onClick={() => navigate({ view: "space", spaceId: grid.space_id })}>Open {grid.space_name}</MenuItem>
+            <MenuItem
+              icon={<ExternalLink size={14} />}
+              onClick={() => navigate({ view: "space", spaceId: grid.space_id })}
+            >
+              Open {grid.space_name}
+            </MenuItem>
             <MenuItem
               icon={<Bookmark size={14} />}
               title="Reuse these questions in another data room"
-              onClick={() => { setSaveSetName(`${grid.title} questions`); setSaveSetDesc(""); setSaveSetShare(false); setSaveSetOpen(true); }}
+              onClick={() => {
+                setSaveSetName(`${grid.title} questions`);
+                setSaveSetDesc("");
+                setSaveSetShare(false);
+                setSaveSetOpen(true);
+              }}
             >
               Save questions as a set
             </MenuItem>
           </Menu>
           {rows.length > 0 && columns.length > 0 && (
-            <Button size="sm" variant="accent" data-testid="grid-start-review" title="Go through the answers beside their documents" onClick={() => review(selected)}>
+            <Button
+              size="sm"
+              variant="accent"
+              data-testid="grid-start-review"
+              title="Go through the answers beside their documents"
+              onClick={() => review(selected)}
+            >
               Check answers
             </Button>
           )}
@@ -975,7 +1279,11 @@ export function GridView({
       </header>
 
       {(grid.notice || exportSaveReason) && (
-        <div className="px-4 py-2 border-b border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)] text-[12.5px] flex items-start gap-2 [overflow-wrap:anywhere]" role="status" data-testid="grid-export-notice">
+        <div
+          className="px-4 py-2 border-b border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)] text-[12.5px] flex items-start gap-2 [overflow-wrap:anywhere]"
+          role="status"
+          data-testid="grid-export-notice"
+        >
           <AlertTriangle size={14} className="shrink-0 mt-0.5" />
           <div className="flex flex-col gap-0.5 min-w-0">
             {grid.notice && <span>{grid.notice}</span>}
@@ -987,18 +1295,39 @@ export function GridView({
       <div className="flex items-center justify-between gap-2.5 px-4 py-2 max-[680px]:px-3 max-[680px]:py-1.5 max-[680px]:gap-1.5 border-b border-[var(--line)] bg-[var(--panel)] flex-wrap">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0 max-[680px]:w-full">
           <div className="relative flex-[0_1_170px] max-w-[170px] max-[680px]:order-1 max-[680px]:flex-1 max-[680px]:min-w-[120px] max-[680px]:max-w-none min-w-0">
-            <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-text)] pointer-events-none" />
-            <input className={cn(GRID_INPUT, "pl-[30px]")} value={fileQuery} onChange={(e) => setFileQuery(e.target.value)} placeholder="Filter files…" aria-label="Filter files" />
+            <Search
+              size={12}
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-text)] pointer-events-none"
+            />
+            <input
+              className={cn(GRID_INPUT, "pl-[30px]")}
+              value={fileQuery}
+              onChange={(e) => setFileQuery(e.target.value)}
+              placeholder="Filter files…"
+              aria-label="Filter files"
+            />
           </div>
-          <div className="seg max-[680px]:order-4 max-[680px]:w-full" role="group" aria-label="Which files to show">
-            {([
-              { id: "all", label: "All", n: rows.length },
-              { id: "unchecked", label: "To check", n: toCheck },
-              { id: "flagged", label: "Flagged", n: progress.flagged },
-              { id: "unanswered", label: "Unanswered", n: 0 },
-              { id: "failed", label: "Failed", n: progress.files_failed },
-            ] as const).map((f) => (
-              <button key={f.id} type="button" className={cn(quickFilter === f.id && "on")} aria-pressed={quickFilter === f.id} onClick={() => setQuickFilter(f.id)}>
+          <div
+            className="seg max-[680px]:order-4 max-[680px]:w-full"
+            role="group"
+            aria-label="Which files to show"
+          >
+            {(
+              [
+                { id: "all", label: "All", n: rows.length },
+                { id: "unchecked", label: "To check", n: toCheck },
+                { id: "flagged", label: "Flagged", n: progress.flagged },
+                { id: "unanswered", label: "Unanswered", n: 0 },
+                { id: "failed", label: "Failed", n: progress.files_failed },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={cn(quickFilter === f.id && "on")}
+                aria-pressed={quickFilter === f.id}
+                onClick={() => setQuickFilter(f.id)}
+              >
                 {f.label}
                 {f.n > 0 && <span className="seg-count">{f.n}</span>}
               </button>
@@ -1014,7 +1343,11 @@ export function GridView({
                 onChange={(e) => setFilterColId(e.target.value)}
               >
                 <option value="">By column…</option>
-                {columns.map((c) => <option key={c.column_id} value={c.column_id}>{c.title}</option>)}
+                {columns.map((c) => (
+                  <option key={c.column_id} value={c.column_id}>
+                    {c.title}
+                  </option>
+                ))}
               </select>
               {filterColId && (
                 <div className="inline-flex items-center gap-1.5 max-[680px]:order-3 max-[680px]:basis-full">
@@ -1022,12 +1355,26 @@ export function GridView({
                     className={cn(GRID_INPUT, "w-[120px] max-[680px]:flex-1 max-[680px]:w-auto")}
                     value={filterVal}
                     onChange={(e) => setFilterVal(e.target.value)}
-                    placeholder={filterCol?.answer_type === "date" ? "e.g. > 1 Jun 2028" : filterCol?.answer_type === "number" ? `e.g. > 5${filterCol.unit === "%" ? "%" : ""}` : "e.g. Yes"}
+                    placeholder={
+                      filterCol?.answer_type === "date"
+                        ? "e.g. > 1 Jun 2028"
+                        : filterCol?.answer_type === "number"
+                          ? `e.g. > 5${filterCol.unit === "%" ? "%" : ""}`
+                          : "e.g. Yes"
+                    }
                     aria-label="Filter value"
                     aria-invalid={Boolean(valueTest?.problem)}
                     aria-describedby={valueTest?.problem ? "grid-filter-problem" : undefined}
                   />
-                  {valueTest?.problem && <span id="grid-filter-problem" className="lbl !text-[var(--warn-ink)] shrink-0" role="status">{valueTest.problem}</span>}
+                  {valueTest?.problem && (
+                    <span
+                      id="grid-filter-problem"
+                      className="lbl !text-[var(--warn-ink)] shrink-0"
+                      role="status"
+                    >
+                      {valueTest.problem}
+                    </span>
+                  )}
                 </div>
               )}
             </>
@@ -1040,16 +1387,23 @@ export function GridView({
               onClick={() => setSort(null)}
               title="Clear sorting"
             >
-              Sorted: {sort.key === "file" ? "File" : columns.find((c) => c.column_id === sort.key)?.title ?? ""} {sort.dir === "asc" ? "↑" : "↓"}
+              Sorted:{" "}
+              {sort.key === "file" ? "File" : (columns.find((c) => c.column_id === sort.key)?.title ?? "")}{" "}
+              {sort.dir === "asc" ? "↑" : "↓"}
               <X size={11} />
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-[var(--muted-text)] whitespace-nowrap" data-testid="grid-progress-summary">
+        <div
+          className="flex items-center gap-2 text-xs text-[var(--muted-text)] whitespace-nowrap"
+          data-testid="grid-progress-summary"
+        >
           {progress.open > 0 && <MatrixLoader size={12} active />}
           <span>
-            {progress.files === 0 ? "No files yet" : `${progress.files_done.toLocaleString()} of ${progress.files.toLocaleString()} files done`}
+            {progress.files === 0
+              ? "No files yet"
+              : `${progress.files_done.toLocaleString()} of ${progress.files.toLocaleString()} files done`}
             {progress.flagged > 0 ? ` · ${progress.flagged.toLocaleString()} flagged` : ""}
           </span>
           {progress.files > 0 && <ProgressBar pct={pct} done={progress.open === 0} className="w-[84px]" />}
@@ -1063,10 +1417,17 @@ export function GridView({
               <FilePlus size={28} className="text-[var(--muted-text)]" />
               <h2 className="m-0 text-base font-semibold text-[var(--text)]">No files in this grid yet</h2>
               <p className="m-0 max-w-[440px] text-[13px] text-[var(--muted-text)] leading-normal">
-                Add files from {grid.space_name} or upload a batch to start answering your {columns.length} questions.
+                Add files from {grid.space_name} or upload a batch to start answering your {columns.length}{" "}
+                questions.
               </p>
               {grid.can_ask && (
-                <Button variant="accent" onClick={() => { setPickedArtifacts([]); setAddFilesOpen(true); }}>
+                <Button
+                  variant="accent"
+                  onClick={() => {
+                    setPickedArtifacts([]);
+                    setAddFilesOpen(true);
+                  }}
+                >
                   <FilePlus size={14} /> Add files
                 </Button>
               )}
@@ -1085,15 +1446,24 @@ export function GridView({
               onKeyDown={handleGridKeyDown}
             >
               <div className="relative" style={{ width: totalWidth, height: totalHeight }}>
-                <div className="sticky top-0 z-20 flex h-[44px] bg-[var(--panel)] border-b border-[var(--line-strong)]" role="row" style={{ width: totalWidth }}>
+                <div
+                  className="sticky top-0 z-20 flex h-[44px] bg-[var(--panel)] border-b border-[var(--line-strong)]"
+                  role="row"
+                  style={{ width: totalWidth }}
+                >
                   <div
                     className="sticky left-0 z-30 shrink-0 flex items-center justify-between gap-1.5 px-3 bg-[var(--panel)] border-r border-[var(--line-strong)] text-xs font-semibold text-[var(--muted-text)] select-none"
                     role="columnheader"
                     style={{ width: FIRST_COL_WIDTH }}
                   >
-                    <button type="button" className="inline-flex items-center gap-1 min-w-0 flex-1 border-0 bg-transparent text-[var(--text)] text-xs font-semibold text-left cursor-pointer py-0.5" onClick={() => toggleSort("file")}>
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 min-w-0 flex-1 border-0 bg-transparent text-[var(--text)] text-xs font-semibold text-left cursor-pointer py-0.5"
+                      onClick={() => toggleSort("file")}
+                    >
                       <span className="truncate">File ({filteredRows.length})</span>
-                      {sort?.key === "file" && (sort.dir === "asc" ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+                      {sort?.key === "file" &&
+                        (sort.dir === "asc" ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
                     </button>
                   </div>
 
@@ -1107,10 +1477,19 @@ export function GridView({
                         style={{ left: vCol.start, width: COL_WIDTH }}
                         title={col.question}
                       >
-                        <button type="button" className="inline-flex items-center gap-1 min-w-0 flex-1 border-0 bg-transparent text-[var(--text)] text-xs font-semibold text-left cursor-pointer py-0.5" onClick={() => toggleSort(col.column_id)}>
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 min-w-0 flex-1 border-0 bg-transparent text-[var(--text)] text-xs font-semibold text-left cursor-pointer py-0.5"
+                          onClick={() => toggleSort(col.column_id)}
+                        >
                           <span className="truncate">{col.title}</span>
-                          {col.unit && <span className="text-[11px] font-normal text-[var(--muted-text)] shrink-0">({col.unit})</span>}
-                          {sort?.key === col.column_id && (sort.dir === "asc" ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+                          {col.unit && (
+                            <span className="text-[11px] font-normal text-[var(--muted-text)] shrink-0">
+                              ({col.unit})
+                            </span>
+                          )}
+                          {sort?.key === col.column_id &&
+                            (sort.dir === "asc" ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
                         </button>
                         {grid.can_edit && (
                           <Button
@@ -1121,7 +1500,11 @@ export function GridView({
                             onClick={(e) => {
                               e.stopPropagation();
                               const rect = e.currentTarget.getBoundingClientRect();
-                              setColMenu({ col, x: Math.min(rect.left, window.innerWidth - 200), y: rect.bottom + 4 });
+                              setColMenu({
+                                col,
+                                x: Math.min(rect.left, window.innerWidth - 200),
+                                y: rect.bottom + 4,
+                              });
                             }}
                           >
                             <MoreHorizontal size={13} />
@@ -1143,41 +1526,93 @@ export function GridView({
                         role="row"
                         className={cn(
                           "group absolute left-0 h-[48px] border-b border-[var(--line)]",
-                          vRow.index % 2 === 1 ? "bg-[color-mix(in_srgb,var(--surface-subtle)_45%,var(--card))]" : "bg-[var(--card)]",
+                          vRow.index % 2 === 1
+                            ? "bg-[color-mix(in_srgb,var(--surface-subtle)_45%,var(--card))]"
+                            : "bg-[var(--card)]",
                         )}
                         style={{ top: vRow.start, width: totalWidth }}
                       >
-                        <div className="sticky left-0 z-10 h-[47px] flex items-center justify-between gap-1.5 pl-3 pr-2.5 border-r border-[var(--line-strong)] bg-[inherit] min-w-0" role="rowheader" style={{ width: FIRST_COL_WIDTH }}>
+                        <div
+                          className="sticky left-0 z-10 h-[47px] flex items-center justify-between gap-1.5 pl-3 pr-2.5 border-r border-[var(--line-strong)] bg-[inherit] min-w-0"
+                          role="rowheader"
+                          style={{ width: FIRST_COL_WIDTH }}
+                        >
                           <div className="min-w-0 flex-1 flex flex-col gap-px">
                             <button
                               type="button"
                               className="block max-w-full p-0 border-0 bg-transparent text-left cursor-pointer text-[12.5px] font-medium text-[var(--text)] truncate hover:underline"
                               title={`Check ${row.name}`}
-                              onClick={() => columns[0] && review({ rowId: row.row_id, columnId: nextInFile(row, columns, null) ?? columns[0].column_id })}
+                              onClick={() =>
+                                columns[0] &&
+                                review({
+                                  rowId: row.row_id,
+                                  columnId: nextInFile(row, columns, null) ?? columns[0].column_id,
+                                })
+                              }
                             >
                               {row.name}
                             </button>
                             <div className="text-[11px] text-[var(--muted-text)] flex items-center gap-1.5 overflow-hidden whitespace-nowrap">
                               {row.text_state === "waiting" && <span>Waiting to read…</span>}
-                              {row.text_state === "reading" && <span>Reading{row.pages_read ? ` p. ${row.pages_read}` : "…"}</span>}
-                              {row.text_state === "no_text" && <span className="text-[var(--warn-ink)]">No text found</span>}
-                              {row.text_state === "failed" && <span className="text-[var(--alert-ink)]">Couldn&apos;t read</span>}
-                              {row.text_state === "ready" && <span>{row.kind.toUpperCase()}{row.page_count ? ` · ${row.page_count.toLocaleString()}p` : ""}</span>}
-                              {checkedCount(row, columns) > 0 && <span>· {checkedCount(row, columns)}/{columns.length} checked</span>}
-                              {row.notice && <span title={row.notice} className="text-[var(--warn-ink)]">· Partial</span>}
+                              {row.text_state === "reading" && (
+                                <span>Reading{row.pages_read ? ` p. ${row.pages_read}` : "…"}</span>
+                              )}
+                              {row.text_state === "no_text" && (
+                                <span className="text-[var(--warn-ink)]">No text found</span>
+                              )}
+                              {row.text_state === "failed" && (
+                                <span className="text-[var(--alert-ink)]">Couldn&apos;t read</span>
+                              )}
+                              {row.text_state === "ready" && (
+                                <span>
+                                  {row.kind.toUpperCase()}
+                                  {row.page_count ? ` · ${row.page_count.toLocaleString()}p` : ""}
+                                </span>
+                              )}
+                              {checkedCount(row, columns) > 0 && (
+                                <span>
+                                  · {checkedCount(row, columns)}/{columns.length} checked
+                                </span>
+                              )}
+                              {row.notice && (
+                                <span title={row.notice} className="text-[var(--warn-ink)]">
+                                  · Partial
+                                </span>
+                              )}
                             </div>
                           </div>
                           <div className="hidden group-hover:inline-flex group-focus-within:inline-flex items-center gap-0.5 shrink-0">
-                            <Button size="icon" variant="ghost" className="w-6 h-6" title="Open document" aria-label={`Open ${row.name}`} onClick={() => openDoc(row)}>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="w-6 h-6"
+                              title="Open document"
+                              aria-label={`Open ${row.name}`}
+                              onClick={() => openDoc(row)}
+                            >
                               <FileText size={12} />
                             </Button>
                             {grid.can_ask && (
-                              <Button size="icon" variant="ghost" className="w-6 h-6" title="Ask all questions for this file again" aria-label={`Rerun ${row.name}`} onClick={() => void handleAskAgain({ row_ids: [row.row_id] })}>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="w-6 h-6"
+                                title="Ask all questions for this file again"
+                                aria-label={`Rerun ${row.name}`}
+                                onClick={() => void handleAskAgain({ row_ids: [row.row_id] })}
+                              >
                                 <RefreshCw size={12} />
                               </Button>
                             )}
                             {grid.can_edit && (
-                              <Button size="icon" variant="ghost" className="w-6 h-6" title="Remove file from grid" aria-label={`Remove ${row.name}`} onClick={() => void handleRemoveRow(row)}>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="w-6 h-6"
+                                title="Remove file from grid"
+                                aria-label={`Remove ${row.name}`}
+                                onClick={() => void handleRemoveRow(row)}
+                              >
                                 <Trash2 size={12} />
                               </Button>
                             )}
@@ -1192,7 +1627,9 @@ export function GridView({
                               row={row}
                               col={col}
                               left={vCol.start}
-                              isSelected={selected?.rowId === row.row_id && selected?.columnId === col.column_id}
+                              isSelected={
+                                selected?.rowId === row.row_id && selected?.columnId === col.column_id
+                              }
                               onSelect={() => setSelected({ rowId: row.row_id, columnId: col.column_id })}
                               onReview={() => review({ rowId: row.row_id, columnId: col.column_id })}
                             />
@@ -1243,7 +1680,10 @@ export function GridView({
           rows={reviewRows}
           place={reviewPlace}
           onPlace={setReviewPlace}
-          onClose={() => { setSelected(null); navigate({ view: "grid", gridId }); }}
+          onClose={() => {
+            setSelected(null);
+            navigate({ view: "grid", gridId });
+          }}
           onRowsUpdated={applyRows}
           onAskAgain={handleAskAgain}
         />
@@ -1256,11 +1696,49 @@ export function GridView({
           onClick={(e) => e.stopPropagation()}
         >
           {[
-            { icon: <Pencil size={13} />, label: "Edit question / flag rule", show: true, disabled: false, danger: false, run: () => { const { column_id, ...q } = colMenu.col; setEditCol({ columnId: column_id, draft: q }); } },
-            { icon: <RefreshCw size={13} />, label: "Ask this column again", show: grid.can_ask, disabled: false, danger: false, run: () => void handleAskAgain({ column_ids: [colMenu.col.column_id] }) },
-            { icon: <ArrowLeft size={13} />, label: "Move left", show: true, disabled: columns[0]?.column_id === colMenu.col.column_id, danger: false, run: () => void handleMoveCol(colMenu.col.column_id, -1) },
-            { icon: <ArrowRight size={13} />, label: "Move right", show: true, disabled: columns[columns.length - 1]?.column_id === colMenu.col.column_id, danger: false, run: () => void handleMoveCol(colMenu.col.column_id, 1) },
-            { icon: <Trash2 size={13} />, label: "Remove column", show: true, disabled: false, danger: true, run: () => void handleRemoveCol(colMenu.col) },
+            {
+              icon: <Pencil size={13} />,
+              label: "Edit question / flag rule",
+              show: true,
+              disabled: false,
+              danger: false,
+              run: () => {
+                const { column_id, ...q } = colMenu.col;
+                setEditCol({ columnId: column_id, draft: q });
+              },
+            },
+            {
+              icon: <RefreshCw size={13} />,
+              label: "Ask this column again",
+              show: grid.can_ask,
+              disabled: false,
+              danger: false,
+              run: () => void handleAskAgain({ column_ids: [colMenu.col.column_id] }),
+            },
+            {
+              icon: <ArrowLeft size={13} />,
+              label: "Move left",
+              show: true,
+              disabled: columns[0]?.column_id === colMenu.col.column_id,
+              danger: false,
+              run: () => void handleMoveCol(colMenu.col.column_id, -1),
+            },
+            {
+              icon: <ArrowRight size={13} />,
+              label: "Move right",
+              show: true,
+              disabled: columns[columns.length - 1]?.column_id === colMenu.col.column_id,
+              danger: false,
+              run: () => void handleMoveCol(colMenu.col.column_id, 1),
+            },
+            {
+              icon: <Trash2 size={13} />,
+              label: "Remove column",
+              show: true,
+              disabled: false,
+              danger: true,
+              run: () => void handleRemoveCol(colMenu.col),
+            },
           ]
             .filter((item) => item.show)
             .map((item) => (
@@ -1272,7 +1750,10 @@ export function GridView({
                   "flex items-center gap-2 w-full px-2.5 py-[7px] border-0 rounded-md bg-transparent text-[12.5px] text-left cursor-pointer hover:enabled:bg-[var(--hover)] disabled:opacity-45 disabled:cursor-not-allowed",
                   item.danger ? "text-[var(--alert-ink)]" : "text-[var(--text)]",
                 )}
-                onClick={() => { setColMenu(null); item.run(); }}
+                onClick={() => {
+                  setColMenu(null);
+                  item.run();
+                }}
               >
                 {item.icon} {item.label}
               </button>
@@ -1287,10 +1768,18 @@ export function GridView({
         ariaLabel="Add files to grid"
         footer={
           <>
-            <span className="lbl">{pickedArtifacts.length} file{pickedArtifacts.length === 1 ? "" : "s"} selected</span>
+            <span className="lbl">
+              {pickedArtifacts.length} file{pickedArtifacts.length === 1 ? "" : "s"} selected
+            </span>
             <div className="flex gap-2">
-              <Button variant="ghost" onClick={() => setAddFilesOpen(false)}>Cancel</Button>
-              <Button variant="accent" disabled={!pickedArtifacts.length || addingFiles} onClick={() => void handleConfirmAddFiles()}>
+              <Button variant="ghost" onClick={() => setAddFilesOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="accent"
+                disabled={!pickedArtifacts.length || addingFiles}
+                onClick={() => void handleConfirmAddFiles()}
+              >
                 {addingFiles ? "Adding…" : "Add to grid"}
               </Button>
             </div>
@@ -1299,7 +1788,10 @@ export function GridView({
       >
         <BulkUploader
           spaceId={grid.space_id}
-          onArtifactsAdded={(ids) => { setPickedArtifacts((prev) => [...new Set([...prev, ...ids])]); setFilesReload((n) => n + 1); }}
+          onArtifactsAdded={(ids) => {
+            setPickedArtifacts((prev) => [...new Set([...prev, ...ids])]);
+            setFilesReload((n) => n + 1);
+          }}
         />
         <RoomFilePicker
           spaceId={grid.space_id}
@@ -1312,16 +1804,35 @@ export function GridView({
         />
       </GridDialog>
 
-      <GridDialog open={addColOpen} onClose={() => setAddColOpen(false)} title="Add a question" ariaLabel="Add question">
+      <GridDialog
+        open={addColOpen}
+        onClose={() => setAddColOpen(false)}
+        title="Add a question"
+        ariaLabel="Add question"
+      >
         <div className="flex-1 overflow-y-auto px-[18px] max-[680px]:px-3.5 py-4 flex flex-col gap-3.5">
-          <div className="lbl">Only the new question will be asked of each file; existing answers stay untouched.</div>
-          <SingleQuestionForm value={newColDraft} onChange={setNewColDraft} submitLabel={addingCol ? "Adding…" : "Add question"} onSubmit={() => void handleAddSingleCol()} onCancel={() => setAddColOpen(false)} />
+          <div className="lbl">
+            Only the new question will be asked of each file; existing answers stay untouched.
+          </div>
+          <SingleQuestionForm
+            value={newColDraft}
+            onChange={setNewColDraft}
+            submitLabel={addingCol ? "Adding…" : "Add question"}
+            onSubmit={() => void handleAddSingleCol()}
+            onCancel={() => setAddColOpen(false)}
+          />
           {questionSets.length > 0 && (
             <div>
               <div className="lbl mb-1.5">Or append a saved / starter question set</div>
               <div className="flex gap-1.5 flex-wrap">
                 {questionSets.map((s) => (
-                  <Button key={s.set_id} size="sm" variant="outline" disabled={addingCol} onClick={() => void handleAddSetCols(s)}>
+                  <Button
+                    key={s.set_id}
+                    size="sm"
+                    variant="outline"
+                    disabled={addingCol}
+                    onClick={() => void handleAddSetCols(s)}
+                  >
                     <Plus size={12} /> {s.name} ({s.questions.length})
                   </Button>
                 ))}
@@ -1331,10 +1842,18 @@ export function GridView({
         </div>
       </GridDialog>
 
-      <GridDialog open={Boolean(editCol)} onClose={() => setEditCol(null)} title="Edit question" ariaLabel="Edit question">
+      <GridDialog
+        open={Boolean(editCol)}
+        onClose={() => setEditCol(null)}
+        title="Edit question"
+        ariaLabel="Edit question"
+      >
         {editCol && (
           <div className="flex-1 overflow-y-auto px-[18px] max-[680px]:px-3.5 py-4 flex flex-col gap-3.5">
-            <div className="lbl">Changes to flag rules take effect immediately. Existing answers stay until you ask this question again.</div>
+            <div className="lbl">
+              Changes to flag rules take effect immediately. Existing answers stay until you ask this question
+              again.
+            </div>
             <SingleQuestionForm
               value={editCol.draft}
               onChange={(next) => setEditCol({ ...editCol, draft: next })}
@@ -1347,26 +1866,50 @@ export function GridView({
         )}
       </GridDialog>
 
-      <GridDialog open={saveSetOpen} onClose={() => setSaveSetOpen(false)} title="Save question set" ariaLabel="Save question set" size="sm">
+      <GridDialog
+        open={saveSetOpen}
+        onClose={() => setSaveSetOpen(false)}
+        title="Save question set"
+        ariaLabel="Save question set"
+        size="sm"
+      >
         <form onSubmit={(e) => void handleSaveQuestionsAsSet(e)}>
           <div className="flex-1 overflow-y-auto px-[18px] max-[680px]:px-3.5 py-4 flex flex-col gap-3.5">
             <div>
               <label className="lbl block mb-1">Name</label>
-              <input className={GRID_INPUT} value={saveSetName} maxLength={120} onChange={(e) => setSaveSetName(e.target.value)} />
+              <input
+                className={GRID_INPUT}
+                value={saveSetName}
+                maxLength={120}
+                onChange={(e) => setSaveSetName(e.target.value)}
+              />
             </div>
             <div>
               <label className="lbl block mb-1">Description (optional)</label>
-              <input className={GRID_INPUT} value={saveSetDesc} maxLength={400} onChange={(e) => setSaveSetDesc(e.target.value)} />
+              <input
+                className={GRID_INPUT}
+                value={saveSetDesc}
+                maxLength={400}
+                onChange={(e) => setSaveSetDesc(e.target.value)}
+              />
             </div>
             <label className="lbl inline-flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={saveSetShare} onChange={(e) => setSaveSetShare(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={saveSetShare}
+                onChange={(e) => setSaveSetShare(e.target.checked)}
+              />
               Share with members of {grid.space_name}
             </label>
             <div className="lbl">Saves all {columns.length} columns in this grid for reuse.</div>
           </div>
           <div className="flex items-center justify-end gap-2 px-[18px] max-[680px]:px-3.5 py-3 border-t border-[var(--line)] bg-[var(--panel)]">
-            <Button variant="ghost" onClick={() => setSaveSetOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="accent" disabled={savingSet || !saveSetName.trim()}>{savingSet ? "Saving…" : "Save set"}</Button>
+            <Button variant="ghost" onClick={() => setSaveSetOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="accent" disabled={savingSet || !saveSetName.trim()}>
+              {savingSet ? "Saving…" : "Save set"}
+            </Button>
           </div>
         </form>
       </GridDialog>

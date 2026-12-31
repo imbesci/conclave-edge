@@ -1,5 +1,15 @@
 import { ExternalLink, Save, Users } from "lucide-react";
-import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  forwardRef,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import type { Artifact } from "@/lib/api";
@@ -17,9 +27,7 @@ import { Button } from "../ui/primitives";
 import type { DiagramCanvasHandle, DiagramConnectionStatus, RemoteVersionEvent } from "./DiagramCanvas";
 import { DiagramConflictBanner, LiveStatusPill } from "./DiagramCard";
 
-const LazyDiagramCanvas = lazy(() =>
-  import("./DiagramCanvas").then((m) => ({ default: m.DiagramCanvas })),
-);
+const LazyDiagramCanvas = lazy(() => import("./DiagramCanvas").then((m) => ({ default: m.DiagramCanvas })));
 
 export type EmbeddedDiagramPanelHandle = {
   hasUnsavedChanges: () => boolean;
@@ -80,7 +88,6 @@ export const EmbeddedDiagramPanel = forwardRef<
     [],
   );
 
-  // M18: Strictly detect missing/corrupt content so we NEVER render or save an empty scene on load/parse failure!
   const parsedState = useMemo<{ doc: DiagramDocument | null; error: string | null }>(() => {
     if (!content || !content.trim()) {
       return { doc: null, error: "Diagram content is still loading or unavailable." };
@@ -168,9 +175,7 @@ export const EmbeddedDiagramPanel = forwardRef<
   if (parsedState.error || !parsedState.doc) {
     return (
       <div className="relative flex size-full min-h-[460px] flex-col" data-testid="embedded-diagram-panel">
-        <div className="alert-box m-3.5">
-          {parsedState.error || "Could not load diagram."}
-        </div>
+        <div className="alert-box m-3.5">{parsedState.error || "Could not load diagram."}</div>
         <div className="px-3.5">
           <Button size="sm" variant="outline" onClick={() => navigateToDiagram(artifact.artifact_id)}>
             <ExternalLink size={12} />

@@ -25,32 +25,29 @@ import { getRunSnapshot, isRunOver as isOver, useRunState } from "@/lib/run-stor
 import { buildRunSwimlane, oneLine, type RunSwimlane } from "@/lib/swimlane-adapter";
 import { cn } from "@/lib/utils";
 
-/** So that a new piece of the answer, many times a second, doesn't draw the card again. */
 const SwimlaneCard = memo(AgentSwimlaneCard);
 
-/** How wide the card opens, where the window has the room: in a room, and in the narrower thread. */
 const ROOM_WIDTH = 560;
 const THREAD_WIDTH = 420;
-/** What the popover keeps clear of the window's edges. */
 const EDGE = 12;
 
-/** The window's size as "width x height": the card is laid out by it, and is told again when it changes. */
-const windowSize = () => (typeof window === "undefined" ? "1280x800" : `${window.innerWidth}x${window.innerHeight}`);
+const windowSize = () =>
+  typeof window === "undefined" ? "1280x800" : `${window.innerWidth}x${window.innerHeight}`;
 function onResize(onChange: () => void) {
   window.addEventListener("resize", onChange);
   return () => window.removeEventListener("resize", onChange);
 }
 function useWindowSize(): { width: number; height: number } {
-  const [width, height] = useSyncExternalStore(onResize, windowSize, () => "1280x800").split("x").map(Number);
+  const [width, height] = useSyncExternalStore(onResize, windowSize, () => "1280x800")
+    .split("x")
+    .map(Number);
   return { width: width!, height: height! };
 }
 
-/** A borderless mark in the bar's own colour: the bar is surface enough. */
 const renderSource: AgentSwimlaneCardProps["renderSource"] = (source, { muted }) => (
   <SourceGlyph provider={source} size={14} muted={muted} />
 );
 const LABELS: AgentSwimlaneCardProps["labels"] = { handoffs: "Subtasks", optionsButton: "Run options" };
-/** How many steps there will be is never known, so neither their count nor a share of them is shown. */
 const WITHOUT_SUBTASKS: SwimlaneDefaultMetricId[] = ["steps", "handoffs"];
 const WITH_SUBTASKS: SwimlaneDefaultMetricId[] = ["steps"];
 
@@ -61,7 +58,6 @@ type ChatRun = {
   endedAt?: string | null;
   requestedBy?: string;
   draft?: StreamDraft;
-  /** Missing until it is known: a message alone doesn't say whether its run is over. */
   status?: string;
 };
 
@@ -70,21 +66,23 @@ type ChatRunSwimlaneProps = {
   messages: Message[];
   streams: StreamDraft[];
   tasks?: SpaceTaskSummary[];
-  /** False while `tasks` are those from the last visit: a run that goes on there may have ended long ago. */
   tasksFresh?: boolean;
-  /** How runs stand, where there are no `tasks`. */
   taskStatuses?: Record<string, string>;
   approvals?: Approval[];
   files?: Artifact[];
-  /** `messages` and `streams` are those of one thread. Otherwise what belongs to a thread is left out. */
   inThread?: boolean;
   onOpenTask?: (taskId: string) => void;
   onCancelTask?: (taskId: string) => void;
   onLineage?: (taskId: string) => void;
 };
 
-/** The runs of this chat, latest first. */
-function runsOf({ messages, streams, tasks = [], taskStatuses = {}, inThread }: ChatRunSwimlaneProps): ChatRun[] {
+function runsOf({
+  messages,
+  streams,
+  tasks = [],
+  taskStatuses = {},
+  inThread,
+}: ChatRunSwimlaneProps): ChatRun[] {
   const elsewhere = new Set(inThread ? [] : tasks.filter((t) => t.thread_root_id).map((t) => t.task_id));
   const answered = new Set(messages.filter((m) => m.kind === "agent" && m.task_id).map((m) => m.task_id));
   const runs = new Map<string, ChatRun>();
@@ -102,7 +100,13 @@ function runsOf({ messages, streams, tasks = [], taskStatuses = {}, inThread }: 
     });
   };
   for (const t of tasks) {
-    add(t.task_id, { prompt: t.prompt, createdAt: t.created_at, endedAt: t.ended_at, requestedBy: t.requested_by, status: t.status });
+    add(t.task_id, {
+      prompt: t.prompt,
+      createdAt: t.created_at,
+      endedAt: t.ended_at,
+      requestedBy: t.requested_by,
+      status: t.status,
+    });
   }
   for (const m of messages) {
     if (m.kind !== "task" || !m.task_id || (!inThread && m.thread_root_id)) continue;
@@ -121,20 +125,22 @@ function runsOf({ messages, streams, tasks = [], taskStatuses = {}, inThread }: 
 }
 
 const STATUS_WORDS: Record<RunSwimlane["statusLabel"], string> = {
-  running: "Running", waiting: "Needs approval", done: "Done", failed: "Failed", stopped: "Stopped",
+  running: "Running",
+  waiting: "Needs approval",
+  done: "Done",
+  failed: "Failed",
+  stopped: "Stopped",
 };
 
 type PanelProps = {
   run: ChatRun;
   state: RunState | undefined;
   draft: StreamDraft | undefined;
-  /** The runs that go on, if there is more than this one. */
   active: ChatRun[];
   onChoose: (id: string) => void;
   approvals?: Approval[];
   files?: Artifact[];
   inThread: boolean;
-  /** How wide the popover is, in pixels. */
   width: number;
   maxVisibleLanes: number;
   onOpen?: () => void;
@@ -142,13 +148,25 @@ type PanelProps = {
   onStop?: () => void;
 };
 
-/** The card of one run. Only there while the popover is open: nothing of it is worked out behind a closed button. */
 function RunTimelinePanel(props: PanelProps) {
-  const { run, state, draft, active, onChoose, approvals, files, inThread, width, maxVisibleLanes, onOpen, onLineage, onStop } = props;
+  const {
+    run,
+    state,
+    draft,
+    active,
+    onChoose,
+    approvals,
+    files,
+    inThread,
+    width,
+    maxVisibleLanes,
+    onOpen,
+    onLineage,
+    onStop,
+  } = props;
   const { id, prompt, status } = run;
   const isActive = Boolean(status && !isOver(status));
   const [now, setNow] = useState(Date.now);
-  // The room passes new functions each time it is drawn. That is no reason to draw the card again.
   const handlers = useRef({ onOpen, onLineage, onStop });
   handlers.current = { onOpen, onLineage, onStop };
 
@@ -177,12 +195,15 @@ function RunTimelinePanel(props: PanelProps) {
     [savedSteps, activities, id],
   );
   const pendingApprovalTaskIds = useMemo(() => {
-    const agents = new Set([id, ...(subagents ?? []).map((s) => s.task_id), ...steps.map((s) => s.childTaskId ?? s.taskId)]);
+    const agents = new Set([
+      id,
+      ...(subagents ?? []).map((s) => s.task_id),
+      ...steps.map((s) => s.childTaskId ?? s.taskId),
+    ]);
     const asking = (approvals ?? []).filter((a) => a.status === "pending" && agents.has(a.task_id));
     return [...new Set(asking.map((a) => a.task_id))];
   }, [approvals, id, subagents, steps]);
 
-  // Of the live answer only what the card shows, so that it isn't worked out anew for every word that comes.
   const phase = draft?.phase;
   const hasWriting = Boolean(draft?.writing);
   const { tool: writingTool = "", lines: writingLines = 0, chars: writingChars } = draft?.writing ?? {};
@@ -191,8 +212,6 @@ function RunTimelinePanel(props: PanelProps) {
   const updatedSec = Math.floor((draft?.updatedAt ?? 0) / 1000);
   const clockOffsetMs = draft?.serverClockOffsetMs ?? getServerClockOffsetMs();
 
-  // When the run began, as it was saved: the same moment the live answer names, and still there when that is gone,
-  // so the line's 0:00 doesn't move when the room is left and come back to. Then the room's own word on it.
   const createdAt = state?.created_at ?? run.createdAt;
   const endedAt = run.endedAt ?? state?.ended_at;
   const durationMs = state?.usage?.latency_ms;
@@ -224,14 +243,32 @@ function RunTimelinePanel(props: PanelProps) {
       hasPendingApproval: pendingApprovalTaskIds.length > 0,
       pendingApprovalTaskIds,
       files,
-      // A step may have come in since the clock last ticked. It isn't ahead of its time.
       nowMs: Math.max(now, Date.now()),
       clockOffsetMs,
       fittedWidth,
     });
   }, [
-    id, prompt, status, steps, subagents, phase, hasWriting, writingTool, writingLines, writingChars, hasText, draftStartedAt,
-    updatedSec, createdAt, endedAt, durationMs, pendingApprovalTaskIds, files, now, clockOffsetMs, fittedWidth,
+    id,
+    prompt,
+    status,
+    steps,
+    subagents,
+    phase,
+    hasWriting,
+    writingTool,
+    writingLines,
+    writingChars,
+    hasText,
+    draftStartedAt,
+    updatedSec,
+    createdAt,
+    endedAt,
+    durationMs,
+    pendingApprovalTaskIds,
+    files,
+    now,
+    clockOffsetMs,
+    fittedWidth,
   ]);
 
   const canOpen = Boolean(onOpen);
@@ -240,15 +277,22 @@ function RunTimelinePanel(props: PanelProps) {
   const menuItems = useMemo<SwimlaneMenuItem[]>(() => {
     const items: (SwimlaneMenuItem | false)[] = [
       canOpen && {
-        id: "details", label: "View run details", icon: <ScrollText size={14} />,
+        id: "details",
+        label: "View run details",
+        icon: <ScrollText size={14} />,
         onSelect: () => handlers.current.onOpen?.(),
       },
       canTrace && {
-        id: "lineage", label: "How it was made", icon: <GitBranch size={14} />,
+        id: "lineage",
+        label: "How it was made",
+        icon: <GitBranch size={14} />,
         onSelect: () => handlers.current.onLineage?.(),
       },
       canStop && {
-        id: "stop", label: "Stop run", icon: <Square size={13} />, danger: true,
+        id: "stop",
+        label: "Stop run",
+        icon: <Square size={13} />,
+        danger: true,
         onSelect: () => handlers.current.onStop?.(),
       },
     ];
@@ -291,7 +335,6 @@ function RunTimelinePanel(props: PanelProps) {
         key={id}
         {...shown}
         live={isActive}
-        // A paused run stands where the server's clock says it is. One that goes on moves by itself, from `startedAt`.
         currentTime={isActive && card.status === "paused" ? card.currentTime : undefined}
         maxVisibleLanes={maxVisibleLanes}
         showProgress={false}
@@ -308,12 +351,16 @@ function RunTimelinePanel(props: PanelProps) {
   );
 }
 
-/**
- * What the agent is doing in this chat, or did last: a button in the chat's header that opens the run's time line.
- * Nothing is shown in a chat without runs, and a dot on the button says that one goes on or waits for a person.
- */
 export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
-  const { approvals, files, inThread = false, tasksFresh = true, onOpenTask, onCancelTask, onLineage } = props;
+  const {
+    approvals,
+    files,
+    inThread = false,
+    tasksFresh = true,
+    onOpenTask,
+    onCancelTask,
+    onLineage,
+  } = props;
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<string>();
   const size = useWindowSize();
@@ -327,36 +374,41 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
   const over = isOver(run?.status);
   const streaming = Boolean(run?.draft);
 
-  // The live answer goes away when the run ends, before its saved steps are here.
   const [lastDraft, setLastDraft] = useState(run?.draft);
   if (run?.draft && run.draft !== lastDraft) setLastDraft(run.draft);
   else if (lastDraft && lastDraft.task_id !== id) setLastDraft(undefined);
   const draft = run?.draft ?? (lastDraft?.task_id === id ? lastDraft : undefined);
 
-  // Kept up with also while the button is closed: the run's steps are here by the time it is opened, and stay
-  // through leaving the room and coming back.
   const state = useRunState(id, { active: !over, streaming, settle: over });
 
-  // What the button says without being opened. A run that only the last visit knows of may have ended since.
   const live = active.filter((r) => tasksFresh || r.draft);
   const agents = new Set<string | null | undefined>([
     ...live.map((r) => r.id),
     ...live.flatMap((r) => (r.draft?.subagents ?? []).map((s) => s.task_id)),
     ...live.flatMap((r) => (r.draft?.activities ?? []).map((a) => a.child_task_id ?? a.agent_task_id)),
-    ...(run && live.includes(run) ? (state?.workflow?.steps ?? []).map((s) => s.childTaskId ?? s.taskId) : []),
+    ...(run && live.includes(run)
+      ? (state?.workflow?.steps ?? []).map((s) => s.childTaskId ?? s.taskId)
+      : []),
   ]);
   const asks = (approvals ?? []).some((a) => a.status === "pending" && agents.has(a.task_id));
-  const asksPerson = props.messages.some((m) => m.kind === "question" && m.body.status === "pending" && agents.has(m.task_id));
+  const asksPerson = props.messages.some(
+    (m) => m.kind === "question" && m.body.status === "pending" && agents.has(m.task_id),
+  );
   const cue = live.length === 0 ? "idle" : asks || asksPerson ? "waiting" : "running";
 
-  // A chat without runs has no button, and so nothing open: nothing opens by itself when one comes.
   if (!run && open) setOpen(false);
   if (!run || !id) return null;
   const width = Math.min(inThread ? THREAD_WIDTH : ROOM_WIDTH, size.width - 2 * EDGE);
-  // Header, lanes and footer have to fit under the button: the lanes scroll before the footer is cut off.
   const maxVisibleLanes = Math.max(2, Math.min(6, Math.floor((size.height - 300) / 44)));
   const name = inThread ? "Thread run timeline" : "Agent activity timeline";
-  const told = cue === "waiting" ? (asks ? "waiting for approval" : "waiting for an answer") : cue === "running" ? "run in progress" : "";
+  const told =
+    cue === "waiting"
+      ? asks
+        ? "waiting for approval"
+        : "waiting for an answer"
+      : cue === "running"
+        ? "run in progress"
+        : "";
   const close = () => setOpen(false);
 
   return (
@@ -379,7 +431,6 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
           align="end"
           sideOffset={8}
           collisionPadding={EDGE}
-          // The card isn't a form: opening it doesn't put a focus ring on its first button. Escape still closes it.
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             (e.currentTarget as HTMLElement | null)?.focus({ preventScroll: true });
@@ -400,9 +451,27 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
             inThread={inThread}
             width={width}
             maxVisibleLanes={maxVisibleLanes}
-            onOpen={onOpenTask && (() => { close(); onOpenTask(id); })}
-            onLineage={onLineage && (() => { close(); onLineage(id); })}
-            onStop={onCancelTask && (() => { close(); onCancelTask(id); })}
+            onOpen={
+              onOpenTask &&
+              (() => {
+                close();
+                onOpenTask(id);
+              })
+            }
+            onLineage={
+              onLineage &&
+              (() => {
+                close();
+                onLineage(id);
+              })
+            }
+            onStop={
+              onCancelTask &&
+              (() => {
+                close();
+                onCancelTask(id);
+              })
+            }
           />
         </Popover.Content>
       </Popover.Portal>

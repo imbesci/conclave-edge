@@ -8,8 +8,20 @@ import { widgetsApi, type Board, type Widget } from "@/lib/widgets";
 import { BoardView } from "./BoardView";
 
 const widget = (id: string, over: Partial<Widget> = {}): Widget => ({
-  widget_id: id, title: id, size: "s", refresh_minutes: 15, rows: [{ total: 1500 }], fetched_at: new Date().toISOString(), error: null, due: false,
-  spec: { type: "data", block: "number", value: "total", query: { kind: "exposure", measures: [{ name: "total", op: "sum", field: "exposure" }] } },
+  widget_id: id,
+  title: id,
+  size: "s",
+  refresh_minutes: 15,
+  rows: [{ total: 1500 }],
+  fetched_at: new Date().toISOString(),
+  error: null,
+  due: false,
+  spec: {
+    type: "data",
+    block: "number",
+    value: "total",
+    query: { kind: "exposure", measures: [{ name: "total", op: "sum", field: "exposure" }] },
+  },
   ...over,
 });
 const me = { principal_id: "ana", display_name: "Ana Reyes" } as Person;
@@ -25,7 +37,9 @@ beforeEach(() => {
   vi.spyOn(notificationsApi, "mark").mockResolvedValue({ changed: 1 });
 });
 const show = (over: Partial<Parameters<typeof BoardView>[0]> = {}) =>
-  render(<BoardView me={me} spaces={[]} navigate={vi.fn()} onAsk={vi.fn().mockResolvedValue(true)} {...over} />);
+  render(
+    <BoardView me={me} spaces={[]} navigate={vi.fn()} onAsk={vi.fn().mockResolvedValue(true)} {...over} />,
+  );
 const titles = () => screen.getAllByTestId("widget").map((w) => within(w).getByRole("heading").textContent);
 const choose = (title: string, item: string) => {
   fireEvent.click(screen.getByRole("button", { name: `Options for ${title}` }));
@@ -35,12 +49,19 @@ const choose = (title: string, item: string) => {
 it("reads only the widgets that are due", async () => {
   board.widgets[1] = widget("Limits", { due: true, rows: null, fetched_at: null });
   show();
-  await waitFor(() => expect(widgetsApi.refresh).toHaveBeenCalledWith({ widget_ids: ["Limits"], force: false }));
+  await waitFor(() =>
+    expect(widgetsApi.refresh).toHaveBeenCalledWith({ widget_ids: ["Limits"], force: false }),
+  );
   expect(widgetsApi.refresh).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the last figures of a widget that couldn't be read, and says how old they are", async () => {
-  board.widgets = [widget("Exposure", { error: "The source didn't answer in time.", fetched_at: new Date(Date.now() - 3 * 3_600_000).toISOString() })];
+  board.widgets = [
+    widget("Exposure", {
+      error: "The source didn't answer in time.",
+      fetched_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+    }),
+  ];
   show();
   const card = await screen.findByTestId("widget");
   expect(card.textContent).toContain("1,500");
@@ -95,30 +116,52 @@ it("lists what waits and the chats that were busy last", async () => {
     widget("Recent chats", { spec: { type: "recent" }, rows: null }),
   ];
   vi.spyOn(api, "inbox").mockResolvedValue({
-    approvals: [{ approval_id: "ap1", tool: "actions.send_email", space_name: "Falcon" }], alerts: [], finished: [], mentions: [],
+    approvals: [{ approval_id: "ap1", tool: "actions.send_email", space_name: "Falcon" }],
+    alerts: [],
+    finished: [],
+    mentions: [],
   } as never);
   const navigate = vi.fn();
-  const chat = (name: string, at: string) => ({ space_id: name, name, kind: "personal", member: true, last_activity_at: at }) as Space;
+  const chat = (name: string, at: string) =>
+    ({ space_id: name, name, kind: "personal", member: true, last_activity_at: at }) as Space;
   show({ navigate, spaces: [chat("Older", "2026-01-01T00:00:00Z"), chat("Newer", "2026-02-01T00:00:00Z")] });
   fireEvent.click(await screen.findByText("Approve send email"));
   expect(navigate).toHaveBeenCalledWith({ view: "inbox", approvalId: "ap1" });
-  const listed = screen.getAllByRole("button").map((b) => b.textContent).filter((t) => /^(Older|Newer)/.test(t ?? ""));
+  const listed = screen
+    .getAllByRole("button")
+    .map((b) => b.textContent)
+    .filter((t) => /^(Older|Newer)/.test(t ?? ""));
   expect(listed[0]).toMatch(/^Newer/);
 });
 
 const note = (id: string, title: string, over: Partial<NotificationItem> = {}) =>
-  ({ notification_id: id, title, link: `/spaces/s/messages/${id}`, category: "finished", severity: "info", space_name: "Falcon", ...over }) as NotificationItem;
+  ({
+    notification_id: id,
+    title,
+    link: `/spaces/s/messages/${id}`,
+    category: "finished",
+    severity: "info",
+    space_name: "Falcon",
+    ...over,
+  }) as NotificationItem;
 
 it("lists the unread notifications the inbox number counts, each thing once and alerts first", async () => {
   board.widgets = [widget("For you", { spec: { type: "inbox" }, rows: null })];
   vi.spyOn(api, "inbox").mockResolvedValue({
-    approvals: [{ approval_id: "ap1", tool: "actions.send_email", space_name: "Falcon" }], alerts: [], finished: [], mentions: [],
+    approvals: [{ approval_id: "ap1", tool: "actions.send_email", space_name: "Falcon" }],
+    alerts: [],
+    finished: [],
+    mentions: [],
   } as never);
   vi.spyOn(notificationsApi, "list").mockResolvedValue({
     items: [
       note("n1", "Your answer is ready in Falcon"),
       note("n2", "Approve an email", { link: "/inbox?approval=ap1", category: "approvals" }),
-      note("n3", "Monitor alert: Leverage", { severity: "alert", category: "alerts", link: "/monitors/mon_1" }),
+      note("n3", "Monitor alert: Leverage", {
+        severity: "alert",
+        category: "alerts",
+        link: "/monitors/mon_1",
+      }),
     ],
     next: null,
   });
@@ -128,9 +171,15 @@ it("lists the unread notifications the inbox number counts, each thing once and 
   await screen.findByText("Monitor alert: Leverage");
   const card = screen.getByRole("region", { name: "For you" });
   const rows = [...card.querySelectorAll(".widget-list button")].map((b) => b.textContent);
-  expect(rows).toEqual(["Approve send emailFalcon", "Monitor alert: LeverageFalcon", "Your answer is ready in Falcon"]);
+  expect(rows).toEqual([
+    "Approve send emailFalcon",
+    "Monitor alert: LeverageFalcon",
+    "Your answer is ready in Falcon",
+  ]);
   fireEvent.click(screen.getByText("Your answer is ready in Falcon"));
-  expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ view: "space", spaceId: "s", messageId: "n1" }));
+  expect(navigate).toHaveBeenCalledWith(
+    expect.objectContaining({ view: "space", spaceId: "s", messageId: "n1" }),
+  );
   expect(notificationsApi.mark).toHaveBeenCalledWith({ ids: ["n1"], action: "read" });
   await waitFor(() => expect(onNotificationsRead).toHaveBeenCalled());
 });

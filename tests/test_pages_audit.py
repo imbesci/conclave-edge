@@ -108,7 +108,9 @@ class MockAppServer:
             candidate = (WEB_DIST / full_path).resolve()
             if full_path and candidate.is_file() and WEB_DIST.resolve() in candidate.parents:
                 return FileResponse(candidate)
-            return FileResponse(WEB_DIST / "index.html", headers=_spa_headers(request.headers.get("host", "")))
+            return FileResponse(
+                WEB_DIST / "index.html", headers=_spa_headers(request.headers.get("host", ""))
+            )
 
     def stop(self) -> None:
         self._served.stop()
@@ -143,9 +145,6 @@ class _LiveWsHub:
             loop.call_soon_threadsafe(q.put_nowait, event)
 
 
-# ---------------------------------------------------------------- Browser interaction helpers
-
-
 def _focus_select(chrome: ChromeSession, selector: str) -> None:
     ok = chrome.eval(
         f"""(() => {{
@@ -170,7 +169,9 @@ def _clear_input(chrome: ChromeSession, selector: str) -> None:
     chrome.key("Backspace")
 
 
-def _wait_click_text(chrome: ChromeSession, text: str, selector: str = "button", *, exact: bool = False) -> None:
+def _wait_click_text(
+    chrome: ChromeSession, text: str, selector: str = "button", *, exact: bool = False
+) -> None:
     """Wait for a visible enabled element matching `selector` and `text`, then click it."""
     match = "(b.textContent || '').trim() === t" if exact else "(b.textContent || '').includes(t)"
     chrome.wait_for(
@@ -202,9 +203,6 @@ def _set_visibility(chrome: ChromeSession, state: str, *, install: bool = False)
     )
 
 
-# ---------------------------------------------------------------- Shared mock fixture builders
-
-
 def _base_space_detail(space_id: str = "spc_deal", name: str = "Northwind Credit Desk") -> dict[str, Any]:
     return {
         "space_id": space_id,
@@ -231,7 +229,16 @@ def _register_space_stubs(app: FastAPI, space_id: str = "spc_deal") -> None:
         "/api/approvals",
         *(
             f"/api/spaces/{space_id}/{sub}"
-            for sub in ("artifacts", "memories", "tasks", "channel-bindings", "skills", "scenarios", "grids", "monitors")
+            for sub in (
+                "artifacts",
+                "memories",
+                "tasks",
+                "channel-bindings",
+                "skills",
+                "scenarios",
+                "grids",
+                "monitors",
+            )
         ),
     )
     app.add_api_route(
@@ -276,16 +283,72 @@ def _sample_scenario_detail() -> dict[str, Any]:
             "title": "Input Audit Model",
             "periods": {"count": 3, "labels": ["Y1", "Y2", "Y3"]},
             "inputs": [
-                {"name": "leverage", "label": "Max Leverage", "type": "multiple", "default": 5, "min": 0, "max": 10, "step": 0.5},
-                {"name": "amount", "label": "Facility Size", "type": "currency", "unit": "$m", "default": 100, "min": -1000, "max": 5000, "step": 10},
-                {"name": "maturity", "label": "Maturity Date", "type": "date", "default": "2026-06-30", "min": "2020-01-01", "max": "2035-12-31"},
-                {"name": "ebitda", "label": "Annual EBITDA", "type": "currency", "unit": "$m", "default": [10, 20, 30], "min": -100, "max": 5000, "per_period": True},
+                {
+                    "name": "leverage",
+                    "label": "Max Leverage",
+                    "type": "multiple",
+                    "default": 5,
+                    "min": 0,
+                    "max": 10,
+                    "step": 0.5,
+                },
+                {
+                    "name": "amount",
+                    "label": "Facility Size",
+                    "type": "currency",
+                    "unit": "$m",
+                    "default": 100,
+                    "min": -1000,
+                    "max": 5000,
+                    "step": 10,
+                },
+                {
+                    "name": "maturity",
+                    "label": "Maturity Date",
+                    "type": "date",
+                    "default": "2026-06-30",
+                    "min": "2020-01-01",
+                    "max": "2035-12-31",
+                },
+                {
+                    "name": "ebitda",
+                    "label": "Annual EBITDA",
+                    "type": "currency",
+                    "unit": "$m",
+                    "default": [10, 20, 30],
+                    "min": -100,
+                    "max": 5000,
+                    "per_period": True,
+                },
             ],
             "formulas": [
-                {"name": "doubled", "label": "Doubled Leverage", "formula": "leverage * 2", "format": "multiple"},
-                {"name": "total_ebitda", "label": "Total EBITDA", "formula": "sum(ebitda)", "format": "currency", "unit": "$m"},
-                {"name": "scaled_amt", "label": "Facility Double", "formula": "amount * 2", "format": "currency", "unit": "$m"},
-                {"name": "mat_year", "label": "Maturity Year", "formula": "year(maturity)", "format": "number", "decimals": 0},
+                {
+                    "name": "doubled",
+                    "label": "Doubled Leverage",
+                    "formula": "leverage * 2",
+                    "format": "multiple",
+                },
+                {
+                    "name": "total_ebitda",
+                    "label": "Total EBITDA",
+                    "formula": "sum(ebitda)",
+                    "format": "currency",
+                    "unit": "$m",
+                },
+                {
+                    "name": "scaled_amt",
+                    "label": "Facility Double",
+                    "formula": "amount * 2",
+                    "format": "currency",
+                    "unit": "$m",
+                },
+                {
+                    "name": "mat_year",
+                    "label": "Maturity Year",
+                    "formula": "year(maturity)",
+                    "format": "number",
+                    "decimals": 0,
+                },
             ],
             "outputs": [
                 {"name": "doubled", "label": "Doubled Leverage", "format": "multiple"},
@@ -322,7 +385,14 @@ def _sample_scenario_detail() -> dict[str, Any]:
     }
 
 
-def _clone_scenario(base: dict[str, Any], scenario_id: str, version: int, *, cases: list[dict[str, Any]] | None = None, **extra: Any) -> dict[str, Any]:
+def _clone_scenario(
+    base: dict[str, Any],
+    scenario_id: str,
+    version: int,
+    *,
+    cases: list[dict[str, Any]] | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
     out = copy.deepcopy(base)
     out.update({"scenario_id": scenario_id, "version": version, "latest_scenario_id": scenario_id, **extra})
     if cases is not None:
@@ -338,16 +408,15 @@ def _setup_single_scenario(detail: dict[str, Any]) -> Callable[[FastAPI], None]:
     return setup
 
 
-# ---------------------------------------------------------------- Tests
-
-
 def test_a49_per_period_inputs_keep_draft_and_decimals():
     """A49: per-period calculator boxes keep typed text ('12.', '-', '', '1,250.5') without dropping '.' or reverting mid-typing."""
-    with MockAppServer(_setup_single_scenario(_sample_scenario_detail())) as srv, ChromeSession(f"{srv.url}/") as chrome:
+    with (
+        MockAppServer(_setup_single_scenario(_sample_scenario_detail())) as srv,
+        ChromeSession(f"{srv.url}/") as chrome,
+    ):
         chrome.sign_in_dev("ana", url=f"{srv.url}/scenarios/scn_1", by_storage=True)
         chrome.wait_for("Boolean(document.querySelector('#sc-pp-ebitda-0'))")
 
-        # 1. Typing "12.5" must keep "12." mid-entry and result in 12.5, NOT 125
         _clear_input(chrome, "#sc-pp-ebitda-0")
         assert chrome.eval("document.querySelector('#sc-pp-ebitda-0').value") == ""
         _type_text(chrome, "12.")
@@ -356,10 +425,11 @@ def test_a49_per_period_inputs_keep_draft_and_decimals():
         assert chrome.eval("document.querySelector('#sc-pp-ebitda-0').value") == "12.5"
         chrome.eval("document.querySelector('#sc-pp-ebitda-0').blur()")
         time.sleep(0.1)
-        out_txt = chrome.eval("document.querySelector('[data-testid=\"scenario-output-total_ebitda\"]').innerText")
+        out_txt = chrome.eval(
+            "document.querySelector('[data-testid=\"scenario-output-total_ebitda\"]').innerText"
+        )
         assert "$62.5m" in out_txt, out_txt
 
-        # 2. Negative sign "-" can be typed and becomes -4.5
         _clear_input(chrome, "#sc-pp-ebitda-0")
         _type_text(chrome, "-")
         assert chrome.eval("document.querySelector('#sc-pp-ebitda-0').value") == "-"
@@ -367,26 +437,31 @@ def test_a49_per_period_inputs_keep_draft_and_decimals():
         assert chrome.eval("document.querySelector('#sc-pp-ebitda-0').value") == "-4.5"
         chrome.eval("document.querySelector('#sc-pp-ebitda-0').blur()")
         time.sleep(0.1)
-        out_txt = chrome.eval("document.querySelector('[data-testid=\"scenario-output-total_ebitda\"]').innerText")
+        out_txt = chrome.eval(
+            "document.querySelector('[data-testid=\"scenario-output-total_ebitda\"]').innerText"
+        )
         assert "$45.5m" in out_txt, out_txt
 
-        # 3. Comma-formatted number "1,250.5" stays as typed while editing and updates model
         _clear_input(chrome, "#sc-pp-ebitda-0")
         _type_text(chrome, "1,250.5")
         assert chrome.eval("document.querySelector('#sc-pp-ebitda-0').value") == "1,250.5"
         chrome.eval("document.querySelector('#sc-pp-ebitda-0').blur()")
         time.sleep(0.1)
-        out_txt = chrome.eval("document.querySelector('[data-testid=\"scenario-output-total_ebitda\"]').innerText")
+        out_txt = chrome.eval(
+            "document.querySelector('[data-testid=\"scenario-output-total_ebitda\"]').innerText"
+        )
         assert "$1,300.5m" in out_txt, out_txt
 
 
 def test_a50_scalar_inputs_revert_invalid_and_allow_date_typing():
     """A50: typing '12' when max=10 keeps visible reason and reverts to prior value (5, not 1) on blur; dates can be typed."""
-    with MockAppServer(_setup_single_scenario(_sample_scenario_detail())) as srv, ChromeSession(f"{srv.url}/") as chrome:
+    with (
+        MockAppServer(_setup_single_scenario(_sample_scenario_detail())) as srv,
+        ChromeSession(f"{srv.url}/") as chrome,
+    ):
         chrome.sign_in_dev("ana", url=f"{srv.url}/scenarios/scn_1", by_storage=True)
         chrome.wait_for("Boolean(document.querySelector('#sc-in-leverage'))")
 
-        # 1. Leverage starts at 5 (max 10). Typing "12" must NOT leave 1 on blur and must keep error visible.
         _clear_input(chrome, "#sc-in-leverage")
         _type_text(chrome, "12")
         assert chrome.eval("document.querySelector('#sc-in-leverage').value") == "12"
@@ -395,28 +470,29 @@ def test_a50_scalar_inputs_revert_invalid_and_allow_date_typing():
         )
         assert "10" in err_while, f"Expected range error while typing '12', got: {err_while!r}"
 
-        # Blur -> reverts to 5 (value before edit), NOT 1, and refusal reason stays visible
         chrome.eval("document.querySelector('#sc-in-leverage').blur()")
         time.sleep(0.1)
         assert chrome.eval("document.querySelector('#sc-in-leverage').value") == "5"
-        doubled_txt = chrome.eval("document.querySelector('[data-testid=\"scenario-output-doubled\"]').innerText")
+        doubled_txt = chrome.eval(
+            "document.querySelector('[data-testid=\"scenario-output-doubled\"]').innerText"
+        )
         assert "10.00x" in doubled_txt, f"Expected model reverted to 5 (10.00x), got: {doubled_txt!r}"
         err_after = chrome.eval(
             "document.querySelector('#sc-in-leverage').closest('.sc-input-row').querySelector('[role=\"alert\"]')?.innerText || ''"
         )
         assert "10" in err_after, f"Expected refusal reason to remain visible on blur, got: {err_after!r}"
 
-        # 2. Escape restores prior value and clears error
         _clear_input(chrome, "#sc-in-leverage")
         _type_text(chrome, "7")
         assert chrome.eval("document.querySelector('#sc-in-leverage').value") == "7"
         chrome.key("Escape")
         time.sleep(0.1)
         assert chrome.eval("document.querySelector('#sc-in-leverage').value") == "5"
-        doubled_after_esc = chrome.eval("document.querySelector('[data-testid=\"scenario-output-doubled\"]').innerText")
+        doubled_after_esc = chrome.eval(
+            "document.querySelector('[data-testid=\"scenario-output-doubled\"]').innerText"
+        )
         assert "10.00x" in doubled_after_esc, doubled_after_esc
 
-        # 3. Date box can be typed into without snapping back mid-year
         chrome.eval("document.querySelector('#sc-in-maturity').focus()")
         if chrome.eval("document.querySelector('#sc-in-maturity').type") == "date":
             _type_text(chrome, "09152028")
@@ -427,7 +503,9 @@ def test_a50_scalar_inputs_revert_invalid_and_allow_date_typing():
         time.sleep(0.15)
         mat_val = chrome.eval("document.querySelector('#sc-in-maturity').value")
         assert mat_val == "2028-09-15", f"Expected typed date 2028-09-15, got: {mat_val!r}"
-        year_txt = chrome.eval("document.querySelector('[data-testid=\"scenario-output-mat_year\"]').innerText")
+        year_txt = chrome.eval(
+            "document.querySelector('[data-testid=\"scenario-output-mat_year\"]').innerText"
+        )
         assert "2,028" in year_txt or "2028" in year_txt, year_txt
 
 
@@ -503,13 +581,11 @@ def test_a17_scenario_save_conflict_prompt():
         chrome.sign_in_dev("ana", url=f"{srv.url}/scenarios/scn_1", by_storage=True)
         chrome.wait_for("Boolean(document.querySelector('#sc-in-leverage'))")
 
-        # Edit leverage from 5 -> 7
         _clear_input(chrome, "#sc-in-leverage")
         _type_text(chrome, "7")
         chrome.eval("document.querySelector('#sc-in-leverage').blur()")
         time.sleep(0.1)
 
-        # Open Save case modal & submit -> hits 409
         _wait_click_text(chrome, "Save case", exact=True)
         chrome.wait_for("Boolean(document.querySelector('#sc-case-name'))")
         _focus_select(chrome, "#sc-case-name")
@@ -517,19 +593,18 @@ def test_a17_scenario_save_conflict_prompt():
         _focus_select(chrome, "#sc-save-note")
         _type_text(chrome, "My stress note")
         _wait_click_text(chrome, "Save v2", '[role="dialog"] button')
-        chrome.wait_for("document.body.innerText.includes('Ben Ortiz saved version 5 while you were editing')")
+        chrome.wait_for(
+            "document.body.innerText.includes('Ben Ortiz saved version 5 while you were editing')"
+        )
 
-        # First request must include base_version=1 and not overwrite_newer
         assert len(save_calls) == 1
         assert save_calls[0].get("base_version") == 1
         assert not save_calls[0].get("overwrite_newer")
 
-        # Both actions are visible
         dialog_txt = chrome.eval("document.querySelector('[role=\"dialog\"]').innerText")
         assert "Open version 5" in dialog_txt, dialog_txt
         assert "Save mine as version 6" in dialog_txt, dialog_txt
 
-        # Click "Save mine as version 6" -> retries with overwrite_newer=True and preserves case + note + leverage=7
         _wait_click_text(chrome, "Save mine as version 6", '[role="dialog"] button')
         chrome.wait_for("window.location.pathname === '/scenarios/scn_6'")
         assert len(save_calls) == 2
@@ -539,7 +614,6 @@ def test_a17_scenario_save_conflict_prompt():
         assert save_calls[1]["cases"][0]["values"]["leverage"] == 7
         assert save_calls[1]["note"] == "My stress note"
 
-        # Now test "Open version 5" from v1
         chrome.goto(f"{srv.url}/scenarios/scn_1")
         chrome.wait_for("Boolean(document.querySelector('#sc-in-leverage'))")
         _clear_input(chrome, "#sc-in-leverage")
@@ -552,7 +626,9 @@ def test_a17_scenario_save_conflict_prompt():
         chrome.wait_for("document.body.innerText.includes('Open version 5')")
         _wait_click_text(chrome, "Open version 5", '[role="dialog"] button')
         chrome.wait_for("window.location.pathname === '/scenarios/scn_5'")
-        chrome.wait_for("(document.querySelector('[data-testid=\"scenario-view\"]')?.innerText || '').includes('Version 5')")
+        chrome.wait_for(
+            "(document.querySelector('[data-testid=\"scenario-view\"]')?.innerText || '').includes('Version 5')"
+        )
 
 
 def test_a53_cell_inspector_race_and_live_refresh():
@@ -598,11 +674,22 @@ def test_a53_cell_inspector_race_and_live_refresh():
                 else {"state": "answered", "stated": True, "text": display, "confidence": "high"}
             )
             out.append(
-                {"row_id": rid, "position": pos, "artifact_id": aid, "name": name, "kind": "pdf", "page_count": pages, "text_state": "ready", "cells": {"col_1": cell}}
+                {
+                    "row_id": rid,
+                    "position": pos,
+                    "artifact_id": aid,
+                    "name": name,
+                    "kind": "pdf",
+                    "page_count": pages,
+                    "text_state": "ready",
+                    "cells": {"col_1": cell},
+                }
             )
         return out
 
-    def make_cell(rid: str, aid: str, name: str, pages: int, ans_id: str, display: str, *, answered: bool = True) -> dict[str, Any]:
+    def make_cell(
+        rid: str, aid: str, name: str, pages: int, ans_id: str, display: str, *, answered: bool = True
+    ) -> dict[str, Any]:
         ans = (
             {
                 "answer_id": ans_id,
@@ -679,41 +766,55 @@ def test_a53_cell_inspector_race_and_live_refresh():
                 a_entered.set()
                 release_a.wait(timeout=5)
             spec = next(s for s in row_specs if s[0] == row_id)
-            return make_cell(spec[0], spec[2], spec[3], spec[4], spec[5], spec[6], answered=(row_id != "row_c" or cell_c_done))
+            return make_cell(
+                spec[0],
+                spec[2],
+                spec[3],
+                spec[4],
+                spec[5],
+                spec[6],
+                answered=(row_id != "row_c" or cell_c_done),
+            )
 
         @app.post("/api/grids/grd_1/cells/{row_id}/{column_id}")
         def change_cell(row_id: str, column_id: str) -> dict[str, Any]:
             confirmed_cells.append((row_id, column_id))
             return {"rows": make_rows()}
 
-        hub.register(app, "/api/spaces/spc_deal/live", lambda: {"messages": [], "tasks": [], "approvals": [], "artifacts": []})
+        hub.register(
+            app,
+            "/api/spaces/spc_deal/live",
+            lambda: {"messages": [], "tasks": [], "approvals": [], "artifacts": []},
+        )
 
     try:
         with MockAppServer(setup) as srv, ChromeSession(f"{srv.url}/") as chrome:
             chrome.sign_in_dev("ana", url=f"{srv.url}/grids/grd_1", by_storage=True)
             chrome.wait_for("document.querySelectorAll('[role=\"gridcell\"]').length >= 3")
 
-            # 1. Click cell A (slow), wait until request A is in flight, then click cell B (fast)
             chrome.eval("document.querySelectorAll('[role=\"gridcell\"]')[0].click(); true")
             assert a_entered.wait(timeout=5), "Request for cell A never reached server"
             chrome.eval("document.querySelectorAll('[role=\"gridcell\"]')[1].click(); true")
-            chrome.wait_for("document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.innerText.includes('6.25x (Boreal)')")
+            chrome.wait_for(
+                "document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.innerText.includes('6.25x (Boreal)')"
+            )
 
-            # Release A's slow reply -> must NOT overwrite B!
             release_a.set()
             time.sleep(0.35)
-            inspector_txt = chrome.eval("document.querySelector('[data-testid=\"grid-cell-inspector\"]').innerText")
+            inspector_txt = chrome.eval(
+                "document.querySelector('[data-testid=\"grid-cell-inspector\"]').innerText"
+            )
             assert "6.25x (Boreal)" in inspector_txt, f"Stale A reply overwrote B: {inspector_txt!r}"
             assert "4.50x (Acorn)" not in inspector_txt, f"Stale A reply leaked into B: {inspector_txt!r}"
 
-            # Confirm acts on B (matching displayed answer)
             _wait_click_text(chrome, "Confirm", '[data-testid="grid-cell-inspector"] button')
             time.sleep(0.2)
             assert confirmed_cells == [("row_b", "col_1")], confirmed_cells
 
-            # 2. Open cell C while running -> agent finishes and pushes live grid event -> inspector refreshes automatically
             chrome.eval("document.querySelectorAll('[role=\"gridcell\"]')[2].click(); true")
-            chrome.wait_for("document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.innerText.includes('Reading this document now')")
+            chrome.wait_for(
+                "document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.innerText.includes('Reading this document now')"
+            )
             cell_c_done = True
             hub.push({"space_event": {"kind": "grid"}})
             chrome.wait_for(
@@ -730,7 +831,12 @@ def test_a59_mark_read_only_when_tab_visible():
     hub = _LiveWsHub()
 
     msg_1 = _chat_msg(
-        "msg_1", "First room message", "2026-12-24T10:00:00Z", reply_count=1, last_reply_at="2026-12-24T10:01:00Z", last_reply_by="ben"
+        "msg_1",
+        "First room message",
+        "2026-12-24T10:00:00Z",
+        reply_count=1,
+        last_reply_at="2026-12-24T10:01:00Z",
+        last_reply_by="ben",
     )
     msg_2 = _chat_msg("msg_2", "Background arrival message", "2026-12-24T10:05:00Z")
     replies_store = [_chat_msg("rep_1", "First thread reply", "2026-12-24T10:01:00Z", thread_root_id="msg_1")]
@@ -738,7 +844,11 @@ def test_a59_mark_read_only_when_tab_visible():
 
     def setup(app: FastAPI) -> None:
         _register_space_stubs(app)
-        app.add_api_route("/api/spaces/spc_deal/messages/page", lambda: {"messages": list(room_msgs), "older": None, "newer": None}, methods=["GET"])
+        app.add_api_route(
+            "/api/spaces/spc_deal/messages/page",
+            lambda: {"messages": list(room_msgs), "older": None, "newer": None},
+            methods=["GET"],
+        )
 
         @app.get("/api/spaces/spc_deal/messages")
         def thread_msgs(thread_root_id: str | None = None) -> list[dict[str, Any]]:
@@ -747,7 +857,14 @@ def test_a59_mark_read_only_when_tab_visible():
         @app.post("/api/spaces/spc_deal/read-state")
         async def set_read(request: Request) -> dict[str, Any]:
             read_calls.append(await request.json())
-            return {"space_id": "spc_deal", "unread": 0, "mentions": 0, "muted": False, "marked_unread": False, "last_read_at": "2026-12-24T10:10:00Z"}
+            return {
+                "space_id": "spc_deal",
+                "unread": 0,
+                "mentions": 0,
+                "muted": False,
+                "marked_unread": False,
+                "last_read_at": "2026-12-24T10:10:00Z",
+            }
 
         hub.register(app, "/api/spaces/spc_deal/live", lambda: {"messages": list(room_msgs)})
 
@@ -755,9 +872,10 @@ def test_a59_mark_read_only_when_tab_visible():
         chrome.sign_in_dev("ana", url=f"{srv.url}/spaces/spc_deal", by_storage=True)
         chrome.wait_for("document.body.innerText.includes('First room message')")
         time.sleep(0.25)
-        assert any(c.get("message_id") == "msg_1" for c in read_calls), f"Initial visible read expected: {read_calls}"
+        assert any(c.get("message_id") == "msg_1" for c in read_calls), (
+            f"Initial visible read expected: {read_calls}"
+        )
 
-        # Hide tab and push msg_2 -> must NOT mark room read
         _set_visibility(chrome, "hidden", install=True)
         time.sleep(0.1)
         read_calls.clear()
@@ -767,7 +885,6 @@ def test_a59_mark_read_only_when_tab_visible():
         time.sleep(0.35)
         assert read_calls == [], f"Room was marked read while tab was hidden: {read_calls}"
 
-        # Make tab VISIBLE again -> room MUST be marked read with msg_2
         _set_visibility(chrome, "visible")
         ChromeSession.wait_until(
             lambda: any(c.get("message_id") == "msg_2" for c in read_calls),
@@ -775,9 +892,10 @@ def test_a59_mark_read_only_when_tab_visible():
             msg=lambda: f"Room not marked read on becoming visible: {read_calls}",
         )
 
-        # Open thread drawer on msg_1 while visible, then hide tab and deliver rep_2
         _wait_click_text(chrome, "1 reply")
-        chrome.wait_for("document.querySelector('[data-testid=\"conclave-thread-drawer\"]')?.innerText.includes('First thread reply')")
+        chrome.wait_for(
+            "document.querySelector('[data-testid=\"conclave-thread-drawer\"]')?.innerText.includes('First thread reply')"
+        )
         time.sleep(0.2)
         _set_visibility(chrome, "hidden")
         time.sleep(0.1)
@@ -785,7 +903,12 @@ def test_a59_mark_read_only_when_tab_visible():
 
         rep_2 = _chat_msg("rep_2", "Hidden tab thread reply", "2026-12-24T10:08:00Z", thread_root_id="msg_1")
         replies_store.append(rep_2)
-        msg_1_updated = {**msg_1, "reply_count": 2, "last_reply_at": "2026-12-24T10:08:00Z", "last_reply_by": "ben"}
+        msg_1_updated = {
+            **msg_1,
+            "reply_count": 2,
+            "last_reply_at": "2026-12-24T10:08:00Z",
+            "last_reply_by": "ben",
+        }
         room_msgs[0] = msg_1_updated
         hub.push({"messages": [msg_1_updated]})
         chrome.wait_for(
@@ -796,7 +919,6 @@ def test_a59_mark_read_only_when_tab_visible():
             f"Thread was marked read while tab was hidden: {read_calls}"
         )
 
-        # Make tab VISIBLE again -> thread MUST be marked read
         _set_visibility(chrome, "visible")
         ChromeSession.wait_until(
             lambda: any(c.get("thread_root_id") == "msg_1" for c in read_calls),
@@ -831,7 +953,13 @@ def test_a58_reconnect_with_gap_reloads_latest_instead_of_merging():
 
         app.add_api_route(
             "/api/spaces/spc_deal/read-state",
-            lambda: {"space_id": "spc_deal", "unread": 0, "mentions": 0, "muted": False, "marked_unread": False},
+            lambda: {
+                "space_id": "spc_deal",
+                "unread": 0,
+                "mentions": 0,
+                "muted": False,
+                "marked_unread": False,
+            },
             methods=["POST"],
         )
 
@@ -846,7 +974,6 @@ def test_a58_reconnect_with_gap_reloads_latest_instead_of_merging():
                 await ev.wait()
                 await ws.close(code=1012)
                 return
-            # Reconnected socket sends its initial 100-message snapshot [31..130] (disjoint from [1..3])
             await ws.send_json({"messages": all_msgs[30:130]})
             with contextlib.suppress(Exception):
                 while True:
@@ -855,19 +982,20 @@ def test_a58_reconnect_with_gap_reloads_latest_instead_of_merging():
     with MockAppServer(setup) as srv, ChromeSession(f"{srv.url}/") as chrome:
         chrome.sign_in_dev("ana", url=f"{srv.url}/spaces/spc_deal", by_storage=True)
         chrome.wait_for("document.body.innerText.includes('Room message #3')")
-        ChromeSession.wait_until(lambda: bool(first_ws_drop), timeout=5.0, interval=0.05, msg="Initial WebSocket did not connect")
+        ChromeSession.wait_until(
+            lambda: bool(first_ws_drop), timeout=5.0, interval=0.05, msg="Initial WebSocket did not connect"
+        )
 
-        # Simulate long disconnect with 127 new messages
         phase["after_sleep"] = True
         loop, ev = first_ws_drop[0]
         loop.call_soon_threadsafe(ev.set)
 
-        # Wait for reconnect (2s retry) and latest message #130 to arrive
         chrome.wait_for("document.body.innerText.includes('Room message #130')", timeout=8.0)
         time.sleep(0.35)
 
-        # Old message #1 MUST NOT be glued directly above #71/#31 with a silent gap in between
-        assert chrome.eval("Boolean(document.querySelector('[data-message-id=\"msg_130\"]'))"), "Latest message #130 should be visible"
+        assert chrome.eval("Boolean(document.querySelector('[data-message-id=\"msg_130\"]'))"), (
+            "Latest message #130 should be visible"
+        )
         assert not chrome.eval("Boolean(document.querySelector('[data-message-id=\"msg_1\"]'))"), (
             "Old message #1 was glued above newest page with a silent gap!"
         )
@@ -895,7 +1023,9 @@ def _room_file(n: int, name: str) -> dict[str, Any]:
 
 def test_a52_file_picker_reaches_every_file_in_a_large_room():
     """A52: a room with more files than one page: all can be found by name and selected."""
-    files = [_room_file(n, f"Lease {n:04d}.pdf") for n in range(449)] + [_room_file(449, "Zebra side letter.pdf")]
+    files = [_room_file(n, f"Lease {n:04d}.pdf") for n in range(449)] + [
+        _room_file(449, "Zebra side letter.pdf")
+    ]
     asked: list[dict[str, Any]] = []
 
     def setup(app: FastAPI) -> None:
@@ -905,7 +1035,11 @@ def test_a52_file_picker_reaches_every_file_in_a_large_room():
         def room_files(q: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
             asked.append({"q": q, "limit": limit, "offset": offset})
             found = [f for f in files if q.lower() in f["name"].lower()]
-            return {"files": found[offset : offset + limit], "counts": {"ready": len(found)}, "total": len(found)}
+            return {
+                "files": found[offset : offset + limit],
+                "counts": {"ready": len(found)},
+                "total": len(found),
+            }
 
     rows = "document.querySelectorAll('[data-testid=\"room-file-picker\"] input[type=checkbox]').length"
     heading = "document.querySelector('.room-file-picker-head')?.innerText || ''"
@@ -919,13 +1053,11 @@ def test_a52_file_picker_reaches_every_file_in_a_large_room():
         chrome.wait_for(f"{rows} === 200")
         assert "200 of 450" in chrome.eval("document.body.innerText")
 
-        # A file far past the first page is found by typing part of its name.
         chrome.set_value("[aria-label='Find a file by name']", "zebra")
         chrome.wait_for(f"{rows} === 1")
         _wait_click_text(chrome, "Select all found")
         chrome.wait_for(f"({heading}).includes('(1 selected)')")
 
-        # Clearing the search keeps the choice, and "Select all" means all 450.
         chrome.set_value("[aria-label='Find a file by name']", "")
         chrome.wait_for(f"{rows} === 200")
         _wait_click_text(chrome, "Select all")
@@ -938,11 +1070,19 @@ def _draft_answer(status: str = "ready", **proposal: Any) -> dict[str, Any]:
         "name": "Northwind watch",
         "subjects": ["Northwind"],
         "figures": [{"name": "Net leverage", "note": ""}],
-        "conditions": [{"type": "threshold", "subject": "Northwind", "figure": "Net leverage", "op": ">", "value": 4.0}],
+        "conditions": [
+            {"type": "threshold", "subject": "Northwind", "figure": "Net leverage", "op": ">", "value": 4.0}
+        ],
         "schedule": {"every": "month", "time": "08:00", "day": 15},
         **proposal,
     }
-    return {"draft_id": "mdr_1", "status": status, "problem": "", "proposal": ready if status == "ready" else None, "readings": []}
+    return {
+        "draft_id": "mdr_1",
+        "status": status,
+        "problem": "",
+        "proposal": ready if status == "ready" else None,
+        "readings": [],
+    }
 
 
 def test_a64_monitor_form_saves_what_it_shows():
@@ -975,17 +1115,14 @@ def test_a64_monitor_form_saves_what_it_shows():
         _wait_click_text(chrome, "Suggest setup")
         chrome.wait_for("document.querySelector('#mon-name')?.value === 'Northwind watch'")
 
-        # Day 15 of a month becomes a real weekday, the same one that is saved.
         assert chrome.eval("document.querySelector(\"[aria-label='Day of month']\").value") == "15"
         chrome.set_value("[aria-label='Schedule frequency']", "week")
         chrome.wait_for("Boolean(document.querySelector(\"[aria-label='Day of week']\"))")
         shown_day = int(chrome.eval("document.querySelector(\"[aria-label='Day of week']\").value"))
 
-        # Renaming letter by letter takes the condition along, also through an empty field.
         _clear_input(chrome, "[aria-label='Subject 1']")
         _type_text(chrome, "Contoso")
 
-        # The suggestion was made for the first room; a monitor in another room can't refer to it.
         room = chrome.eval(
             "[...document.querySelectorAll('[role=dialog] select')].find(s => [...s.options].some(o => o.value === 'spc_deal')).value"
         )
@@ -1069,7 +1206,6 @@ def test_a66_back_from_a_result_returns_to_the_search():
         chrome.wait_for("document.body.innerText.includes('Northwind covenant memo')")
         assert chrome.eval("document.querySelector(\"[aria-label='Filter by space']\").value") == "spc_deal"
 
-        # Leaving only an unfinished filter in the box doesn't leave a spinner behind.
         chrome.set_value("[aria-label='Filter by space']", "")
         chrome.set_value("[aria-label='Search query']", "in:")
         time.sleep(0.5)
@@ -1130,7 +1266,11 @@ def test_a70_a57_mark_a_region_on_the_drawn_page_and_keep_the_typed_comment():
             _json_getter({"artifact": artifact, "versions": [], "chunks": [], "comments": []}),
             methods=["GET"],
         )
-        app.add_api_route("/api/artifacts/art_pdf/content", lambda: Response(_two_page_pdf(), media_type="application/pdf"), methods=["GET"])
+        app.add_api_route(
+            "/api/artifacts/art_pdf/content",
+            lambda: Response(_two_page_pdf(), media_type="application/pdf"),
+            methods=["GET"],
+        )
 
         @app.post("/api/spaces/spc_deal/artifacts/art_pdf/comments")
         async def add(request: Request) -> dict[str, Any]:
@@ -1151,14 +1291,12 @@ def test_a70_a57_mark_a_region_on_the_drawn_page_and_keep_the_typed_comment():
     offset = f"document.querySelector('[data-pdf-page=\"2\"]')?.getBoundingClientRect().top - {scroll}.getBoundingClientRect().top"
     with MockAppServer(setup) as srv, ChromeSession(f"{srv.url}/") as chrome:
         chrome.sign_in_dev("ana", url=f"{srv.url}/spaces/spc_deal/artifacts/art_pdf", by_storage=True)
-        # Naming a page brings that page into view.
         chrome.wait_for(f"{canvas}?.width > 100")
         chrome.set_value(".pdf-doc-page input", "2")
         chrome.wait_for(f"{scroll}.scrollTop > 0 || {scroll}.scrollHeight <= {scroll}.clientHeight")
         assert chrome.eval(offset) < chrome.eval(f"{scroll}.clientHeight")
         chrome.set_value(".pdf-doc-page input", "1")
         chrome.wait_for(f"{scroll}.scrollTop < 20")
-        # Turning marking on leaves the page where it is, also while the button changes: a drag may have begun by then.
         chrome.eval(
             """(() => { window.pageTops = new Set(); const look = () => {
                  window.pageTops.add(document.querySelector('.pdf-page')?.getBoundingClientRect().top); requestAnimationFrame(look); };
@@ -1172,7 +1310,6 @@ def test_a70_a57_mark_a_region_on_the_drawn_page_and_keep_the_typed_comment():
         assert chrome.eval("window.pageTops.size") == 1, chrome.eval("[...window.pageTops]")
         chrome.wait_for(f"{canvas}?.width > 100 && Boolean(document.querySelector('.pdf-region-overlay'))")
 
-        # The page is drawn in its own shape, with the black box where the file has it.
         def dark(x: float, y: float) -> bool:
             return bool(
                 chrome.eval(
@@ -1183,11 +1320,17 @@ def test_a70_a57_mark_a_region_on_the_drawn_page_and_keep_the_typed_comment():
             )
 
         chrome.wait_for(f"Math.abs({canvas}.width / {canvas}.height - 2) < 0.02")
-        ChromeSession.wait_until(lambda: dark(0.75, 0.75), timeout=5.0, msg="rendered black box on PDF canvas")
+        ChromeSession.wait_until(
+            lambda: dark(0.75, 0.75), timeout=5.0, msg="rendered black box on PDF canvas"
+        )
         assert dark(0.75, 0.75) and not dark(0.25, 0.25)
 
-        box = chrome.eval("(() => { const r = document.querySelector('.pdf-page').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
-        chrome.drag(box[0] + box[2] * 0.5, box[1] + box[3] * 0.5, box[0] + box[2] * 0.9, box[1] + box[3] * 0.9)
+        box = chrome.eval(
+            "(() => { const r = document.querySelector('.pdf-page').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()"
+        )
+        chrome.drag(
+            box[0] + box[2] * 0.5, box[1] + box[3] * 0.5, box[0] + box[2] * 0.9, box[1] + box[3] * 0.9
+        )
 
         box_js = "[...document.querySelectorAll('textarea')].find(t => t.offsetParent && t.closest('.aside, .artifact-drawer, [role=dialog], aside'))"
         chrome.wait_for(f"Boolean({box_js})")
@@ -1229,7 +1372,9 @@ def test_a51_saving_a_case_leaves_the_calculator_as_it_is():
         chrome.wait_for("Boolean(document.querySelector('[data-testid=scenario-view]'))")
         lever = "input[aria-label*='Max Leverage'][inputmode='decimal'], #inp-leverage, #sc-inp-leverage"
         chrome.wait_for("document.body.innerText.includes('Max Leverage')")
-        field = chrome.eval("[...document.querySelectorAll('input[inputmode=decimal]')].map(e => e.id || e.getAttribute('aria-label'))[0]")
+        field = chrome.eval(
+            "[...document.querySelectorAll('input[inputmode=decimal]')].map(e => e.id || e.getAttribute('aria-label'))[0]"
+        )
         assert field, lever
         sel = f"[id={json.dumps(field)}], [aria-label={json.dumps(field)}]"
         _focus_select(chrome, sel)
@@ -1240,7 +1385,9 @@ def test_a51_saving_a_case_leaves_the_calculator_as_it_is():
         chrome.set_value("[role=dialog] input", "Stress")
         asked.clear()
         chrome.eval("document.querySelector('[role=dialog] input').focus()")
-        chrome.eval("[...document.querySelectorAll('[role=dialog] button')].find(b => /^save/i.test(b.innerText.trim())).click()")
+        chrome.eval(
+            "[...document.querySelectorAll('[role=dialog] button')].find(b => /^save/i.test(b.innerText.trim())).click()"
+        )
         chrome.wait_for("location.pathname === '/scenarios/scn_2'")
         time.sleep(0.4)
         assert asked == ["list"], asked

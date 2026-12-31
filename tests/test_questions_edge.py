@@ -31,7 +31,9 @@ def _agents(stack):
 
 
 def _start(client, room, who="ana"):
-    r = client.post(f"/api/spaces/{room}/runs", json={"prompt": "Write the memo", "can_ask": True}, headers=u(who))
+    r = client.post(
+        f"/api/spaces/{room}/runs", json={"prompt": "Write the memo", "can_ask": True}, headers=u(who)
+    )
     assert r.status_code == 201, r.text
     return r.json()["task_id"]
 
@@ -48,7 +50,9 @@ def _ask(stack, task_id, raw=RAW, call="1:a"):
 
 def _card(client, room, question_id, who="ana"):
     messages = client.get(f"/api/spaces/{room}/messages", headers=u(who)).json()
-    return next((m for m in messages if m["kind"] == "question" and m["body"]["question_id"] == question_id), None)
+    return next(
+        (m for m in messages if m["kind"] == "question" and m["body"]["question_id"] == question_id), None
+    )
 
 
 def _answer(client, question_id, answer, who="ana"):
@@ -72,16 +76,26 @@ def test_only_a_page_that_shows_questions_starts_runs_that_ask(stack, client, ro
             task_id = r.json().get("task_id") or r.json()["run"]["task_id"]
             assert bool(stack["agents_seen"]["runs"][-1].get("can_ask")) is asks
             assert stack["core"].get(f"{stack['session']}/v1/tasks/{task_id}").json()["can_ask"] is asks
-            stack["core"].post(f"{stack['session']}/v1/tasks/{task_id}/status", json={"status": "cancelled"}, headers=_agents(stack))
+            stack["core"].post(
+                f"{stack['session']}/v1/tasks/{task_id}/status",
+                json={"status": "cancelled"},
+                headers=_agents(stack),
+            )
 
 
 def test_anyone_in_the_room_can_answer_and_the_first_answer_counts(stack, client, room):
     task_id = _start(client, room)
     qid = _ask(stack, task_id)
-    assert _card(client, room, qid, "ben")["body"]["spec"]["options"][0] == {"id": "o1", "label": "USD", "description": "As in the loan"}
+    assert _card(client, room, qid, "ben")["body"]["spec"]["options"][0] == {
+        "id": "o1",
+        "label": "USD",
+        "description": "As in the loan",
+    }
     inbox = client.get("/api/inbox", headers=u("ana")).json()["questions"]
     assert qid in [q["question_id"] for q in inbox]
-    assert qid not in [q["question_id"] for q in client.get("/api/inbox", headers=u("ben")).json()["questions"]]
+    assert qid not in [
+        q["question_id"] for q in client.get("/api/inbox", headers=u("ben")).json()["questions"]
+    ]
     shown = {s["space_id"]: s["activity_state"] for s in client.get("/api/spaces", headers=u("ben")).json()}
     assert shown[room] == "needs_input"
 
@@ -96,8 +110,13 @@ def test_anyone_in_the_room_can_answer_and_the_first_answer_counts(stack, client
     assert stack["agents_seen"]["answered"].count(qid) == 1
     late = _answer(client, qid, {"option": "o1"})
     assert late.status_code == 409
-    assert "Ben Okafor" in late.json()["detail"]["reason"] and late.json()["detail"]["card"]["answer_text"] == "EUR"
-    assert qid not in [q["question_id"] for q in client.get("/api/inbox", headers=u("ana")).json()["questions"]]
+    assert (
+        "Ben Okafor" in late.json()["detail"]["reason"]
+        and late.json()["detail"]["card"]["answer_text"] == "EUR"
+    )
+    assert qid not in [
+        q["question_id"] for q in client.get("/api/inbox", headers=u("ana")).json()["questions"]
+    ]
     [listed] = client.get(f"/api/runs/{task_id}/details", headers=u("ben")).json()["questions"]
     assert listed["answer_text"] == "EUR"
 
@@ -132,7 +151,12 @@ def test_open_pages_hear_of_a_question_and_of_its_answer(stack, client, room):
 
         def card(status):
             return lambda f: next(
-                (m for m in f.get("messages") or [] if m["kind"] == "question" and m["body"]["status"] == status), None
+                (
+                    m
+                    for m in f.get("messages") or []
+                    if m["kind"] == "question" and m["body"]["status"] == status
+                ),
+                None,
             )
 
         qid = _ask(stack, task_id)
@@ -146,7 +170,9 @@ def test_open_pages_hear_that_an_approval_no_longer_waits(stack, client, room):
     core, agents, session = stack["core"], _agents(stack), stack["session"]
     role = {"role": "starter", "version": 1, "tools": ["conclave.start_session"]}
     core.post(f"{session}/v1/agent-definitions", json=role).raise_for_status()
-    r = core.post(f"{session}/v1/tasks", json={"space_id": room, "requested_by": "ana", "agent_role": "starter"})
+    r = core.post(
+        f"{session}/v1/tasks", json={"space_id": room, "requested_by": "ana", "agent_role": "starter"}
+    )
     assert r.status_code < 300, r.text
     task_id = r.json()["task_id"]
     with client.websocket_connect(f"/api/spaces/{room}/live", headers=u("ben")) as ws:
@@ -154,30 +180,54 @@ def test_open_pages_hear_that_an_approval_no_longer_waits(stack, client, room):
 
         def card(waiting_for):
             return lambda f: next(
-                (m for m in f.get("messages") or [] if m["kind"] == "approval" and m["body"]["waiting_for"] == waiting_for), None
+                (
+                    m
+                    for m in f.get("messages") or []
+                    if m["kind"] == "approval" and m["body"]["waiting_for"] == waiting_for
+                ),
+                None,
             )
 
         gate = core.post(
-            f"{session}/v1/tasks/check-tool-approval", headers=agents,
-            json={"task_id": task_id, "tool": "conclave.start_session", "args": {"title": "T", "brief": "B"}, "call_id": "c1"},
-        ).json()  # fmt: skip
+            f"{session}/v1/tasks/check-tool-approval",
+            headers=agents,
+            json={
+                "task_id": task_id,
+                "tool": "conclave.start_session",
+                "args": {"title": "T", "brief": "B"},
+                "call_id": "c1",
+            },
+        ).json()
         assert gate["status"] == "approval_required", gate
         assert _until(ws, card("Ana Reyes"))["body"] == {
-            "approval_id": gate["approval_id"], "scoped": True, "waiting_for": "Ana Reyes",
-        }  # fmt: skip
+            "approval_id": gate["approval_id"],
+            "scoped": True,
+            "waiting_for": "Ana Reyes",
+        }
         r = client.post(f"/api/approvals/{gate['approval_id']}", json={"allow": True}, headers=u("ana"))
         assert r.status_code == 200, r.text
         assert _until(ws, card(None))
 
 
 def test_a_question_in_a_thread_tells_the_page_without_saying_what_it_asks(stack, client, room):
-    root = client.post(f"/api/spaces/{room}/messages", json={"text": "Topic"}, headers=u("ana")).json()["message_id"]
-    r = client.post(f"/api/spaces/{room}/runs", json={"prompt": "Go", "thread_root_id": root, "can_ask": True}, headers=u("ana"))
+    root = client.post(f"/api/spaces/{room}/messages", json={"text": "Topic"}, headers=u("ana")).json()[
+        "message_id"
+    ]
+    r = client.post(
+        f"/api/spaces/{room}/runs",
+        json={"prompt": "Go", "thread_root_id": root, "can_ask": True},
+        headers=u("ana"),
+    )
     qid = _ask(stack, r.json()["task_id"])
     with client.websocket_connect(f"/api/spaces/{room}/live", headers=u("ben")) as ws:
         ws.receive_json()
         assert _answer(client, qid, {"other": "GBP"}).status_code == 200
-        event = _until(ws, lambda f: f.get("space_event") if (f.get("space_event") or {}).get("kind") == "question" else None)
+        event = _until(
+            ws,
+            lambda f: (
+                f.get("space_event") if (f.get("space_event") or {}).get("kind") == "question" else None
+            ),
+        )
         assert set(event) == {"kind", "epoch"}
 
 
@@ -185,9 +235,13 @@ def test_the_record_holds_the_question_the_answer_who_and_when(stack, client, ro
     task_id = _start(client, room)
     _answer(client, _ask(stack, task_id), {"other": "GBP <b>only</b>"}, "ben").raise_for_status()
     compare = {
-        "kind": "compare", "question": "Which lender?", "why": "Two offers.", "points": ["Rate"],
-        "options": [{"label": "North", "values": ["5%"]}, {"label": "South", "values": ["6%"]}], "recommended": ["North"],
-    }  # fmt: skip
+        "kind": "compare",
+        "question": "Which lender?",
+        "why": "Two offers.",
+        "points": ["Rate"],
+        "options": [{"label": "North", "values": ["5%"]}, {"label": "South", "values": ["6%"]}],
+        "recommended": ["North"],
+    }
     _ask(stack, task_id, compare, "2:b")
     zf = zipfile.ZipFile(io.BytesIO(client.get(f"/api/spaces/{room}/record.zip", headers=u("ana")).content))
     page = zf.read("Conversation.html").decode()
@@ -195,7 +249,9 @@ def test_the_record_holds_the_question_the_answer_who_and_when(stack, client, ro
     assert "Answered by Ben Okafor on" in page and "GBP &lt;b&gt;only&lt;/b&gt;" in page
     assert "Conclave<small>Question</small>" in page and "agent:lead" not in page
     assert "    Rate: 5%" in page and "Not answered yet." in page
-    [answered, _] = [m["body"] for m in json.loads(zf.read("Record.json"))["messages"] if m["kind"] == "question"]
+    [answered, _] = [
+        m["body"] for m in json.loads(zf.read("Record.json"))["messages"] if m["kind"] == "question"
+    ]
     assert answered["answered_by"] == "ben" and answered["settled_at"]
 
 
@@ -203,17 +259,32 @@ def test_the_record_words_every_ending():
     from edge_api.room_record import _question_words
 
     spec = {
-        "kind": "questionnaire", "question": "Basics", "why": "",
+        "kind": "questionnaire",
+        "question": "Basics",
+        "why": "",
         "questions": [
             {"kind": "yes_no", "question": "Audited?", "yes_label": "Audited", "no_label": "Unaudited"},
-            {"kind": "assumptions", "question": "Right?", "assumptions": [{"text": "Tax", "value": "21%", "source": "p. 3"}]},
+            {
+                "kind": "assumptions",
+                "question": "Right?",
+                "assumptions": [{"text": "Tax", "value": "21%", "source": "p. 3"}],
+            },
         ],
-    }  # fmt: skip
+    }
     words = _question_words({"status": "expired", "spec": spec, "answer_text": "Audited"})
     assert "1. Audited?" in words and "- Unaudited" in words and "- Tax: 21% (p. 3)" in words
     assert "Nobody answered in time. The agent went on with:\nAudited" in words
-    assert _question_words({"status": "expired", "spec": spec, "answer_text": ""}).endswith("Nobody answered in time.")
+    assert _question_words({"status": "expired", "spec": spec, "answer_text": ""}).endswith(
+        "Nobody answered in time."
+    )
     assert "in a message on" in _question_words(
-        {"status": "answered", "via": "message", "answered_by_name": "Ana", "answer_text": "EUR", "settled_at": "2026-01-01T00:00:00+00:00", "spec": spec}
+        {
+            "status": "answered",
+            "via": "message",
+            "answered_by_name": "Ana",
+            "answer_text": "EUR",
+            "settled_at": "2026-01-01T00:00:00+00:00",
+            "spec": spec,
+        }
     )
     assert "turned off" in _question_words({"status": "withdrawn", "spec": spec})

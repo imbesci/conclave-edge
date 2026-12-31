@@ -94,7 +94,9 @@ register_proxy_routes(
             omit_falsy=("category", "before"),
             str_query=True,
         ),
-        ProxySpec("POST", "/api/notifications/mark", body=MarkBody, exclude_none=True, user_key="principal_id"),
+        ProxySpec(
+            "POST", "/api/notifications/mark", body=MarkBody, exclude_none=True, user_key="principal_id"
+        ),
         ProxySpec("GET", "/api/unread", user_key="principal_id"),
         ProxySpec(
             "POST",
@@ -105,7 +107,13 @@ register_proxy_routes(
             user_key="principal_id",
         ),
         ProxySpec("GET", "/api/notification-settings", user_key="principal_id"),
-        ProxySpec("PUT", "/api/notification-settings", body=PreferencesBody, exclude_none=True, user_key="principal_id"),
+        ProxySpec(
+            "PUT",
+            "/api/notification-settings",
+            body=PreferencesBody,
+            exclude_none=True,
+            user_key="principal_id",
+        ),
         ProxySpec("POST", "/api/push-subscriptions", status_code=201, body=PushBody, user_key="principal_id"),
         ProxySpec("POST", "/api/push-subscriptions/remove", body=PushBody, user_key="principal_id"),
         ProxySpec("GET", "/api/morning-brief", user_key="principal_id"),
@@ -126,7 +134,9 @@ register_proxy_routes(
             exclude_none=True,
             user_key="actor",
         ),
-        ProxySpec("PUT", "/api/approval-policies/{policy_id}/outside", body=PolicyOutsideBody, user_key="actor"),
+        ProxySpec(
+            "PUT", "/api/approval-policies/{policy_id}/outside", body=PolicyOutsideBody, user_key="actor"
+        ),
     ],
 )
 

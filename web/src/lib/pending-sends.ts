@@ -60,12 +60,9 @@ const threadOwners = new Map<string, number>();
 const roomListeners = new Set<() => void>();
 const threadListeners = new Set<() => void>();
 
-/** Per-room FIFO promise chain so rapid sends preserve order and don't race into parallel agent runs. */
 const roomQueues = new Map<string, Promise<void>>();
-/** Most recently launched agent task per room (used to steer/queue rapid back-to-back agent prompts). */
 const recentRoomTasks = new Map<string, { taskId: string; at: number }>();
 
-/** Upload reuse cache across retries (even if SpaceView unmounted and remounted). */
 export const sentFilesCache = new WeakMap<File, { spaceId: string; post: boolean; artifactId: string }>();
 
 let seq = 0;
@@ -91,7 +88,6 @@ export function mountRoomOwner(me: string, spaceId: string): () => void {
     const next = (roomOwners.get(key) ?? 1) - 1;
     if (next <= 0) {
       roomOwners.delete(key);
-      // Drop already-durable "sent" entries on room leave so old rows & File refs are never retained.
       const list = roomEntries.get(key);
       if (list) {
         const kept = list.filter((e) => e.status !== "sent");
@@ -194,7 +190,6 @@ export function failRoomPendingSend(entry: PendingRoomSend, errorMsg: string): v
     emitRoom();
     return;
   }
-  // User navigated away or switched rooms: restore the draft and notify globally so nothing is silently lost.
   restoreToDraft(roomDraftKey(entry.me, entry.spaceId), {
     text: entry.text,
     files: entry.files,
@@ -243,13 +238,10 @@ export function getRecentRoomTask(me: string, spaceId: string, maxAgeMs = 60_000
   return cur.taskId;
 }
 
-/** Serialize network sends per room so rapid back-to-back messages land in order and chain cleanly. */
 export function enqueueRoomOp(me: string, spaceId: string, op: () => Promise<void>): Promise<void> {
   const key = pendingRoomKey(me, spaceId);
   const prev = roomQueues.get(key) ?? Promise.resolve();
-  const next = prev
-    .catch(() => undefined)
-    .then(op);
+  const next = prev.catch(() => undefined).then(op);
   const settled = next.finally(() => {
     if (roomQueues.get(key) === settled) roomQueues.delete(key);
   });
@@ -266,8 +258,6 @@ export function useRoomPendingSends(me: string, spaceId: string): readonly Pendi
     () => getRoomPendingSends(me, spaceId),
   );
 }
-
-/* ---------- Thread pending replies ---------- */
 
 export function getThreadPendingReplies(me: string, rootMessageId: string): readonly PendingThreadReply[] {
   return threadEntries.get(pendingThreadKey(me, rootMessageId)) ?? EMPTY_THREAD;
@@ -354,9 +344,11 @@ export function useThreadPendingReplies(me: string, rootMessageId: string): read
   );
 }
 
-/** Match an optimistic row against the canonical server message list (covers WS-before-HTTP too). */
 export function hasMatchingCanonicalMessage(
-  entry: Pick<PendingRoomSend | PendingThreadReply, "me" | "text" | "asAgent" | "status" | "resolvedMessageId" | "resolvedTaskId" | "preExistingIds">,
+  entry: Pick<
+    PendingRoomSend | PendingThreadReply,
+    "me" | "text" | "asAgent" | "status" | "resolvedMessageId" | "resolvedTaskId" | "preExistingIds"
+  >,
   messages: readonly Message[],
 ): boolean {
   if (entry.resolvedMessageId && messages.some((m) => m.message_id === entry.resolvedMessageId)) {

@@ -62,13 +62,10 @@ const isBlank = (row: string[]) => !row.some((c) => c.trim());
 
 const CSV_SAMPLE_CHARS = 65_536;
 
-/** ";" when only that cuts the first rows evenly, as Excel saves them where the decimal mark is a comma; "," otherwise.
- *  The edge's reader (uploads.py) decides the same way. */
 function csvSeparator(text: string): string {
   const sample = text.slice(0, CSV_SAMPLE_CHARS);
   const even = (separator: string) => {
     let rows = parseCsvRows(sample, separator).filter((r) => !isBlank(r));
-    // A cut sample ends partway through its last row.
     if (rows.length <= 20 && text.length >= CSV_SAMPLE_CHARS) rows = rows.slice(0, -1);
     rows = rows.slice(0, 20);
     return rows.length > 1 && rows[0]!.length > 1 && rows.every((r) => r.length === rows[0]!.length);
@@ -85,7 +82,6 @@ type TextReviewViewerProps = {
   selectedCommentId: string | null;
   focusAnchor: ReviewAnchor | null;
   highlight?: string | null;
-  /** The highlighted words are not in the file as it is shown here. */
   onQuoteMissing?: () => void;
   onRequestComment?: (anchor: TextAnchor | CellAnchor) => void;
   onClickCommentMark: (commentId: string) => void;
@@ -112,7 +108,6 @@ export function TextReviewViewer({
     [comments],
   );
 
-  // Clear selection when content changes
   useEffect(() => {
     setSelectionAnchor(null);
   }, [content, mode]);
@@ -134,7 +129,6 @@ export function TextReviewViewer({
   const missingRef = useRef(onQuoteMissing);
   missingRef.current = onQuoteMissing;
 
-  // Scroll to focused comment mark, CSV cell, or cited passage
   useEffect(() => {
     if (!containerRef.current) return;
     if (focusAnchor) {
@@ -154,7 +148,7 @@ export function TextReviewViewer({
     }
     if (highlight && mode !== "csv") {
       const el = containerRef.current.querySelector('[data-cite-hit="true"]');
-      if (el) el.scrollIntoView({ block: "center" }); // at once: a smooth scroll is lost when the page redraws on the way
+      if (el) el.scrollIntoView({ block: "center" });
       else if (content) missingRef.current?.();
     }
   }, [focusAnchor, selectedCommentId, highlight, mode, content]);
@@ -184,7 +178,6 @@ export function TextReviewViewer({
     }
   }, [mode, content]);
 
-  // For plain text / JSON, segment text with clickable highlight marks and cited-quote mark
   const markedPlainSegments = useMemo(() => {
     if (mode !== "text" && mode !== "json") return null;
     const src = mode === "json" ? prettyJson : content;
@@ -223,7 +216,7 @@ export function TextReviewViewer({
     if (mode !== "csv" || !content) return null;
     const text = content.replace(/^\uFEFF/, "");
     const rows = parseCsvRows(text, csvSeparator(text)).map((cells, i) => ({ rowNo: i + 1, cells }));
-    const filled = rows.filter((r) => !isBlank(r.cells)); // blank lines aren't shown, but they count, as in Excel
+    const filled = rows.filter((r) => !isBlank(r.cells));
     if (!filled.length) return null;
     const header = filled[0]!;
     const body = filled.slice(1);
@@ -244,8 +237,12 @@ export function TextReviewViewer({
     return { header, body };
   }, [mode, content, csvSortCol, csvSortDir]);
 
-  const focusRow = focusAnchor?.kind === "cell" ? Number(/\d+/.exec(String(focusAnchor.range ?? ""))?.[0] ?? 0) : 0;
-  const csvRowsShown = Math.max(CSV_ROWS_SHOWN, (csvData?.body.findIndex((r) => r.rowNo === focusRow) ?? -1) + 21);
+  const focusRow =
+    focusAnchor?.kind === "cell" ? Number(/\d+/.exec(String(focusAnchor.range ?? ""))?.[0] ?? 0) : 0;
+  const csvRowsShown = Math.max(
+    CSV_ROWS_SHOWN,
+    (csvData?.body.findIndex((r) => r.rowNo === focusRow) ?? -1) + 21,
+  );
 
   const csvCommentByCell = useMemo(() => {
     const map = new Map<string, ArtifactComment>();
@@ -290,7 +287,9 @@ export function TextReviewViewer({
       <div
         ref={containerRef}
         onClick={(e) => {
-          const id = mode === "markdown" && (e.target as HTMLElement).closest("[data-review-cmt]")?.getAttribute("data-review-cmt");
+          const id =
+            mode === "markdown" &&
+            (e.target as HTMLElement).closest("[data-review-cmt]")?.getAttribute("data-review-cmt");
           if (id) onClickCommentMark(id);
         }}
         onMouseUp={handleTextSelection}
@@ -335,7 +334,9 @@ export function TextReviewViewer({
             <table className="md-table data-table">
               <thead>
                 <tr>
-                  <th className="lbl" style={{ width: 32 }}>#</th>
+                  <th className="lbl" style={{ width: 32 }}>
+                    #
+                  </th>
                   {csvData.header.cells.map((col, idx) => (
                     <th key={idx}>
                       <button
@@ -381,15 +382,28 @@ export function TextReviewViewer({
                           key={ci}
                           data-csv-cell={ref}
                           data-review-cmt={cmt?.comment_id}
-                          className={cn((cmt || isFocusedCell) && "review-commented-cell", isFocusedCell && Boolean(highlight) && "is-cited-cell")}
+                          className={cn(
+                            (cmt || isFocusedCell) && "review-commented-cell",
+                            isFocusedCell && Boolean(highlight) && "is-cited-cell",
+                          )}
                           style={{
                             cursor: "pointer",
-                            ...(isFocusedCell ? { outline: "2px solid var(--brand-accent)", outlineOffset: -2 } : {}),
+                            ...(isFocusedCell
+                              ? { outline: "2px solid var(--brand-accent)", outlineOffset: -2 }
+                              : {}),
                           }}
-                          title={cmt ? `${cmt.author_name || cmt.author}: ${cmt.body}` : `Click to comment on ${ref}`}
+                          title={
+                            cmt
+                              ? `${cmt.author_name || cmt.author}: ${cmt.body}`
+                              : `Click to comment on ${ref}`
+                          }
                           onClick={() => {
                             if (cmt) onClickCommentMark(cmt.comment_id);
-                            setSelectionAnchor({ kind: "cell", range: ref, ...(val.trim() ? { quote: val.trim() } : {}) });
+                            setSelectionAnchor({
+                              kind: "cell",
+                              range: ref,
+                              ...(val.trim() ? { quote: val.trim() } : {}),
+                            });
                           }}
                         >
                           {val}
@@ -402,7 +416,8 @@ export function TextReviewViewer({
             </table>
             {csvData.body.length > csvRowsShown && (
               <div className="lbl" style={{ marginTop: 8 }}>
-                Showing the first {csvRowsShown.toLocaleString()} of {csvData.body.length.toLocaleString()} rows. Download CSV for full data.
+                Showing the first {csvRowsShown.toLocaleString()} of {csvData.body.length.toLocaleString()}{" "}
+                rows. Download CSV for full data.
               </div>
             )}
           </div>

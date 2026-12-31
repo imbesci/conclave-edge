@@ -13,11 +13,7 @@ beforeEach(() => {
   delete document.documentElement.dataset.density;
 });
 
-function ThemePersistBridge({
-  onPersist,
-}: {
-  onPersist: (next: "light" | "dark" | "system") => void;
-}) {
+function ThemePersistBridge({ onPersist }: { onPersist: (next: "light" | "dark" | "system") => void }) {
   const { setPersistHandler } = useTheme();
   useEffect(() => {
     setPersistHandler(onPersist);
@@ -66,34 +62,26 @@ describe("PreferencesView and ThemeProvider persistence", () => {
       <ThemeProvider>
         <ThemePersistBridge onPersist={(theme) => void updatePreferences({ theme })} />
         <UserPreferencesContext value={{ preferences: current, loaded: true, updatePreferences }}>
-          <PreferencesView
-            me={me}
-            modelsCatalog={catalog}
-            onOpenNotifications={onOpenNotifications}
-          />
+          <PreferencesView me={me} modelsCatalog={catalog} onOpenNotifications={onOpenNotifications} />
         </UserPreferencesContext>
       </ThemeProvider>,
     );
 
-    // Clicking Dark updates DOM, localStorage, and persists { theme: "dark" }.
     fireEvent.click(screen.getByRole("radio", { name: /Dark/ }));
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(localStorage.getItem("conclave-theme")).toBe("dark");
     expect(patches).toContainEqual({ theme: "dark" });
 
-    // Switching density to Compact persists { density: "compact" }.
     await act(async () => {
       fireEvent.click(screen.getByRole("radio", { name: /Compact/ }));
     });
     expect(patches).toContainEqual({ density: "compact" });
 
-    // Toggling Enter-to-send persists { enter_to_send: false }.
     await act(async () => {
       fireEvent.click(screen.getByRole("checkbox", { name: /Press Enter to send/ }));
     });
     expect(patches).toContainEqual({ enter_to_send: false });
 
-    // Picking a default model persists { default_model, extras: { default_model_provider } } (F11).
     await act(async () => {
       fireEvent.change(screen.getByLabelText("Default model"), {
         target: { value: "anthropic/claude-sonnet-4.5" },
@@ -104,7 +92,6 @@ describe("PreferencesView and ThemeProvider persistence", () => {
       extras: { default_model_provider: "openrouter" },
     });
 
-    // Clicking Notification settings triggers navigation callback.
     fireEvent.click(screen.getByRole("button", { name: /Notification settings/ }));
     expect(onOpenNotifications).toHaveBeenCalledTimes(1);
   });
@@ -113,7 +100,9 @@ describe("PreferencesView and ThemeProvider persistence", () => {
     const updatePreferences = vi.fn(async () => null);
     const page = (extras: Record<string, unknown>) => (
       <ThemeProvider>
-        <UserPreferencesContext value={{ preferences: { ...DEFAULT_USER_PREFERENCES, extras }, loaded: true, updatePreferences }}>
+        <UserPreferencesContext
+          value={{ preferences: { ...DEFAULT_USER_PREFERENCES, extras }, loaded: true, updatePreferences }}
+        >
           <PreferencesView me={me} modelsCatalog={catalog} onOpenNotifications={() => {}} />
         </UserPreferencesContext>
       </ThemeProvider>

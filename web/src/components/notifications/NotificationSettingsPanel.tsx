@@ -28,15 +28,26 @@ const DAYS = [
 ];
 
 const FALLBACK_ZONES = [
-  "UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
-  "Europe/London", "Europe/Paris", "Europe/Zurich", "Asia/Hong_Kong", "Asia/Singapore",
-  "Asia/Tokyo", "Australia/Sydney",
+  "UTC",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Zurich",
+  "Asia/Hong_Kong",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Australia/Sydney",
 ];
 
 const CARD_CLS =
   "flex min-w-0 max-w-full flex-col gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[18px] py-4 max-[540px]:px-3 max-[540px]:py-[13px]";
-const CARD_HEAD_CLS = "flex flex-wrap items-start justify-between gap-2.5 [&_h2]:m-0 [&_h2]:text-[14.5px] [&_h2]:font-semibold";
-const GRID2_CLS = "grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-3 [&_select]:min-w-0 [&_select]:max-w-full [&_input]:min-w-0 [&_input]:max-w-full";
+const CARD_HEAD_CLS =
+  "flex flex-wrap items-start justify-between gap-2.5 [&_h2]:m-0 [&_h2]:text-[14.5px] [&_h2]:font-semibold";
+const GRID2_CLS =
+  "grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-3 [&_select]:min-w-0 [&_select]:max-w-full [&_input]:min-w-0 [&_input]:max-w-full";
 const CHECK_ROW_CLS = "flex cursor-pointer items-center gap-2 text-[13px] text-[var(--text)]";
 
 type Draft = {
@@ -56,19 +67,17 @@ type Draft = {
 function getTimeZones(current: string): string[] {
   let zones = FALLBACK_ZONES;
   try {
-    const supported = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone");
+    const supported = (
+      Intl as unknown as { supportedValuesOf?: (k: string) => string[] }
+    ).supportedValuesOf?.("timeZone");
     if (supported?.length) zones = supported;
-  } catch {
-    /* ignore */
-  }
+  } catch {}
   const set = new Set<string>(zones);
   if (current) set.add(current);
   try {
     const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (local) set.add(local);
-  } catch {
-    /* ignore */
-  }
+  } catch {}
   return Array.from(set).sort();
 }
 
@@ -78,9 +87,7 @@ function toDraft(s: NotificationSettings): Draft {
   let fallbackTz = "UTC";
   try {
     fallbackTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    /* ignore */
-  }
+  } catch {}
   return {
     channels,
     time_zone: s.time_zone || fallbackTz,
@@ -283,7 +290,8 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
 
         {availableChannels.length === 0 ? (
           <div className="lbl">
-            No outside delivery channels are set up for this workspace yet. Notifications stay inside Conclave.
+            No outside delivery channels are set up for this workspace yet. Notifications stay inside
+            Conclave.
           </div>
         ) : (
           <div className="w-full overflow-x-auto">
@@ -338,7 +346,8 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
             <div className="lbl">This browser does not support web push notifications.</div>
           ) : permDenied ? (
             <div className="lbl">
-              Notifications are blocked for this site in your browser settings. Allow them there to turn push on.
+              Notifications are blocked for this site in your browser settings. Allow them there to turn push
+              on.
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2.5">
@@ -348,7 +357,13 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
                 disabled={pushBusy}
                 onClick={() => void handleTogglePush()}
               >
-                {pushBusy ? <Loader2 size={13} className="animate-spin" /> : pushEndpoint ? <BellOff size={13} /> : <Bell size={13} />}
+                {pushBusy ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : pushEndpoint ? (
+                  <BellOff size={13} />
+                ) : (
+                  <Bell size={13} />
+                )}
                 {pushEndpoint ? "Turn off on this device" : "Enable push on this device"}
               </Button>
               {pushOffer.reachable && !pushEndpoint && (
@@ -387,7 +402,12 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
                   </div>
                 </div>
                 {ch.reachable ? (
-                  <Button size="sm" variant="outline" disabled={unlinking === ch.id} onClick={() => void handleUnlinkChat(ch.id)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={unlinking === ch.id}
+                    onClick={() => void handleUnlinkChat(ch.id)}
+                  >
                     <Unlink size={12} />
                     Disconnect
                   </Button>
@@ -410,7 +430,11 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         <div className={GRID2_CLS}>
           <label className="form-field">
             <span className="lbl">Time zone</span>
-            <select aria-label="Time zone" value={draft.time_zone} onChange={(e) => patch("time_zone", e.target.value)}>
+            <select
+              aria-label="Time zone"
+              value={draft.time_zone}
+              onChange={(e) => patch("time_zone", e.target.value)}
+            >
               {timeZones.map((tz) => (
                 <option key={tz} value={tz}>
                   {tz}
@@ -435,11 +459,19 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
             <div className={GRID2_CLS}>
               <label className="form-field">
                 <span className="lbl">Quiet hours start</span>
-                <input type="time" value={draft.quiet_start} onChange={(e) => patch("quiet_start", e.target.value)} />
+                <input
+                  type="time"
+                  value={draft.quiet_start}
+                  onChange={(e) => patch("quiet_start", e.target.value)}
+                />
               </label>
               <label className="form-field">
                 <span className="lbl">Quiet hours end</span>
-                <input type="time" value={draft.quiet_end} onChange={(e) => patch("quiet_end", e.target.value)} />
+                <input
+                  type="time"
+                  value={draft.quiet_end}
+                  onChange={(e) => patch("quiet_end", e.target.value)}
+                />
               </label>
             </div>
             <label className={CHECK_ROW_CLS}>
@@ -454,110 +486,119 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         )}
       </section>
 
-      {canDigest && <section className={CARD_CLS}>
-        <div className={CARD_HEAD_CLS}>
-          <div className="flex items-start gap-2">
-            <Sun size={15} className="mt-0.5 shrink-0 text-muted-foreground" />
-            <div>
-              <h2>Daily morning brief</h2>
-              <p className="lbl mt-0.5 mb-0">
-                A summary of approvals waiting for you, alerts, unread mentions, finished work, and what is scheduled today.
-              </p>
-            </div>
-          </div>
-          {settings.brief_enabled && settings.next_brief_at && (
-            <Badge variant="accent">Next: {dateTime(settings.next_brief_at)}</Badge>
-          )}
-        </div>
-
-        <label className={CHECK_ROW_CLS}>
-          <input
-            type="checkbox"
-            checked={draft.brief_enabled}
-            onChange={(e) => patch("brief_enabled", e.target.checked)}
-          />
-          Send me a scheduled morning brief
-        </label>
-
-        {draft.brief_enabled && (
-          <>
-            <div className={GRID2_CLS}>
-              <label className="form-field">
-                <span className="lbl">Local delivery time</span>
-                <input type="time" value={draft.brief_time} onChange={(e) => patch("brief_time", e.target.value)} />
-              </label>
-              <label className="form-field">
-                <span className="lbl">When nothing needs attention</span>
-                <select
-                  aria-label="When nothing needs attention"
-                  value={draft.brief_when_empty}
-                  onChange={(e) => patch("brief_when_empty", e.target.value as "short" | "none")}
-                >
-                  <option value="short">Send a one-line brief</option>
-                  <option value="none">Do not send a brief</option>
-                </select>
-              </label>
-            </div>
-
-            <div>
-              <div className="lbl mb-1.5">Days of the week</div>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Morning brief days">
-                {DAYS.map((d) => {
-                  const on = draft.brief_days.includes(d.id);
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      className={cn(
-                        "h-[30px] min-w-[40px] cursor-pointer rounded-[7px] border px-2 text-[12px] font-medium",
-                        on
-                          ? "border-[var(--accent-line)] bg-[var(--accent-bg)] text-[var(--accent-ink)]"
-                          : "border-[var(--line)] bg-[var(--card)] text-[var(--muted-text)]",
-                      )}
-                      aria-pressed={on}
-                      aria-label={d.label}
-                      onClick={() =>
-                        patch(
-                          "brief_days",
-                          on ? draft.brief_days.filter((x) => x !== d.id) : [...draft.brief_days, d.id].sort((a, b) => a - b),
-                        )
-                      }
-                    >
-                      {d.short}
-                    </button>
-                  );
-                })}
+      {canDigest && (
+        <section className={CARD_CLS}>
+          <div className={CARD_HEAD_CLS}>
+            <div className="flex items-start gap-2">
+              <Sun size={15} className="mt-0.5 shrink-0 text-muted-foreground" />
+              <div>
+                <h2>Daily morning brief</h2>
+                <p className="lbl mt-0.5 mb-0">
+                  A summary of approvals waiting for you, alerts, unread mentions, finished work, and what is
+                  scheduled today.
+                </p>
               </div>
             </div>
+            {settings.brief_enabled && settings.next_brief_at && (
+              <Badge variant="accent">Next: {dateTime(settings.next_brief_at)}</Badge>
+            )}
+          </div>
 
-            {availableChannels.length > 0 && (
+          <label className={CHECK_ROW_CLS}>
+            <input
+              type="checkbox"
+              checked={draft.brief_enabled}
+              onChange={(e) => patch("brief_enabled", e.target.checked)}
+            />
+            Send me a scheduled morning brief
+          </label>
+
+          {draft.brief_enabled && (
+            <>
+              <div className={GRID2_CLS}>
+                <label className="form-field">
+                  <span className="lbl">Local delivery time</span>
+                  <input
+                    type="time"
+                    value={draft.brief_time}
+                    onChange={(e) => patch("brief_time", e.target.value)}
+                  />
+                </label>
+                <label className="form-field">
+                  <span className="lbl">When nothing needs attention</span>
+                  <select
+                    aria-label="When nothing needs attention"
+                    value={draft.brief_when_empty}
+                    onChange={(e) => patch("brief_when_empty", e.target.value as "short" | "none")}
+                  >
+                    <option value="short">Send a one-line brief</option>
+                    <option value="none">Do not send a brief</option>
+                  </select>
+                </label>
+              </div>
+
               <div>
-                <div className="lbl mb-1.5">Also send the morning brief via</div>
-                <div className="flex flex-wrap gap-3.5">
-                  {availableChannels.map((ch) => (
-                    <label key={ch.id} className={CHECK_ROW_CLS}>
-                      <input
-                        type="checkbox"
-                        checked={draft.brief_channels.includes(ch.id)}
-                        onChange={() =>
+                <div className="lbl mb-1.5">Days of the week</div>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Morning brief days">
+                  {DAYS.map((d) => {
+                    const on = draft.brief_days.includes(d.id);
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        className={cn(
+                          "h-[30px] min-w-[40px] cursor-pointer rounded-[7px] border px-2 text-[12px] font-medium",
+                          on
+                            ? "border-[var(--accent-line)] bg-[var(--accent-bg)] text-[var(--accent-ink)]"
+                            : "border-[var(--line)] bg-[var(--card)] text-[var(--muted-text)]",
+                        )}
+                        aria-pressed={on}
+                        aria-label={d.label}
+                        onClick={() =>
                           patch(
-                            "brief_channels",
-                            draft.brief_channels.includes(ch.id)
-                              ? draft.brief_channels.filter((c) => c !== ch.id)
-                              : [...draft.brief_channels, ch.id],
+                            "brief_days",
+                            on
+                              ? draft.brief_days.filter((x) => x !== d.id)
+                              : [...draft.brief_days, d.id].sort((a, b) => a - b),
                           )
                         }
-                      />
-                      {CHANNEL_LABELS[ch.id]}
-                      {!ch.reachable && <span className="lbl">(not linked)</span>}
-                    </label>
-                  ))}
+                      >
+                        {d.short}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-            )}
-          </>
-        )}
-      </section>}
+
+              {availableChannels.length > 0 && (
+                <div>
+                  <div className="lbl mb-1.5">Also send the morning brief via</div>
+                  <div className="flex flex-wrap gap-3.5">
+                    {availableChannels.map((ch) => (
+                      <label key={ch.id} className={CHECK_ROW_CLS}>
+                        <input
+                          type="checkbox"
+                          checked={draft.brief_channels.includes(ch.id)}
+                          onChange={() =>
+                            patch(
+                              "brief_channels",
+                              draft.brief_channels.includes(ch.id)
+                                ? draft.brief_channels.filter((c) => c !== ch.id)
+                                : [...draft.brief_channels, ch.id],
+                            )
+                          }
+                        />
+                        {CHANNEL_LABELS[ch.id]}
+                        {!ch.reachable && <span className="lbl">(not linked)</span>}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
 
       <div className="flex justify-end gap-2">
         <Button type="submit" variant="accent" disabled={saving}>

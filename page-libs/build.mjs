@@ -1,4 +1,3 @@
-/** Bundles each library in `libs.mjs` into one file next to the edge's code. Only `pnpm build` here changes those files. */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -17,7 +16,6 @@ const licence = (name) => {
   return file ? readFileSync(join(dir, file), "utf8").trim() : `Licence: ${info(name).license}`;
 };
 
-/** KaTeX's style sheet with its fonts in it. */
 const katexCss = {
   name: "katex-css",
   setup(b) {
@@ -51,7 +49,6 @@ for (const [name, lib] of Object.entries(libs)) {
     plugins: [katexCss],
     logLevel: "error",
   });
-  // It is put into a page between script tags, so nothing in it may end them.
   const code = outputFiles[0].text.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "\\x3C!--").trimEnd();
   const sha256 = createHash("sha256").update(code).digest("hex");
   if (index[id] && index[id].sha256 !== sha256) throw new Error(`${id} is in use by pages already and can't change. Upgrade its version.`);

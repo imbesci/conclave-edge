@@ -1,14 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Bell, Command as CommandIcon, Loader2, Menu } from "lucide-react";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
@@ -35,12 +27,7 @@ import {
   type UserPreferencesPatch,
 } from "@/lib/api";
 import { can, seesAdmin, seesPlatform } from "@/lib/access";
-import {
-  featureFlagsApi,
-  featureForRoute,
-  FeaturesProvider,
-  type FeatureFlagMap,
-} from "@/lib/feature-flags";
+import { featureFlagsApi, featureForRoute, FeaturesProvider, type FeatureFlagMap } from "@/lib/feature-flags";
 import { pagesApi } from "@/lib/pages";
 import { widgetsApi } from "@/lib/widgets";
 import { calculatorLibraryApi } from "@/lib/scenarios";
@@ -75,18 +62,14 @@ import { CommandPalette } from "./components/ui/CommandPalette";
 import { Button } from "./components/ui/primitives";
 import { SignIn } from "./components/views/SignIn";
 
-const AdminView = lazy(() =>
-  import("./components/admin/AdminView").then((m) => ({ default: m.AdminView })),
-);
+const AdminView = lazy(() => import("./components/admin/AdminView").then((m) => ({ default: m.AdminView })));
 const ConnectFilesView = lazy(() =>
   import("./components/views/ConnectFilesView").then((m) => ({ default: m.ConnectFilesView })),
 );
 const ComplianceView = lazy(() =>
   import("./components/views/ComplianceView").then((m) => ({ default: m.ComplianceView })),
 );
-const InboxView = lazy(() =>
-  import("./components/views/InboxView").then((m) => ({ default: m.InboxView })),
-);
+const InboxView = lazy(() => import("./components/views/InboxView").then((m) => ({ default: m.InboxView })));
 const MemoriesView = lazy(() =>
   import("./components/views/MemoriesView").then((m) => ({ default: m.MemoriesView })),
 );
@@ -109,12 +92,8 @@ const TaskDetailView = lazy(() =>
   import("./components/views/TaskDetailView").then((m) => ({ default: m.TaskDetailView })),
 );
 
-const GridsView = lazy(() =>
-  import("./components/grids/GridsView").then((m) => ({ default: m.GridsView })),
-);
-const GridView = lazy(() =>
-  import("./components/grids/GridView").then((m) => ({ default: m.GridView })),
-);
+const GridsView = lazy(() => import("./components/grids/GridsView").then((m) => ({ default: m.GridsView })));
+const GridView = lazy(() => import("./components/grids/GridView").then((m) => ({ default: m.GridView })));
 const MonitorsView = lazy(() =>
   import("./components/monitors/MonitorsView").then((m) => ({ default: m.MonitorsView })),
 );
@@ -164,19 +143,14 @@ function readNavWidth(): number {
   try {
     const raw = Number(localStorage.getItem(NAV_WIDTH_KEY));
     if (Number.isFinite(raw) && raw >= 236 && raw <= 420) return raw;
-  } catch {
-    /* ignore */
-  }
+  } catch {}
   return 272;
 }
 
-// Changes to the list of rooms come over the live connection. Asking for it is what is left for when that is down (often)
-// or has missed something (seldom).
 const SPACES_POLL_MS = 5_000;
 const SPACES_BACKUP_MS = 60_000;
 const PENDING_POLL_MS = 60_000;
 const PENDING_BACKUP_MS = 300_000;
-/** Everybody in a room is told at the same moment: don't all ask at once, and not for each of several changes in a row. */
 const TOLD_SPREAD_MS = 1_000;
 const TOLD_GAP_MS = 3_000;
 
@@ -196,10 +170,8 @@ export function App() {
 
   const [authMode, setAuthMode] = useState<"dev" | "alb" | "entra">("dev");
   const [authChecked, setAuthChecked] = useState(false);
-  /** How people sign in here isn't known, because asking failed. Never guess it. */
   const [unreachable, setUnreachable] = useState(false);
   const [signInCount, setSignInCount] = useState(0);
-  /** Goes up when the person may change. An answer asked for before that is thrown away. */
   const sessionRef = useRef(0);
   const [me, setMe] = useState<Person | null>(null);
   const [authError, setAuthError] = useState<string | undefined>(undefined);
@@ -220,7 +192,12 @@ export function App() {
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
   const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
-  const [pendingPrompt, setPendingPrompt] = useState<{ id: number; text: string; skill?: Skill; send?: boolean } | null>(null);
+  const [pendingPrompt, setPendingPrompt] = useState<{
+    id: number;
+    text: string;
+    skill?: Skill;
+    send?: boolean;
+  } | null>(null);
   const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
@@ -244,7 +221,6 @@ export function App() {
   const [featuresVersion, setFeaturesVersion] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
 
-  // Resizable sidebar & overlays
   const [navWidth, setNavWidth] = useState<number>(readNavWidth);
   const [navResizing, setNavResizing] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(() => {
@@ -263,9 +239,7 @@ export function App() {
   useEffect(() => {
     try {
       localStorage.setItem(NAV_COLLAPSED_KEY, navCollapsed ? "1" : "0");
-    } catch {
-      /* it just isn't kept */
-    }
+    } catch {}
   }, [navCollapsed]);
   useEffect(() => {
     document.documentElement.style.setProperty("--app-nav-w", `${effectiveNavWidth}px`);
@@ -286,7 +260,8 @@ export function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
 
   const openMobileNav = useCallback(() => {
-    mobileNavTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    mobileNavTriggerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setMobileNavOpen(true);
   }, []);
   const closeMobileNav = useCallback(() => {
@@ -316,7 +291,7 @@ export function App() {
     if (activeSpaceId) setLastSpaceId(activeSpaceId);
   }, [activeSpaceId]);
   const activeSpace = useMemo(
-    () => (activeSpaceId ? spaces.find((s) => s.space_id === activeSpaceId) ?? null : null),
+    () => (activeSpaceId ? (spaces.find((s) => s.space_id === activeSpaceId) ?? null) : null),
     [activeSpaceId, spaces],
   );
   const myId = me?.principal_id ?? "";
@@ -327,40 +302,36 @@ export function App() {
   const canPlat = seesPlatform(me);
   const mayManageKeys = can(me, "keys.manage");
 
-  const navigate = useCallback(
-    (next: AppRoute, replace = false, opts?: { confirmed?: boolean }) => {
-      const curUrl = routePath(routeRef.current);
-      const url = routePath(next);
-      if (!opts?.confirmed) {
-        if (url !== curUrl) {
-          ifDiscardable(() => {
-            closeEvidencePanel({ force: true });
-            navigateRef.current(next, replace, { confirmed: true });
-          });
-          return;
-        } else if (!closeEvidencePanel()) {
-          return;
-        }
+  const navigate = useCallback((next: AppRoute, replace = false, opts?: { confirmed?: boolean }) => {
+    const curUrl = routePath(routeRef.current);
+    const url = routePath(next);
+    if (!opts?.confirmed) {
+      if (url !== curUrl) {
+        ifDiscardable(() => {
+          closeEvidencePanel({ force: true });
+          navigateRef.current(next, replace, { confirmed: true });
+        });
+        return;
+      } else if (!closeEvidencePanel()) {
+        return;
       }
-      routeRef.current = next;
-      setRoute(next);
-      setMobileNavOpen(false);
-      const browserUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      if (browserUrl !== url) {
-        if (replace) {
-          window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", url);
-        } else {
-          historyIdxRef.current += 1;
-          window.history.pushState({ __conclaveIdx: historyIdxRef.current }, "", url);
-        }
+    }
+    routeRef.current = next;
+    setRoute(next);
+    setMobileNavOpen(false);
+    const browserUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (browserUrl !== url) {
+      if (replace) {
+        window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", url);
+      } else {
+        historyIdxRef.current += 1;
+        window.history.pushState({ __conclaveIdx: historyIdxRef.current }, "", url);
       }
-    },
-    [],
-  );
+    }
+  }, []);
   const navigateRef = useRef(navigate);
 
   useEffect(() => {
-    // Stamp initial history entry so Back/Forward can revert to the exact entry if the user stays.
     const existing = window.history.state as { __conclaveIdx?: unknown } | null;
     if (!existing || typeof existing.__conclaveIdx !== "number") {
       const curUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -383,7 +354,6 @@ export function App() {
       const allowed = allowPopRef.current;
       allowPopRef.current = false;
       if (nextUrl !== curUrl && !allowed && hasAnyUnsavedChanges()) {
-        // The browser has already moved. Go back to the open document while asking, then repeat the move if they agree.
         if (incomingIdx !== null && incomingIdx !== historyIdxRef.current) {
           const delta = historyIdxRef.current - incomingIdx;
           revertingPopRef.current = true;
@@ -427,7 +397,6 @@ export function App() {
     };
   }, []);
 
-  // Handle in-app navigation messages from the push service worker (routes through the same unsaved guard).
   useEffect(() => {
     const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
     if (!sw || typeof sw.addEventListener !== "function") return;
@@ -462,7 +431,6 @@ export function App() {
   const pendingAskRef = useRef({ asked: 0, shown: 0 });
   const pendingFailedRef = useRef(false);
 
-  /** What waits for this person's decision. */
   const refreshPending = useCallback(async () => {
     const session = sessionRef.current;
     pendingAskedAtRef.current = Date.now();
@@ -479,7 +447,6 @@ export function App() {
     if (sessionRef.current !== session || ask < pendingAskRef.current.shown) return;
     pendingAskRef.current.shown = ask;
     pendingFailedRef.current = !apprList || !featCount || !calcPromoCount || !pageShares || !widgetShares;
-    // Preserve the last known count for whichever list failed to load.
     if (apprList) lastToolApprovalsRef.current = apprList.filter((a) => a.status === "pending").length;
     if (featCount) lastFeatRequestsRef.current = featCount.count;
     if (calcPromoCount) lastCalcPromoRef.current = calcPromoCount.count;
@@ -487,8 +454,11 @@ export function App() {
     if (widgetShares) lastWidgetSharesRef.current = widgetShares.length;
     if (apprList || featCount || calcPromoCount || pageShares || widgetShares) {
       setPendingApprovals(
-        lastToolApprovalsRef.current + lastFeatRequestsRef.current + lastCalcPromoRef.current +
-          lastPageSharesRef.current + lastWidgetSharesRef.current,
+        lastToolApprovalsRef.current +
+          lastFeatRequestsRef.current +
+          lastCalcPromoRef.current +
+          lastPageSharesRef.current +
+          lastWidgetSharesRef.current,
       );
     }
   }, []);
@@ -499,15 +469,17 @@ export function App() {
       spacesAskedAtRef.current = Date.now();
       const ask = ++spacesAskRef.current.asked;
       try {
-        const [spList] = await Promise.all([api.spaces(archived), withPending ? refreshPending() : undefined]);
+        const [spList] = await Promise.all([
+          api.spaces(archived),
+          withPending ? refreshPending() : undefined,
+        ]);
         if (sessionRef.current !== session) return null;
-        if (ask < spacesAskRef.current.shown) return spList; // a later one was quicker
+        if (ask < spacesAskRef.current.shown) return spList;
         spacesAskRef.current.shown = ask;
-        // The same list again must not redraw the whole app every few seconds.
         setSpaces((prev) => (JSON.stringify(prev) === JSON.stringify(spList) ? prev : spList));
         return spList;
       } catch (err: any) {
-        spacesAskedAtRef.current = 0; // again at the next chance
+        spacesAskedAtRef.current = 0;
         if (sessionRef.current === session && err?.status === 401) {
           setReauthOverlay(true);
         }
@@ -530,7 +502,7 @@ export function App() {
   const toldTimersRef = useRef<{ rooms?: number; pending?: number }>({});
   const askSoon = useCallback((what: "rooms" | "pending", askedAt: number, ask: () => void) => {
     const timers = toldTimersRef.current;
-    if (document.hidden || timers[what] !== undefined) return; // a hidden page asks when it is looked at again
+    if (document.hidden || timers[what] !== undefined) return;
     timers[what] = window.setTimeout(
       () => {
         timers[what] = undefined;
@@ -560,10 +532,7 @@ export function App() {
     (sid: string) => navigate({ view: "space", spaceId: sid }),
     [navigate],
   );
-  const handleOpenTask = useCallback(
-    (tid: string) => navigate({ view: "task", taskId: tid }),
-    [navigate],
-  );
+  const handleOpenTask = useCallback((tid: string) => navigate({ view: "task", taskId: tid }), [navigate]);
   const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
   const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
   const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
@@ -575,7 +544,6 @@ export function App() {
     async (patch: UserPreferencesPatch): Promise<UserPreferences | null> => {
       const session = sessionRef.current;
       const writeSeq = ++prefWriteSeqRef.current;
-      // Optimistically reflect edits immediately.
       setUserPrefs((prev) => ({
         ...prev,
         ...patch,
@@ -583,7 +551,6 @@ export function App() {
       }));
       try {
         const saved = await api.updatePreferences(patch);
-        // Only apply the server snapshot if no newer write has started since (F15).
         if (sessionRef.current === session && writeSeq === prefWriteSeqRef.current) {
           setUserPrefs(saved);
           setUserPrefsLoaded(true);
@@ -607,7 +574,6 @@ export function App() {
     [applyThemeFromServer],
   );
 
-  // Sync density attribute on <html> cleanly whenever userPrefs.density changes.
   useEffect(() => {
     if (typeof document === "undefined") return;
     if (userPrefs.density === "compact") {
@@ -617,12 +583,10 @@ export function App() {
     }
   }, [userPrefs.density]);
 
-  // Only what the server has stored: updated_at is empty when it couldn't be read.
   useEffect(() => {
     if (me && userPrefsLoaded && userPrefs.updated_at) rememberChatChoices(me.principal_id, userPrefs.extras);
   }, [me, userPrefsLoaded, userPrefs.updated_at, userPrefs.extras]);
 
-  // Persist theme toggles to the server whenever a user is signed in.
   useEffect(() => {
     if (!me) {
       setThemePersistHandler(null);
@@ -684,8 +648,6 @@ export function App() {
     return false;
   }, [spaces, activeSpaceId, unread.unreadBySpace]);
 
-  // Resolve space-scoped feature flags (for space rules and private-room intersection policy).
-  // Kept isolated from `userFeatures` so the Sidebar never changes or flickers across rooms.
   useEffect(() => {
     if (!me || !activeSpaceId) {
       setSpaceFeatures(null);
@@ -714,7 +676,6 @@ export function App() {
     [activeSpaceId, userFeatures, spaceFeatures],
   );
 
-  // Completely hide disabled top-level routes while respecting unsaved-change guards.
   useEffect(() => {
     if (!me || !scopedPilotsLoaded) return;
     const required = featureForRoute(route);
@@ -724,7 +685,6 @@ export function App() {
     }
   }, [me, route, userFeatures, scopedPilots, scopedPilotsLoaded, spaces, navigate]);
 
-  /** Nothing of the previous person stays behind in this tab. */
   const forgetPerson = useCallback(() => {
     sessionRef.current += 1;
     spacesAskRef.current = { asked: 0, shown: 0 };
@@ -767,10 +727,8 @@ export function App() {
         }
         setUnreachable(false);
         setAuthMode(cfg.mode);
-        // A picked name only means something in local development.
         if (cfg.mode !== "dev" && signedInAs()) signInAs(null);
 
-        // In dev/entra mode, if no credential is stored yet and not ALB, show SignIn immediately
         if (cfg.mode === "dev" && !signedInAs() && !bearerToken()) {
           setMe(null);
           setAuthChecked(true);
@@ -788,7 +746,6 @@ export function App() {
         const switchedPrincipal = Boolean(prevPid && prevPid !== person.principal_id);
 
         if (switchedPrincipal) {
-          // B1 invariant: wipe ALL previous-user state on principal switch
           forgetPerson();
           session = sessionRef.current;
         }
@@ -830,16 +787,12 @@ export function App() {
         if (prefs) {
           setUserPrefs(prefs);
           setUserPrefsLoaded(true);
-          // F12: Preserve an existing browser dark/system preference on first sign-in (before any server row exists)
-          // and migrate it up to Postgres rather than resetting the user back to light mode.
           let localTheme: ThemePreference | null = null;
           if (!prefs.updated_at && !switchedPrincipal) {
             try {
               const raw = localStorage.getItem("conclave-theme");
               if (raw === "dark" || raw === "system") localTheme = raw;
-            } catch {
-              /* ignore */
-            }
+            } catch {}
           }
           if (localTheme) {
             applyThemeFromServer(localTheme);
@@ -854,30 +807,28 @@ export function App() {
         void refreshPending();
 
         if (isReauthAttempt && !switchedPrincipal) {
-          // Same user signed back in: preserve mounted space + Office editor and reconnect live WS!
           spaceViewRef.current?.reconnectLive();
           unread.reconnectLive();
           setSignInCount((n) => n + 1);
           return;
         }
 
-        // Route resolution on fresh load or principal switch
         const curRoute = switchedPrincipal
           ? { view: "root" as const }
           : parseRoute(window.location.pathname, window.location.search, window.location.hash);
         if (curRoute.view === "root") {
           const firstPersonal = spList.find((s) => s.member && s.kind === "personal" && !s.archived_at);
           const firstAny = firstPersonal ?? spList.find((s) => s.member && !s.archived_at);
-          const home = person.features?.board !== false && startsOnBoard(prefs ?? preferencesBeforeLoad(person.principal_id));
+          const home =
+            person.features?.board !== false &&
+            startsOnBoard(prefs ?? preferencesBeforeLoad(person.principal_id));
           if (home || firstAny) {
-            const nextRoute: AppRoute = home ? { view: "board" } : { view: "space", spaceId: firstAny!.space_id };
+            const nextRoute: AppRoute = home
+              ? { view: "board" }
+              : { view: "space", spaceId: firstAny!.space_id };
             routeRef.current = nextRoute;
             setRoute(nextRoute);
-            window.history.replaceState(
-              { __conclaveIdx: historyIdxRef.current },
-              "",
-              routePath(nextRoute),
-            );
+            window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", routePath(nextRoute));
           } else {
             routeRef.current = { view: "inbox" };
             setRoute({ view: "inbox" });
@@ -904,13 +855,10 @@ export function App() {
     [me?.principal_id, showArchived, forgetPerson, refreshPending],
   );
 
-  // Initial auth bootstrap
   useEffect(() => {
     void bootstrapSession(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-fetch spaces only when showArchived actually toggles (initial load already fetched spaces in bootstrapSession)
   const prevShowArchivedRef = useRef(showArchived);
   useEffect(() => {
     if (prevShowArchivedRef.current === showArchived) return;
@@ -918,8 +866,6 @@ export function App() {
     if (me) void refreshSpaces(showArchived);
   }, [me, showArchived, refreshSpaces]);
 
-  // An admin may change the provider or its models while this page is open. A model that is off by then is refused, so ask
-  // again when the page is looked at again and now and then (not on every room switch).
   const refreshModels = useCallback(() => {
     const session = sessionRef.current;
     void api
@@ -931,20 +877,22 @@ export function App() {
       .catch(() => undefined);
   }, []);
 
-  // Background polling, only while somebody can see the page, and seldom while the live connection tells what changes.
   const { liveConnectedRef, refreshUnread } = unread;
   useEffect(() => {
     if (!me || reauthOverlay) return;
-    const extra = Math.random() * 0.2; // pages opened together don't go on asking together
+    const extra = Math.random() * 0.2;
     const poll = () => {
       if (document.hidden) return;
       const told = liveConnectedRef.current;
       const now = Date.now();
-      const withPending = now - pendingAskedAtRef.current >= (told && !pendingFailedRef.current ? PENDING_BACKUP_MS : PENDING_POLL_MS);
+      const withPending =
+        now - pendingAskedAtRef.current >=
+        (told && !pendingFailedRef.current ? PENDING_BACKUP_MS : PENDING_POLL_MS);
       if (withPending) refreshModels();
       if (!told) void refreshUnread();
-      if (!told || now - spacesAskedAtRef.current >= SPACES_BACKUP_MS * (1 + extra)) void refreshSpaces(showArchived, withPending);
-      else if (withPending) void refreshPending(); // in a busy room the list is always new, and this need not be
+      if (!told || now - spacesAskedAtRef.current >= SPACES_BACKUP_MS * (1 + extra))
+        void refreshSpaces(showArchived, withPending);
+      else if (withPending) void refreshPending();
     };
     const looked = () => {
       if (document.hidden) return;
@@ -958,7 +906,16 @@ export function App() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", looked);
     };
-  }, [me, reauthOverlay, showArchived, refreshSpaces, refreshPending, refreshModels, liveConnectedRef, refreshUnread]);
+  }, [
+    me,
+    reauthOverlay,
+    showArchived,
+    refreshSpaces,
+    refreshPending,
+    refreshModels,
+    liveConnectedRef,
+    refreshUnread,
+  ]);
 
   useEffect(() => {
     if (!me || !activeSpaceId) return;
@@ -1001,7 +958,6 @@ export function App() {
     },
     [route.view, spaces, navigate],
   );
-  /** Ask from the home page: always in a new chat of one's own, never in the room that was open last. */
   const handleAskInNewChat = async (text: string): Promise<boolean> => {
     try {
       const created = await api.newPersonalSession("New session");
@@ -1039,7 +995,11 @@ export function App() {
   const handleArchiveSession = async (sp: Space, archived: boolean) => {
     if (
       archived &&
-      !(await confirmDialog({ title: `Archive “${sp.name}”?`, body: "You can restore it later from Archived sessions.", confirm: "Archive" }))
+      !(await confirmDialog({
+        title: `Archive “${sp.name}”?`,
+        body: "You can restore it later from Archived sessions.",
+        confirm: "Archive",
+      }))
     ) {
       return;
     }
@@ -1048,9 +1008,7 @@ export function App() {
       const list = await refreshSpaces(showArchived);
       toast.success(archived ? "Session archived" : "Session restored");
       if (archived && activeSpaceId === sp.space_id && list) {
-        const next = list.find(
-          (s) => s.member && !s.archived_at && s.space_id !== sp.space_id,
-        );
+        const next = list.find((s) => s.member && !s.archived_at && s.space_id !== sp.space_id);
         if (next) navigate({ view: "space", spaceId: next.space_id });
         else navigate({ view: "inbox" });
       }
@@ -1062,7 +1020,6 @@ export function App() {
   const handleSignOut = async () => {
     if (!(await confirmDiscardUnsaved())) return;
     closeEvidencePanel({ force: true });
-    // While still signed in: the next person at this browser must not see this person's notifications.
     await Promise.race([
       disableBrowserPush().catch(() => undefined),
       new Promise((done) => window.setTimeout(done, 2000)),
@@ -1089,9 +1046,7 @@ export function App() {
       setNavWidth(clamped);
       try {
         localStorage.setItem(NAV_WIDTH_KEY, String(clamped));
-      } catch {
-        /* ignore */
-      }
+      } catch {}
     };
     const onUp = () => {
       setNavResizing(false);
@@ -1143,11 +1098,7 @@ export function App() {
   if (!me) {
     return (
       <>
-        <SignIn
-          authMode={authMode}
-          error={authError}
-          onSignedIn={() => void bootstrapSession(false)}
-        />
+        <SignIn authMode={authMode} error={authError} onSignedIn={() => void bootstrapSession(false)} />
         <Toaster
           theme={isDark ? "dark" : "light"}
           position="top-right"
@@ -1162,502 +1113,512 @@ export function App() {
 
   return (
     <FeaturesProvider features={userFeatures}>
-    <UserPreferencesContext value={userPrefsValue}>
-    <NavigateContext value={navigate}>
-    <EvidenceProvider key={me.principal_id} me={me.principal_id} routeKey={routePath(route)} escapeDisabled={cmdOpen}>
-    <div className="app">
-      {/* Mobile top bar (non-space views; SpaceView integrates its own single-row mobile header) */}
-      {route.view !== "space" && route.view !== "page" && (
-        <div className="mobile-bar" inert={mobileNavOpen || undefined}>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="mobile-menu-btn"
-            aria-label="Open navigation"
-            onClick={openMobileNav}
+      <UserPreferencesContext value={userPrefsValue}>
+        <NavigateContext value={navigate}>
+          <EvidenceProvider
+            key={me.principal_id}
+            me={me.principal_id}
+            routeKey={routePath(route)}
+            escapeDisabled={cmdOpen}
           >
-            <Menu size={17} />
-            {hasUnreadRooms && (
-              <>
-                <span className="mobile-menu-dot" aria-hidden="true" />
-                <span className="sr-only">Unread chats</span>
-              </>
-            )}
-          </Button>
-          <strong style={{ fontSize: 14 }}>Conclave</strong>
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="Open notifications"
-              onClick={() => navigate({ view: "notifications", tab: "list" })}
-              style={{ position: "relative" }}
-            >
-              <Bell size={15} />
-              {unread.notificationCount > 0 && (
-                <span className="ri-badge mention mobile-bell-badge">
-                  {formatBadgeCount(unread.notificationCount, unread.cap)}
-                </span>
+            <div className="app">
+              {route.view !== "space" && route.view !== "page" && (
+                <div className="mobile-bar" inert={mobileNavOpen || undefined}>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="mobile-menu-btn"
+                    aria-label="Open navigation"
+                    onClick={openMobileNav}
+                  >
+                    <Menu size={17} />
+                    {hasUnreadRooms && (
+                      <>
+                        <span className="mobile-menu-dot" aria-hidden="true" />
+                        <span className="sr-only">Unread chats</span>
+                      </>
+                    )}
+                  </Button>
+                  <strong style={{ fontSize: 14 }}>Conclave</strong>
+                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Open notifications"
+                      onClick={() => navigate({ view: "notifications", tab: "list" })}
+                      style={{ position: "relative" }}
+                    >
+                      <Bell size={15} />
+                      {unread.notificationCount > 0 && (
+                        <span className="ri-badge mention mobile-bell-badge">
+                          {formatBadgeCount(unread.notificationCount, unread.cap)}
+                        </span>
+                      )}
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Open command palette"
+                      onClick={() => setCmdOpen(true)}
+                    >
+                      <CommandIcon size={15} />
+                    </Button>
+                  </div>
+                </div>
               )}
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="Open command palette"
-              onClick={() => setCmdOpen(true)}
-            >
-              <CommandIcon size={15} />
-            </Button>
-          </div>
-        </div>
-      )}
 
-      {mobileNavOpen && (
-        <div
-          className="mobile-nav-scrim"
-          aria-hidden="true"
-          onClick={closeMobileNav}
-        />
-      )}
+              {mobileNavOpen && (
+                <div className="mobile-nav-scrim" aria-hidden="true" onClick={closeMobileNav} />
+              )}
 
-      {route.view !== "page" && (
-      <Sidebar
-        me={me}
-        route={route}
-        spaces={spaces}
-        activeSpaceId={activeSpaceId}
-        lastSpaceId={lastSpaceId}
-        unreadBySpace={unread.unreadBySpace}
-        unreadCap={unread.cap}
-        approvals={pendingApprovals}
-        notifications={unread.notificationCount}
-        approvalNotifications={unread.approvalNotificationCount}
-        hasAdmin={hasAdminRole}
-        isDark={isDark}
-        devSignIn={authMode === "dev"}
-        collapsed={navCollapsed}
-        mobileOpen={mobileNavOpen}
-        resizing={navResizing}
-        width={effectiveNavWidth}
-        navRef={navRef}
-        onShowArchived={setShowArchived}
-        onCollapse={setNavCollapsed}
-        onCloseMobile={closeMobileNav}
-        onResizeStart={startNavResize}
-        onNavigate={navigate}
-        onSearch={() => setCmdOpen(true)}
-        onNewChat={() => void handleNewPersonalSession()}
-        onRename={(sp, name) => void handleRenameSession(sp, name)}
-        onArchive={(sp, archived) => void handleArchiveSession(sp, archived)}
-        onToggleTheme={toggleTheme}
-        onPreferences={handleOpenPreferences}
-        onSignOut={() => void handleSignOut()}
-        onHoverSpace={(id) => scheduleHoverPrefetch(() => prefetchSpace(id))}
-        onHoverPlace={(view) => {
-          const fetch =
-            view === "inbox"
-              ? prefetchInbox
-              : view === "compliance"
-                ? prefetchCompliance
-                : view === "admin"
-                  ? () => prefetchAdmin(canPlat, mayManageKeys)
-                  : null;
-          if (fetch) scheduleHoverPrefetch(fetch);
-        }}
-        onHoverEnd={cancelHoverPrefetch}
-      />
-      )}
-
-      {/* Main Content Stage */}
-      <main className="main-stage" inert={mobileNavOpen || undefined}>
-        {route.view === "space" ? (
-          <FeaturesProvider features={activeSpaceFeatures}>
-          <SpaceContext value={spaceContext}>
-            <SpaceView
-              key={me.principal_id}
-              ref={spaceViewRef}
-              spaceId={route.spaceId}
-              initialArtifactId={route.artifactId}
-              initialArtifactPage={route.artifactPage}
-              initialArtifactHighlight={route.artifactHighlight}
-              initialArtifactCommentId={route.artifactCommentId}
-              initialArtifactReviewId={route.artifactReviewId}
-              focusMessageId={route.messageId}
-              focusNoteId={route.noteId}
-              pendingPrompt={pendingPrompt}
-              onConsumedPrompt={() => setPendingPrompt(null)}
-              me={me.principal_id}
-              allSpaces={spaces}
-              modelsCatalog={modelsCatalog}
-              roomUnread={unread.unreadBySpace[route.spaceId]}
-              hasUnreadOtherRooms={hasUnreadRooms}
-              notificationCount={unread.notificationCount}
-              unreadCap={unread.cap}
-              onOpenMobileNav={openMobileNav}
-              onOpenNotifications={() => navigate({ view: "notifications", tab: "list" })}
-              onMarkRoomRead={unread.markRoomRead}
-              onMarkRoomUnread={unread.markRoomUnread}
-              onToggleRoomMute={unread.toggleRoomMute}
-              onMarkThreadRead={unread.markThreadRead}
-              onRefreshSpaces={handleRoomsChanged}
-              onApprovalsChanged={handleInboxApprovalsChanged}
-              onSelectSpace={handleSelectSpace}
-              onArtifactRouteChange={(aid, page, highlight, opts) =>
-                navigate(
-                  {
-                    view: "space",
-                    spaceId: route.spaceId,
-                    artifactId: aid,
-                    artifactPage: page ?? undefined,
-                    artifactHighlight: highlight ?? undefined,
-                  },
-                  false,
-                  opts,
-                )
-              }
-              onClearFocusMessage={() => {
-                if (route.view === "space" && route.messageId) {
-                  navigate({ view: "space", spaceId: route.spaceId }, true);
-                }
-              }}
-              onOpenTask={handleOpenTask}
-              onLeftSpace={() => {
-                const fallback = spaces.find(
-                  (s) => s.member && !s.archived_at && s.space_id !== route.spaceId,
-                );
-                if (fallback) navigate({ view: "space", spaceId: fallback.space_id });
-                else navigate({ view: "inbox" });
-              }}
-              onAuthExpired={handleAuthExpired}
-              onSpaceMissing={() => {
-                const missingId = route.spaceId;
-                invalidateSpaceCache(missingId);
-                closeEvidencePanel();
-                void refreshSpaces(showArchived).then((updated) => {
-                  const list = updated ?? spaces;
-                  const stillMember = list.some(
-                    (s) => s.space_id === missingId && s.member,
-                  );
-                  if (stillMember) return;
-                  const fallback = list.find(
-                    (s) => s.member && !s.archived_at && s.space_id !== missingId,
-                  );
-                  if (fallback) navigate({ view: "space", spaceId: fallback.space_id }, true);
-                  else navigate({ view: "inbox" }, true);
-                });
-              }}
-            />
-          </SpaceContext>
-          </FeaturesProvider>
-        ) : (
-          <Suspense
-            fallback={
-              <div className="page-view">
-                <div className="page-inner">
-                  <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <Loader2 size={14} className="animate-spin" /> Loading view…
-                  </div>
-                </div>
-              </div>
-            }
-          >
-            {route.view === "inbox" && (
-              <SpaceContext value={spaceContext}>
-                <InboxView
-                  focusApprovalId={route.approvalId}
-                  onOpenSpace={handleSelectSpace}
-                  onOpenTask={handleOpenTask}
-                  onApprovalsChanged={handleInboxApprovalsChanged}
-                  onNotificationsChanged={handleNotificationsChanged}
-                />
-              </SpaceContext>
-            )}
-            {route.view === "search" && (
-              <SearchView
-                key={JSON.stringify([
-                  me.principal_id,
-                  searchDraft.opened,
-                  route.initialQuery,
-                  route.initialPersonId,
-                  route.initialSpaceId,
-                ])}
-                me={me}
-                spaces={spaces}
-                openedCount={searchDraft.opened}
-                initialQuery={route.initialQuery ?? searchDraft.q}
-                initialPersonId={route.initialPersonId}
-                initialSpaceId={route.initialSpaceId}
-                navigate={navigate}
-                onAskAgent={handleAskAgent}
-                onAuthExpired={handleAuthExpired}
-              />
-            )}
-            {route.view === "memories" && (
-              <MemoriesView
-                me={me}
-                spaces={spaces}
-                initialTab={route.tab}
-                focusMemoryId={route.memoryId}
-                navigate={navigate}
-              />
-            )}
-            {route.view === "skills" && (
-              <SkillsView
-                me={me}
-                spaces={spaces}
-                focusSkillId={route.skillId}
-                onUseSkill={(skill, sid) => {
-                  setPendingPrompt({ id: Date.now(), text: "", skill });
-                  navigate({ view: "space", spaceId: sid });
-                }}
-              />
-            )}
-            {route.view === "grids" && <GridsView me={me} spaces={spaces} navigate={navigate} />}
-            {route.view === "grid" && (
-              <GridView
-                key={route.gridId}
-                gridId={route.gridId}
-                reviewing={Boolean(route.review)}
-                me={me}
-                spaces={spaces}
-                navigate={navigate}
-                signInCount={signInCount}
-                onAuthExpired={handleAuthExpired}
-              />
-            )}
-            {route.view === "monitors" && (
-              <MonitorsView
-                monitorId={route.monitorId}
-                me={me}
-                spaces={spaces}
-                navigate={navigate}
-                onNotificationsChanged={handleNotificationsChanged}
-              />
-            )}
-            {route.view === "notifications" && (
-              <NotificationsView
-                tab={route.tab}
-                settings={route.settings}
-                liveVersion={unread.liveVersion}
-                unreadCount={unread.notificationCount}
-                cap={unread.cap}
-                onChanged={handleNotificationsChanged}
-                me={me}
-                spaces={spaces}
-                navigate={navigate}
-              />
-            )}
-            {route.view === "connect-chat" && (
-              <ConnectChatView provider={route.provider} me={me} navigate={navigate} />
-            )}
-            {route.view === "connect-files" && (
-              <ConnectFilesView code={route.code} state={route.state} problem={route.problem} navigate={navigate} />
-            )}
-            {route.view === "scenarios" && (
-              <ScenariosView
-                me={me}
-                spaces={spaces}
-                navigate={navigate}
-                onApprovalsChanged={handleInboxApprovalsChanged}
-              />
-            )}
-            {route.view === "scenario" && (
-              <ScenarioView scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
-            )}
-            {route.view === "calculator-builder" && (
-              <CalculatorBuilderView
-                calcId={route.calcId}
-                scenarioId={route.scenarioId}
-                fromCalcId={route.fromCalcId}
-                me={me}
-                spaces={spaces}
-                navigate={navigate}
-              />
-            )}
-            {route.view === "diagrams" && (
-              <DiagramsView me={me} spaces={spaces} navigate={navigate} />
-            )}
-            {route.view === "diagram" && (
-              <DiagramView diagramId={route.diagramId} me={me} spaces={spaces} navigate={navigate} />
-            )}
-            {route.view === "board" && (
-              <BoardPage
-                me={me}
-                spaces={spaces}
-                navigate={navigate}
-                onAsk={handleAskInNewChat}
-                liveVersion={unread.liveVersion}
-                onNotificationsRead={handleNotificationsChanged}
-                widgetId={route.widgetId}
-                shareId={route.shareId}
-                boardId={route.boardId}
-              />
-            )}
-            {route.view === "pages" && <PagesView navigate={navigate} />}
-            {route.view === "page" && (
-              <PageView
-                key={`${me.principal_id}:${route.pageId}:${route.shareId ?? ""}`}
-                pageId={route.pageId}
-                shareId={route.shareId}
-                navigate={navigate}
-                onApprovalsChanged={handleInboxApprovalsChanged}
-              />
-            )}
-            {route.view === "digest" && (
-              <DigestView
-                me={me}
-                onAskAgent={handleAskAgent}
-                onOpenWorkflows={() => navigate({ view: "workflows" })}
-              />
-            )}
-            {route.view === "workflows" && (
-              <WorkflowsView
-                me={me}
-                spaces={spaces}
-                focusWorkflowId={route.workflowId}
-                onOpenSpace={(sid) => {
-                  void refreshSpaces(showArchived);
-                  navigate({ view: "space", spaceId: sid });
-                }}
-              />
-            )}
-            {route.view === "compliance" && <ComplianceView me={me} />}
-            {route.view === "preferences" && (
-              <PreferencesView
-                me={me}
-                modelsCatalog={modelsCatalog}
-                onOpenNotifications={() =>
-                  navigate({ view: "notifications", tab: "settings", settings: true })
-                }
-              />
-            )}
-            {route.view === "admin" && hasAdminRole && (
-              <AdminView
-                me={me}
-                spaces={spaces}
-                initialTab={route.tab}
-                onTabChange={(t: AdminTab) =>
-                  navigate({ view: "admin", tab: t }, true, { confirmed: true }) // every part stays mounted, edits and all
-                }
-                onSpacesChanged={() => void refreshSpaces(showArchived)}
-                onApprovalsChanged={handleInboxApprovalsChanged}
-                onOpenTask={handleOpenTask}
-              />
-            )}
-            {route.view === "admin" && !hasAdminRole && (
-              <div className="page-view">
-                <div className="page-inner">
-                  <div className="alert-box">
-                    None of your roles include anything here.
-                  </div>
-                </div>
-              </div>
-            )}
-            {route.view === "new-room" && (
-              <NewRoomView
-                me={me.principal_id}
-                spaces={spaces}
-                onCreated={(sid) => {
-                  void refreshSpaces(showArchived);
-                  navigate({ view: "space", spaceId: sid });
-                }}
-                onJoined={(sid) => {
-                  void refreshSpaces(showArchived);
-                  navigate({ view: "space", spaceId: sid });
-                }}
-              />
-            )}
-            {route.view === "task" && (
-              <SpaceContext value={spaceContext}>
-                <TaskDetailView
-                  taskId={route.taskId}
-                  onBack={(sid) => {
-                    const target = sid || lastSpaceIdRef.current;
-                    if (target) navigate({ view: "space", spaceId: target });
-                    else navigate({ view: "inbox" });
+              {route.view !== "page" && (
+                <Sidebar
+                  me={me}
+                  route={route}
+                  spaces={spaces}
+                  activeSpaceId={activeSpaceId}
+                  lastSpaceId={lastSpaceId}
+                  unreadBySpace={unread.unreadBySpace}
+                  unreadCap={unread.cap}
+                  approvals={pendingApprovals}
+                  notifications={unread.notificationCount}
+                  approvalNotifications={unread.approvalNotificationCount}
+                  hasAdmin={hasAdminRole}
+                  isDark={isDark}
+                  devSignIn={authMode === "dev"}
+                  collapsed={navCollapsed}
+                  mobileOpen={mobileNavOpen}
+                  resizing={navResizing}
+                  width={effectiveNavWidth}
+                  navRef={navRef}
+                  onShowArchived={setShowArchived}
+                  onCollapse={setNavCollapsed}
+                  onCloseMobile={closeMobileNav}
+                  onResizeStart={startNavResize}
+                  onNavigate={navigate}
+                  onSearch={() => setCmdOpen(true)}
+                  onNewChat={() => void handleNewPersonalSession()}
+                  onRename={(sp, name) => void handleRenameSession(sp, name)}
+                  onArchive={(sp, archived) => void handleArchiveSession(sp, archived)}
+                  onToggleTheme={toggleTheme}
+                  onPreferences={handleOpenPreferences}
+                  onSignOut={() => void handleSignOut()}
+                  onHoverSpace={(id) => scheduleHoverPrefetch(() => prefetchSpace(id))}
+                  onHoverPlace={(view) => {
+                    const fetch =
+                      view === "inbox"
+                        ? prefetchInbox
+                        : view === "compliance"
+                          ? prefetchCompliance
+                          : view === "admin"
+                            ? () => prefetchAdmin(canPlat, mayManageKeys)
+                            : null;
+                    if (fetch) scheduleHoverPrefetch(fetch);
                   }}
-                  onApprovalsChanged={handleInboxApprovalsChanged}
+                  onHoverEnd={cancelHoverPrefetch}
                 />
-              </SpaceContext>
-            )}
-          </Suspense>
-        )}
-      </main>
+              )}
 
-      {/* Global ⌘K Command Palette */}
-      <CommandPalette
-        open={cmdOpen}
-        onOpenChange={setCmdOpen}
-        spaces={spaces}
-        recentSpaceIds={recentSpaceIds}
-        currentSpace={activeSpace}
-        hasAdminRole={hasAdminRole}
-        pendingApprovals={pendingApprovals}
-        onNavigate={navigate}
-        onSelectSpace={handleSelectSpace}
-        onNewPersonal={() => void handleNewPersonalSession()}
-        onNewRoom={handleOpenNewRoom}
-        onOpenInbox={handleOpenInbox}
-        onOpenSkills={handleOpenSkills}
-        onOpenCompliance={handleOpenCompliance}
-        onOpenAdmin={handleOpenAdmin}
-        onOpenSearchPage={handleOpenSearchPage}
-        onAskAgent={handleAskAgent}
-        onAuthExpired={handleAuthExpired}
-      />
+              <main className="main-stage" inert={mobileNavOpen || undefined}>
+                {route.view === "space" ? (
+                  <FeaturesProvider features={activeSpaceFeatures}>
+                    <SpaceContext value={spaceContext}>
+                      <SpaceView
+                        key={me.principal_id}
+                        ref={spaceViewRef}
+                        spaceId={route.spaceId}
+                        initialArtifactId={route.artifactId}
+                        initialArtifactPage={route.artifactPage}
+                        initialArtifactHighlight={route.artifactHighlight}
+                        initialArtifactCommentId={route.artifactCommentId}
+                        initialArtifactReviewId={route.artifactReviewId}
+                        focusMessageId={route.messageId}
+                        focusNoteId={route.noteId}
+                        pendingPrompt={pendingPrompt}
+                        onConsumedPrompt={() => setPendingPrompt(null)}
+                        me={me.principal_id}
+                        allSpaces={spaces}
+                        modelsCatalog={modelsCatalog}
+                        roomUnread={unread.unreadBySpace[route.spaceId]}
+                        hasUnreadOtherRooms={hasUnreadRooms}
+                        notificationCount={unread.notificationCount}
+                        unreadCap={unread.cap}
+                        onOpenMobileNav={openMobileNav}
+                        onOpenNotifications={() => navigate({ view: "notifications", tab: "list" })}
+                        onMarkRoomRead={unread.markRoomRead}
+                        onMarkRoomUnread={unread.markRoomUnread}
+                        onToggleRoomMute={unread.toggleRoomMute}
+                        onMarkThreadRead={unread.markThreadRead}
+                        onRefreshSpaces={handleRoomsChanged}
+                        onApprovalsChanged={handleInboxApprovalsChanged}
+                        onSelectSpace={handleSelectSpace}
+                        onArtifactRouteChange={(aid, page, highlight, opts) =>
+                          navigate(
+                            {
+                              view: "space",
+                              spaceId: route.spaceId,
+                              artifactId: aid,
+                              artifactPage: page ?? undefined,
+                              artifactHighlight: highlight ?? undefined,
+                            },
+                            false,
+                            opts,
+                          )
+                        }
+                        onClearFocusMessage={() => {
+                          if (route.view === "space" && route.messageId) {
+                            navigate({ view: "space", spaceId: route.spaceId }, true);
+                          }
+                        }}
+                        onOpenTask={handleOpenTask}
+                        onLeftSpace={() => {
+                          const fallback = spaces.find(
+                            (s) => s.member && !s.archived_at && s.space_id !== route.spaceId,
+                          );
+                          if (fallback) navigate({ view: "space", spaceId: fallback.space_id });
+                          else navigate({ view: "inbox" });
+                        }}
+                        onAuthExpired={handleAuthExpired}
+                        onSpaceMissing={() => {
+                          const missingId = route.spaceId;
+                          invalidateSpaceCache(missingId);
+                          closeEvidencePanel();
+                          void refreshSpaces(showArchived).then((updated) => {
+                            const list = updated ?? spaces;
+                            const stillMember = list.some((s) => s.space_id === missingId && s.member);
+                            if (stillMember) return;
+                            const fallback = list.find(
+                              (s) => s.member && !s.archived_at && s.space_id !== missingId,
+                            );
+                            if (fallback) navigate({ view: "space", spaceId: fallback.space_id }, true);
+                            else navigate({ view: "inbox" }, true);
+                          });
+                        }}
+                      />
+                    </SpaceContext>
+                  </FeaturesProvider>
+                ) : (
+                  <Suspense
+                    fallback={
+                      <div className="page-view">
+                        <div className="page-inner">
+                          <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <Loader2 size={14} className="animate-spin" /> Loading view…
+                          </div>
+                        </div>
+                      </div>
+                    }
+                  >
+                    {route.view === "inbox" && (
+                      <SpaceContext value={spaceContext}>
+                        <InboxView
+                          focusApprovalId={route.approvalId}
+                          onOpenSpace={handleSelectSpace}
+                          onOpenTask={handleOpenTask}
+                          onApprovalsChanged={handleInboxApprovalsChanged}
+                          onNotificationsChanged={handleNotificationsChanged}
+                        />
+                      </SpaceContext>
+                    )}
+                    {route.view === "search" && (
+                      <SearchView
+                        key={JSON.stringify([
+                          me.principal_id,
+                          searchDraft.opened,
+                          route.initialQuery,
+                          route.initialPersonId,
+                          route.initialSpaceId,
+                        ])}
+                        me={me}
+                        spaces={spaces}
+                        openedCount={searchDraft.opened}
+                        initialQuery={route.initialQuery ?? searchDraft.q}
+                        initialPersonId={route.initialPersonId}
+                        initialSpaceId={route.initialSpaceId}
+                        navigate={navigate}
+                        onAskAgent={handleAskAgent}
+                        onAuthExpired={handleAuthExpired}
+                      />
+                    )}
+                    {route.view === "memories" && (
+                      <MemoriesView
+                        me={me}
+                        spaces={spaces}
+                        initialTab={route.tab}
+                        focusMemoryId={route.memoryId}
+                        navigate={navigate}
+                      />
+                    )}
+                    {route.view === "skills" && (
+                      <SkillsView
+                        me={me}
+                        spaces={spaces}
+                        focusSkillId={route.skillId}
+                        onUseSkill={(skill, sid) => {
+                          setPendingPrompt({ id: Date.now(), text: "", skill });
+                          navigate({ view: "space", spaceId: sid });
+                        }}
+                      />
+                    )}
+                    {route.view === "grids" && <GridsView me={me} spaces={spaces} navigate={navigate} />}
+                    {route.view === "grid" && (
+                      <GridView
+                        key={route.gridId}
+                        gridId={route.gridId}
+                        reviewing={Boolean(route.review)}
+                        me={me}
+                        spaces={spaces}
+                        navigate={navigate}
+                        signInCount={signInCount}
+                        onAuthExpired={handleAuthExpired}
+                      />
+                    )}
+                    {route.view === "monitors" && (
+                      <MonitorsView
+                        monitorId={route.monitorId}
+                        me={me}
+                        spaces={spaces}
+                        navigate={navigate}
+                        onNotificationsChanged={handleNotificationsChanged}
+                      />
+                    )}
+                    {route.view === "notifications" && (
+                      <NotificationsView
+                        tab={route.tab}
+                        settings={route.settings}
+                        liveVersion={unread.liveVersion}
+                        unreadCount={unread.notificationCount}
+                        cap={unread.cap}
+                        onChanged={handleNotificationsChanged}
+                        me={me}
+                        spaces={spaces}
+                        navigate={navigate}
+                      />
+                    )}
+                    {route.view === "connect-chat" && (
+                      <ConnectChatView provider={route.provider} me={me} navigate={navigate} />
+                    )}
+                    {route.view === "connect-files" && (
+                      <ConnectFilesView
+                        code={route.code}
+                        state={route.state}
+                        problem={route.problem}
+                        navigate={navigate}
+                      />
+                    )}
+                    {route.view === "scenarios" && (
+                      <ScenariosView
+                        me={me}
+                        spaces={spaces}
+                        navigate={navigate}
+                        onApprovalsChanged={handleInboxApprovalsChanged}
+                      />
+                    )}
+                    {route.view === "scenario" && (
+                      <ScenarioView
+                        scenarioId={route.scenarioId}
+                        me={me}
+                        spaces={spaces}
+                        navigate={navigate}
+                      />
+                    )}
+                    {route.view === "calculator-builder" && (
+                      <CalculatorBuilderView
+                        calcId={route.calcId}
+                        scenarioId={route.scenarioId}
+                        fromCalcId={route.fromCalcId}
+                        me={me}
+                        spaces={spaces}
+                        navigate={navigate}
+                      />
+                    )}
+                    {route.view === "diagrams" && (
+                      <DiagramsView me={me} spaces={spaces} navigate={navigate} />
+                    )}
+                    {route.view === "diagram" && (
+                      <DiagramView diagramId={route.diagramId} me={me} spaces={spaces} navigate={navigate} />
+                    )}
+                    {route.view === "board" && (
+                      <BoardPage
+                        me={me}
+                        spaces={spaces}
+                        navigate={navigate}
+                        onAsk={handleAskInNewChat}
+                        liveVersion={unread.liveVersion}
+                        onNotificationsRead={handleNotificationsChanged}
+                        widgetId={route.widgetId}
+                        shareId={route.shareId}
+                        boardId={route.boardId}
+                      />
+                    )}
+                    {route.view === "pages" && <PagesView navigate={navigate} />}
+                    {route.view === "page" && (
+                      <PageView
+                        key={`${me.principal_id}:${route.pageId}:${route.shareId ?? ""}`}
+                        pageId={route.pageId}
+                        shareId={route.shareId}
+                        navigate={navigate}
+                        onApprovalsChanged={handleInboxApprovalsChanged}
+                      />
+                    )}
+                    {route.view === "digest" && (
+                      <DigestView
+                        me={me}
+                        onAskAgent={handleAskAgent}
+                        onOpenWorkflows={() => navigate({ view: "workflows" })}
+                      />
+                    )}
+                    {route.view === "workflows" && (
+                      <WorkflowsView
+                        me={me}
+                        spaces={spaces}
+                        focusWorkflowId={route.workflowId}
+                        onOpenSpace={(sid) => {
+                          void refreshSpaces(showArchived);
+                          navigate({ view: "space", spaceId: sid });
+                        }}
+                      />
+                    )}
+                    {route.view === "compliance" && <ComplianceView me={me} />}
+                    {route.view === "preferences" && (
+                      <PreferencesView
+                        me={me}
+                        modelsCatalog={modelsCatalog}
+                        onOpenNotifications={() =>
+                          navigate({ view: "notifications", tab: "settings", settings: true })
+                        }
+                      />
+                    )}
+                    {route.view === "admin" && hasAdminRole && (
+                      <AdminView
+                        me={me}
+                        spaces={spaces}
+                        initialTab={route.tab}
+                        onTabChange={(t: AdminTab) =>
+                          navigate({ view: "admin", tab: t }, true, { confirmed: true })
+                        }
+                        onSpacesChanged={() => void refreshSpaces(showArchived)}
+                        onApprovalsChanged={handleInboxApprovalsChanged}
+                        onOpenTask={handleOpenTask}
+                      />
+                    )}
+                    {route.view === "admin" && !hasAdminRole && (
+                      <div className="page-view">
+                        <div className="page-inner">
+                          <div className="alert-box">None of your roles include anything here.</div>
+                        </div>
+                      </div>
+                    )}
+                    {route.view === "new-room" && (
+                      <NewRoomView
+                        me={me.principal_id}
+                        spaces={spaces}
+                        onCreated={(sid) => {
+                          void refreshSpaces(showArchived);
+                          navigate({ view: "space", spaceId: sid });
+                        }}
+                        onJoined={(sid) => {
+                          void refreshSpaces(showArchived);
+                          navigate({ view: "space", spaceId: sid });
+                        }}
+                      />
+                    )}
+                    {route.view === "task" && (
+                      <SpaceContext value={spaceContext}>
+                        <TaskDetailView
+                          taskId={route.taskId}
+                          onBack={(sid) => {
+                            const target = sid || lastSpaceIdRef.current;
+                            if (target) navigate({ view: "space", spaceId: target });
+                            else navigate({ view: "inbox" });
+                          }}
+                          onApprovalsChanged={handleInboxApprovalsChanged}
+                        />
+                      </SpaceContext>
+                    )}
+                  </Suspense>
+                )}
+              </main>
 
-      {/* In-place Re-Authentication Overlay (Radix layer above any open dialog; preserves drafts & Office edits!) */}
-      {reauthOverlay && (
-        <Dialog.Root open>
-          <Dialog.Portal>
-            <Dialog.Overlay
-              className="overlay"
-              style={{ zIndex: 120 }}
-              data-testid="conclave-reauth-overlay"
-            >
-              <Dialog.Content
-                aria-label="Session expired — sign in again"
-                aria-describedby={undefined}
-                className="outline-none"
-                onOpenAutoFocus={(e) => {
-                  const root = e.currentTarget instanceof Element ? e.currentTarget : e.target instanceof Element ? e.target : null;
-                  const target = root?.querySelector<HTMLElement>(
-                    'input:not([type="hidden"]):not(:disabled), button.signin-user-btn',
-                  );
-                  if (target) {
-                    e.preventDefault();
-                    target.focus();
-                  }
+              <CommandPalette
+                open={cmdOpen}
+                onOpenChange={setCmdOpen}
+                spaces={spaces}
+                recentSpaceIds={recentSpaceIds}
+                currentSpace={activeSpace}
+                hasAdminRole={hasAdminRole}
+                pendingApprovals={pendingApprovals}
+                onNavigate={navigate}
+                onSelectSpace={handleSelectSpace}
+                onNewPersonal={() => void handleNewPersonalSession()}
+                onNewRoom={handleOpenNewRoom}
+                onOpenInbox={handleOpenInbox}
+                onOpenSkills={handleOpenSkills}
+                onOpenCompliance={handleOpenCompliance}
+                onOpenAdmin={handleOpenAdmin}
+                onOpenSearchPage={handleOpenSearchPage}
+                onAskAgent={handleAskAgent}
+                onAuthExpired={handleAuthExpired}
+              />
+
+              {reauthOverlay && (
+                <Dialog.Root open>
+                  <Dialog.Portal>
+                    <Dialog.Overlay
+                      className="overlay"
+                      style={{ zIndex: 120 }}
+                      data-testid="conclave-reauth-overlay"
+                    >
+                      <Dialog.Content
+                        aria-label="Session expired — sign in again"
+                        aria-describedby={undefined}
+                        className="outline-none"
+                        onOpenAutoFocus={(e) => {
+                          const root =
+                            e.currentTarget instanceof Element
+                              ? e.currentTarget
+                              : e.target instanceof Element
+                                ? e.target
+                                : null;
+                          const target = root?.querySelector<HTMLElement>(
+                            'input:not([type="hidden"]):not(:disabled), button.signin-user-btn',
+                          );
+                          if (target) {
+                            e.preventDefault();
+                            target.focus();
+                          }
+                        }}
+                        onEscapeKeyDown={(e) => e.preventDefault()}
+                        onPointerDownOutside={(e) => e.preventDefault()}
+                        onInteractOutside={(e) => e.preventDefault()}
+                      >
+                        <Dialog.Title className="sr-only">Session expired — sign in again</Dialog.Title>
+                        <SignIn
+                          authMode={authMode}
+                          error={authError}
+                          isReauth
+                          onSignedIn={() => void bootstrapSession(true)}
+                        />
+                      </Dialog.Content>
+                    </Dialog.Overlay>
+                  </Dialog.Portal>
+                </Dialog.Root>
+              )}
+
+              <Toaster
+                theme={isDark ? "dark" : "light"}
+                position="top-right"
+                richColors
+                closeButton
+                duration={2500}
+                toastOptions={{
+                  classNames: { toast: "conclave-toast", closeButton: "conclave-toast-close" },
                 }}
-                onEscapeKeyDown={(e) => e.preventDefault()}
-                onPointerDownOutside={(e) => e.preventDefault()}
-                onInteractOutside={(e) => e.preventDefault()}
-              >
-                <Dialog.Title className="sr-only">Session expired — sign in again</Dialog.Title>
-                <SignIn
-                  authMode={authMode}
-                  error={authError}
-                  isReauth
-                  onSignedIn={() => void bootstrapSession(true)}
-                />
-              </Dialog.Content>
-            </Dialog.Overlay>
-          </Dialog.Portal>
-        </Dialog.Root>
-      )}
-
-      <Toaster
-        theme={isDark ? "dark" : "light"}
-        position="top-right"
-        richColors
-        closeButton
-        duration={2500}
-        toastOptions={{ classNames: { toast: "conclave-toast", closeButton: "conclave-toast-close" } }}
-      />
-    </div>
-    </EvidenceProvider>
-    </NavigateContext>
-    </UserPreferencesContext>
+              />
+            </div>
+          </EvidenceProvider>
+        </NavigateContext>
+      </UserPreferencesContext>
     </FeaturesProvider>
   );
 }

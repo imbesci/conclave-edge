@@ -13,12 +13,11 @@ const day = (iso: string) =>
 const years = (days: number) =>
   days % DAYS_IN_YEAR ? `${days} days` : days === DAYS_IN_YEAR ? "1 year" : `${days / DAYS_IN_YEAR} years`;
 
-/** Rooms that are done: how long they are kept, and which ones are on legal hold. */
 export function ClosedRooms() {
   const [data, setData] = useState<{ keep_days: number | null; rooms: ClosedRoom[] } | null>(null);
   const [problem, setProblem] = useState("");
   const [q, setQ] = useState("");
-  const [holding, setHolding] = useState(""); // the room whose reason is being typed
+  const [holding, setHolding] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -74,9 +73,9 @@ export function ClosedRooms() {
 
   const wanted = q.trim().toLowerCase();
   const rooms = data.rooms.filter((r) => r.name.toLowerCase().includes(wanted));
-  const choices = [...new Set([...YEARS.map((y) => y * DAYS_IN_YEAR), ...(data.keep_days ? [data.keep_days] : [])])].sort(
-    (a, b) => a - b,
-  );
+  const choices = [
+    ...new Set([...YEARS.map((y) => y * DAYS_IN_YEAR), ...(data.keep_days ? [data.keep_days] : [])]),
+  ].sort((a, b) => a - b);
 
   return (
     <div className="flex flex-col gap-6" data-testid="conclave-closed-rooms">
@@ -84,7 +83,9 @@ export function ClosedRooms() {
         <label className="set-row">
           <span className="set-text">
             <strong>Keep closed rooms for</strong>
-            <span>Rooms past this are marked here. Nothing is deleted by itself, and a hold always wins.</span>
+            <span>
+              Rooms past this are marked here. Nothing is deleted by itself, and a hold always wins.
+            </span>
           </span>
           <select
             value={data.keep_days ?? ""}
@@ -107,7 +108,12 @@ export function ClosedRooms() {
         {data.rooms.length > 8 && (
           <div className="page-search">
             <Search size={14} />
-            <input aria-label="Find a closed room" placeholder="Find a room…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input
+              aria-label="Find a closed room"
+              placeholder="Find a room…"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
           </div>
         )}
         {rooms.length ? (
@@ -154,7 +160,9 @@ export function ClosedRooms() {
                     className="closed-hold"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      void act(() => closingApi.hold(r.space_id, true, reason.trim())).then((ok) => ok && setHolding(""));
+                      void act(() => closingApi.hold(r.space_id, true, reason.trim())).then(
+                        (ok) => ok && setHolding(""),
+                      );
                     }}
                   >
                     <input

@@ -67,7 +67,6 @@ const MAX_MERMAID_EDGES = 400;
 
 function stripFrontmatterAndDirectives(raw: string): string {
   let s = raw.replace(/\r\n/g, "\n").trim();
-  // Strip YAML frontmatter block (`---\nconfig:\n  look: handDrawn\n---`).
   if (s.startsWith("---\n") || s.startsWith("--- ")) {
     const endIdx = s.indexOf("\n---", 3);
     if (endIdx !== -1) {
@@ -75,7 +74,6 @@ function stripFrontmatterAndDirectives(raw: string): string {
       s = afterEnd === -1 ? "" : s.slice(afterEnd + 1).trim();
     }
   }
-  // Strip leading Mermaid %%{init: ...}%% directive blocks (single or multi-line).
   while (s.startsWith("%%{")) {
     const closeIdx = s.indexOf("}%%");
     if (closeIdx === -1) break;
@@ -144,18 +142,25 @@ function parseNodeToken(
   if (!rest) return { id, label: id, shape: "rect", ...extra };
 
   const stripQuotes = (v: string) => v.trim().replace(/^["'`]|["'`]$/g, "");
-  if (rest.startsWith("[(") && rest.endsWith(")]")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "db", ...extra };
-  if (rest.startsWith("([") && rest.endsWith("])")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "round", ...extra };
-  if (rest.startsWith("((") && rest.endsWith("))")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "round", ...extra };
-  if (rest.startsWith("[[") && rest.endsWith("]]")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "rect", ...extra };
-  if (rest.startsWith("{{") && rest.endsWith("}}")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "diamond", ...extra };
-  if (rest.startsWith("{") && rest.endsWith("}")) return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "diamond", ...extra };
-  if (rest.startsWith("(") && rest.endsWith(")")) return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "round", ...extra };
-  if (rest.startsWith("[") && rest.endsWith("]")) return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "rect", ...extra };
+  if (rest.startsWith("[(") && rest.endsWith(")]"))
+    return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "db", ...extra };
+  if (rest.startsWith("([") && rest.endsWith("])"))
+    return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "round", ...extra };
+  if (rest.startsWith("((") && rest.endsWith("))"))
+    return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "round", ...extra };
+  if (rest.startsWith("[[") && rest.endsWith("]]"))
+    return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "rect", ...extra };
+  if (rest.startsWith("{{") && rest.endsWith("}}"))
+    return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "diamond", ...extra };
+  if (rest.startsWith("{") && rest.endsWith("}"))
+    return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "diamond", ...extra };
+  if (rest.startsWith("(") && rest.endsWith(")"))
+    return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "round", ...extra };
+  if (rest.startsWith("[") && rest.endsWith("]"))
+    return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "rect", ...extra };
   return null;
 }
 
-/** Split an operand segment on top-level `&` (e.g. `D1 & D2`) outside brackets and double quotes. */
 function splitAmpOperands(segment: string): string[] {
   const parts: string[] = [];
   let start = 0;
@@ -193,7 +198,10 @@ function splitAmpOperands(segment: string): string[] {
 function parseFlowChain(
   line: string,
 ): { nodes: string[]; edges: { label: string; dashed: boolean; undirected: boolean }[] } | null {
-  const cleanLine = line.trim().replace(/[ \t]{2,}/g, " ").replace(/;+$/, "");
+  const cleanLine = line
+    .trim()
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/;+$/, "");
   const n = cleanLine.length;
   const nodes: string[] = [];
   const edges: { label: string; dashed: boolean; undirected: boolean }[] = [];
@@ -218,12 +226,36 @@ function parseFlowChain(
       i++;
       continue;
     }
-    if (ch === "[") { depthSquare++; i++; continue; }
-    if (ch === "]") { depthSquare = Math.max(0, depthSquare - 1); i++; continue; }
-    if (ch === "(") { depthParen++; i++; continue; }
-    if (ch === ")") { depthParen = Math.max(0, depthParen - 1); i++; continue; }
-    if (ch === "{") { depthCurly++; i++; continue; }
-    if (ch === "}") { depthCurly = Math.max(0, depthCurly - 1); i++; continue; }
+    if (ch === "[") {
+      depthSquare++;
+      i++;
+      continue;
+    }
+    if (ch === "]") {
+      depthSquare = Math.max(0, depthSquare - 1);
+      i++;
+      continue;
+    }
+    if (ch === "(") {
+      depthParen++;
+      i++;
+      continue;
+    }
+    if (ch === ")") {
+      depthParen = Math.max(0, depthParen - 1);
+      i++;
+      continue;
+    }
+    if (ch === "{") {
+      depthCurly++;
+      i++;
+      continue;
+    }
+    if (ch === "}") {
+      depthCurly = Math.max(0, depthCurly - 1);
+      i++;
+      continue;
+    }
 
     if (isBalanced()) {
       const rest = cleanLine.slice(i);
@@ -397,7 +429,6 @@ function parseMermaidInner(source: string): ParsedMermaid {
           gid = singleIdMatch[1]!;
           title = gid;
         } else {
-          // Unbracketed multi-word title (e.g. `subgraph Loan Parties`)
           gid = `__sg_${autoSubgraphIdx++}`;
           title = rest.replace(/^["']|["']$/g, "").trim();
         }
@@ -419,7 +450,10 @@ function parseMermaidInner(source: string): ParsedMermaid {
     const classAssignMatch = /^class\s+([A-Za-z0-9_,\s-]+?)\s+([A-Za-z0-9_-]+)\s*;?$/i.exec(ln);
     if (classAssignMatch) {
       const clsName = classAssignMatch[2]!;
-      for (const id of classAssignMatch[1]!.split(",").map((v) => v.trim()).filter(Boolean)) {
+      for (const id of classAssignMatch[1]!
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean)) {
         nodeClassAssignments.set(id, clsName);
       }
       continue;
@@ -464,7 +498,6 @@ function parseMermaidInner(source: string): ParsedMermaid {
     return { kind: "raw", source, reason: "Diagram exceeds render size limit." };
   }
 
-  // Build subgraph membership, first dropping synthetic placeholder nodes that were actually subgraph IDs (H1).
   const candidateMembersByGroup = new Map<string, string[]>();
   for (const n of nodeMap.values()) {
     if (n.groupId) {
@@ -493,7 +526,6 @@ function parseMermaidInner(source: string): ParsedMermaid {
     const srcs = (membersByGroup.get(e.from) ?? [e.from]).filter((id) => nodeMap.has(id));
     const dsts = (membersByGroup.get(e.to) ?? [e.to]).filter((id) => nodeMap.has(id));
     if (!srcs.length || !dsts.length) continue;
-    // Keep undirected edges inside the same subgraph stacked in the same rank column.
     if (e.undirected && !membersByGroup.has(e.from) && !membersByGroup.has(e.to)) {
       const aGroup = nodeMap.get(e.from)?.groupId;
       const bGroup = nodeMap.get(e.to)?.groupId;
@@ -506,7 +538,6 @@ function parseMermaidInner(source: string): ParsedMermaid {
     }
   }
 
-  // Topological rank assignment with subgraph sibling alignment so unlinked members stay in their subgraph box.
   const ranks = new Map<string, number>();
   const groupRankHint = new Map<string, number>();
   groupOrder.forEach((gid, idx) => groupRankHint.set(gid, idx));
@@ -530,7 +561,6 @@ function parseMermaidInner(source: string): ParsedMermaid {
   };
   relaxRanks();
 
-  // Align unconnected siblings inside a subgraph to the subgraph's entry rank.
   const hasIncoming = new Set(rankEdges.map((e) => e.to));
   let alignedAny = false;
   for (const members of membersByGroup.values()) {
@@ -559,7 +589,6 @@ function parseMermaidInner(source: string): ParsedMermaid {
     arr.push(id);
     byRank.set(r, arr);
   }
-  // Keep nodes of the same subgraph contiguous within each rank column/row.
   for (const ids of byRank.values()) {
     ids.sort((a, b) => {
       const ga = nodeMap.get(a)?.groupId;
@@ -571,7 +600,6 @@ function parseMermaidInner(source: string): ParsedMermaid {
     });
   }
 
-  // Compute per-node box dimensions from wrapped multi-line labels.
   const dims = new Map<string, { w: number; h: number; lines: string[] }>();
   for (const [id, meta] of nodeMap.entries()) {
     const lblLines = splitLabelLines(meta.label);
@@ -664,7 +692,6 @@ function parseMermaidInner(source: string): ParsedMermaid {
     }
   }
 
-  // Compute subtle bounding containers for subgraphs.
   const groups: FlowGroup[] = [];
   const groupById = new Map<string, FlowGroup>();
   for (const gid of groupOrder) {
@@ -694,7 +721,6 @@ function parseMermaidInner(source: string): ParsedMermaid {
       const b = nodeById.get(e.to) ?? groupById.get(e.to);
       if (!a || !b || e.from === e.to) return null;
       if (dir === "LR") {
-        // Same-column connection (e.g. P1 --- P2 stacked vertically in one group).
         if (Math.abs(a.x - b.x) < 16) {
           const top = a.y <= b.y ? a : b;
           const bot = a.y <= b.y ? b : a;
@@ -714,7 +740,12 @@ function parseMermaidInner(source: string): ParsedMermaid {
         const x2 = b.x;
         const y2 = b.y + b.h / 2;
         const cx = (x1 + x2) / 2;
-        return { ...e, path: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`, lx: cx, ly: (y1 + y2) / 2 - 6 };
+        return {
+          ...e,
+          path: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`,
+          lx: cx,
+          ly: (y1 + y2) / 2 - 6,
+        };
       }
       if (Math.abs(a.y - b.y) < 16) {
         const left = a.x <= b.x ? a : b;
@@ -730,7 +761,12 @@ function parseMermaidInner(source: string): ParsedMermaid {
       const x2 = b.x + b.w / 2;
       const y2 = b.y;
       const cy = (y1 + y2) / 2;
-      return { ...e, path: `M ${x1} ${y1} C ${x1} ${cy}, ${x2} ${cy}, ${x2} ${y2}`, lx: (x1 + x2) / 2, ly: cy - 4 };
+      return {
+        ...e,
+        path: `M ${x1} ${y1} C ${x1} ${cy}, ${x2} ${cy}, ${x2} ${y2}`,
+        lx: (x1 + x2) / 2,
+        ly: cy - 4,
+      };
     })
     .filter((x): x is FlowEdge => Boolean(x));
 
@@ -760,7 +796,10 @@ const SVG_CSS_VAR_FALLBACKS: Record<string, string> = {
   "--brand-accent": "#2563eb",
 };
 
-function buildStandaloneSvg(svg: SVGSVGElement, includeBackground: boolean): { xml: string; width: number; height: number } {
+function buildStandaloneSvg(
+  svg: SVGSVGElement,
+  includeBackground: boolean,
+): { xml: string; width: number; height: number } {
   const cs = typeof window !== "undefined" ? window.getComputedStyle(svg) : null;
   const resolved: Record<string, string> = {};
   for (const [k, fallback] of Object.entries(SVG_CSS_VAR_FALLBACKS)) {
@@ -824,7 +863,11 @@ export const MermaidDiagram = forwardRef<MermaidDiagramHandle, { code: string; t
     const [showSource, setShowSource] = useState(false);
     const svgRef = useRef<SVGSVGElement>(null);
 
-    const fileSlug = (title || "diagram").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "diagram";
+    const fileSlug =
+      (title || "diagram")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") || "diagram";
 
     useImperativeHandle(
       ref,
@@ -892,160 +935,192 @@ export const MermaidDiagram = forwardRef<MermaidDiagramHandle, { code: string; t
           </div>
         </div>
 
-      {showSource || parsed.kind === "raw" ? (
-        <pre className="sandbox-source" style={{ marginTop: 8 }}>
-          <code>{code}</code>
-        </pre>
-      ) : parsed.kind === "flow" ? (
-        <div className="mermaid-stage">
-          <svg
-            ref={svgRef}
-            viewBox={`0 0 ${parsed.width} ${parsed.height}`}
-            width={parsed.width}
-            height={parsed.height}
-            role="img"
-            aria-label={title || "Flow diagram"}
-          >
-            <defs>
-              <marker id="mmd-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-text)" />
-              </marker>
-            </defs>
-            {parsed.groups.map((g) => (
-              <g key={g.id}>
-                <rect
-                  x={g.x}
-                  y={g.y}
-                  width={g.w}
-                  height={g.h}
-                  rx={10}
-                  fill="none"
-                  stroke="var(--line-strong)"
-                  strokeWidth={1.2}
-                  strokeDasharray="6 4"
-                  opacity={0.7}
-                />
-                <text x={g.x + 10} y={g.y + 16} fontSize={11} fontWeight={600} fill="var(--muted-text)">
-                  {g.title}
-                </text>
-              </g>
-            ))}
-            {parsed.edges.map((e, idx) => (
-              <g key={idx}>
-                <path
-                  d={e.path}
-                  fill="none"
-                  stroke="var(--muted-text)"
-                  strokeWidth={1.6}
-                  strokeDasharray={e.dashed ? "5 4" : undefined}
-                  markerEnd={e.undirected ? undefined : "url(#mmd-arr)"}
-                />
-                {e.label && (
-                  <text x={e.lx} y={e.ly} textAnchor="middle" fontSize={10.5} fill="var(--muted-text)">
-                    {e.label}
-                  </text>
-                )}
-              </g>
-            ))}
-            {parsed.nodes.map((n) => {
-              const lineH = 16;
-              const startY = n.y + n.h / 2 - ((n.lines.length - 1) * lineH) / 2 + 4;
-              const hasCustomSurface = Boolean(n.style?.fill && n.style?.color);
-              const fill = hasCustomSurface ? n.style!.fill! : "var(--card)";
-              const stroke = n.style?.stroke || (n.shape === "diamond" ? "var(--brand-accent)" : "var(--line-strong)");
-              const primaryText = hasCustomSurface ? n.style!.color! : "var(--text)";
-              const secondaryText = hasCustomSurface ? n.style!.color! : "var(--muted-text)";
-              return (
-                <g key={n.id}>
-                  {n.shape === "diamond" ? (
-                    <polygon
-                      points={`${n.x + n.w / 2},${n.y - 4} ${n.x + n.w + 4},${n.y + n.h / 2} ${n.x + n.w / 2},${n.y + n.h + 4} ${n.x - 4},${n.y + n.h / 2}`}
-                      fill={fill}
-                      stroke={stroke}
-                      strokeWidth={1.5}
-                    />
-                  ) : (
-                    <rect
-                      x={n.x}
-                      y={n.y}
-                      width={n.w}
-                      height={n.h}
-                      rx={n.shape === "round" ? 22 : n.shape === "db" ? 12 : 8}
-                      fill={fill}
-                      stroke={stroke}
-                      strokeWidth={1.4}
-                    />
-                  )}
-                  <text
-                    x={n.x + n.w / 2}
-                    y={startY}
-                    textAnchor="middle"
-                    fontSize={11.5}
-                    fill={primaryText}
-                  >
-                    {n.lines.map((line, idx) => (
-                      <tspan
-                        key={idx}
-                        x={n.x + n.w / 2}
-                        dy={idx === 0 ? 0 : lineH}
-                        fontWeight={idx === 0 ? 600 : 400}
-                        fill={idx === 0 ? primaryText : secondaryText}
-                        opacity={hasCustomSurface && idx > 0 ? 0.88 : 1}
-                      >
-                        {line}
-                      </tspan>
-                    ))}
+        {showSource || parsed.kind === "raw" ? (
+          <pre className="sandbox-source" style={{ marginTop: 8 }}>
+            <code>{code}</code>
+          </pre>
+        ) : parsed.kind === "flow" ? (
+          <div className="mermaid-stage">
+            <svg
+              ref={svgRef}
+              viewBox={`0 0 ${parsed.width} ${parsed.height}`}
+              width={parsed.width}
+              height={parsed.height}
+              role="img"
+              aria-label={title || "Flow diagram"}
+            >
+              <defs>
+                <marker
+                  id="mmd-arr"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-text)" />
+                </marker>
+              </defs>
+              {parsed.groups.map((g) => (
+                <g key={g.id}>
+                  <rect
+                    x={g.x}
+                    y={g.y}
+                    width={g.w}
+                    height={g.h}
+                    rx={10}
+                    fill="none"
+                    stroke="var(--line-strong)"
+                    strokeWidth={1.2}
+                    strokeDasharray="6 4"
+                    opacity={0.7}
+                  />
+                  <text x={g.x + 10} y={g.y + 16} fontSize={11} fontWeight={600} fill="var(--muted-text)">
+                    {g.title}
                   </text>
                 </g>
-              );
-            })}
-          </svg>
-        </div>
-      ) : (
-        <div className="mermaid-stage">
-          <svg
-            ref={svgRef}
-            viewBox={`0 0 ${parsed.width} ${parsed.height}`}
-            width={parsed.width}
-            height={parsed.height}
-            role="img"
-            aria-label={title || "Sequence diagram"}
-          >
-            <defs>
-              <marker id="mmd-seq-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--brand-accent)" />
-              </marker>
-            </defs>
-            {parsed.actors.map((a) => (
-              <g key={a.id}>
-                <line x1={a.x} y1={46} x2={a.x} y2={parsed.height - 16} stroke="var(--line-strong)" strokeDasharray="4 4" />
-                <rect x={a.x - 62} y={12} width={124} height={32} rx={8} fill="var(--card)" stroke="var(--line-strong)" />
-                <text x={a.x} y={32} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--text)">
-                  {a.label}
-                </text>
-              </g>
-            ))}
-            {parsed.messages.map((m, idx) => (
-              <g key={idx}>
-                <line
-                  x1={m.fromX}
-                  y1={m.y}
-                  x2={m.toX}
-                  y2={m.y}
-                  stroke="var(--brand-accent)"
-                  strokeWidth={1.6}
-                  strokeDasharray={m.dashed ? "5 4" : undefined}
-                  markerEnd="url(#mmd-seq-arr)"
-                />
-                <text x={(m.fromX + m.toX) / 2} y={m.y - 7} textAnchor="middle" fontSize={11} fill="var(--text)">
-                  {m.label}
-                </text>
-              </g>
-            ))}
-          </svg>
-        </div>
-      )}
-    </div>
+              ))}
+              {parsed.edges.map((e, idx) => (
+                <g key={idx}>
+                  <path
+                    d={e.path}
+                    fill="none"
+                    stroke="var(--muted-text)"
+                    strokeWidth={1.6}
+                    strokeDasharray={e.dashed ? "5 4" : undefined}
+                    markerEnd={e.undirected ? undefined : "url(#mmd-arr)"}
+                  />
+                  {e.label && (
+                    <text x={e.lx} y={e.ly} textAnchor="middle" fontSize={10.5} fill="var(--muted-text)">
+                      {e.label}
+                    </text>
+                  )}
+                </g>
+              ))}
+              {parsed.nodes.map((n) => {
+                const lineH = 16;
+                const startY = n.y + n.h / 2 - ((n.lines.length - 1) * lineH) / 2 + 4;
+                const hasCustomSurface = Boolean(n.style?.fill && n.style?.color);
+                const fill = hasCustomSurface ? n.style!.fill! : "var(--card)";
+                const stroke =
+                  n.style?.stroke || (n.shape === "diamond" ? "var(--brand-accent)" : "var(--line-strong)");
+                const primaryText = hasCustomSurface ? n.style!.color! : "var(--text)";
+                const secondaryText = hasCustomSurface ? n.style!.color! : "var(--muted-text)";
+                return (
+                  <g key={n.id}>
+                    {n.shape === "diamond" ? (
+                      <polygon
+                        points={`${n.x + n.w / 2},${n.y - 4} ${n.x + n.w + 4},${n.y + n.h / 2} ${n.x + n.w / 2},${n.y + n.h + 4} ${n.x - 4},${n.y + n.h / 2}`}
+                        fill={fill}
+                        stroke={stroke}
+                        strokeWidth={1.5}
+                      />
+                    ) : (
+                      <rect
+                        x={n.x}
+                        y={n.y}
+                        width={n.w}
+                        height={n.h}
+                        rx={n.shape === "round" ? 22 : n.shape === "db" ? 12 : 8}
+                        fill={fill}
+                        stroke={stroke}
+                        strokeWidth={1.4}
+                      />
+                    )}
+                    <text x={n.x + n.w / 2} y={startY} textAnchor="middle" fontSize={11.5} fill={primaryText}>
+                      {n.lines.map((line, idx) => (
+                        <tspan
+                          key={idx}
+                          x={n.x + n.w / 2}
+                          dy={idx === 0 ? 0 : lineH}
+                          fontWeight={idx === 0 ? 600 : 400}
+                          fill={idx === 0 ? primaryText : secondaryText}
+                          opacity={hasCustomSurface && idx > 0 ? 0.88 : 1}
+                        >
+                          {line}
+                        </tspan>
+                      ))}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        ) : (
+          <div className="mermaid-stage">
+            <svg
+              ref={svgRef}
+              viewBox={`0 0 ${parsed.width} ${parsed.height}`}
+              width={parsed.width}
+              height={parsed.height}
+              role="img"
+              aria-label={title || "Sequence diagram"}
+            >
+              <defs>
+                <marker
+                  id="mmd-seq-arr"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--brand-accent)" />
+                </marker>
+              </defs>
+              {parsed.actors.map((a) => (
+                <g key={a.id}>
+                  <line
+                    x1={a.x}
+                    y1={46}
+                    x2={a.x}
+                    y2={parsed.height - 16}
+                    stroke="var(--line-strong)"
+                    strokeDasharray="4 4"
+                  />
+                  <rect
+                    x={a.x - 62}
+                    y={12}
+                    width={124}
+                    height={32}
+                    rx={8}
+                    fill="var(--card)"
+                    stroke="var(--line-strong)"
+                  />
+                  <text x={a.x} y={32} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--text)">
+                    {a.label}
+                  </text>
+                </g>
+              ))}
+              {parsed.messages.map((m, idx) => (
+                <g key={idx}>
+                  <line
+                    x1={m.fromX}
+                    y1={m.y}
+                    x2={m.toX}
+                    y2={m.y}
+                    stroke="var(--brand-accent)"
+                    strokeWidth={1.6}
+                    strokeDasharray={m.dashed ? "5 4" : undefined}
+                    markerEnd="url(#mmd-seq-arr)"
+                  />
+                  <text
+                    x={(m.fromX + m.toX) / 2}
+                    y={m.y - 7}
+                    textAnchor="middle"
+                    fontSize={11}
+                    fill="var(--text)"
+                  >
+                    {m.label}
+                  </text>
+                </g>
+              ))}
+            </svg>
+          </div>
+        )}
+      </div>
     );
   },
 );

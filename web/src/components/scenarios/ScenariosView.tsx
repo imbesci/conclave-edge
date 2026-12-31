@@ -60,7 +60,10 @@ export function ScenariosView({
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [promoteTarget, setPromoteTarget] = useState<{ calc: LibraryCalculatorSummary; kind: "publish" | "update" | "enable_discovery" } | null>(null);
+  const [promoteTarget, setPromoteTarget] = useState<{
+    calc: LibraryCalculatorSummary;
+    kind: "publish" | "update" | "enable_discovery";
+  } | null>(null);
   const [reviewPromoId, setReviewPromoId] = useState<string | null>(null);
 
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
@@ -74,15 +77,34 @@ export function ScenariosView({
     setLoadingLib(true);
     setLoadingItems(true);
     setError(null);
-    void calculatorLibraryApi.list().then(setLibrary).catch((err) => setError((err as Error).message || "Could not load calculator library.")).finally(() => setLoadingLib(false));
-    void scenariosApi.listAll().then(setItems).catch((err) => setError((err as Error).message || "Could not load room calculators.")).finally(() => setLoadingItems(false));
-    void calculatorLibraryApi.listPromotions().then(setPromotions).catch(() => setPromotions([]));
+    void calculatorLibraryApi
+      .list()
+      .then(setLibrary)
+      .catch((err) => setError((err as Error).message || "Could not load calculator library."))
+      .finally(() => setLoadingLib(false));
+    void scenariosApi
+      .listAll()
+      .then(setItems)
+      .catch((err) => setError((err as Error).message || "Could not load room calculators."))
+      .finally(() => setLoadingItems(false));
+    void calculatorLibraryApi
+      .listPromotions()
+      .then(setPromotions)
+      .catch(() => setPromotions([]));
   }, []);
 
-  useEffect(() => { loadAll(); }, [loadAll]);
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
 
-  const personalCalcs = useMemo(() => (library?.calculators ?? []).filter((c) => c.scope === "personal"), [library]);
-  const sharedCalcs = useMemo(() => (library?.calculators ?? []).filter((c) => c.scope !== "personal"), [library]);
+  const personalCalcs = useMemo(
+    () => (library?.calculators ?? []).filter((c) => c.scope === "personal"),
+    [library],
+  );
+  const sharedCalcs = useMemo(
+    () => (library?.calculators ?? []).filter((c) => c.scope !== "personal"),
+    [library],
+  );
 
   useEffect(() => {
     if (!canUserAuthor && tab === "personal" && !loadingLib && personalCalcs.length === 0) setTab("shared");
@@ -92,7 +114,9 @@ export function ScenariosView({
     (c: LibraryCalculatorSummary) => {
       const q = query.trim().toLowerCase();
       if (!q) return true;
-      return [c.title, c.slug, c.description, c.when_to_use, c.category].some((s) => s.toLowerCase().includes(q));
+      return [c.title, c.slug, c.description, c.when_to_use, c.category].some((s) =>
+        s.toLowerCase().includes(q),
+      );
     },
     [query],
   );
@@ -108,14 +132,20 @@ export function ScenariosView({
     );
   }, [items, query, spaceFilter]);
 
-  const pendingPromotionsCount = useMemo(() => promotions.filter((p) => p.status === "pending").length, [promotions]);
+  const pendingPromotionsCount = useMemo(
+    () => promotions.filter((p) => p.status === "pending").length,
+    [promotions],
+  );
 
   const instantiateCalc = async (calc: LibraryCalculatorSummary) => {
     const sid = spaceFilter !== "all" ? spaceFilter : defaultSpaceId || pickDefaultSpace(memberSpaces);
     if (!sid) return void toast.error("Join or create a room first.");
     setOpeningId(calc.calc_id);
     try {
-      const created = await calculatorLibraryApi.instantiate(calc.calc_id, { space_id: sid, post_message: true });
+      const created = await calculatorLibraryApi.instantiate(calc.calc_id, {
+        space_id: sid,
+        post_message: true,
+      });
       toast.success(`Opened "${created.title}" in room`);
       navigate({ view: "scenario", scenarioId: created.scenario_id });
     } catch (err) {
@@ -140,7 +170,11 @@ export function ScenariosView({
     setTogglingId(calc.calc_id);
     try {
       await calculatorLibraryApi.patch(calc.calc_id, { agent_discoverable: next });
-      toast.success(next ? `"${calc.title}" is now discoverable by agents in your personal chats` : `Paused agent discovery for "${calc.title}"`);
+      toast.success(
+        next
+          ? `"${calc.title}" is now discoverable by agents in your personal chats`
+          : `Paused agent discovery for "${calc.title}"`,
+      );
       loadAll();
     } catch (err) {
       toast.error((err as Error).message || "Could not update discoverability.");
@@ -171,7 +205,10 @@ export function ScenariosView({
 
   const forkToPersonal = async (calc: LibraryCalculatorSummary) => {
     try {
-      const created = await calculatorLibraryApi.create({ from_calc_id: calc.calc_id, title: `${calc.title} (Copy)` });
+      const created = await calculatorLibraryApi.create({
+        from_calc_id: calc.calc_id,
+        title: `${calc.title} (Copy)`,
+      });
       toast.success(`Saved personal copy "${created.title}"`);
       navigate({ view: "calculator-builder", calcId: created.calc_id });
     } catch (err) {
@@ -180,7 +217,15 @@ export function ScenariosView({
   };
 
   const archivePersonal = async (calc: LibraryCalculatorSummary) => {
-    if (!(await confirmDialog({ title: `Archive "${calc.title}"?`, body: "It will be removed from your library and agents will no longer discover it.", confirm: "Archive", danger: true }))) return;
+    if (
+      !(await confirmDialog({
+        title: `Archive "${calc.title}"?`,
+        body: "It will be removed from your library and agents will no longer discover it.",
+        confirm: "Archive",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await calculatorLibraryApi.archive(calc.calc_id);
       toast.success(`Archived "${calc.title}"`);
@@ -192,12 +237,15 @@ export function ScenariosView({
 
   const removeRoomScenario = async (sc: ScenarioSummary) => {
     if (removingId) return;
-    if (!(await confirmDialog({
-      title: `Remove "${sc.title}" from ${sc.space_name}?`,
-      body: "It will be removed from this room and agents here will no longer be able to use this room copy. Library calculators and exported Excel files are not removed.",
-      confirm: "Remove",
-      danger: true,
-    }))) return;
+    if (
+      !(await confirmDialog({
+        title: `Remove "${sc.title}" from ${sc.space_name}?`,
+        body: "It will be removed from this room and agents here will no longer be able to use this room copy. Library calculators and exported Excel files are not removed.",
+        confirm: "Remove",
+        danger: true,
+      }))
+    )
+      return;
     setRemovingId(sc.scenario_id);
     try {
       await scenariosApi.remove(sc.scenario_id);
@@ -230,7 +278,12 @@ export function ScenariosView({
 
   const effectiveAgentsOn = canAgentUse && (library?.agents_enabled ?? true);
   const tabs: { id: DirTab; label: string; count: number; show: boolean }[] = [
-    { id: "personal", label: "My calculators", count: personalCalcs.length, show: canUserAuthor || personalCalcs.length > 0 },
+    {
+      id: "personal",
+      label: "My calculators",
+      count: personalCalcs.length,
+      show: canUserAuthor || personalCalcs.length > 0,
+    },
     { id: "shared", label: "Shared & official", count: sharedCalcs.length, show: true },
     { id: "rooms", label: "Room calculators", count: items.length, show: true },
     { id: "promotions", label: "Approvals", count: pendingPromotionsCount, show: true },
@@ -247,7 +300,11 @@ export function ScenariosView({
             <ExternalLink size={13} /> Open template in room
           </Button>
           {canUserAuthor && (
-            <Button variant="accent" data-testid="new-custom-calculator-btn" onClick={() => navigate({ view: "calculator-builder" })}>
+            <Button
+              variant="accent"
+              data-testid="new-custom-calculator-btn"
+              onClick={() => navigate({ view: "calculator-builder" })}
+            >
               <Plus size={14} /> New calculator
             </Button>
           )}
@@ -257,49 +314,78 @@ export function ScenariosView({
       {!effectiveAgentsOn && (
         <ScBanner className="mb-3.5">
           <span>
-            <strong>Calculators are disabled by platform policy.</strong> Once an admin enables <code>calculators</code>, calculators will be available here and to agents.
+            <strong>Calculators are disabled by platform policy.</strong> Once an admin enables{" "}
+            <code>calculators</code>, calculators will be available here and to agents.
           </span>
         </ScBanner>
       )}
 
       <div className="page-filters flex items-center justify-between gap-2.5 flex-wrap mb-4">
         <div className="seg" role="tablist" aria-label="Calculator library sections">
-          {tabs.filter((t) => t.show).map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={cn(tab === t.id && "on")} onClick={() => setTab(t.id)}>
-              {t.label}
-              {t.count > 0 && <span className="seg-count">{t.count}</span>}
-            </button>
-          ))}
+          {tabs
+            .filter((t) => t.show)
+            .map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                className={cn(tab === t.id && "on")}
+                onClick={() => setTab(t.id)}
+              >
+                {t.label}
+                {t.count > 0 && <span className="seg-count">{t.count}</span>}
+              </button>
+            ))}
         </div>
 
         <div className="flex items-center gap-2 flex-wrap min-w-0 max-sm:w-full max-sm:[&>.page-search]:flex-[1_1_180px] max-sm:[&>select]:flex-[1_1_140px] max-sm:[&>select]:!max-w-full">
           <div className="page-search">
             <Search size={14} />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search calculators" aria-label="Search calculators" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search calculators"
+              aria-label="Search calculators"
+            />
           </div>
           {memberSpaces.length > 0 && (
             <select
               aria-label="Default room for opening calculators"
               className="sc-select !w-auto !max-w-[210px] !h-8 !text-[12.5px]"
               value={tab === "rooms" ? spaceFilter : defaultSpaceId}
-              onChange={(e) => (tab === "rooms" ? setSpaceFilter(e.target.value) : setDefaultSpaceId(e.target.value))}
+              onChange={(e) =>
+                tab === "rooms" ? setSpaceFilter(e.target.value) : setDefaultSpaceId(e.target.value)
+              }
             >
               {tab === "rooms" && <option value="all">All rooms</option>}
-              {memberSpaces.map((sp) => <option key={sp.space_id} value={sp.space_id}>{sp.name}</option>)}
+              {memberSpaces.map((sp) => (
+                <option key={sp.space_id} value={sp.space_id}>
+                  {sp.name}
+                </option>
+              ))}
             </select>
           )}
         </div>
       </div>
 
-      {error && <div className="alert-box mb-3.5" role="alert">{error}</div>}
+      {error && (
+        <div className="alert-box mb-3.5" role="alert">
+          {error}
+        </div>
+      )}
 
       {tab === "personal" && (
         <section className="page-sec" aria-label="My personal calculators">
           {loadingLib ? (
-            <div className="lbl flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading your calculators…</div>
+            <div className="lbl flex items-center gap-2">
+              <Loader2 size={14} className="animate-spin" /> Loading your calculators…
+            </div>
           ) : filteredPersonal.length === 0 ? (
             <div className="page-empty">
-              <h2>{personalCalcs.length === 0 ? "No personal calculators yet" : "No matching calculators"}</h2>
+              <h2>
+                {personalCalcs.length === 0 ? "No personal calculators yet" : "No matching calculators"}
+              </h2>
               <p>
                 {personalCalcs.length === 0
                   ? "Build a custom calculator private to you, opt it into agent discovery to test it in your personal chats, then submit it for divisional or firm-wide approval."
@@ -314,13 +400,21 @@ export function ScenariosView({
           ) : (
             <div className={SC_CARD_GRID}>
               {filteredPersonal.map((calc) => (
-                <article key={calc.calc_id} className={SC_DIR_CARD} data-testid={`personal-calc-card-${calc.slug}`}>
+                <article
+                  key={calc.calc_id}
+                  className={SC_DIR_CARD}
+                  data-testid={`personal-calc-card-${calc.slug}`}
+                >
                   <div className="flex justify-between items-start gap-2">
                     <div className="min-w-0">
                       <strong className="text-sm font-semibold [overflow-wrap:anywhere]">{calc.title}</strong>
                       <div className="lbl mt-0.5 flex items-center gap-1.5 flex-wrap">
-                        <span className="inline-flex items-center gap-[3px]"><Lock size={11} /> Only you</span>
-                        <span>· <code>{calc.slug}</code> · v{calc.active_version}</span>
+                        <span className="inline-flex items-center gap-[3px]">
+                          <Lock size={11} /> Only you
+                        </span>
+                        <span>
+                          · <code>{calc.slug}</code> · v{calc.active_version}
+                        </span>
                       </div>
                     </div>
                     <Badge variant="outline">{calc.category}</Badge>
@@ -328,7 +422,9 @@ export function ScenariosView({
 
                   {calc.description && (
                     <div className="lbl leading-[1.45]">
-                      {calc.description.length > 130 ? `${calc.description.slice(0, 130)}…` : calc.description}
+                      {calc.description.length > 130
+                        ? `${calc.description.slice(0, 130)}…`
+                        : calc.description}
                     </div>
                   )}
 
@@ -341,7 +437,9 @@ export function ScenariosView({
                     )}
                   >
                     <div className="flex flex-col gap-px min-w-0">
-                      <span className="text-xs font-[550] inline-flex items-center gap-[5px]"><Bot size={13} /> Agent discoverable</span>
+                      <span className="text-xs font-[550] inline-flex items-center gap-[5px]">
+                        <Bot size={13} /> Agent discoverable
+                      </span>
                       <span className="lbl text-[11px]">
                         {!calc.agent_discoverable
                           ? "Private — agents cannot discover this"
@@ -366,27 +464,47 @@ export function ScenariosView({
 
                   {calc.pending_promotion && (
                     <div className="lbl text-[11.5px] !text-[var(--brand-accent)]">
-                      Pending approval → {calc.pending_promotion.target_scope} ({calc.pending_promotion.target_slug})
+                      Pending approval → {calc.pending_promotion.target_scope} (
+                      {calc.pending_promotion.target_slug})
                     </div>
                   )}
 
                   <div className="flex gap-1.5 flex-wrap mt-auto pt-1">
                     {calc.can_edit && (
-                      <Button size="sm" variant="outline" onClick={() => navigate({ view: "calculator-builder", calcId: calc.calc_id })}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => navigate({ view: "calculator-builder", calcId: calc.calc_id })}
+                      >
                         <Edit3 size={12} /> Edit
                       </Button>
                     )}
                     {calc.can_promote && (
-                      <Button size="sm" variant="accent" data-testid={`promote-btn-${calc.slug}`} onClick={() => setPromoteTarget({ calc, kind: "publish" })}>
+                      <Button
+                        size="sm"
+                        variant="accent"
+                        data-testid={`promote-btn-${calc.slug}`}
+                        onClick={() => setPromoteTarget({ calc, kind: "publish" })}
+                      >
                         <Send size={12} /> Share / Promote
                       </Button>
                     )}
                     {canUserAuthor && (
-                      <Button size="sm" variant="ghost" disabled={openingId === calc.calc_id || memberSpaces.length === 0} onClick={() => void instantiateCalc(calc)}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={openingId === calc.calc_id || memberSpaces.length === 0}
+                        onClick={() => void instantiateCalc(calc)}
+                      >
                         {openingId === calc.calc_id ? "Opening…" : "Open in room"}
                       </Button>
                     )}
-                    <Button size="sm" variant="ghost" aria-label={`Archive ${calc.title}`} onClick={() => void archivePersonal(calc)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Archive ${calc.title}`}
+                      onClick={() => void archivePersonal(calc)}
+                    >
                       <Trash2 size={12} />
                     </Button>
                   </div>
@@ -400,7 +518,9 @@ export function ScenariosView({
       {tab === "shared" && (
         <section className="page-sec" aria-label="Shared and official calculators">
           {loadingLib ? (
-            <div className="lbl flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading shared calculators…</div>
+            <div className="lbl flex items-center gap-2">
+              <Loader2 size={14} className="animate-spin" /> Loading shared calculators…
+            </div>
           ) : filteredShared.length === 0 ? (
             <div className="page-empty">
               <h2>No shared calculators found</h2>
@@ -409,14 +529,20 @@ export function ScenariosView({
           ) : (
             <div className={SC_CARD_GRID}>
               {filteredShared.map((calc) => (
-                <article key={calc.calc_id} className={SC_DIR_CARD} data-testid={`shared-calc-card-${calc.slug}`}>
+                <article
+                  key={calc.calc_id}
+                  className={SC_DIR_CARD}
+                  data-testid={`shared-calc-card-${calc.slug}`}
+                >
                   <div className="flex justify-between items-start gap-2">
                     <div className="min-w-0">
                       <strong className="text-sm font-semibold [overflow-wrap:anywhere]">{calc.title}</strong>
                       <div className="lbl mt-0.5 flex gap-1.5 flex-wrap items-center">
                         <Badge variant="outline">{calc.scope_label}</Badge>
                         {calc.status === "deprecated" && <Badge variant="destructive">Deprecated</Badge>}
-                        <span><code>{calc.slug}</code> · v{calc.active_version}</span>
+                        <span>
+                          <code>{calc.slug}</code> · v{calc.active_version}
+                        </span>
                       </div>
                     </div>
                     <Badge variant="secondary">{calc.category}</Badge>
@@ -424,7 +550,9 @@ export function ScenariosView({
 
                   {calc.description && (
                     <div className="lbl leading-[1.45]">
-                      {calc.description.length > 130 ? `${calc.description.slice(0, 130)}…` : calc.description}
+                      {calc.description.length > 130
+                        ? `${calc.description.slice(0, 130)}…`
+                        : calc.description}
                     </div>
                   )}
 
@@ -440,25 +568,44 @@ export function ScenariosView({
                           : "Manual use only"}
                     </Badge>
                     {calc.can_manage && (
-                      <button type="button" className="link-btn text-[11.5px]" disabled={togglingId === calc.calc_id} onClick={() => void toggleDiscoverable(calc)}>
+                      <button
+                        type="button"
+                        className="link-btn text-[11.5px]"
+                        disabled={togglingId === calc.calc_id}
+                        onClick={() => void toggleDiscoverable(calc)}
+                      >
                         {calc.agent_discoverable ? "Pause discovery" : "Request agent discovery"}
                       </button>
                     )}
                   </div>
-                  {(Boolean(calc.required_for?.length) || (calc.agent_discoverable && calc.can_manage && canUserAuthor)) && (
+                  {(Boolean(calc.required_for?.length) ||
+                    (calc.agent_discoverable && calc.can_manage && canUserAuthor)) && (
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="flex gap-1.5 flex-wrap min-w-0">
-                        {calc.required_for?.map((f) => <Badge key={f} variant="accent"><BadgeCheck size={11} /> Required for {f}</Badge>)}
+                        {calc.required_for?.map((f) => (
+                          <Badge key={f} variant="accent">
+                            <BadgeCheck size={11} /> Required for {f}
+                          </Badge>
+                        ))}
                       </span>
                       {calc.can_manage && (
                         <span className="flex gap-2.5">
                           {calc.agent_discoverable && canUserAuthor && (
-                            <button type="button" className="link-btn text-[11.5px]" onClick={() => setPromoteTarget({ calc, kind: "enable_discovery" })}>
+                            <button
+                              type="button"
+                              className="link-btn text-[11.5px]"
+                              onClick={() => setPromoteTarget({ calc, kind: "enable_discovery" })}
+                            >
                               {calc.required_for?.length ? "Change" : "Make required for a figure"}
                             </button>
                           )}
                           {Boolean(calc.required_for?.length) && (
-                            <button type="button" className="link-btn text-[11.5px]" disabled={togglingId === calc.calc_id} onClick={() => void stopRequiring(calc)}>
+                            <button
+                              type="button"
+                              className="link-btn text-[11.5px]"
+                              disabled={togglingId === calc.calc_id}
+                              onClick={() => void stopRequiring(calc)}
+                            >
                               Stop requiring
                             </button>
                           )}
@@ -468,7 +615,12 @@ export function ScenariosView({
                   )}
 
                   <div className="flex gap-1.5 flex-wrap mt-auto pt-1">
-                    <Button size="sm" variant="accent" disabled={openingId === calc.calc_id || memberSpaces.length === 0} onClick={() => void instantiateCalc(calc)}>
+                    <Button
+                      size="sm"
+                      variant="accent"
+                      disabled={openingId === calc.calc_id || memberSpaces.length === 0}
+                      onClick={() => void instantiateCalc(calc)}
+                    >
                       {openingId === calc.calc_id ? "Opening…" : "Open in room"}
                     </Button>
                     {canUserAuthor && (
@@ -487,7 +639,9 @@ export function ScenariosView({
       {tab === "rooms" && (
         <section className="page-sec" aria-label="Room calculators">
           {loadingItems ? (
-            <div className="lbl flex items-center gap-2 py-3"><Loader2 size={14} className="animate-spin" /> Loading room calculators…</div>
+            <div className="lbl flex items-center gap-2 py-3">
+              <Loader2 size={14} className="animate-spin" /> Loading room calculators…
+            </div>
           ) : filteredRooms.length === 0 ? (
             <div className="page-empty">
               <h2>{items.length === 0 ? "No room calculators yet" : "No calculators match your filter"}</h2>
@@ -500,7 +654,10 @@ export function ScenariosView({
           ) : (
             <div className={SC_CARD_GRID}>
               {filteredRooms.map((sc) => (
-                <article key={sc.scenario_id} className={cn(SC_DIR_CARD, "is-link hover:border-[var(--line-strong)]")}>
+                <article
+                  key={sc.scenario_id}
+                  className={cn(SC_DIR_CARD, "is-link hover:border-[var(--line-strong)]")}
+                >
                   <div className="flex justify-between items-start gap-2">
                     <div className="min-w-0 flex-1">
                       <button
@@ -512,7 +669,9 @@ export function ScenariosView({
                       </button>
                       <div className="lbl mt-0.5 [overflow-wrap:anywhere]">
                         {sc.space_name} · v{sc.version}
-                        {sc.cases_count > 0 ? ` · ${sc.cases_count} saved ${sc.cases_count === 1 ? "case" : "cases"}` : ""}
+                        {sc.cases_count > 0
+                          ? ` · ${sc.cases_count} saved ${sc.cases_count === 1 ? "case" : "cases"}`
+                          : ""}
                       </div>
                     </div>
                     {sc.can_remove === true && (
@@ -551,7 +710,10 @@ export function ScenariosView({
           {promotions.length === 0 ? (
             <div className="page-empty">
               <h2>No promotion requests</h2>
-              <p>When you share a personal calculator for divisional or firm-wide approval, its progress shows up here.</p>
+              <p>
+                When you share a personal calculator for divisional or firm-wide approval, its progress shows
+                up here.
+              </p>
             </div>
           ) : (
             <div className="flex flex-col gap-2.5">
@@ -562,18 +724,36 @@ export function ScenariosView({
                       <ShieldCheck size={14} className="text-[var(--brand-accent)]" />
                       <strong className="text-[13.5px]">{pr.title}</strong>
                       <Badge variant="outline">{pr.target_scope_label}</Badge>
-                      <span className="lbl"><code>{pr.target_slug}</code></span>
+                      <span className="lbl">
+                        <code>{pr.target_slug}</code>
+                      </span>
                       {pr.desired_agent_discoverable && <Badge variant="accent">Agent discoverable</Badge>}
-                      {pr.desired_required_for?.map((f) => <Badge key={f} variant="accent">Required for {f}</Badge>)}
+                      {pr.desired_required_for?.map((f) => (
+                        <Badge key={f} variant="accent">
+                          Required for {f}
+                        </Badge>
+                      ))}
                     </div>
-                    <Badge variant={pr.status === "applied" ? "accent" : pr.status === "declined" || pr.status === "expired" ? "destructive" : "outline"}>
+                    <Badge
+                      variant={
+                        pr.status === "applied"
+                          ? "accent"
+                          : pr.status === "declined" || pr.status === "expired"
+                            ? "destructive"
+                            : "outline"
+                      }
+                    >
                       {pr.status}
                     </Badge>
                   </div>
                   <div className="lbl flex gap-2.5 flex-wrap">
                     <span>Requested by {pr.requested_by_name || pr.requested_by}</span>
                     <span>· {dateTime(pr.created_at)}</span>
-                    {pr.status === "pending" && <span>· Stage {pr.current_stage + 1} of {Math.max(1, pr.stages.length)}</span>}
+                    {pr.status === "pending" && (
+                      <span>
+                        · Stage {pr.current_stage + 1} of {Math.max(1, pr.stages.length)}
+                      </span>
+                    )}
                   </div>
                   {pr.rationale && <div className="text-[13px]">{pr.rationale}</div>}
                   <div className="flex gap-2 flex-wrap">
@@ -581,7 +761,9 @@ export function ScenariosView({
                       {pr.can_decide ? "Review & decide" : "Inspect snapshot"}
                     </Button>
                     {pr.status === "pending" && pr.requested_by === me.principal_id && (
-                      <Button size="sm" variant="ghost" onClick={() => void withdrawPromotion(pr)}>Withdraw</Button>
+                      <Button size="sm" variant="ghost" onClick={() => void withdrawPromotion(pr)}>
+                        Withdraw
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -592,7 +774,11 @@ export function ScenariosView({
       )}
 
       {pickerOpen && (
-        <TemplatePickerModal spaces={spaces} onClose={() => setPickerOpen(false)} onCreated={(id) => navigate({ view: "scenario", scenarioId: id })} />
+        <TemplatePickerModal
+          spaces={spaces}
+          onClose={() => setPickerOpen(false)}
+          onCreated={(id) => navigate({ view: "scenario", scenarioId: id })}
+        />
       )}
 
       {promoteTarget && (

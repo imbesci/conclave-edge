@@ -38,15 +38,25 @@ TEST_DB_URL = f"{PG_BASE}/{TEST_DB}"
 
 
 def _start_service_proc(module_app: str, port: int, env_vars: dict[str, str]) -> subprocess.Popen:
-    # A file, not a pipe: nobody reads along, and a full pipe would stop the service in the middle of a request.
-    log = tempfile.TemporaryFile()  # noqa: SIM115  it lives as long as the service
+    log = tempfile.TemporaryFile()
 
     def said() -> str:
         log.seek(0)
         return log.read().decode(errors="replace")
 
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", module_app, "--host", "127.0.0.1", "--port", str(port), "--log-level", "error"],
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            module_app,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--log-level",
+            "error",
+        ],
         env=env_vars,
         stdout=subprocess.DEVNULL,
         stderr=log,
@@ -160,19 +170,33 @@ def _goto(chrome: ChromeSession, url: str) -> None:
     chrome.goto(url)
     time.sleep(0.35)
     path = urlsplit(url).path or "/"
-    chrome.wait_for(f"window.location.pathname === {json.dumps(path)} && document.readyState === 'complete'", timeout=12.0)
+    chrome.wait_for(
+        f"window.location.pathname === {json.dumps(path)} && document.readyState === 'complete'", timeout=12.0
+    )
 
 
 def _wait_el(chrome: ChromeSession, selector: str, *, timeout: float = 12.0) -> None:
-    chrome.wait_for(f"Boolean(document.querySelector({json.dumps(selector)}))", timeout=timeout, desc=f"element {selector}")
+    chrome.wait_for(
+        f"Boolean(document.querySelector({json.dumps(selector)}))",
+        timeout=timeout,
+        desc=f"element {selector}",
+    )
 
 
 def _wait_no_el(chrome: ChromeSession, selector: str, *, timeout: float = 12.0) -> None:
-    chrome.wait_for(f"!document.querySelector({json.dumps(selector)})", timeout=timeout, desc=f"absence of {selector}")
+    chrome.wait_for(
+        f"!document.querySelector({json.dumps(selector)})", timeout=timeout, desc=f"absence of {selector}"
+    )
 
 
-def _wait_text(chrome: ChromeSession, text: str, container: str | None = None, *, timeout: float = 12.0) -> None:
-    root = f"document.querySelector({json.dumps(container)})?.innerText" if container else "document.body.innerText"
+def _wait_text(
+    chrome: ChromeSession, text: str, container: str | None = None, *, timeout: float = 12.0
+) -> None:
+    root = (
+        f"document.querySelector({json.dumps(container)})?.innerText"
+        if container
+        else "document.body.innerText"
+    )
     chrome.wait_for(f"Boolean({root}?.includes({json.dumps(text)}))", timeout=timeout, desc=f"text {text!r}")
 
 
@@ -266,12 +290,17 @@ def env():
     from conclave_db import apply_migrations
 
     apply_migrations(TEST_DB_URL)
-    # Checking answers claim by claim ships turned off. What it looks like when an admin turns it on is tested here.
     with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
-        conn.execute("update feature_flag set default_enabled = true where feature_key = 'verification.answers'")
+        conn.execute(
+            "update feature_flag set default_enabled = true where feature_key = 'verification.answers'"
+        )
 
     p_port, s_port, e_port = free_port(), free_port(), free_port()
-    p_url, s_url, e_url = f"http://127.0.0.1:{p_port}", f"http://127.0.0.1:{s_port}", f"http://127.0.0.1:{e_port}"
+    p_url, s_url, e_url = (
+        f"http://127.0.0.1:{p_port}",
+        f"http://127.0.0.1:{s_port}",
+        f"http://127.0.0.1:{e_port}",
+    )
     core_hdr = {"Authorization": f"Bearer {token}", "X-Conclave-Service": "core:conclave-core"}
     agent_hdr = {"Authorization": f"Bearer {token}", "X-Conclave-Service": "agents:conclave-agents-worker"}
     agents_srv = Served(_make_fake_agents(s_url, core_hdr), "ui-wf-agents", session_scoped=True)
@@ -308,25 +337,44 @@ def env():
         for pid, name in [("ana", "Ana Reyes"), ("ben", "Ben Okafor")]:
             core.post(
                 f"{s_url}/v1/principals",
-                json={"principal_id": pid, "display_name": name, "barrier": "public", "groups": ["research", "credit"]},
+                json={
+                    "principal_id": pid,
+                    "display_name": name,
+                    "barrier": "public",
+                    "groups": ["research", "credit"],
+                },
             ).raise_for_status()
         core.post(
             f"{s_url}/v1/agent-definitions",
-            json={"role": "lead", "version": 9, "tools": ["store1.*", "room_files.*", "artifacts.*", "scenarios.*", "sandbox.*", "actions.email_send"]},
+            json={
+                "role": "lead",
+                "version": 9,
+                "tools": [
+                    "store1.*",
+                    "room_files.*",
+                    "artifacts.*",
+                    "scenarios.*",
+                    "sandbox.*",
+                    "actions.email_send",
+                ],
+            },
         ).raise_for_status()
         core.post(
             f"{s_url}/v1/agent-definitions",
             json={"role": "analyst", "version": 8, "tools": ["sandbox.*", "artifacts.*", "scenarios.*"]},
         ).raise_for_status()
 
-        # Deal space (long name, verification = required) & off-verification room for thread tests
         deal_id = create_room(
-            edge, "ana", "Project Falcon — Northwind Senior Secured Credit Facility Restructuring 2026", ["ben"]
+            edge,
+            "ana",
+            "Project Falcon — Northwind Senior Secured Credit Facility Restructuring 2026",
+            ["ben"],
         )
-        edge.put(f"/api/spaces/{deal_id}/verification-setting", headers=ana, json={"mode": "required"}).raise_for_status()
+        edge.put(
+            f"/api/spaces/{deal_id}/verification-setting", headers=ana, json={"mode": "required"}
+        ).raise_for_status()
         off_id = create_room(edge, "ana", "Credit Research Desk", ["ben"])
 
-        # Upload 2-sheet xlsx & 60-section text file
         two_sheet_xlsx = minimal_xlsx(
             {
                 "Cover": [["Northwind Model Cover"], ["Prepared for IC"]],
@@ -336,7 +384,13 @@ def env():
         xlsx_id = edge.post(
             f"/api/spaces/{deal_id}/files",
             headers=ana,
-            files={"file": ("Northwind_Model_2Sheet.xlsx", two_sheet_xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            files={
+                "file": (
+                    "Northwind_Model_2Sheet.xlsx",
+                    two_sheet_xlsx,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
             data={"post_message": "false"},
         ).json()["artifact_id"]
         bigtxt_id = edge.post(
@@ -346,11 +400,17 @@ def env():
             data={"post_message": "false"},
         ).json()["artifact_id"]
 
-        # Real markdown v1 & v2 for DirectEditor 409 conflict compare
-        t_md = core.post(f"{s_url}/v1/tasks", json={"space_id": deal_id, "requested_by": "ana", "agent_role": "lead"}).json()["task_id"]
+        t_md = core.post(
+            f"{s_url}/v1/tasks", json={"space_id": deal_id, "requested_by": "ana", "agent_role": "lead"}
+        ).json()["task_id"]
         md_v1_id = agent_client.post(
             f"{s_url}/v1/tasks/{t_md}/artifacts",
-            json={"render_mode": "markdown", "title": "Northwind Thesis", "name": "thesis.md", "content": "# Thesis v1\n\nLeverage 4.0x.\n"},
+            json={
+                "render_mode": "markdown",
+                "title": "Northwind Thesis",
+                "name": "thesis.md",
+                "content": "# Thesis v1\n\nLeverage 4.0x.\n",
+            },
         ).json()["artifact_id"]
         edge.post(
             f"/api/spaces/{deal_id}/artifacts/{md_v1_id}/edits",
@@ -360,11 +420,12 @@ def env():
         with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
             conn.execute("update task set status = 'done' where task_id = %s", (t_md,))
 
-        # Real scenario calculator & monitor in deal room (long space name)
         tmpl = edge.get("/api/scenarios/templates", headers=ana).json()[0]
         tmpl_id = tmpl.get("template_id") or tmpl["id"]
         sc_id = edge.post(
-            f"/api/spaces/{deal_id}/scenarios", headers=ana, json={"template_id": tmpl_id, "title": "Northwind Rate Shock"}
+            f"/api/spaces/{deal_id}/scenarios",
+            headers=ana,
+            json={"template_id": tmpl_id, "title": "Northwind Rate Shock"},
         ).json()["scenario_id"]
         mon_id = edge.post(
             f"/api/spaces/{deal_id}/monitors",
@@ -373,21 +434,47 @@ def env():
                 "name": "Northwind Leverage Monitor",
                 "subjects": ["Northwind Logistics"],
                 "figures": [{"name": "Net leverage", "note": "x EBITDA"}],
-                "conditions": [{"type": "above", "subject": "Northwind Logistics", "figure": "Net leverage", "limit": "4.5x"}],
+                "conditions": [
+                    {
+                        "type": "above",
+                        "subject": "Northwind Logistics",
+                        "figure": "Net leverage",
+                        "limit": "4.5x",
+                    }
+                ],
                 "schedule": {"every": "weekday", "time": "08:00", "timezone": "America/New_York"},
             },
         ).json()["monitor_id"]
 
-        # Pending email approval in required deal room (requested by ben, peer stage decidable by ana)
-        email_args = {"to": ["ic@client.example"], "subject": "Northwind Q4", "body": "Northwind EBITDA is $85.0m and 2027 capex is $99.5m."}
-        email_canon = {"to": sorted(set(email_args["to"])), "subject": email_args["subject"], "body": email_args["body"]}
-        email_digest = "sha256:" + hashlib.sha256(json.dumps(email_canon, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        t_send = core.post(f"{s_url}/v1/tasks", json={"space_id": deal_id, "requested_by": "ben", "agent_role": "lead"}).json()["task_id"]
+        email_args = {
+            "to": ["ic@client.example"],
+            "subject": "Northwind Q4",
+            "body": "Northwind EBITDA is $85.0m and 2027 capex is $99.5m.",
+        }
+        email_canon = {
+            "to": sorted(set(email_args["to"])),
+            "subject": email_args["subject"],
+            "body": email_args["body"],
+        }
+        email_digest = (
+            "sha256:"
+            + hashlib.sha256(
+                json.dumps(email_canon, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+        )
+        t_send = core.post(
+            f"{s_url}/v1/tasks", json={"space_id": deal_id, "requested_by": "ben", "agent_role": "lead"}
+        ).json()["task_id"]
         with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
             conn.execute(
                 """insert into approval (approval_id, task_id, approver, tool, args_digest, status, summary, stages, current_stage, expires_at)
                    values ('apr_chk_1', %s, 'ben', 'actions.email_send', %s, 'pending', %s::jsonb, %s::jsonb, 0, now() + interval '2 days')""",
-                (t_send, email_digest, json.dumps({"action": "Send email", "args": email_args}), json.dumps([{"role": "peer", "status": "pending"}])),
+                (
+                    t_send,
+                    email_digest,
+                    json.dumps({"action": "Send email", "args": email_args}),
+                    json.dumps([{"role": "peer", "status": "pending"}]),
+                ),
             )
             conn.execute(
                 """insert into content_check
@@ -403,26 +490,55 @@ def env():
             )
         core.post(
             f"{s_url}/v1/spaces/{deal_id}/messages",
-            json={"author": "agent:lead", "kind": "approval", "task_id": t_send, "body": {"approval_id": "apr_chk_1", "tool": "actions.email_send", "approver": "ben", "status": "pending", "summary": {"action": "Send email", "args": email_args}}},
+            json={
+                "author": "agent:lead",
+                "kind": "approval",
+                "task_id": t_send,
+                "body": {
+                    "approval_id": "apr_chk_1",
+                    "tool": "actions.email_send",
+                    "approver": "ben",
+                    "status": "pending",
+                    "summary": {"action": "Send email", "args": email_args},
+                },
+            },
         ).raise_for_status()
 
-        # People chat message in deal room
-        edge.post(f"/api/spaces/{deal_id}/send", headers=ana, json={"text": "Quick human teammate note in deal room", "to": "people"}).raise_for_status()
+        edge.post(
+            f"/api/spaces/{deal_id}/send",
+            headers=ana,
+            json={"text": "Quick human teammate note in deal room", "to": "people"},
+        ).raise_for_status()
 
-        # Thread in OFF room with checked agent answer + Python task + Scenario artifact
         root_msg_id = edge.post(
-            f"/api/spaces/{off_id}/send", headers=ana, json={"text": "Thread root for review check", "to": "people"}
+            f"/api/spaces/{off_id}/send",
+            headers=ana,
+            json={"text": "Thread root for review check", "to": "people"},
         ).json()["message"]["message_id"]
         t_thr = core.post(
             f"{s_url}/v1/tasks",
-            json={"space_id": off_id, "requested_by": "ana", "agent_role": "analyst", "thread_root_id": root_msg_id, "check_answer": True},
+            json={
+                "space_id": off_id,
+                "requested_by": "ana",
+                "agent_role": "analyst",
+                "thread_root_id": root_msg_id,
+                "check_answer": True,
+            },
         ).json()["task_id"]
         sc_thr = edge.post(
-            f"/api/spaces/{off_id}/scenarios", headers=ana, json={"template_id": tmpl_id, "title": "Thread Calc", "post_message": False}
+            f"/api/spaces/{off_id}/scenarios",
+            headers=ana,
+            json={"template_id": tmpl_id, "title": "Thread Calc", "post_message": False},
         ).json()["scenario_id"]
         core.post(
             f"{s_url}/v1/spaces/{off_id}/messages",
-            json={"author": "ana", "kind": "task", "task_id": t_thr, "thread_root_id": root_msg_id, "body": {"text": "Run Python analysis in thread"}},
+            json={
+                "author": "ana",
+                "kind": "task",
+                "task_id": t_thr,
+                "thread_root_id": root_msg_id,
+                "body": {"text": "Run Python analysis in thread"},
+            },
         ).raise_for_status()
         thr_text = "Thread EBITDA is $85.0m and unverified debt is $500.0m."
         thr_reply_id = core.post(
@@ -434,7 +550,16 @@ def env():
                 "thread_root_id": root_msg_id,
                 "body": {
                     "text": thr_text,
-                    "artifacts": [{"artifact_id": sc_thr, "name": "thread-calc.scenario.json", "title": "Thread Calc", "kind": "scenario", "render_mode": "scenario", "version": 1}],
+                    "artifacts": [
+                        {
+                            "artifact_id": sc_thr,
+                            "name": "thread-calc.scenario.json",
+                            "title": "Thread Calc",
+                            "kind": "scenario",
+                            "render_mode": "scenario",
+                            "version": 1,
+                        }
+                    ],
                 },
             },
         ).json()["message_id"]
@@ -456,7 +581,6 @@ def env():
             )
             conn.execute("update task set status = 'done' where task_id = %s", (t_thr,))
 
-        # Review Grid with 2-sheet XLSX (Summary!E2) and 60-section TXT (section 55, no page)
         grid_id = edge.post(
             f"/api/spaces/{deal_id}/grids",
             headers=ana,
@@ -471,11 +595,49 @@ def env():
         ).json()["grid_id"]
         with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
             conn.row_factory = psycopg.rows.dict_row
-            r_map = {r["artifact_id"]: r["row_id"] for r in conn.execute("select row_id, artifact_id from grid_row where grid_id = %s", (grid_id,)).fetchall()}
-            c_map = {c["title"]: c["column_id"] for c in conn.execute("select column_id, title from grid_column where grid_id = %s", (grid_id,)).fetchall()}
+            r_map = {
+                r["artifact_id"]: r["row_id"]
+                for r in conn.execute(
+                    "select row_id, artifact_id from grid_row where grid_id = %s", (grid_id,)
+                ).fetchall()
+            }
+            c_map = {
+                c["title"]: c["column_id"]
+                for c in conn.execute(
+                    "select column_id, title from grid_column where grid_id = %s", (grid_id,)
+                ).fetchall()
+            }
             for aid, ctitle, disp, val, ev in [
-                (xlsx_id, "Q4 Revenue", "$125m", 125.0, [{"server": "room_files", "object_ref": xlsx_id, "artifact_id": xlsx_id, "sheet": "Summary", "cell": "E2", "quote": "125"}]),
-                (bigtxt_id, "Cure Clause", "Capped at $25.0m", "Capped at $25.0m", [{"server": "room_files", "object_ref": bigtxt_id, "artifact_id": bigtxt_id, "quote": "EBITDA Covenant Cure Clause 7.14"}]),
+                (
+                    xlsx_id,
+                    "Q4 Revenue",
+                    "$125m",
+                    125.0,
+                    [
+                        {
+                            "server": "room_files",
+                            "object_ref": xlsx_id,
+                            "artifact_id": xlsx_id,
+                            "sheet": "Summary",
+                            "cell": "E2",
+                            "quote": "125",
+                        }
+                    ],
+                ),
+                (
+                    bigtxt_id,
+                    "Cure Clause",
+                    "Capped at $25.0m",
+                    "Capped at $25.0m",
+                    [
+                        {
+                            "server": "room_files",
+                            "object_ref": bigtxt_id,
+                            "artifact_id": bigtxt_id,
+                            "quote": "EBITDA Covenant Cure Clause 7.14",
+                        }
+                    ],
+                ),
             ]:
                 rid, cid = r_map[aid], c_map[ctitle]
                 ans_id = f"ga_{rid[-5:]}_{cid[-5:]}"
@@ -484,7 +646,10 @@ def env():
                        values (%s, %s, %s, %s, %s, 1, '{}', 1, 'agent', %s, true, %s::jsonb, %s, 'high', '{}', %s::jsonb, 'ana')""",
                     (ans_id, grid_id, rid, cid, deal_id, ctitle, json.dumps(val), disp, json.dumps(ev)),
                 )
-                conn.execute("update grid_cell set state = 'answered', answer_id = %s where row_id = %s and column_id = %s", (ans_id, rid, cid))
+                conn.execute(
+                    "update grid_cell set state = 'answered', answer_id = %s where row_id = %s and column_id = %s",
+                    (ans_id, rid, cid),
+                )
 
         with ChromeSession(
             e_url,
@@ -494,7 +659,9 @@ def env():
         ) as chrome:
             chrome.set_viewport(1440, 900, scale=2)
             chrome.wait_for("window.location.origin.startsWith('http') && document.readyState === 'complete'")
-            chrome.eval("localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave-theme', 'light');")
+            chrome.eval(
+                "localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave-theme', 'light');"
+            )
 
             yield {
                 "edge_url": e_url,
@@ -542,7 +709,7 @@ def test_p1_thread_drawer_renders_verification_monitor_scenario_and_python_reset
     )
     _wait_el(chrome, '[data-testid="conclave-thread-drawer"]')
     chrome.click_text('[data-testid="conclave-thread-drawer"] button', "Ask the agent")
-    _wait_el(chrome, '[data-testid="conclave-thread-drawer"] [data-testid="conclave-message-verification"]')  # the replies
+    _wait_el(chrome, '[data-testid="conclave-thread-drawer"] [data-testid="conclave-message-verification"]')
     time.sleep(0.5)
     state = chrome.eval(
         """(() => {
@@ -628,7 +795,9 @@ def test_p3_evidence_panel_artifact_drawer_preserves_me_for_own_comments_and_clo
         })()"""
     )
     chrome.key("Escape")
-    assert btns["hasEdit"] and btns["hasDelete"], f"Own comment added in EvidencePanel lacks Edit/Delete buttons (me=''): {btns}"
+    assert btns["hasEdit"] and btns["hasDelete"], (
+        f"Own comment added in EvidencePanel lacks Edit/Delete buttons (me=''): {btns}"
+    )
 
 
 def test_p4_space_aside_pending_approval_respects_send_check_gate(env):
@@ -672,11 +841,13 @@ def test_p5_human_chat_message_share_button_must_not_always_404(env):
         })()"""
     )
     if not clicked:
-        return  # Fixed if Share button is hidden on non-agent chat messages!
+        return
     _wait_el(chrome, '[data-testid="conclave-share-drawer"]')
     chrome.click('[data-testid="conclave-share-drawer"] button[type="submit"]')
     time.sleep(0.6)
-    drawer_txt = chrome.eval("document.querySelector('[data-testid=\"conclave-share-drawer\"]')?.innerText || ''")
+    drawer_txt = chrome.eval(
+        "document.querySelector('[data-testid=\"conclave-share-drawer\"]')?.innerText || ''"
+    )
     assert "unknown message" not in drawer_txt.lower(), (
         f"Share button on human chat message failed with 404 'unknown message': {drawer_txt!r}"
     )
@@ -700,7 +871,9 @@ def test_p6_diff_drawer_does_not_render_broken_open_link_for_unsaved_draft(env):
     has_broken_open = chrome.eval(
         """Boolean([...document.querySelectorAll('[aria-label="Side-by-side diff viewer"] button')].find(b => b.textContent?.includes('Open Your unsaved version')))"""
     )
-    assert not has_broken_open, "DiffDrawer rendered 'Open Your unsaved version' button backed by artifactId=null"
+    assert not has_broken_open, (
+        "DiffDrawer rendered 'Open Your unsaved version' button backed by artifactId=null"
+    )
 
 
 def test_p7_mobile_390px_long_room_name_breadcrumb_must_not_overflow_monitors_or_scenarios(env):
@@ -708,7 +881,10 @@ def test_p7_mobile_390px_long_room_name_breadcrumb_must_not_overflow_monitors_or
     chrome: ChromeSession = env["chrome"]
     chrome.set_viewport(390, 844, mobile=True, scale=2)
     overflows = {}
-    for label, path in [("monitor", f"/monitors/{env['mon_id']}"), ("scenario", f"/scenarios/{env['sc_id']}")]:
+    for label, path in [
+        ("monitor", f"/monitors/{env['mon_id']}"),
+        ("scenario", f"/scenarios/{env['sc_id']}"),
+    ]:
         _goto(chrome, f"{env['edge_url']}{path}")
         _wait_text(chrome, "Project Falcon")
         time.sleep(0.4)
@@ -724,19 +900,28 @@ def test_p2c_search_hit_and_cross_feature_source_jumps(env):
     chrome: ChromeSession = env["chrome"]
     chrome.set_viewport(1440, 900, scale=2)
 
-    # 1. File search jump with ?q= and no page number past section 40
     _goto(
         chrome,
         f"{env['edge_url']}/spaces/{env['deal_id']}/artifacts/{env['bigtxt_id']}?q=EBITDA%20Covenant%20Cure%20Clause%207.14",
     )
     _wait_text(chrome, "EBITDA Covenant Cure Clause 7.14", '[data-testid="conclave-artifact-drawer"]')
 
-    # 2. Send-check panel Excel cell link (Summary!E2) jumps to Summary tab
     with psycopg.connect(env["db_url"], autocommit=True) as conn:
         ev_json = json.dumps(
-            [{"server": "room_files", "object_ref": env["xlsx_id"], "artifact_id": env["xlsx_id"], "sheet": "Summary", "cell": "E2", "quote": "125"}]
+            [
+                {
+                    "server": "room_files",
+                    "object_ref": env["xlsx_id"],
+                    "artifact_id": env["xlsx_id"],
+                    "sheet": "Summary",
+                    "cell": "E2",
+                    "quote": "125",
+                }
+            ]
         )
-        conn.execute("update content_claim set evidence = %s::jsonb where check_id = 'chk_apr_p' and n = 1", (ev_json,))
+        conn.execute(
+            "update content_claim set evidence = %s::jsonb where check_id = 'chk_apr_p' and n = 1", (ev_json,)
+        )
     _goto(chrome, f"{env['edge_url']}/spaces/{env['deal_id']}")
     _wait_el(chrome, '[data-testid="conclave-send-check-approval"] .evidence-link')
     chrome.click('[data-testid="conclave-send-check-approval"] .evidence-link')
@@ -796,12 +981,22 @@ def test_p9_workbook_check_cell_ref_jumps_to_preview_sheet(env):
             "Summary": [["Line item"], [None], [None], [None, None, None, "#REF!"]],
         }
     )
-    err_xlsx_id = env["edge"].post(
-        f"/api/spaces/{env['deal_id']}/files",
-        headers=as_user("ana"),
-        files={"file": ("Northwind_Formula_Errors.xlsx", err_xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-        data={"post_message": "false"},
-    ).json()["artifact_id"]
+    err_xlsx_id = (
+        env["edge"]
+        .post(
+            f"/api/spaces/{env['deal_id']}/files",
+            headers=as_user("ana"),
+            files={
+                "file": (
+                    "Northwind_Formula_Errors.xlsx",
+                    err_xlsx,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+            data={"post_message": "false"},
+        )
+        .json()["artifact_id"]
+    )
 
     chrome: ChromeSession = env["chrome"]
     chrome.set_viewport(1440, 900, scale=2)
@@ -811,7 +1006,9 @@ def test_p9_workbook_check_cell_ref_jumps_to_preview_sheet(env):
     )
     chrome.click_text('[data-testid="conclave-artifact-drawer"] button', "Formula check")
     _wait_el(chrome, '[data-testid="conclave-workbook-check"] button.verif-cell-tag', timeout=15.0)
-    tag_text = chrome.eval("document.querySelector('[data-testid=\"conclave-workbook-check\"] button.verif-cell-tag')?.textContent?.trim()")
+    tag_text = chrome.eval(
+        "document.querySelector('[data-testid=\"conclave-workbook-check\"] button.verif-cell-tag')?.textContent?.trim()"
+    )
     assert tag_text == "Summary!D4", f"Expected clickable Summary!D4 cell tag, got {tag_text!r}"
     chrome.click('[data-testid="conclave-workbook-check"] button.verif-cell-tag')
     _assert_excel_summary_active(
@@ -828,18 +1025,31 @@ def test_p7_all_new_pages_at_390px_with_long_names(env):
 
     long_person = "Alexandria Bartholomew-Montgomery-Fitzwilliam-Smythe Senior Managing Director III"
     long_room = "Project Falcon — Northwind Senior Secured Syndicated Term Loan B Refinancing & Restructuring Committee 2026"
-    long_file = "Northwind_Logistics_Holdings_Consolidated_Amended_and_Restated_Credit_Agreement_2026_Final_v12.txt"
+    long_file = (
+        "Northwind_Logistics_Holdings_Consolidated_Amended_and_Restated_Credit_Agreement_2026_Final_v12.txt"
+    )
     long_monitor = "Northwind Senior Secured First-Lien Net Leverage and Covenant Headroom Weekly Watchlist Alert Monitor"
 
     core.post(
         f"{s_url}/v1/principals",
-        json={"principal_id": "alexlong", "display_name": long_person, "barrier": "public", "groups": ["research", "credit"]},
+        json={
+            "principal_id": "alexlong",
+            "display_name": long_person,
+            "barrier": "public",
+            "groups": ["research", "credit"],
+        },
     ).raise_for_status()
     long_room_id = create_room(edge, "ana", long_room, ["alexlong"])
     long_file_id = edge.post(
         f"/api/spaces/{long_room_id}/files",
         headers=ana,
-        files={"file": (long_file, b"Northwind headroom covenant ratio is 11.5% across all facilities.", "text/plain")},
+        files={
+            "file": (
+                long_file,
+                b"Northwind headroom covenant ratio is 11.5% across all facilities.",
+                "text/plain",
+            )
+        },
         data={"post_message": "false"},
     ).json()["artifact_id"]
     long_mon_id = edge.post(
@@ -848,7 +1058,9 @@ def test_p7_all_new_pages_at_390px_with_long_names(env):
         json={
             "name": long_monitor,
             "subjects": ["Northwind Logistics International Holdings Corporation"],
-            "figures": [{"name": "First-Lien Net Leverage Ratio", "note": "Consolidated credit facility test"}],
+            "figures": [
+                {"name": "First-Lien Net Leverage Ratio", "note": "Consolidated credit facility test"}
+            ],
             "conditions": [{"type": "above", "limit": "4.5x"}],
             "schedule": {"every": "weekday", "time": "08:00", "timezone": "America/New_York"},
         },
@@ -858,7 +1070,10 @@ def test_p7_all_new_pages_at_390px_with_long_names(env):
     long_sc_id = edge.post(
         f"/api/spaces/{long_room_id}/scenarios",
         headers=ana,
-        json={"template_id": tmpl_id, "title": "Northwind Consolidated Interest Rate Shock & Refinancing Sensitivity Calculator"},
+        json={
+            "template_id": tmpl_id,
+            "title": "Northwind Consolidated Interest Rate Shock & Refinancing Sensitivity Calculator",
+        },
     ).json()["scenario_id"]
     long_grid_id = edge.post(
         f"/api/spaces/{long_room_id}/grids",
@@ -866,7 +1081,13 @@ def test_p7_all_new_pages_at_390px_with_long_names(env):
         json={
             "title": "Northwind Syndicated Facility Diligence Review Matrix & Covenant Compliance Grid",
             "artifact_ids": [long_file_id],
-            "questions": [{"title": "Covenant Headroom", "question": "What is covenant headroom?", "answer_type": "text"}],
+            "questions": [
+                {
+                    "title": "Covenant Headroom",
+                    "question": "What is covenant headroom?",
+                    "answer_type": "text",
+                }
+            ],
         },
     ).json()["grid_id"]
     edge.post(
@@ -918,13 +1139,16 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
     core, edge, s_url = env["core"], env["edge"], env["s_url"]
     ana = as_user("ana")
 
-    # Principal outside deal_id — must NOT appear in @mention suggestions for deal_id files
     core.post(
         f"{s_url}/v1/principals",
-        json={"principal_id": "outsider", "display_name": "Owen Outsider", "barrier": "public", "groups": ["research"]},
+        json={
+            "principal_id": "outsider",
+            "display_name": "Owen Outsider",
+            "barrier": "public",
+            "groups": ["research"],
+        },
     ).raise_for_status()
 
-    # Upload a markdown file in deal_id and edit it once so v2 exists (triggers 409 conflict when editing v1)
     md_up_v1 = edge.post(
         f"/api/spaces/{env['deal_id']}/files",
         headers=ana,
@@ -958,7 +1182,6 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
     chrome.click('button[aria-label="Open covenant_notes.md"]')
     _wait_el(chrome, '[data-testid="evidence-panel"] [data-testid="artifact-comments-tab"]')
 
-    # 1. Room-scoped @mentions: ben IS suggested, outsider is NOT
     chrome.click('[data-testid="evidence-panel"] [data-testid="artifact-comments-tab"]')
     _wait_el(chrome, '[data-testid="evidence-panel"] textarea')
     time.sleep(0.35)
@@ -968,9 +1191,10 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
         """[...document.querySelectorAll('[data-testid="evidence-panel"] [role="listbox"] [role="option"]')].map(el => el.textContent?.trim() || '')"""
     )
     assert any("@ben" in m for m in mentions), f"Expected room member @ben in mention suggestions: {mentions}"
-    assert not any("outsider" in m.lower() for m in mentions), f"Non-member outsider leaked into room mentions: {mentions}"
+    assert not any("outsider" in m.lower() for m in mentions), (
+        f"Non-member outsider leaked into room mentions: {mentions}"
+    )
 
-    # 2. Add own comment and start Apply comments -> Stop button must appear for requester (me = ana)
     chrome.set_value('[data-testid="evidence-panel"] textarea', "@ben Please tighten leverage wording")
     time.sleep(0.2)
     chrome.click_text('[data-testid="evidence-panel"] button', "Add comment", exact=True)
@@ -989,31 +1213,39 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
         desc="Stop button for own running review inside EvidenceProvider",
     )
 
-    # 3. DirectEditor 409 conflict 'Compare with v2' opens DiffDrawer above evidence-panel
     chrome.click('[data-testid="evidence-panel"] [data-testid="artifact-edit-tab"]')
     _wait_el(chrome, '[data-testid="evidence-panel"] [data-testid="direct-editor"] textarea')
-    cur = chrome.eval("document.querySelector('[data-testid=\"evidence-panel\"] [data-testid=\"direct-editor\"] textarea').value")
-    chrome.set_value('[data-testid="evidence-panel"] [data-testid="direct-editor"] textarea', f"{cur}\nEvidence panel conflict line")
+    cur = chrome.eval(
+        'document.querySelector(\'[data-testid="evidence-panel"] [data-testid="direct-editor"] textarea\').value'
+    )
+    chrome.set_value(
+        '[data-testid="evidence-panel"] [data-testid="direct-editor"] textarea',
+        f"{cur}\nEvidence panel conflict line",
+    )
     time.sleep(0.2)
     chrome.click_text('[data-testid="evidence-panel"] [data-testid="direct-editor"] button', "Save as v2")
     _wait_el(chrome, '[data-testid="evidence-panel"] [data-testid="direct-editor"] [role="alert"]')
-    chrome.click_text('[data-testid="evidence-panel"] [data-testid="direct-editor"] button', "Compare with v2")
+    chrome.click_text(
+        '[data-testid="evidence-panel"] [data-testid="direct-editor"] button', "Compare with v2"
+    )
     _wait_el(chrome, '.evidence-modal-layer [aria-label="Side-by-side diff viewer"]')
 
-    # Escape closes DiffDrawer first while keeping evidence-panel open
     chrome.key("Escape")
     _wait_no_el(chrome, '[aria-label="Side-by-side diff viewer"]')
     assert chrome.eval("Boolean(document.querySelector('[data-testid=\"evidence-panel\"]'))"), (
         "Evidence panel should stay open after closing DiffDrawer with Escape"
     )
 
-    # 4. Navigating to another page asks about the text that isn't saved, then closes evidence-panel
     chrome.click_text("nav button, aside button, a", "Automations", exact=True)
     _wait_el(chrome, '[data-testid="conclave-confirm"]')
-    assert chrome.eval("Boolean(document.querySelector('[data-testid=\"evidence-panel\"]'))"), "The document closed before the answer"
+    assert chrome.eval("Boolean(document.querySelector('[data-testid=\"evidence-panel\"]'))"), (
+        "The document closed before the answer"
+    )
     chrome.click_text('[data-testid="conclave-confirm"] button', "Discard", exact=True)
     _wait_no_el(chrome, '[data-testid="evidence-panel"]')
-    assert not chrome.eval("Boolean(document.querySelector('[data-testid=\"conclave-confirm\"]'))"), "It must ask only once"
+    assert not chrome.eval("Boolean(document.querySelector('[data-testid=\"conclave-confirm\"]'))"), (
+        "It must ask only once"
+    )
 
 
 def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env):
@@ -1033,7 +1265,6 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
             json={"principal_id": pid, "display_name": name, "barrier": "public", "groups": ["research"]},
         ).raise_for_status()
 
-    # Private room starts at epoch 1 with Ana and Ben
     room_id = create_room(edge, "ana", "Project Cedar Private Room", ["ben"])
     edge.post(
         f"/api/spaces/{room_id}/files",
@@ -1049,20 +1280,24 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
 
     chrome: ChromeSession = env["chrome"]
     chrome.set_viewport(1440, 900, scale=2)
-    chrome.eval("localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave-theme', 'light');")
+    chrome.eval(
+        "localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave-theme', 'light');"
+    )
     _goto(chrome, f"{env['edge_url']}/spaces/{room_id}")
     _wait_text(chrome, "Epoch 1 thread root on Cedar leverage")
 
-    # 1. Room composer: stage pre-join file before anyone joins -> NO notice yet
     _set_caret_value(chrome, "#msg", "#Cedar")
     _wait_el(chrome, '[role="listbox"] [role="option"]')
-    chrome.eval("document.querySelector('[role=\"listbox\"] [role=\"option\"]')?.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}))")
+    chrome.eval(
+        "document.querySelector('[role=\"listbox\"] [role=\"option\"]')?.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}))"
+    )
     _wait_el(chrome, ".staged-pill.is-artifact")
     time.sleep(0.35)
     assert not chrome.eval("Boolean(document.querySelector('[data-testid=\"composer-attachment-notice\"]'))")
 
-    # 2. Chloe joins LIVE while pre-join file is staged -> room composer notice appears by itself!
-    core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "chloe", "added_by": "ana"}).raise_for_status()
+    core.post(
+        f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "chloe", "added_by": "ana"}
+    ).raise_for_status()
     _wait_text(
         chrome,
         "Chloe won't see this message, because the file is from before they joined.",
@@ -1070,7 +1305,6 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
         timeout=10.0,
     )
 
-    # Switch room composer to Ask the agent -> notice switches automatically
     chrome.click_text('.composer button[role="radio"]', "Ask the agent")
     _wait_text(
         chrome,
@@ -1079,14 +1313,11 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
         timeout=8.0,
     )
 
-    # Detach the staged file -> notice disappears by itself!
     chrome.click(".staged-pill.is-artifact button")
     _wait_no_el(chrome, '[data-testid="composer-attachment-notice"]', timeout=8.0)
 
-    # Switch room composer back to people mode for clean default
     chrome.click_text('.composer button[role="radio"]', "Message people")
 
-    # 3. Open the epoch-1 thread drawer as Ana -> people notice appears immediately
     chrome.eval(
         """(() => {
           const msg = [...document.querySelectorAll('[id^="msg-"]')].find(el => el.innerText.includes('Epoch 1 thread root on Cedar leverage'));
@@ -1101,24 +1332,28 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
         timeout=8.0,
     )
 
-    # 4. @mention suggestions inside pre-join thread offer Ben, NEVER Chloe
     _set_caret_value(chrome, '[data-testid="conclave-thread-drawer"] textarea', "@")
     _wait_el(chrome, '[data-testid="conclave-thread-drawer"] [role="listbox"]')
     suggestions = chrome.eval(
         """[...document.querySelectorAll('[data-testid="conclave-thread-drawer"] [role="listbox"] [role="option"]')].map(el => el.textContent?.trim() || '')"""
     )
-    assert any("@ben" in s for s in suggestions), f"Expected @ben in pre-join thread suggestions: {suggestions}"
-    assert not any("chloe" in s.lower() for s in suggestions), f"Newcomer Chloe leaked into thread @mentions: {suggestions}"
+    assert any("@ben" in s for s in suggestions), (
+        f"Expected @ben in pre-join thread suggestions: {suggestions}"
+    )
+    assert not any("chloe" in s.lower() for s in suggestions), (
+        f"Newcomer Chloe leaked into thread @mentions: {suggestions}"
+    )
 
-    # 5. Typing @chloe manually keeps the text intact AND keeps showing the notice
     _set_caret_value(chrome, '[data-testid="conclave-thread-drawer"] textarea', "@chloe please take a look")
     time.sleep(0.25)
-    assert chrome.eval("document.querySelector('[data-testid=\"conclave-thread-drawer\"] textarea')?.value") == "@chloe please take a look"
+    assert (
+        chrome.eval("document.querySelector('[data-testid=\"conclave-thread-drawer\"] textarea')?.value")
+        == "@chloe please take a look"
+    )
     assert "Chloe won't see this reply, because this thread started before they joined." in (
         chrome.eval("document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText || ''")
     )
 
-    # 6. Switching to Ask the agent in the thread switches notice wording AND still allows sending
     chrome.click_text('[data-testid="conclave-thread-drawer"] button[role="radio"]', "Ask the agent")
     _wait_text(
         chrome,
@@ -1126,11 +1361,13 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
         '[data-testid="thread-visibility-notice"]',
         timeout=8.0,
     )
-    assert chrome.eval('document.querySelector(\'[data-testid="conclave-thread-drawer"] button[type="submit"]\')?.disabled') is False, (
-        "Ask agent submit button must stay enabled in pre-join thread"
-    )
+    assert (
+        chrome.eval(
+            'document.querySelector(\'[data-testid="conclave-thread-drawer"] button[type="submit"]\')?.disabled'
+        )
+        is False
+    ), "Ask agent submit button must stay enabled in pre-join thread"
 
-    # Switch back to Message people -> notice switches back
     chrome.click_text('[data-testid="conclave-thread-drawer"] button[role="radio"]', "Message people")
     _wait_text(
         chrome,
@@ -1139,8 +1376,9 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
         timeout=8.0,
     )
 
-    # 7. More newcomers join live -> natural multi-name formatting updates automatically
-    core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "dana", "added_by": "ana"}).raise_for_status()
+    core.post(
+        f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "dana", "added_by": "ana"}
+    ).raise_for_status()
     _wait_text(
         chrome,
         "Chloe and Dana won't see this reply, because this thread started before they joined.",
@@ -1148,7 +1386,9 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
         timeout=10.0,
     )
     for pid in ("eli", "finn"):
-        core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": pid, "added_by": "ana"}).raise_for_status()
+        core.post(
+            f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": pid, "added_by": "ana"}
+        ).raise_for_status()
     _wait_text(
         chrome,
         "Chloe, Dana and 2 others won't see this reply, because this thread started before they joined.",
@@ -1156,7 +1396,6 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
         timeout=10.0,
     )
 
-    # 8. Dana, Eli, Finn leave live -> notice narrows back to Chloe; then Chloe leaves -> people notice disappears!
     for pid in ("dana", "eli", "finn"):
         core.delete(f"{s_url}/v1/spaces/{room_id}/members/{pid}").raise_for_status()
     _wait_text(
@@ -1168,8 +1407,9 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
     core.delete(f"{s_url}/v1/spaces/{room_id}/members/chloe").raise_for_status()
     _wait_no_el(chrome, '[data-testid="thread-visibility-notice"]', timeout=10.0)
 
-    # 9. Re-add Chloe and check newcomer Chloe's own browser view: sees NO pre-join thread, NO warnings on new threads
-    core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "chloe", "added_by": "ana"}).raise_for_status()
+    core.post(
+        f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "chloe", "added_by": "ana"}
+    ).raise_for_status()
     edge.post(
         f"/api/spaces/{room_id}/send",
         headers=as_user("chloe"),
@@ -1189,6 +1429,8 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
         )
         _wait_el(chrome, '[data-testid="conclave-thread-drawer"]')
         time.sleep(0.4)
-        assert not chrome.eval("Boolean(document.querySelector('[data-testid=\"thread-visibility-notice\"]'))")
+        assert not chrome.eval(
+            "Boolean(document.querySelector('[data-testid=\"thread-visibility-notice\"]'))"
+        )
     finally:
         chrome.eval("localStorage.setItem('conclave.user', 'ana');")

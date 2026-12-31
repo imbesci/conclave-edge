@@ -21,7 +21,14 @@ const graph: LineageGraph = {
 };
 
 beforeEach(() => {
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.spyOn(api, "lineage").mockResolvedValue(graph);
 });
 afterEach(() => {
@@ -35,12 +42,14 @@ it("shows Python sessions and sandboxes in the graph and in the list", async () 
   const node = (id: string) => container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
   expect(node("session:pys_1").textContent).toBe("Python sessionsPython session (sub)pys_1");
   expect(node("sandbox:sbx_1").textContent).toBe("SandboxesSandboxsbx_1");
-  for (const id of ["session:pys_1", "sandbox:sbx_1"]) expect(node(id).querySelector("svg"), "an icon of its own").toBeTruthy();
+  for (const id of ["session:pys_1", "sandbox:sbx_1"])
+    expect(node(id).querySelector("svg"), "an icon of its own").toBeTruthy();
   const x = (id: string) => Number(/translate\(([\d.]+)px/.exec(node(id).style.transform)![1]);
   const across = ["task:t1", "session:pys_1", "sandbox:sbx_1", "artifact:a1"].map(x);
   expect(across).toEqual([...new Set(across)].sort((a, b) => a - b));
 
   fireEvent.click(screen.getByRole("radio", { name: /List/ }));
   const dialog = within(screen.getByRole("dialog"));
-  for (const words of ["Python sessions", "Python session (sub)", "pys_1", "Sandboxes", "sbx_1"]) expect(dialog.getByText(words)).toBeTruthy();
+  for (const words of ["Python sessions", "Python session (sub)", "pys_1", "Sandboxes", "sbx_1"])
+    expect(dialog.getByText(words)).toBeTruthy();
 });

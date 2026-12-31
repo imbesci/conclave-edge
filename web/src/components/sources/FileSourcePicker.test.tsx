@@ -37,7 +37,10 @@ const show = (more: Partial<Parameters<typeof FileSourcePicker>[0]> = {}) => {
 const wait = (ms = 20) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
 
 it("brings in what was picked, and keeps what failed so it can be tried again", async () => {
-  vi.spyOn(sourcesApi, "items").mockResolvedValue({ items: [file("a.pdf"), file("b.pdf"), file("c.heic", "Can't be read")], more: null });
+  vi.spyOn(sourcesApi, "items").mockResolvedValue({
+    items: [file("a.pdf"), file("b.pdf"), file("c.heic", "Can't be read")],
+    more: null,
+  });
   const bring = vi.spyOn(sourcesApi, "bringIn").mockImplementation(async (_s, _i, at) => {
     if (at === "b.pdf") throw new Error("It is locked");
     return { artifact_id: "art_a", name: at };
@@ -60,7 +63,9 @@ it("brings in what was picked, and keeps what failed so it can be tried again", 
 
 it("asks people to sign in before it lists anything", async () => {
   const items = vi.spyOn(sourcesApi, "items");
-  show({ sources: [{ source_id: "m", kind: "microsoft", name: "SharePoint", connected: false, account: "" }] });
+  show({
+    sources: [{ source_id: "m", kind: "microsoft", name: "SharePoint", connected: false, account: "" }],
+  });
   await wait();
   expect(items).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Sign in with Microsoft" })).toBeTruthy();

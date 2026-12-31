@@ -33,7 +33,7 @@ _PACK_ID_RE = re.compile(r"^spk_[a-z0-9]{6,40}$")
 _MAX_LOGO_BYTES = 5_000_000
 _MAX_FONT_BYTES = 4_000_000
 _MAX_FONTS = 4
-_MAX_PACK_TOTAL_BYTES = MAX_TEMPLATE_BYTES  # H4: matches sandbox's 9.5 MB aggregate PPTX asset budget
+_MAX_PACK_TOTAL_BYTES = MAX_TEMPLATE_BYTES
 
 
 def _check_pack_id(pack_id: str) -> str:
@@ -95,7 +95,9 @@ def _check_pack_budget(total_bytes: int) -> None:
         )
 
 
-async def _store_template(upload: UploadFile, stored_uris: list[str]) -> tuple[str, str, str, int, dict[str, Any]]:
+async def _store_template(
+    upload: UploadFile, stored_uris: list[str]
+) -> tuple[str, str, str, int, dict[str, Any]]:
     fname = sanitize_filename(upload.filename or "template.potx")
     if not fname.lower().endswith((".pptx", ".potx")):
         raise HTTPException(400, "slide pack template must be a .pptx or .potx file")
@@ -114,7 +116,9 @@ async def _store_template(upload: UploadFile, stored_uris: list[str]) -> tuple[s
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except DocWorkerError as exc:
-        raise HTTPException(503, "Could not inspect this PowerPoint template right now. Please try again.") from exc
+        raise HTTPException(
+            503, "Could not inspect this PowerPoint template right now. Please try again."
+        ) from exc
     return uri, fname, _strip_sha256_prefix(sha), size_bytes, catalog
 
 
@@ -133,7 +137,6 @@ async def _store_logo(upload: UploadFile, stored_uris: list[str], label: str) ->
         raise HTTPException(400, f"{label} is empty")
     try:
         validate_logo_head(head)
-        # H4: Full Pillow decode & 25 MP dimension check inside isolated doc_worker
         async with local_upload_path(uri, upload) as path:
             await validate_slide_pack_logo_isolated(path)
     except ValueError as exc:
@@ -162,7 +165,9 @@ async def _store_fonts(uploads: list[UploadFile], stored_uris: list[str]) -> lis
             validate_font_head(head)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-        out.append({"uri": uri, "filename": fname, "sha256": _strip_sha256_prefix(sha), "size_bytes": size_bytes})
+        out.append(
+            {"uri": uri, "filename": fname, "sha256": _strip_sha256_prefix(sha), "size_bytes": size_bytes}
+        )
     return out
 
 
@@ -191,7 +196,6 @@ async def get_slide_pack(pack_id: str, user: str = _USER) -> dict[str, Any]:
 
 @router.post("/api/slide-packs", status_code=201)
 async def create_slide_pack(request: Request, user: str = _USER) -> dict[str, Any]:
-    # M10: Pre-check that the caller can manage at least one scope before reading multipart uploads.
     await svc.core("GET", "/v1/slide-packs/authorize", params={"actor": user})
     form = await request.form()
     scope_val = str(form.get("scope") or "global").strip().lower()
@@ -199,7 +203,6 @@ async def create_slide_pack(request: Request, user: str = _USER) -> dict[str, An
     grp_id = str(form.get("group_id") or "").strip() or None
     sp_id = str(form.get("space_id") or "").strip() or None
 
-    # M10: Authorize target scope BEFORE writing any blob to storage or spawning doc_worker!
     auth_params: dict[str, Any] = {"actor": user, "scope": scope_val}
     if div_id:
         auth_params["division_id"] = div_id
@@ -232,7 +235,9 @@ async def create_slide_pack(request: Request, user: str = _USER) -> dict[str, An
             total_bytes += ld_size
             _check_pack_budget(total_bytes)
 
-        font_uploads = [item for item in form.getlist("fonts") if isinstance(item, UploadFile) and item.filename]
+        font_uploads = [
+            item for item in form.getlist("fonts") if isinstance(item, UploadFile) and item.filename
+        ]
         fonts = await _store_fonts(font_uploads, stored_uris)
         total_bytes += sum(int(f["size_bytes"]) for f in fonts)
         _check_pack_budget(total_bytes)
@@ -279,7 +284,6 @@ async def create_slide_pack(request: Request, user: str = _USER) -> dict[str, An
         await _cleanup_uris(stored_uris)
         raise
 
-    # M9: Only delete newly uploaded blobs if core definitively rejects with 4xx (never on timeout/5xx where core may have committed).
     try:
         return await svc.core("POST", "/v1/slide-packs", json=payload)
     except Upstream as exc:
@@ -296,7 +300,6 @@ async def patch_slide_pack(pack_id: str, request: Request, user: str = _USER) ->
         body = await request.json()
         if not isinstance(body, dict):
             raise HTTPException(400, "JSON body must be an object")
-        # Never allow browser JSON callers to supply raw storage URIs directly.
         safe_keys = {
             "slug",
             "name",
@@ -321,13 +324,20 @@ async def patch_slide_pack(pack_id: str, request: Request, user: str = _USER) ->
             await _cleanup_uris(replaced_uris)
         return res
 
-    # M10: Authorize BEFORE reading multipart body, writing blobs, or spawning doc_worker!
     await svc.core("GET", "/v1/slide-packs/authorize", params={"actor": user, "pack_id": pack_id})
     form = await request.form()
     stored_uris: list[str] = []
     try:
         payload = {"actor": user}
-        for field in ("slug", "name", "description", "when_to_use", "logo_position", "brand_name", "footer_text"):
+        for field in (
+            "slug",
+            "name",
+            "description",
+            "when_to_use",
+            "logo_position",
+            "brand_name",
+            "footer_text",
+        ):
             if field in form:
                 payload[field] = str(form.get(field) or "").strip()
         if "tags" in form:
@@ -354,10 +364,11 @@ async def patch_slide_pack(pack_id: str, request: Request, user: str = _USER) ->
         replacing_ll = isinstance(logo_light, UploadFile) and bool(logo_light.filename)
         logo_dark = form.get("logo_dark")
         replacing_ld = isinstance(logo_dark, UploadFile) and bool(logo_dark.filename)
-        font_uploads = [item for item in form.getlist("fonts") if isinstance(item, UploadFile) and item.filename]
+        font_uploads = [
+            item for item in form.getlist("fonts") if isinstance(item, UploadFile) and item.filename
+        ]
         replacing_fonts = bool(font_uploads)
 
-        # v2 M2: Sum EVERY kept asset (template + kept light/dark logos + kept fonts) so PATCH cannot bypass 9.5 MB cap!
         total_bytes = 0
         if not (replacing_tpl and replacing_ll and replacing_ld and replacing_fonts):
             existing = await svc.core(
@@ -366,7 +377,11 @@ async def patch_slide_pack(pack_id: str, request: Request, user: str = _USER) ->
             if isinstance(existing, dict):
                 if not replacing_tpl:
                     total_bytes += int(existing.get("template_size_bytes") or 0)
-                if not replacing_ll and not payload.get("clear_logo_light") and existing.get("logo_light_uri"):
+                if (
+                    not replacing_ll
+                    and not payload.get("clear_logo_light")
+                    and existing.get("logo_light_uri")
+                ):
                     total_bytes += await _stored_blob_size(str(existing["logo_light_uri"]))
                 if not replacing_ld and not payload.get("clear_logo_dark") and existing.get("logo_dark_uri"):
                     total_bytes += await _stored_blob_size(str(existing["logo_dark_uri"]))
@@ -397,13 +412,17 @@ async def patch_slide_pack(pack_id: str, request: Request, user: str = _USER) ->
             ll_uri, ll_fname, ll_sha, ll_size = await _store_logo(logo_light, stored_uris, "light logo")
             total_bytes += ll_size
             _check_pack_budget(total_bytes)
-            payload.update({"logo_light_uri": ll_uri, "logo_light_filename": ll_fname, "logo_light_sha256": ll_sha})
+            payload.update(
+                {"logo_light_uri": ll_uri, "logo_light_filename": ll_fname, "logo_light_sha256": ll_sha}
+            )
         if replacing_ld:
             assert isinstance(logo_dark, UploadFile)
             ld_uri, ld_fname, ld_sha, ld_size = await _store_logo(logo_dark, stored_uris, "dark logo")
             total_bytes += ld_size
             _check_pack_budget(total_bytes)
-            payload.update({"logo_dark_uri": ld_uri, "logo_dark_filename": ld_fname, "logo_dark_sha256": ld_sha})
+            payload.update(
+                {"logo_dark_uri": ld_uri, "logo_dark_filename": ld_fname, "logo_dark_sha256": ld_sha}
+            )
         if replacing_fonts:
             fonts = await _store_fonts(font_uploads, stored_uris)
             total_bytes += sum(int(f["size_bytes"]) for f in fonts)
@@ -413,7 +432,6 @@ async def patch_slide_pack(pack_id: str, request: Request, user: str = _USER) ->
         await _cleanup_uris(stored_uris)
         raise
 
-    # M9: Cleanup newly uploaded blobs only on definitive 4xx; after core commits, delete replaced old blobs!
     try:
         res = await svc.core("PATCH", f"/v1/slide-packs/{pack_id}", json=payload)
     except Upstream as exc:

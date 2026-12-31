@@ -13,13 +13,7 @@ import {
   YAxis,
 } from "recharts";
 
-import {
-  Engine,
-  formatInput,
-  formatValue,
-  type Run,
-  type Values,
-} from "@/lib/scenario-engine";
+import { Engine, formatInput, formatValue, type Run, type Values } from "@/lib/scenario-engine";
 import type { ScenarioChartDoc, ScenarioDocument } from "@/lib/scenarios";
 
 const PALETTE = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#e11d48", "#0891b2"];
@@ -43,14 +37,8 @@ function SingleScenarioChart({
   run: Run;
   values: Values;
 }) {
-  const byFormula = useMemo(
-    () => Object.fromEntries(doc.formulas.map((f) => [f.name, f])),
-    [doc.formulas],
-  );
-  const byOutput = useMemo(
-    () => Object.fromEntries(doc.outputs.map((o) => [o.name, o])),
-    [doc.outputs],
-  );
+  const byFormula = useMemo(() => Object.fromEntries(doc.formulas.map((f) => [f.name, f])), [doc.formulas]);
+  const byOutput = useMemo(() => Object.fromEntries(doc.outputs.map((o) => [o.name, o])), [doc.outputs]);
 
   const seriesMeta = useMemo(
     () =>
@@ -134,10 +122,7 @@ function SingleScenarioChart({
         {chart.type === "bar" ? (
           <BarChart data={data} margin={{ top: 8, right: 14, left: 4, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-            <XAxis
-              dataKey={isPeriods ? "x" : "xLabel"}
-              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
-            />
+            <XAxis dataKey={isPeriods ? "x" : "xLabel"} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
             <YAxis
               tick={{ fontSize: 11, fill: "var(--muted-text)" }}
               tickFormatter={(v) => formatY(Number(v))}
@@ -178,7 +163,9 @@ function SingleScenarioChart({
             <Tooltip
               contentStyle={tooltipStyle}
               labelFormatter={(lbl) =>
-                !isPeriods && overInput ? `${overInput.label}: ${formatInput(overInput, Number(lbl))}` : String(lbl)
+                !isPeriods && overInput
+                  ? `${overInput.label}: ${formatInput(overInput, Number(lbl))}`
+                  : String(lbl)
               }
               formatter={formatTooltipValue}
             />

@@ -57,7 +57,9 @@ def _open(data: bytes) -> tuple[Package, list[tuple[int, str]]]:
         raise CannotEdit("This isn't a PowerPoint deck that can be changed here.")
     root = package.xml(PRESENTATION)
     if root.tag != _p("presentation"):
-        raise CannotEdit("This presentation uses a format that can't be changed here. Save it again as .pptx first.")
+        raise CannotEdit(
+            "This presentation uses a format that can't be changed here. Save it again as .pptx first."
+        )
     rels_name = "ppt/_rels/presentation.xml.rels"
     targets: dict[str, str] = {}
     for rel in package.xml(rels_name) if rels_name in package.names else ():
@@ -137,7 +139,11 @@ def _places(package: Package, slides: list[tuple[int, str]]) -> list[SlidePlace]
 def list_blocks(data: bytes) -> list[dict]:
     """Every non-empty paragraph on every slide, in slide order."""
     package, slides = _open(data)
-    return [{"ref": pl.ref, "text": t, "place": pl.name} for pl in _places(package, slides) if (t := _text(pl.node)).strip()]
+    return [
+        {"ref": pl.ref, "text": t, "place": pl.name}
+        for pl in _places(package, slides)
+        if (t := _text(pl.node)).strip()
+    ]
 
 
 def _make_text_nodes(text: str, rpr: etree._Element | None) -> list[etree._Element]:
@@ -253,7 +259,9 @@ def _restore_element(target: etree._Element, snapshot: etree._Element) -> None:
         target.append(child)
 
 
-def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = None, **_kw) -> tuple[bytes, list[dict]]:
+def apply_edits(
+    data: bytes, edits: list[dict], comments: list[dict] | None = None, **_kw
+) -> tuple[bytes, list[dict]]:
     """Write ``edits`` into their slide paragraphs. ``(new file, outcome per edit)``."""
     _ = comments
     package, slides = _open(data)
@@ -273,7 +281,7 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = No
         key=lambda i: (checked[i].get("action") == "insert_after", -(checked[i]["span"] or (0, 0))[0]),
     )
     touched_any = False
-    added_last: dict[str, etree._Element] = {}  # two additions after one paragraph stay in the order they were asked for
+    added_last: dict[str, etree._Element] = {}
     for i in order:
         e = checked[i]
         if e["refused"]:

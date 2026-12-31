@@ -1,7 +1,6 @@
 import { AGENT_MODES } from "@/lib/agent-modes";
 import type { ReviewRole as AgentRole } from "@/lib/review";
 
-/** The mode the agent works in, as a small menu. */
 export function ModeSelect({
   value,
   onChange,

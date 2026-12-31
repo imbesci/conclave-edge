@@ -6,12 +6,24 @@ import type { AgentQuestion } from "@/lib/questions";
 import { InboxView } from "./InboxView";
 
 const ask = (id: string, more: Partial<AgentQuestion> = {}): AgentQuestion => ({
-  question_id: id, task_id: `t_${id}`, space_id: "s1", space_name: "Deal", status: "pending",
-  spec: { kind: "text", question: `Question ${id}`, why: "W", max_length: 200 }, ...more,
+  question_id: id,
+  task_id: `t_${id}`,
+  space_id: "s1",
+  space_name: "Deal",
+  status: "pending",
+  spec: { kind: "text", question: `Question ${id}`, why: "W", max_length: 200 },
+  ...more,
 });
-const inbox = (...questions: AgentQuestion[]): InboxData => ({ approvals: [], questions, alerts: [], finished: [], mentions: [] });
+const inbox = (...questions: AgentQuestion[]): InboxData => ({
+  approvals: [],
+  questions,
+  alerts: [],
+  finished: [],
+  mentions: [],
+});
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-const settled = (id: string) => ask(id, { status: "answered", answer_text: "The board", answered_by_name: "Ben Okafor", via: "card" });
+const settled = (id: string) =>
+  ask(id, { status: "answered", answer_text: "The board", answered_by_name: "Ben Okafor", via: "card" });
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -34,7 +46,9 @@ it("keeps what is typed while the inbox refreshes, and shows who answered first"
   expect(field.isConnected && field.value).toBe("half");
   expect(screen.getAllByTestId("conclave-question-card")[0]!.contains(field)).toBe(true);
 
-  const details = vi.spyOn(api, "taskDetails").mockResolvedValue({ questions: [settled("a")] } as unknown as TaskDetails);
+  const details = vi
+    .spyOn(api, "taskDetails")
+    .mockResolvedValue({ questions: [settled("a")] } as unknown as TaskDetails);
   get.mockResolvedValue(inbox(ask("b")));
   await wait(4000);
   expect(details).toHaveBeenCalledWith("t_a");

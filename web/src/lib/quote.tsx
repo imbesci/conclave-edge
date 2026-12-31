@@ -1,4 +1,3 @@
-/** Finds `quote` in `text` ignoring case, spacing and quote or dash style, which differ between a file and a quote of it. */
 export function findQuote(text: string, quote?: string | null): [number, number] | null {
   const words = (quote ?? "").trim().split(/\s+/).filter(Boolean);
   if (!words.length || words.join("").length < 2) return null;
@@ -15,7 +14,6 @@ export function findQuote(text: string, quote?: string | null): [number, number]
   return m ? [m.index, m.index + m[0].length] : null;
 }
 
-/** `text` with the quoted words marked. */
 export function WithQuote({ text, quote }: { text: string; quote?: string | null }) {
   const hit = findQuote(text, quote);
   if (!hit) return <>{text}</>;

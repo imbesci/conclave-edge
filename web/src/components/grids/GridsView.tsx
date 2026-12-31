@@ -26,7 +26,8 @@ import { QuestionListBuilder } from "./QuestionEditor";
 import { RoomFilePicker } from "./RoomFilePicker";
 import { GRID_INPUT, GridDialog, ProgressBar, QUEUE_BOX, QUEUE_ROW } from "./ui";
 
-const LIST_GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] max-[680px]:grid-cols-1 gap-3";
+const LIST_GRID =
+  "grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] max-[680px]:grid-cols-1 gap-3";
 
 type EditingSet = {
   setId: string | null;
@@ -71,11 +72,25 @@ function QuestionSetCard({
                 variant="ghost"
                 title="Edit question set"
                 aria-label={`Edit ${s.name}`}
-                onClick={() => onEdit({ setId: s.set_id, name: s.name, description: s.description, spaceId: s.space_id ?? "", questions: s.questions })}
+                onClick={() =>
+                  onEdit({
+                    setId: s.set_id,
+                    name: s.name,
+                    description: s.description,
+                    spaceId: s.space_id ?? "",
+                    questions: s.questions,
+                  })
+                }
               >
                 <Pencil size={13} />
               </Button>
-              <Button size="icon" variant="ghost" title="Delete question set" aria-label={`Delete ${s.name}`} onClick={() => onDelete(s)}>
+              <Button
+                size="icon"
+                variant="ghost"
+                title="Delete question set"
+                aria-label={`Delete ${s.name}`}
+                onClick={() => onDelete(s)}
+              >
                 <Trash2 size={13} />
               </Button>
             </>
@@ -100,7 +115,10 @@ function QuestionSetCard({
       </div>
       {s.description && <div className="lbl">{s.description}</div>}
       <div className="lbl text-[11.5px]">
-        {s.questions.slice(0, 6).map((q) => q.title).join(" · ")}
+        {s.questions
+          .slice(0, 6)
+          .map((q) => q.title)
+          .join(" · ")}
         {s.questions.length > 6 ? ` · +${s.questions.length - 6} more` : ""}
       </div>
     </div>
@@ -152,11 +170,16 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     }
   }, []);
 
-  useEffect(() => { void loadAll(); }, [loadAll]);
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
 
   useEffect(() => {
     if (!wizardOpen || roomMode !== "new") return;
-    void api.people(memberSearch).then((res) => setPeopleList(res.filter((p) => p.principal_id !== me.principal_id))).catch(() => undefined);
+    void api
+      .people(memberSearch)
+      .then((res) => setPeopleList(res.filter((p) => p.principal_id !== me.principal_id)))
+      .catch(() => undefined);
   }, [wizardOpen, roomMode, memberSearch, me.principal_id]);
 
   const openWizard = () => {
@@ -219,7 +242,9 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       });
       setWizardOpen(false);
       if (created.files_too_old > 0) {
-        toast.info(`${created.files_too_old} older file${created.files_too_old === 1 ? "" : "s"} couldn't be included because someone joined after they were uploaded.`);
+        toast.info(
+          `${created.files_too_old} older file${created.files_too_old === 1 ? "" : "s"} couldn't be included because someone joined after they were uploaded.`,
+        );
       }
       navigate({ view: "grid", gridId: created.grid_id });
     } catch (err) {
@@ -231,7 +256,15 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
 
   const handleDeleteGrid = async (e: React.MouseEvent, g: GridSummary) => {
     e.stopPropagation();
-    if (!(await confirmDialog({ title: `Delete review grid “${g.title}”?`, body: `The files stay in ${g.space_name}.`, confirm: "Delete", danger: true }))) return;
+    if (
+      !(await confirmDialog({
+        title: `Delete review grid “${g.title}”?`,
+        body: `The files stay in ${g.space_name}.`,
+        confirm: "Delete",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await gridsApi.deleteGrid(g.grid_id);
       setGrids((prev) => prev.filter((x) => x.grid_id !== g.grid_id));
@@ -268,7 +301,10 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   };
 
   const handleDeleteSet = async (s: QuestionSet) => {
-    if (!(await confirmDialog({ title: `Delete question set “${s.name}”?`, confirm: "Delete", danger: true }))) return;
+    if (
+      !(await confirmDialog({ title: `Delete question set “${s.name}”?`, confirm: "Delete", danger: true }))
+    )
+      return;
     try {
       await gridsApi.deleteQuestionSet(s.set_id);
       setSets((prev) => prev.filter((x) => x.set_id !== s.set_id));
@@ -280,7 +316,11 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
 
   const filteredGrids = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return grids.filter((g) => (!spaceFilter || g.space_id === spaceFilter) && (!q || g.title.toLowerCase().includes(q) || g.space_name.toLowerCase().includes(q)));
+    return grids.filter(
+      (g) =>
+        (!spaceFilter || g.space_id === spaceFilter) &&
+        (!q || g.title.toLowerCase().includes(q) || g.space_name.toLowerCase().includes(q)),
+    );
   }, [grids, query, spaceFilter]);
 
   const starterSets = useMemo(() => sets.filter((s) => s.starter), [sets]);
@@ -292,11 +332,18 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       actions={
         <>
           {tab === "sets" && (
-            <Button variant="outline" onClick={() => setEditingSet({ setId: null, name: "", description: "", spaceId: "", questions: [] })}>
+            <Button
+              variant="outline"
+              onClick={() =>
+                setEditingSet({ setId: null, name: "", description: "", spaceId: "", questions: [] })
+              }
+            >
               <Plus size={14} /> New question set
             </Button>
           )}
-          <Button variant="accent" onClick={openWizard}><Plus size={14} /> New data room</Button>
+          <Button variant="accent" onClick={openWizard}>
+            <Plus size={14} /> New data room
+          </Button>
         </>
       }
       tabs={
@@ -315,12 +362,26 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
         <div className="page-filters">
           <div className="page-search">
             <Search size={14} />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search reviews" aria-label="Filter review grids" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search reviews"
+              aria-label="Filter review grids"
+            />
           </div>
           <div className="at-end">
-            <select className="version-select" value={spaceFilter} onChange={(e) => setSpaceFilter(e.target.value)} aria-label="Filter by space">
+            <select
+              className="version-select"
+              value={spaceFilter}
+              onChange={(e) => setSpaceFilter(e.target.value)}
+              aria-label="Filter by space"
+            >
               <option value="">All spaces</option>
-              {activeSpaces.map((s) => <option key={s.space_id} value={s.space_id}>{s.name}</option>)}
+              {activeSpaces.map((s) => (
+                <option key={s.space_id} value={s.space_id}>
+                  {s.name}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -329,12 +390,16 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       {error && (
         <div className="alert-box flex justify-between items-center gap-2.5">
           <span>{error}</span>
-          <Button size="sm" variant="outline" onClick={() => void loadAll()}><RefreshCw size={12} /> Try again</Button>
+          <Button size="sm" variant="outline" onClick={() => void loadAll()}>
+            <RefreshCw size={12} /> Try again
+          </Button>
         </div>
       )}
 
       {loading ? (
-        <div className="lbl flex items-center gap-2 py-6"><Loader2 size={15} className="animate-spin" /> Loading data rooms…</div>
+        <div className="lbl flex items-center gap-2 py-6">
+          <Loader2 size={15} className="animate-spin" /> Loading data rooms…
+        </div>
       ) : tab === "grids" ? (
         filteredGrids.length === 0 ? (
           <div className="page-empty">
@@ -345,7 +410,11 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                 ? "Upload a set of files and ask the same questions of each. Every answer links to its page."
                 : "Try clearing your search or choosing another space."}
             </p>
-            {grids.length === 0 && <Button variant="accent" onClick={openWizard}><FolderPlus size={14} /> New data room</Button>}
+            {grids.length === 0 && (
+              <Button variant="accent" onClick={openWizard}>
+                <FolderPlus size={14} /> New data room
+              </Button>
+            )}
           </div>
         ) : (
           <div className={LIST_GRID}>
@@ -358,18 +427,36 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                   tabIndex={0}
                   className="grid-card flex flex-col gap-2.5 px-4 py-[15px] rounded-[10px] border border-[var(--line)] bg-[var(--card)] shadow-[var(--shadow-card)] text-left cursor-pointer transition-[border-color,box-shadow] min-w-0 hover:border-[var(--line-strong)] focus-visible:outline-2 focus-visible:outline-[var(--ring)] focus-visible:outline-offset-2"
                   onClick={() => navigate({ view: "grid", gridId: g.grid_id })}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate({ view: "grid", gridId: g.grid_id }); } }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      navigate({ view: "grid", gridId: g.grid_id });
+                    }
+                  }}
                 >
                   <div className="flex items-start justify-between gap-2.5 min-w-0">
                     <div className="min-w-0 flex-1">
-                      <div className="text-[15px] font-semibold text-[var(--text)] truncate min-w-0" title={g.title}>{g.title}</div>
+                      <div
+                        className="text-[15px] font-semibold text-[var(--text)] truncate min-w-0"
+                        title={g.title}
+                      >
+                        {g.title}
+                      </div>
                       <div className="mt-[3px] flex items-center gap-2 flex-wrap text-xs text-[var(--muted-text)]">
-                        <span className="truncate" title={g.space_name}>{g.space_name}</span>
+                        <span className="truncate" title={g.space_name}>
+                          {g.space_name}
+                        </span>
                         <span>{dateTime(g.updated_at)}</span>
                       </div>
                     </div>
                     {g.created_by === me.principal_id && (
-                      <Button size="icon" variant="ghost" aria-label={`Delete ${g.title}`} title="Delete review grid" onClick={(e) => void handleDeleteGrid(e, g)}>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Delete ${g.title}`}
+                        title="Delete review grid"
+                        onClick={(e) => void handleDeleteGrid(e, g)}
+                      >
                         <Trash2 size={13} />
                       </Button>
                     )}
@@ -384,8 +471,12 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                           : `${g.files.toLocaleString()} ${g.files === 1 ? "file" : "files"} reviewed`}
                     </span>
                     <div className="inline-flex gap-2 items-center">
-                      {g.flagged > 0 && <span className="text-[var(--warn-ink)] font-medium">{g.flagged} flagged</span>}
-                      {g.files_failed > 0 && <span className="text-[var(--alert-ink)] font-medium">{g.files_failed} failed</span>}
+                      {g.flagged > 0 && (
+                        <span className="text-[var(--warn-ink)] font-medium">{g.flagged} flagged</span>
+                      )}
+                      {g.files_failed > 0 && (
+                        <span className="text-[var(--alert-ink)] font-medium">{g.files_failed} failed</span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -396,12 +487,24 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       ) : (
         <div className="flex flex-col gap-[18px]">
           <section className="flex flex-col gap-2.5">
-            <div className="text-[13px] font-semibold text-[var(--muted-text)]">Saved question sets ({savedSets.length})</div>
+            <div className="text-[13px] font-semibold text-[var(--muted-text)]">
+              Saved question sets ({savedSets.length})
+            </div>
             {savedSets.length === 0 ? (
-              <div className="lbl">You haven&apos;t saved any question sets yet. Create one here or save columns from any review grid.</div>
+              <div className="lbl">
+                You haven&apos;t saved any question sets yet. Create one here or save columns from any review
+                grid.
+              </div>
             ) : (
               <div className={LIST_GRID}>
-                {savedSets.map((s) => <QuestionSetCard key={s.set_id} s={s} onEdit={setEditingSet} onDelete={(x) => void handleDeleteSet(x)} />)}
+                {savedSets.map((s) => (
+                  <QuestionSetCard
+                    key={s.set_id}
+                    s={s}
+                    onEdit={setEditingSet}
+                    onDelete={(x) => void handleDeleteSet(x)}
+                  />
+                ))}
               </div>
             )}
           </section>
@@ -409,7 +512,14 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
           <section className="flex flex-col gap-2.5">
             <div className="text-[13px] font-semibold text-[var(--muted-text)]">Starter question sets</div>
             <div className={LIST_GRID}>
-              {starterSets.map((s) => <QuestionSetCard key={s.set_id} s={s} onEdit={setEditingSet} onDelete={(x) => void handleDeleteSet(x)} />)}
+              {starterSets.map((s) => (
+                <QuestionSetCard
+                  key={s.set_id}
+                  s={s}
+                  onEdit={setEditingSet}
+                  onDelete={(x) => void handleDeleteSet(x)}
+                />
+              ))}
             </div>
           </section>
         </div>
@@ -422,11 +532,13 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
         ariaLabel="New data room"
         headerExtra={
           <div className="flex items-center gap-2 flex-wrap mt-2">
-            {([
-              [1, "1. Choose space"],
-              [2, "2. Load files"],
-              [3, "3. Questions"],
-            ] as const).map(([n, label]) => (
+            {(
+              [
+                [1, "1. Choose space"],
+                [2, "2. Load files"],
+                [3, "3. Questions"],
+              ] as const
+            ).map(([n, label]) => (
               <button
                 key={n}
                 type="button"
@@ -450,19 +562,33 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
         footer={
           <>
             <div className="lbl">
-              {wizardStep === 2 && "Files still reading in the background can be added now — answers begin as each finishes."}
-              {wizardStep === 3 && `${selectedFileIds.length} file${selectedFileIds.length === 1 ? "" : "s"} · ${wizardQuestions.length} question${wizardQuestions.length === 1 ? "" : "s"}`}
+              {wizardStep === 2 &&
+                "Files still reading in the background can be added now — answers begin as each finishes."}
+              {wizardStep === 3 &&
+                `${selectedFileIds.length} file${selectedFileIds.length === 1 ? "" : "s"} · ${wizardQuestions.length} question${wizardQuestions.length === 1 ? "" : "s"}`}
             </div>
             <div className="flex gap-2">
-              {wizardStep > 1 && <Button variant="ghost" onClick={() => setWizardStep((wizardStep - 1) as 1 | 2)}>Back</Button>}
+              {wizardStep > 1 && (
+                <Button variant="ghost" onClick={() => setWizardStep((wizardStep - 1) as 1 | 2)}>
+                  Back
+                </Button>
+              )}
               {wizardStep === 1 && (
                 <Button variant="accent" disabled={creatingRoom} onClick={() => void handleWizardStep1Next()}>
                   {creatingRoom ? "Creating room…" : "Continue"}
                 </Button>
               )}
-              {wizardStep === 2 && <Button variant="accent" onClick={() => setWizardStep(3)}>Choose questions</Button>}
+              {wizardStep === 2 && (
+                <Button variant="accent" onClick={() => setWizardStep(3)}>
+                  Choose questions
+                </Button>
+              )}
               {wizardStep === 3 && (
-                <Button variant="accent" disabled={creatingGrid || !gridTitle.trim() || wizardQuestions.length === 0} onClick={() => void handleCreateGrid()}>
+                <Button
+                  variant="accent"
+                  disabled={creatingGrid || !gridTitle.trim() || wizardQuestions.length === 0}
+                  onClick={() => void handleCreateGrid()}
+                >
                   {creatingGrid ? "Starting grid…" : "Start review grid"}
                 </Button>
               )}
@@ -473,8 +599,20 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
         {wizardStep === 1 && (
           <>
             <div className="tab-strip compact self-start">
-              <button type="button" className={cn(roomMode === "existing" && "on")} onClick={() => setRoomMode("existing")}>Use an existing space</button>
-              <button type="button" className={cn(roomMode === "new" && "on")} onClick={() => setRoomMode("new")}>Create a new private room</button>
+              <button
+                type="button"
+                className={cn(roomMode === "existing" && "on")}
+                onClick={() => setRoomMode("existing")}
+              >
+                Use an existing space
+              </button>
+              <button
+                type="button"
+                className={cn(roomMode === "new" && "on")}
+                onClick={() => setRoomMode("new")}
+              >
+                Create a new private room
+              </button>
             </div>
 
             {roomMode === "existing" ? (
@@ -482,11 +620,22 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                 <label className="lbl" htmlFor="wizard-space-select">
                   Files and answers stay within the chosen space&apos;s membership and access rules.
                 </label>
-                <select id="wizard-space-select" className="grids-select" value={chosenSpaceId} onChange={(e) => setChosenSpaceId(e.target.value)}>
+                <select
+                  id="wizard-space-select"
+                  className="grids-select"
+                  value={chosenSpaceId}
+                  onChange={(e) => setChosenSpaceId(e.target.value)}
+                >
                   <option value="">Select a space…</option>
                   {activeSpaces.map((s) => (
                     <option key={s.space_id} value={s.space_id}>
-                      {s.name} ({s.kind === "division" ? "Division" : s.kind === "private" ? "Private room" : "Personal"})
+                      {s.name} (
+                      {s.kind === "division"
+                        ? "Division"
+                        : s.kind === "private"
+                          ? "Private room"
+                          : "Personal"}
+                      )
                     </option>
                   ))}
                 </select>
@@ -495,11 +644,24 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
               <div className="flex flex-col gap-3">
                 <div>
                   <label className="lbl block mb-1">Private room name</label>
-                  <input className={GRID_INPUT} value={newRoomName} maxLength={120} placeholder="e.g. Project Falcon Data Room" onChange={(e) => setNewRoomName(e.target.value)} />
+                  <input
+                    className={GRID_INPUT}
+                    value={newRoomName}
+                    maxLength={120}
+                    placeholder="e.g. Project Falcon Data Room"
+                    onChange={(e) => setNewRoomName(e.target.value)}
+                  />
                 </div>
                 <div>
-                  <label className="lbl block mb-1">Invite colleagues now (optional — adding people before uploading lets them see every file)</label>
-                  <input className={GRID_INPUT} value={memberSearch} placeholder="Search people…" onChange={(e) => setMemberSearch(e.target.value)} />
+                  <label className="lbl block mb-1">
+                    Invite colleagues now (optional — adding people before uploading lets them see every file)
+                  </label>
+                  <input
+                    className={GRID_INPUT}
+                    value={memberSearch}
+                    placeholder="Search people…"
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                  />
                   <div className={cn(QUEUE_BOX, "mt-1.5 max-h-[160px]")}>
                     {peopleList.map((p) => {
                       const checked = newRoomMembers.includes(p.principal_id);
@@ -510,7 +672,11 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                               type="checkbox"
                               checked={checked}
                               onChange={() =>
-                                setNewRoomMembers((prev) => (checked ? prev.filter((id) => id !== p.principal_id) : [...prev, p.principal_id]))
+                                setNewRoomMembers((prev) =>
+                                  checked
+                                    ? prev.filter((id) => id !== p.principal_id)
+                                    : [...prev, p.principal_id],
+                                )
                               }
                             />
                             <span>{p.display_name}</span>
@@ -551,20 +717,33 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
           <>
             <div>
               <label className="lbl block mb-1">Review grid title</label>
-              <input className={GRID_INPUT} value={gridTitle} maxLength={160} placeholder="e.g. Credit agreements — Q4 diligence" onChange={(e) => setGridTitle(e.target.value)} />
+              <input
+                className={GRID_INPUT}
+                value={gridTitle}
+                maxLength={160}
+                placeholder="e.g. Credit agreements — Q4 diligence"
+                onChange={(e) => setGridTitle(e.target.value)}
+              />
             </div>
             <div>
               <div className="lbl mb-1.5">Load a starter or saved question set</div>
               <div className="flex gap-1.5 flex-wrap">
                 {sets.map((s) => (
-                  <Button key={s.set_id} size="sm" variant="outline" onClick={() => applyQuestionSetToWizard(s)}>
+                  <Button
+                    key={s.set_id}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => applyQuestionSetToWizard(s)}
+                  >
                     <Plus size={12} /> {s.name} ({s.questions.length})
                   </Button>
                 ))}
               </div>
             </div>
             <div>
-              <div className="text-[13px] font-semibold mb-1.5">Questions ({wizardQuestions.length} / 40)</div>
+              <div className="text-[13px] font-semibold mb-1.5">
+                Questions ({wizardQuestions.length} / 40)
+              </div>
               <QuestionListBuilder questions={wizardQuestions} onChange={setWizardQuestions} />
             </div>
           </>
@@ -587,7 +766,9 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
               )}
             </span>
             <div className="flex gap-2">
-              <Button variant="ghost" onClick={() => setEditingSet(null)}>Cancel</Button>
+              <Button variant="ghost" onClick={() => setEditingSet(null)}>
+                Cancel
+              </Button>
               <Button
                 variant="accent"
                 disabled={savingSet || !editingSet?.name.trim() || !editingSet?.questions.length}
@@ -614,9 +795,17 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
               </div>
               <div>
                 <label className="lbl block mb-1">Visibility</label>
-                <select className="grids-select !w-full !max-w-none" value={editingSet.spaceId} onChange={(e) => setEditingSet({ ...editingSet, spaceId: e.target.value })}>
+                <select
+                  className="grids-select !w-full !max-w-none"
+                  value={editingSet.spaceId}
+                  onChange={(e) => setEditingSet({ ...editingSet, spaceId: e.target.value })}
+                >
                   <option value="">Private to me</option>
-                  {activeSpaces.map((s) => <option key={s.space_id} value={s.space_id}>Share with {s.name}</option>)}
+                  {activeSpaces.map((s) => (
+                    <option key={s.space_id} value={s.space_id}>
+                      Share with {s.name}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -631,8 +820,13 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
               />
             </div>
             <div>
-              <div className="text-[13px] font-semibold mb-1.5">Questions ({editingSet.questions.length} / 40)</div>
-              <QuestionListBuilder questions={editingSet.questions} onChange={(qs) => setEditingSet({ ...editingSet, questions: qs })} />
+              <div className="text-[13px] font-semibold mb-1.5">
+                Questions ({editingSet.questions.length} / 40)
+              </div>
+              <QuestionListBuilder
+                questions={editingSet.questions}
+                onChange={(qs) => setEditingSet({ ...editingSet, questions: qs })}
+              />
             </div>
           </>
         )}

@@ -41,12 +41,17 @@ def test_edge_mints_fresh_root_trace_and_propagates_to_core_and_audit(client, st
     exporter.clear()
 
     attacker_tid = "6952be24deadbeef0123456789abcdef"
-    attacker_tp = f"00-{attacker_tid}-1122334455667788-00"  # unsampled -00 attempt
+    attacker_tp = f"00-{attacker_tid}-1122334455667788-00"
 
     r = client.post(
         "/api/spaces",
         json={"kind": "private", "name": "Edge Traced Room", "members": []},
-        headers={"X-Conclave-User": "ana", "traceparent": attacker_tp, "tracestate": "evil=$(id)", "baggage": "x=1"},
+        headers={
+            "X-Conclave-User": "ana",
+            "traceparent": attacker_tp,
+            "tracestate": "evil=$(id)",
+            "baggage": "x=1",
+        },
     )
     assert r.status_code == 201, r.text
     server_tid = r.headers["x-trace-id"]
@@ -55,20 +60,16 @@ def test_edge_mints_fresh_root_trace_and_propagates_to_core_and_audit(client, st
     assert r.headers["traceparent"].startswith(f"00-{server_tid}-")
     assert r.headers["traceparent"].endswith("-01"), "caller -00 flag must not blind server tracing"
 
-    # Server-minted trace_id propagates cleanly to session-svc -> Postgres WORM audit_event
     space_id = r.json()["space_id"]
     with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"], row_factory=dict_row) as conn:
         audit = conn.execute(
             "select stream, record_id, trace_id from audit_event where record_id = %s and trace_id = %s",
             (space_id, server_tid),
         ).fetchall()
-        forged = conn.execute(
-            "select 1 from audit_event where trace_id = %s", (attacker_tid,)
-        ).fetchall()
+        forged = conn.execute("select 1 from audit_event where trace_id = %s", (attacker_tid,)).fetchall()
     assert audit, "server-minted trace_id must propagate from edge-api -> session-svc -> WORM audit_event"
     assert not forged, "attacker-supplied trace_id must never appear in WORM audit_event"
 
-    # Verify inbound traceparent was preserved as a SpanLink (NOT parent)
     edge_spans = [s for s in exporter.get_finished_spans() if f"{s.context.trace_id:032x}" == server_tid]
     assert edge_spans
     server_span = next(s for s in edge_spans if s.name == "POST /api/spaces")
@@ -133,11 +134,11 @@ def test_edge_500_carries_trace_headers_and_otlp_exports_domain_kind():
             SimpleSpanProcessor(OTLPSpanExporter(endpoint=f"http://127.0.0.1:{port}/v1/traces", timeout=2))
         )
         orig_get_tracer = trace.get_tracer
-        trace.get_tracer = local_provider.get_tracer  # type: ignore[assignment]
+        trace.get_tracer = local_provider.get_tracer
         try:
             with start_span("chat.teams.deliver", kind="room", delivery_id="dlv_1"):
                 pass
-            with pytest.raises(TypeError), start_span("bad.kind", span_kind="room"):  # type: ignore[arg-type]
+            with pytest.raises(TypeError), start_span("bad.kind", span_kind="room"):
                 pass
         finally:
             trace.get_tracer = orig_get_tracer

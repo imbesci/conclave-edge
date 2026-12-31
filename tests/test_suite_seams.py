@@ -13,21 +13,25 @@ from openpyxl import load_workbook
 def test_shared_excel_safety_protects_grids_and_scenarios():
     """Both review grid and scenario workbook exports use `excel_common` to block formula injection and XML controls."""
     from edge_api import excel_common, grid_excel, scenario_workbook
-    evil_formula = "  =HYPERLINK(\"http://evil.invalid\",\"click\")\x07"
+
+    evil_formula = '  =HYPERLINK("http://evil.invalid","click")\x07'
     assert excel_common.needs_formula_escape(evil_formula)
     assert excel_common.safe_excel_text(evil_formula).startswith("'")
     assert "\x07" not in excel_common.safe_excel_text(evil_formula)
 
-    # Grid export neutralizes formula triggers and control characters.
     grid_bytes = grid_excel.build_grid_workbook(
         {
             "title": "=SUM(A1:A2)\x00",
             "space_name": "Credit",
-            "columns": [{"column_id": "c1", "title": "Summary", "question": "+cmd", "answer_type": "text", "unit": ""}],
+            "columns": [
+                {"column_id": "c1", "title": "Summary", "question": "+cmd", "answer_type": "text", "unit": ""}
+            ],
             "rows": [
                 {
                     "name": "doc.pdf",
-                    "cells": {"c1": {"stated": True, "text": evil_formula, "value": evil_formula, "sources": []}},
+                    "cells": {
+                        "c1": {"stated": True, "text": evil_formula, "value": evil_formula, "sources": []}
+                    },
                 }
             ],
         }
@@ -38,7 +42,6 @@ def test_shared_excel_safety_protects_grids_and_scenarios():
     assert str(cell_g.value).startswith("'")
     assert "\x07" not in str(cell_g.value)
 
-    # Scenario export uses quotePrefix + strips XML control chars, even with leading spaces before '='.
     plan = {
         "title": "Test\x07Model",
         "sheets": [
@@ -62,6 +65,7 @@ def test_shared_excel_safety_protects_grids_and_scenarios():
 def test_save_generated_defers_large_files_to_background_reader(stack, monkeypatch, tmp_path):
     """Large generated Excel exports register with `text_pending=True` and wake the background file reader."""
     from edge_api import generated
+
     stored: dict[str, bytes] = {}
     posted: list[dict] = []
     woke: list[bool] = []

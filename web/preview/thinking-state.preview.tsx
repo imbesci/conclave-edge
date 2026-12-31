@@ -10,8 +10,6 @@ import {
   type ThinkingStep,
 } from "@/components/affectui/thinking-state";
 
-/* ---------- Reference Demo Data ---------- */
-
 const OFFSITE_SOURCES: ThinkingSource[] = [
   {
     id: "slack-1",
@@ -94,8 +92,6 @@ const REFERENCE_STEPS: ThinkingStep[] = [
     status: "active",
   },
 ];
-
-/* ---------- Conclave Enterprise Demo Data ---------- */
 
 const ENTERPRISE_SOURCES: ThinkingSource[] = [
   {
@@ -180,8 +176,6 @@ const ENTERPRISE_STEPS: ThinkingStep[] = [
     status: "active",
   },
 ];
-
-/* ---------- Live Playback Choreography (for Interactive & GIF Recording) ---------- */
 
 type Stage = {
   atMs: number;
@@ -365,8 +359,6 @@ function LiveAnimatedCard({
   );
 }
 
-/* ---------- Dedicated Capture Modes + Full Interactive Playground ---------- */
-
 function CaptureReferenceDark() {
   useEffect(() => {
     document.documentElement.classList.add("dark");
@@ -490,9 +482,7 @@ function CaptureStylesAndThemes() {
           <ThinkingState
             status="thinking"
             elapsedSeconds={7}
-            steps={REFERENCE_STEPS.slice(0, 3).map((s, i) =>
-              i === 2 ? { ...s, status: "active" } : s,
-            )}
+            steps={REFERENCE_STEPS.slice(0, 3).map((s, i) => (i === 2 ? { ...s, status: "active" } : s))}
             variant="panel"
             onSourceClick={() => {}}
           />
@@ -519,7 +509,8 @@ function InteractivePlayground() {
           <div>
             <h1 className="m-0 text-lg font-semibold tracking-tight">ThinkingState — Isolated Preview</h1>
             <p className="m-0 mt-1 text-[13px] text-muted-foreground">
-              Dynamic, minimalistic, reusable thinking &amp; source visualization with self-hosted brand assets.
+              Dynamic, minimalistic, reusable thinking &amp; source visualization with self-hosted brand
+              assets.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -559,7 +550,9 @@ function InteractivePlayground() {
               loop
               useLiveClock
               variant={variant}
-              onSourceClick={(s) => setLastClicked(`${s.providerName ? `${s.providerName} – ` : ""}${s.title}`)}
+              onSourceClick={(s) =>
+                setLastClicked(`${s.providerName ? `${s.providerName} – ` : ""}${s.title}`)
+              }
             />
           </div>
 
@@ -573,7 +566,9 @@ function InteractivePlayground() {
                 elapsedSeconds={11}
                 steps={ENTERPRISE_STEPS}
                 variant={variant}
-                onSourceClick={(s) => setLastClicked(`${s.providerName ? `${s.providerName} – ` : ""}${s.title}`)}
+                onSourceClick={(s) =>
+                  setLastClicked(`${s.providerName ? `${s.providerName} – ` : ""}${s.title}`)
+                }
               />
             </div>
 

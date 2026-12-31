@@ -36,12 +36,17 @@ export function ScenarioChatCard({
                 {artifact.title || artifact.name}
               </strong>
               {artifact.version ? (
-                <Badge variant="outline" className="shrink-0 whitespace-nowrap">{`v${artifact.version}`}</Badge>
+                <Badge
+                  variant="outline"
+                  className="shrink-0 whitespace-nowrap"
+                >{`v${artifact.version}`}</Badge>
               ) : null}
             </div>
           </div>
         </div>
-        <Badge variant="outline" className="shrink-0">Removed from this room</Badge>
+        <Badge variant="outline" className="shrink-0">
+          Removed from this room
+        </Badge>
       </div>
     );
   }
@@ -60,7 +65,10 @@ export function ScenarioChatCard({
             <div className="flex items-center gap-1.5 flex-wrap">
               <strong className="text-sm [overflow-wrap:anywhere]">{artifact.title || artifact.name}</strong>
               {artifact.version ? (
-                <Badge variant="outline" className="shrink-0 whitespace-nowrap">{`v${artifact.version}`}</Badge>
+                <Badge
+                  variant="outline"
+                  className="shrink-0 whitespace-nowrap"
+                >{`v${artifact.version}`}</Badge>
               ) : null}
             </div>
             {description && (

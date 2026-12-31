@@ -162,7 +162,9 @@ register_proxy_routes(
             response_model=list[dict[str, Any]],
         ),
         ProxySpec("GET", "/api/scenarios/{scenario_id}", id_checks=_SCEN_CHK, user_key="viewer"),
-        ProxySpec("DELETE", "/api/scenarios/{scenario_id}", guard="active", id_checks=_SCEN_CHK, user_key="actor"),
+        ProxySpec(
+            "DELETE", "/api/scenarios/{scenario_id}", guard="active", id_checks=_SCEN_CHK, user_key="actor"
+        ),
         ProxySpec(
             "GET",
             "/api/calculators",
@@ -178,7 +180,9 @@ register_proxy_routes(
             bool_as_str=True,
         ),
         ProxySpec("GET", "/api/calculators/targets", guard="active", user_key="viewer"),
-        ProxySpec("POST", "/api/calculators/validate", guard="active", body=ValidateCalculatorBody, user_key="actor"),
+        ProxySpec(
+            "POST", "/api/calculators/validate", guard="active", body=ValidateCalculatorBody, user_key="actor"
+        ),
         ProxySpec(
             "GET",
             "/api/calculators/approval-policies",
@@ -194,7 +198,9 @@ register_proxy_routes(
             body=UpdateApprovalPolicyBody,
             user_key="actor",
         ),
-        ProxySpec("GET", "/api/calculators/{calc_id}", guard="active", id_checks=_CALC_CHK, user_key="viewer"),
+        ProxySpec(
+            "GET", "/api/calculators/{calc_id}", guard="active", id_checks=_CALC_CHK, user_key="viewer"
+        ),
         ProxySpec(
             "PATCH",
             "/api/calculators/{calc_id}",
@@ -204,7 +210,9 @@ register_proxy_routes(
             exclude_none=True,
             user_key="actor",
         ),
-        ProxySpec("DELETE", "/api/calculators/{calc_id}", guard="active", id_checks=_CALC_CHK, user_key="actor"),
+        ProxySpec(
+            "DELETE", "/api/calculators/{calc_id}", guard="active", id_checks=_CALC_CHK, user_key="actor"
+        ),
         ProxySpec(
             "POST",
             "/api/calculators/{calc_id}/instantiate",
@@ -232,7 +240,13 @@ register_proxy_routes(
             omit_falsy=("status",),
             response_model=list[dict[str, Any]],
         ),
-        ProxySpec("GET", "/api/calculator-promotions/{request_id}", guard="active", id_checks=_PROMO_CHK, user_key="viewer"),
+        ProxySpec(
+            "GET",
+            "/api/calculator-promotions/{request_id}",
+            guard="active",
+            id_checks=_PROMO_CHK,
+            user_key="viewer",
+        ),
     ],
 )
 
@@ -322,7 +336,9 @@ async def create_library_calculator(
 ) -> dict[str, Any]:
     await _require_active_user(user)
     await _require_user_authoring(user)
-    return await svc.core("POST", "/v1/calculators", json={**body.model_dump(exclude_none=True), "actor": user})
+    return await svc.core(
+        "POST", "/v1/calculators", json={**body.model_dump(exclude_none=True), "actor": user}
+    )
 
 
 @router.post("/api/calculators/{calc_id}/versions", status_code=201)
@@ -353,7 +369,9 @@ async def create_calculator_promotion(
     await _require_active_user(user)
     if body.target_scope == "space" and body.target_space_id:
         await _space_for(body.target_space_id, user)
-    await _require_user_authoring(user, space_id=body.target_space_id if body.target_scope == "space" else None)
+    await _require_user_authoring(
+        user, space_id=body.target_space_id if body.target_scope == "space" else None
+    )
     res = await svc.core(
         "POST",
         f"/v1/calculators/{quote(calc_id, safe='')}/promotions",
@@ -372,7 +390,9 @@ async def decide_calculator_promotion(
         raise HTTPException(404, "promotion request not found")
     await _require_active_user(user)
     payload: dict[str, Any] = {**body.model_dump(exclude_none=True), "principal_id": user}
-    res = await svc.core("POST", f"/v1/calculator-promotions/{quote(request_id, safe='')}/decide", json=payload)
+    res = await svc.core(
+        "POST", f"/v1/calculator-promotions/{quote(request_id, safe='')}/decide", json=payload
+    )
     return res
 
 

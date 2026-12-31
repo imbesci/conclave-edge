@@ -14,15 +14,14 @@ import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state"
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
 import { startVisibleInterval } from "@/lib/visibility-poll";
-import {
-  verificationApi,
-  VERDICT_LABELS,
-  type SendCheckView,
-  type VerifiedClaim,
-} from "@/lib/verification";
+import { verificationApi, VERDICT_LABELS, type SendCheckView, type VerifiedClaim } from "@/lib/verification";
 import { Badge, Button } from "../ui/primitives";
 import { EvidenceLink } from "../viewers/EvidenceViewer";
-import { VERIF_INLINE_ACTIONS_CLS, VERIF_INLINE_FORM_CLS, VERIF_INLINE_INPUT_CLS } from "./verification-shared";
+import {
+  VERIF_INLINE_ACTIONS_CLS,
+  VERIF_INLINE_FORM_CLS,
+  VERIF_INLINE_INPUT_CLS,
+} from "./verification-shared";
 
 const sendCheckListeners = new Map<string, Set<(next: SendCheckView) => void>>();
 
@@ -49,8 +48,7 @@ export function SendCheckPanel({
 }) {
   const ctxSpace = useSpace();
   const effectiveSpaceId = spaceId || ctxSpace.spaceId;
-  const applicable =
-    kind === "release" || !tool || tool.startsWith("actions.");
+  const applicable = kind === "release" || !tool || tool.startsWith("actions.");
   const [data, setData] = useState<SendCheckView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -92,7 +90,6 @@ export function SendCheckPanel({
     void load();
   }, [load]);
 
-  // Keep sibling panels for the same approval/release (e.g. room feed + SpaceAside) in sync.
   useEffect(() => {
     if (!applicable || !subjectId) return;
     const key = `${kind}:${subjectId}`;
@@ -117,7 +114,10 @@ export function SendCheckPanel({
 
   if (error) {
     return (
-      <div className="mt-2 flex flex-col gap-2 rounded-lg border border-[var(--alert-line)] bg-[var(--alert-bg)] px-3 py-2.5" role="alert">
+      <div
+        className="mt-2 flex flex-col gap-2 rounded-lg border border-[var(--alert-line)] bg-[var(--alert-bg)] px-3 py-2.5"
+        role="alert"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-[12.5px]">
             <AlertCircle size={13} />
@@ -201,15 +201,17 @@ export function SendCheckPanel({
             {data.state === "waiting" ? (
               <ShimmerText active>Checking sources before approval…</ShimmerText>
             ) : data.state === "passed" ? (
-                total === 0
-                  ? "Source check passed (no figures to check)"
-                  : acceptedCount > 0
-                    ? `${passed} of ${total} claims verified, ${acceptedCount} accepted with reason`
-                    : `${passed} of ${total} claim${total === 1 ? "" : "s"} verified`
+              total === 0 ? (
+                "Source check passed (no figures to check)"
+              ) : acceptedCount > 0 ? (
+                `${passed} of ${total} claims verified, ${acceptedCount} accepted with reason`
+              ) : (
+                `${passed} of ${total} claim${total === 1 ? "" : "s"} verified`
+              )
             ) : data.state === "needs_look" ? (
-                  `${passed} of ${total} verified — ${openFailing.length} need${openFailing.length === 1 ? "s" : ""} a look`
+              `${passed} of ${total} verified — ${openFailing.length} need${openFailing.length === 1 ? "s" : ""} a look`
             ) : (
-                  "Source check blocked"
+              "Source check blocked"
             )}
           </strong>
         </div>
@@ -241,7 +243,10 @@ export function SendCheckPanel({
           {claims.map((c) => {
             const needsDecision = !c.passes && !c.accepted_reason;
             return (
-              <div key={c.n} className="flex flex-col gap-1.5 rounded-[7px] border border-[var(--line)] bg-[var(--card)] px-2.5 py-2">
+              <div
+                key={c.n}
+                className="flex flex-col gap-1.5 rounded-[7px] border border-[var(--line)] bg-[var(--card)] px-2.5 py-2"
+              >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="lbl font-semibold">#{c.n}</span>
@@ -275,7 +280,9 @@ export function SendCheckPanel({
                   )}
                 </div>
 
-                <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">{c.text}</div>
+                <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">
+                  {c.text}
+                </div>
                 {c.note && <div className="text-[12px] leading-[1.45] text-[var(--soft)]">{c.note}</div>}
 
                 {c.evidence && c.evidence.length > 0 && effectiveSpaceId && (

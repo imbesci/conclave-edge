@@ -1,4 +1,3 @@
-// Core (model_pool.py) and the agents service (bedrock-models.ts) check the same shapes.
 const ID = String.raw`[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[a-z0-9]+)*`;
 const ID_RE = new RegExp(`^${ID}$`);
 const ARN_RE = new RegExp(
@@ -10,18 +9,17 @@ const ARN_RE = new RegExp(
 
 export const isBedrockArn = (id: string) => id.startsWith("arn:");
 
-/** An ARN that doesn't say which model it runs. */
 export const hidesItsModel = (id: string) => Boolean(ARN_RE.exec(id)?.groups?.opaque);
 
 export function bedrockIdProblem(id: string): string | null {
   if (ID_RE.test(id) || ARN_RE.test(id)) return null;
-  if (!isBedrockArn(id)) return "Use a Bedrock model ID, such as us.anthropic.claude-sonnet-4-6, or a full ARN.";
+  if (!isBedrockArn(id))
+    return "Use a Bedrock model ID, such as us.anthropic.claude-sonnet-4-6, or a full ARN.";
   if (/:(?:imported-model|custom-model)\//.test(id))
     return "Conclave can't call this kind of ARN. For a custom model, use the ARN of its deployment or provisioned model.";
   return "This ARN isn't complete. Use the full ARN of a foundation model, inference profile, application inference profile, provisioned model or custom model deployment.";
 }
 
-/** Why the base model given for `id` can't be saved, or null. Only an ARN that hides its model has one, and needs it. */
 export function baseModelProblem(id: string, base: string): string | null {
   if (!hidesItsModel(id) || ID_RE.test(base)) return null;
   return base

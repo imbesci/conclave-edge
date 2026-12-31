@@ -14,8 +14,13 @@ it("lets an admin send an approval on to a role, and says when nobody holds it",
   const save = vi.spyOn(api, "saveApprovalPolicy").mockResolvedValue({} as never);
   render(
     <AdminApprovalsTab
-      policies={[]} divisions={[{ division_id: "credit", display_name: "Credit" } as Division]} spaces={[]}
-      isPlatform={false} isCompliance={false} adminDivisions={["credit"]} onChanged={() => undefined}
+      policies={[]}
+      divisions={[{ division_id: "credit", display_name: "Credit" } as Division]}
+      spaces={[]}
+      isPlatform={false}
+      isCompliance={false}
+      adminDivisions={["credit"]}
+      onChanged={() => undefined}
     />,
   );
   fireEvent.click(screen.getAllByRole("button", { name: /New|Add|Create/ })[0]!);
@@ -29,23 +34,37 @@ it("lets an admin send an approval on to a role, and says when nobody holds it",
   fireEvent.change(form.querySelector("input[required]")!, { target: { value: "Senior sign-off" } });
   fireEvent.submit(form);
   await waitFor(() => expect(save).toHaveBeenCalled());
-  expect(save.mock.calls[0]![0]).toMatchObject({ division_id: "credit", stages: [{ role: "access_role", role_id: "r1" }] });
+  expect(save.mock.calls[0]![0]).toMatchObject({
+    division_id: "credit",
+    stages: [{ role: "access_role", role_id: "r1" }],
+  });
 });
 
 it("forgets where a role was to be held when the rule becomes a division's, which doesn't show it", async () => {
-  vi.spyOn(api, "approvalRoles").mockResolvedValue([{ role_id: "r1", name: "Desk head", holders: { credit: 2, equities: 1 } }]);
+  vi.spyOn(api, "approvalRoles").mockResolvedValue([
+    { role_id: "r1", name: "Desk head", holders: { credit: 2, equities: 1 } },
+  ]);
   const save = vi.spyOn(api, "saveApprovalPolicy").mockResolvedValue({} as never);
-  const divisions = [{ division_id: "credit", display_name: "Credit" }, { division_id: "equities", display_name: "Equities" }] as Division[];
+  const divisions = [
+    { division_id: "credit", display_name: "Credit" },
+    { division_id: "equities", display_name: "Equities" },
+  ] as Division[];
   render(
     <AdminApprovalsTab
-      policies={[]} divisions={divisions} spaces={[]}
-      isPlatform isCompliance={false} adminDivisions={["credit"]} onChanged={() => undefined}
+      policies={[]}
+      divisions={divisions}
+      spaces={[]}
+      isPlatform
+      isCompliance={false}
+      adminDivisions={["credit"]}
+      onChanged={() => undefined}
     />,
   );
   fireEvent.click(screen.getAllByRole("button", { name: /New|Add|Create/ })[0]!);
   await waitFor(() => expect(document.querySelector("form")).toBeTruthy());
   const form = document.querySelector("form")!;
-  const pick = (value: string) => [...form.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === value))!;
+  const pick = (value: string) =>
+    [...form.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === value))!;
   fireEvent.change(pick("platform"), { target: { value: "platform" } });
   fireEvent.change(pick("access_role"), { target: { value: "access_role" } });
   fireEvent.change(screen.getByLabelText("Role that approves"), { target: { value: "r1" } });

@@ -45,9 +45,15 @@ def test_all_built_in_templates_recalculate_identically_in_excel():
                         if isinstance(expected, bool):
                             assert got.as_boolean() is expected, (tpl["template_id"], name, cell.coordinate)
                         elif isinstance(expected, str) or expected is None:
-                            assert (got.as_text() or "") == (expected or ""), (tpl["template_id"], name, cell.coordinate)
+                            assert (got.as_text() or "") == (expected or ""), (
+                                tpl["template_id"],
+                                name,
+                                cell.coordinate,
+                            )
                         else:
-                            assert got.is_number and math.isclose(expected, got.as_number(), rel_tol=1e-6, abs_tol=1e-6), (
+                            assert got.is_number and math.isclose(
+                                expected, got.as_number(), rel_tol=1e-6, abs_tol=1e-6
+                            ), (
                                 tpl["template_id"],
                                 name,
                                 cell.coordinate,
@@ -58,7 +64,6 @@ def test_all_built_in_templates_recalculate_identically_in_excel():
 
 
 def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
-    # Create a private room with Ana and Ben
     room_r = client.post(
         "/api/spaces",
         json={"kind": "private", "name": "Scenario Edge Room", "members": ["ben"]},
@@ -67,12 +72,10 @@ def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
     assert room_r.status_code == 201, room_r.text
     space_id = room_r.json()["space_id"]
 
-    # 1. Templates list works for signed-in user
     tpls = client.get("/api/scenarios/templates", headers=as_("ana"))
     assert tpls.status_code == 200
     assert len(tpls.json()) == 4
 
-    # 2. Ana starts a calculator from a template
     created = client.post(
         f"/api/spaces/{space_id}/scenarios",
         json={"template_id": "buyout-irr", "title": "Northwind LBO Model"},
@@ -82,17 +85,19 @@ def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
     v1 = created.json()
     assert v1["version"] == 1 and v1["title"] == "Northwind LBO Model"
 
-    # 3. Appears in room list and user's global scenario list
     room_list = client.get(f"/api/spaces/{space_id}/scenarios", headers=as_("ben")).json()
     assert any(x["scenario_id"] == v1["scenario_id"] for x in room_list)
     all_list = client.get("/api/scenarios", headers=as_("ben")).json()
     assert any(x["scenario_id"] == v1["scenario_id"] for x in all_list)
 
-    # 4. Non-member (Chloe) gets 404, never 403
     assert client.get(f"/api/scenarios/{v1['scenario_id']}", headers=as_("chloe")).status_code == 404
-    assert client.post(f"/api/scenarios/{v1['scenario_id']}/export-excel", json={}, headers=as_("chloe")).status_code == 404
+    assert (
+        client.post(
+            f"/api/scenarios/{v1['scenario_id']}/export-excel", json={}, headers=as_("chloe")
+        ).status_code
+        == 404
+    )
 
-    # 5. Ben saves a custom case -> v2 recording Ben
     v2_r = client.post(
         f"/api/scenarios/{v1['scenario_id']}/versions",
         json={
@@ -105,7 +110,6 @@ def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
     v2 = v2_r.json()
     assert v2["version"] == 2 and v2["saved_by"] == "ben"
 
-    # 6. Export to Excel with live slider override -> streams .xlsx download AND saves artifact into room!
     exp_r = client.post(
         f"/api/scenarios/{v2['scenario_id']}/export-excel",
         json={"values": {"exit_multiple": 11.5}, "note": "Exit at 11.5x"},
@@ -117,13 +121,12 @@ def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
     assert "x-conclave-save-reason" not in exp_r.headers
     saved_art_id = exp_r.headers.get("x-conclave-artifact-id")
     assert saved_art_id and saved_art_id.startswith("art_")
-    assert exp_r.content[:2] == b"PK"  # valid zip/.xlsx
+    assert exp_r.content[:2] == b"PK"
 
     dl = client.get(f"/api/artifacts/{saved_art_id}", headers=as_("ben"))
     assert dl.status_code == 200
     assert dl.content == exp_r.content
 
-    # Verify live formulas recalculate in duke_sheets and Inputs reflects the override (11.5)
     wb = load_workbook(io.BytesIO(dl.content), data_only=False)
     assert "Summary" in wb.sheetnames and "Inputs" in wb.sheetnames and "Workings" in wb.sheetnames
     calc = duke_sheets.Workbook.from_bytes(dl.content)
@@ -131,14 +134,12 @@ def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
     irr_val = calc.get_sheet(0).get_calculated_value("B5")
     assert irr_val.is_number and irr_val.as_number() > 0.15
 
-    # Non-member cannot download the exported Excel file either
     assert client.get(f"/api/artifacts/{saved_art_id}", headers=as_("chloe")).status_code == 404
 
-    # 7. Labelled scenario export keeps its labels: create a deal-falcon tainted scenario in Ana's personal room,
-    #    and verify exported Excel file carries the same label.
     core, sess, pol = stack["core"], stack["session"], stack["policy"]
-    lbl_falcon = core.post(f"{pol}/v1/labels:intern", json={"all_of": ["deal-falcon"], "any_of": []}).json()["label_id"]
-    # Ensure personal_ana exists
+    lbl_falcon = core.post(f"{pol}/v1/labels:intern", json={"all_of": ["deal-falcon"], "any_of": []}).json()[
+        "label_id"
+    ]
     spaces_ana = client.get("/api/spaces", headers=as_("ana")).json()
     p_ana = next(s["space_id"] for s in spaces_ana if s["kind"] == "personal")
     core.post(
@@ -151,7 +152,10 @@ def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
     ).json()["task_id"]
     core.post(
         f"{sess}/v1/tasks/{tid}/reads",
-        json={"server": "store1", "items": [{"label_id": lbl_falcon, "object_ref": "deal-falcon-val", "evidence": {}}]},
+        json={
+            "server": "store1",
+            "items": [{"label_id": lbl_falcon, "object_ref": "deal-falcon-val", "evidence": {}}],
+        },
     ).raise_for_status()
     tpl = scenario_templates.get_template("covenant-headroom")
     sc_falcon = core.post(f"{sess}/v1/tasks/{tid}/scenarios", json={"document": tpl["document"]}).json()
@@ -167,15 +171,18 @@ def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
     falcon_art_id = exp_f.headers.get("x-conclave-artifact-id")
     assert falcon_art_id
     with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"]) as conn:
-        row = conn.execute("select label_ids from artifact where artifact_id = %s", (falcon_art_id,)).fetchone()
+        row = conn.execute(
+            "select label_ids from artifact where artifact_id = %s", (falcon_art_id,)
+        ).fetchone()
     assert row and lbl_falcon in row[0]
 
 
-def test_scenario_excel_export_downloads_with_reason_and_audit_on_late_joiner_and_archived_room(client, monkeypatch):
+def test_scenario_excel_export_downloads_with_reason_and_audit_on_late_joiner_and_archived_room(
+    client, monkeypatch
+):
     """When a late joiner or archived room prevents saving into the room, Excel export still streams a valid
     live-formula download with one plain-English reason header, tells the person before they click, keeps
     identical access checks, and writes the same scenario_export audit entry."""
-    # 1. Late joiner in private room
     sid = client.post(
         "/api/spaces",
         json={"name": "Late Joiner Calc Export", "members": ["ben"]},
@@ -190,19 +197,25 @@ def test_scenario_excel_export_downloads_with_reason_and_audit_on_late_joiner_an
     before = client.get(f"/api/scenarios/{sc_id}", headers=as_("ana")).json()
     assert before["can_save_export"] is True and before["export_save_reason"] == ""
 
-    client.post(f"/api/spaces/{sid}/members", json={"principal_id": "chloe"}, headers=as_("ana")).raise_for_status()
+    client.post(
+        f"/api/spaces/{sid}/members", json={"principal_id": "chloe"}, headers=as_("ana")
+    ).raise_for_status()
 
-    # Known before clicking
     after = client.get(f"/api/scenarios/{sc_id}", headers=as_("ana")).json()
     assert after["can_save_export"] is False
     expected_late = "Someone joined this room after this calculator was created, so the Excel file can't be saved in the room."
     assert after["export_save_reason"] == expected_late
 
-    # Late joiner cannot export (404)
-    assert client.post(f"/api/scenarios/{sc_id}/export-excel", json={"values": {}}, headers=as_("chloe")).status_code == 404
+    assert (
+        client.post(
+            f"/api/scenarios/{sc_id}/export-excel", json={"values": {}}, headers=as_("chloe")
+        ).status_code
+        == 404
+    )
 
-    # Earlier member downloads valid live-formula .xlsx with plain reason + audit entry
-    exp = client.post(f"/api/scenarios/{sc_id}/export-excel", json={"values": {"rate_shock": 250}}, headers=as_("ana"))
+    exp = client.post(
+        f"/api/scenarios/{sc_id}/export-excel", json={"values": {"rate_shock": 250}}, headers=as_("ana")
+    )
     assert exp.status_code == 200, exp.text
     assert "spreadsheetml" in exp.headers["content-type"]
     assert exp.headers.get("x-conclave-saved") == "false"
@@ -224,8 +237,6 @@ def test_scenario_excel_export_downloads_with_reason_and_audit_on_late_joiner_an
         ).fetchone()[0]
     assert audit_cnt >= 1
 
-    # 2. Race fallback: even if plan returned can_save=True before a concurrent join made save fail 409,
-    #    edge still returns 200 OK .xlsx download with X-Conclave-Saved: false and plain reason!
     from edge_api import deps as edge_deps
 
     real_core = edge_deps.svc.core
@@ -246,8 +257,9 @@ def test_scenario_excel_export_downloads_with_reason_and_audit_on_late_joiner_an
     assert raced.content[:2] == b"PK"
     monkeypatch.undo()
 
-    # 3. Archived personal room: pre-click reason, valid .xlsx download, audit entry, read-only edit flag.
-    client.post("/api/personal/sessions", json={"name": "Keep Active Calc"}, headers=as_("ana")).raise_for_status()
+    client.post(
+        "/api/personal/sessions", json={"name": "Keep Active Calc"}, headers=as_("ana")
+    ).raise_for_status()
     arch_space = client.post(
         "/api/personal/sessions", json={"name": "Archive Calc Space"}, headers=as_("ana")
     ).json()["space_id"]
@@ -301,7 +313,6 @@ def test_edge_passes_base_version_overwrite_newer_and_409_conflict_body(client):
     )
     assert v2_r.status_code == 201 and v2_r.json()["version"] == 2
 
-    # Stale base_version=1 must reach core and edge must pass through the full 409 JSON detail.
     conflict = client.post(
         f"/api/scenarios/{v1['scenario_id']}/versions",
         json={"defaults": {"rate_shock": 200}, "base_version": 1},
@@ -315,7 +326,6 @@ def test_edge_passes_base_version_overwrite_newer_and_409_conflict_body(client):
     assert detail["saved_at"]
     assert "saved version 2 while you were editing." in detail["message"]
 
-    # overwrite_newer=True reaches core and saves v3.
     v3_r = client.post(
         f"/api/scenarios/{v1['scenario_id']}/versions",
         json={"defaults": {"rate_shock": 200}, "base_version": 1, "overwrite_newer": True},
@@ -368,25 +378,21 @@ def test_edge_remove_room_calculator(client):
     assert client.get(f"/api/scenarios/{v2['scenario_id']}", headers=as_("ana")).json()["can_remove"] is True
     assert client.get(f"/api/scenarios/{v2['scenario_id']}", headers=as_("ben")).json()["can_remove"] is False
 
-    # Outsider gets 404; non-owner peer gets 403.
     assert client.delete(f"/api/scenarios/{v2['scenario_id']}", headers=as_("chloe")).status_code == 404
     assert client.delete(f"/api/scenarios/{v2['scenario_id']}", headers=as_("ben")).status_code == 403
 
-    # Creator / room owner removes it via Edge API.
     rm = client.delete(f"/api/scenarios/{v2['scenario_id']}", headers=as_("ana"))
     assert rm.status_code == 200, rm.text
     assert rm.json()["removed"] is True
     assert rm.json()["versions_removed"] == 2
 
-    # Disappears from detail, room scenario list, global list, and room artifacts list.
     assert client.get(f"/api/scenarios/{v2['scenario_id']}", headers=as_("ana")).status_code == 404
     assert not any(
         x["series_id"] == v1["series_id"]
         for x in client.get(f"/api/spaces/{space_id}/scenarios", headers=as_("ana")).json()
     )
     assert not any(
-        x["series_id"] == v1["series_id"]
-        for x in client.get("/api/scenarios", headers=as_("ana")).json()
+        x["series_id"] == v1["series_id"] for x in client.get("/api/scenarios", headers=as_("ana")).json()
     )
     assert not any(
         a["series_id"] == v1["series_id"]

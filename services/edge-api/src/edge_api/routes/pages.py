@@ -31,10 +31,6 @@ _PAGE_CHK = {"page_id": (re.compile(r"^pg_[a-z0-9]{8,64}$"), 404, "page not foun
 _SHARE_CHK = {"share_id": (re.compile(r"^pgs_[a-zA-Z0-9]{4,64}$"), 404, "request not found")}
 _TICKET_RE = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
 
-# Browsers differ in what a policy stops, so each way out is shut where it can be:
-# * fetch, images, fonts, frames, forms: the policy below.
-# * the page opening another address in its own frame: `frame-src` of the app's page (`_spa_headers`).
-# * WebRTC and early connections: `Connection-Allowlist` in Chrome, the script below in Safari.
 PAGE_HEADERS = {
     "Content-Security-Policy": (
         "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
@@ -54,10 +50,12 @@ _PRELUDE = (
     f"<script>{(Path(__file__).parent / 'page_store.js').read_text()}document.currentScript.remove()</script>"
 )
 
-# Libraries that come with the app (built by `page-libs/`). The code goes into the page itself, so the seal above needs no hole.
 _LIBS = Path(__file__).parents[1] / "page_libs"
 LIBRARIES: dict[str, dict[str, Any]] = json.loads((_LIBS / "index.json").read_text())
-_LIB_TAG = re.compile(r"<script\b[^>]*?[\s\"']src\s*=\s*[\"']?conclave:([a-z0-9]+@[0-9.]+)[\"']?[^>]*>\s*</script\s*>", re.IGNORECASE)
+_LIB_TAG = re.compile(
+    r"<script\b[^>]*?[\s\"']src\s*=\s*[\"']?conclave:([a-z0-9]+@[0-9.]+)[\"']?[^>]*>\s*</script\s*>",
+    re.IGNORECASE,
+)
 
 
 @lru_cache
@@ -124,19 +122,61 @@ register_proxy_routes(
         ProxySpec("GET", "/api/pages", user_key="viewer", response_model=list[dict[str, Any]]),
         ProxySpec("GET", "/api/pages/share-targets", user_key="viewer"),
         ProxySpec(
-            "POST", "/api/spaces/{space_id}/pages", guard="space", body=PublishBody, exclude_none=True, user_key="actor", status_code=201
+            "POST",
+            "/api/spaces/{space_id}/pages",
+            guard="space",
+            body=PublishBody,
+            exclude_none=True,
+            user_key="actor",
+            status_code=201,
         ),
-        ProxySpec("GET", "/api/pages/{page_id}", id_checks=_PAGE_CHK, user_key="viewer", query={"share_id": (str | None, None)}),
-        ProxySpec("PATCH", "/api/pages/{page_id}", id_checks=_PAGE_CHK, body=PagePatch, exclude_none=True, user_key="actor"),
         ProxySpec(
-            "GET", "/api/pages/{page_id}/items", id_checks=_PAGE_CHK, user_key="viewer",
+            "GET",
+            "/api/pages/{page_id}",
+            id_checks=_PAGE_CHK,
+            user_key="viewer",
+            query={"share_id": (str | None, None)},
+        ),
+        ProxySpec(
+            "PATCH",
+            "/api/pages/{page_id}",
+            id_checks=_PAGE_CHK,
+            body=PagePatch,
+            exclude_none=True,
+            user_key="actor",
+        ),
+        ProxySpec(
+            "GET",
+            "/api/pages/{page_id}/items",
+            id_checks=_PAGE_CHK,
+            user_key="viewer",
             query={"since": (int | None, None), "share_id": (str | None, None)},
         ),
         ProxySpec("POST", "/api/pages/{page_id}/items", id_checks=_PAGE_CHK, body=ItemBody, user_key="actor"),
-        ProxySpec("POST", "/api/pages/{page_id}/open", id_checks=_PAGE_CHK, body=OpenBody, exclude_none=True, user_key="viewer"),
-        ProxySpec("POST", "/api/pages/{page_id}/shares", id_checks=_PAGE_CHK, body=ShareBody, user_key="actor", status_code=201),
+        ProxySpec(
+            "POST",
+            "/api/pages/{page_id}/open",
+            id_checks=_PAGE_CHK,
+            body=OpenBody,
+            exclude_none=True,
+            user_key="viewer",
+        ),
+        ProxySpec(
+            "POST",
+            "/api/pages/{page_id}/shares",
+            id_checks=_PAGE_CHK,
+            body=ShareBody,
+            user_key="actor",
+            status_code=201,
+        ),
         ProxySpec("GET", "/api/page-shares", user_key="viewer", response_model=list[dict[str, Any]]),
-        ProxySpec("POST", "/api/page-shares/{share_id}/decide", id_checks=_SHARE_CHK, body=ShareDecision, user_key="principal_id"),
+        ProxySpec(
+            "POST",
+            "/api/page-shares/{share_id}/decide",
+            id_checks=_SHARE_CHK,
+            body=ShareDecision,
+            user_key="principal_id",
+        ),
         ProxySpec("POST", "/api/page-shares/{share_id}/end", id_checks=_SHARE_CHK, user_key="actor"),
     ],
 )
@@ -146,7 +186,6 @@ router.include_router(gated)
 @router.get("/page-content/{ticket}", include_in_schema=False)
 async def page_content(ticket: str, request: Request) -> HTMLResponse:
     """A page's HTML for its frame. The ticket is the only key: a sealed frame can't send who is signed in."""
-    # In a tab of its own the page could open another site and take what it holds along; only the app's frame stops that.
     if request.headers.get("sec-fetch-dest", "iframe") != "iframe" or not _TICKET_RE.fullmatch(ticket):
         raise HTTPException(404, "page not found")
     page = await svc.core("GET", f"/v1/page-content/{ticket}")

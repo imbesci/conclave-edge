@@ -49,7 +49,13 @@ _ART_404 = {"artifact_id": (_ART_ID_RE, 404, "no such file")}
 register_proxy_routes(
     router,
     [
-        ProxySpec("GET", "/api/spaces/{space_id}/artifacts", guard="space", user_key="viewer", response_model=list[dict]),
+        ProxySpec(
+            "GET",
+            "/api/spaces/{space_id}/artifacts",
+            guard="space",
+            user_key="viewer",
+            response_model=list[dict],
+        ),
         ProxySpec(
             "GET",
             "/api/spaces/{space_id}/files/{artifact_id}/scanned-pages",
@@ -90,7 +96,9 @@ async def _parse_or_defer_stored(
                 raise HTTPException(400, str(exc)) from exc
             except DocWorkerError as exc:
                 await delete_artifact(uri)
-                raise HTTPException(503, "This file couldn't be processed right now. Please try again.") from exc
+                raise HTTPException(
+                    503, "This file couldn't be processed right now. Please try again."
+                ) from exc
         return None, meta, [], "", True
     try:
         async with local_upload_path(uri, upload) as path:
@@ -121,12 +129,7 @@ async def upload_file(
     label_groups: Annotated[list[str] | None, Form()] = None,
     user: str = Depends(current_user),
 ) -> dict:
-    parsed_groups = [
-        part.strip()
-        for raw in (label_groups or [])
-        for part in raw.split(",")
-        if part.strip()
-    ]
+    parsed_groups = [part.strip() for raw in (label_groups or []) for part in raw.split(",") if part.strip()]
     return await store_room_file(
         space_id,
         user,
@@ -213,9 +216,7 @@ async def store_room_file(
         payload["label_groups"] = label_groups
     if source_any_of_groups:
         payload["source_any_of_groups"] = source_any_of_groups
-    merged_mips = list(
-        dict.fromkeys([*(sensitivity_labels or []), *(meta.get("sensitivity_labels") or [])])
-    )
+    merged_mips = list(dict.fromkeys([*(sensitivity_labels or []), *(meta.get("sensitivity_labels") or [])]))
     if merged_mips:
         payload["sensitivity_labels"] = merged_mips
     try:
@@ -275,7 +276,9 @@ async def _authorized_artifact(artifact_id: str, user: str) -> tuple[dict, bytes
             raise HTTPException(404, "artifact content unavailable")
         data = str(art["inline_content"]).encode("utf-8")
     fname = sanitize_filename(art["name"], "download")
-    media = (art.get("mime_type") or "").strip() or mimetypes.guess_type(fname)[0] or "application/octet-stream"
+    media = (
+        (art.get("mime_type") or "").strip() or mimetypes.guess_type(fname)[0] or "application/octet-stream"
+    )
     return art, data, fname, media
 
 
@@ -309,7 +312,6 @@ def _parse_byte_range(
     if not raw_start and not raw_end:
         return None
     if raw_start and raw_end and int(raw_end) < int(raw_start):
-        # RFC 9110 §14.1.2: int-range with last-pos < first-pos is syntactically invalid -> ignore Range (200).
         return None
     if total_size <= 0:
         return "unsatisfiable"
@@ -350,8 +352,6 @@ async def _send_artifact(
     if_range: str | None = None,
     head_only: bool = False,
 ) -> Response:
-    # RFC 9110 §13.1.5: artifact content uses `no-store` without strong validators, so any If-Range precondition
-    # cannot be confirmed and Range must be ignored (returning the full 200 representation).
     eff_range = None if (if_range and if_range.strip()) else range_header
     base_headers = {**headers, "Accept-Ranges": "bytes"}
     if data is not None:
@@ -553,9 +553,7 @@ async def artifact_detail(space_id: str, artifact_id: str, user: str = Depends(c
         True
         if not label_ids
         else (
-            await svc.policy_call(
-                "POST", "/v1/flow-check", json={"label_ids": label_ids, "readers": [user]}
-            )
+            await svc.policy_call("POST", "/v1/flow-check", json={"label_ids": label_ids, "readers": [user]})
         )["allowed"]
     )
     if not allowed:
@@ -577,7 +575,9 @@ async def save_artifact_version(
     if not _ART_ID_RE.fullmatch(artifact_id):
         raise HTTPException(400, "invalid artifact id")
     sp = await _space_for(space_id, user)
-    detail = await svc.core("GET", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/detail", params={"viewer": user})
+    detail = await svc.core(
+        "GET", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/detail", params={"viewer": user}
+    )
     parent_art = detail.get("artifact") or {}
     store_epoch = (
         min(int(sp["current_epoch"]), int(parent_art.get("epoch", sp["current_epoch"])))
@@ -675,7 +675,7 @@ async def revise_artifact_with_agent(
     ]
     if mode == "diagram" and body.selected_elements:
         sel_lines = [
-            f'- {_escape_fence(el.type.strip())} (id={_escape_fence(el.id.strip())})'
+            f"- {_escape_fence(el.type.strip())} (id={_escape_fence(el.id.strip())})"
             + (f': "{lbl}"' if (lbl := _escape_fence(" ".join((el.label or "").split())[:200])) else "")
             for el in body.selected_elements[:50]
         ]
@@ -740,7 +740,6 @@ async def revise_artifact_with_agent(
             f"then call artifacts__revise on artifact_id='{artifact_id}' with exact surgical find/replace edits "
             f"(or updated content) so v{version + 1} is created in the same series."
         )
-    # C2: Never store comments, artifact metadata, or rendered_prompt in the room's public task message body.
     eff_thinking = body.thinking_level or ("low" if mode == "diagram" else None)
     return await _launch_room_run(
         space_id,
@@ -756,25 +755,45 @@ async def revise_artifact_with_agent(
 
 
 @router.get("/api/spaces/{space_id}/diff/files")
-async def diff_space_files(space_id: str, left_id: str, right_id: str, user: str = Depends(current_user)) -> dict:
+async def diff_space_files(
+    space_id: str, left_id: str, right_id: str, user: str = Depends(current_user)
+) -> dict:
     if not _ART_ID_RE.fullmatch(left_id) or not _ART_ID_RE.fullmatch(right_id):
         raise HTTPException(400, "invalid artifact id")
     await _space_for(space_id, user)
-    return await svc.core("GET", f"/v1/spaces/{space_id}/diff/files", params={"left_id": left_id, "right_id": right_id, "viewer": user})
+    return await svc.core(
+        "GET",
+        f"/v1/spaces/{space_id}/diff/files",
+        params={"left_id": left_id, "right_id": right_id, "viewer": user},
+    )
 
 
 @router.get("/api/spaces/{space_id}/diff/artifacts")
-async def diff_space_artifacts(space_id: str, left_id: str, right_id: str, user: str = Depends(current_user)) -> dict:
+async def diff_space_artifacts(
+    space_id: str, left_id: str, right_id: str, user: str = Depends(current_user)
+) -> dict:
     if not _ART_ID_RE.fullmatch(left_id) or not _ART_ID_RE.fullmatch(right_id):
         raise HTTPException(400, "invalid artifact id")
     await _space_for(space_id, user)
-    return await svc.core("GET", f"/v1/spaces/{space_id}/diff/artifacts", params={"left_id": left_id, "right_id": right_id, "viewer": user})
+    return await svc.core(
+        "GET",
+        f"/v1/spaces/{space_id}/diff/artifacts",
+        params={"left_id": left_id, "right_id": right_id, "viewer": user},
+    )
 
 
 @router.get("/api/playbooks/{playbook_id}/diff")
 async def diff_playbook_runs(
     playbook_id: str, left_run_id: str, right_run_id: str, user: str = Depends(current_user)
 ) -> dict:
-    if not (_SAFE_ID_RE.fullmatch(playbook_id) and _SAFE_ID_RE.fullmatch(left_run_id) and _SAFE_ID_RE.fullmatch(right_run_id)):
+    if not (
+        _SAFE_ID_RE.fullmatch(playbook_id)
+        and _SAFE_ID_RE.fullmatch(left_run_id)
+        and _SAFE_ID_RE.fullmatch(right_run_id)
+    ):
         raise HTTPException(400, "invalid playbook or run id")
-    return await svc.core("GET", f"/v1/playbooks/{playbook_id}/diff", params={"left_run_id": left_run_id, "right_run_id": right_run_id, "viewer": user})
+    return await svc.core(
+        "GET",
+        f"/v1/playbooks/{playbook_id}/diff",
+        params={"left_run_id": left_run_id, "right_run_id": right_run_id, "viewer": user},
+    )

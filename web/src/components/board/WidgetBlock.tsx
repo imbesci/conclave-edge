@@ -2,17 +2,26 @@ import { useMemo } from "react";
 
 import type { ChartSpec } from "@/lib/api";
 import { cn, exactNumber } from "@/lib/utils";
-import { columnsOf, formatAmount, formatBig, periodLabel, pivot, type Column, type Row, type WidgetSpec } from "@/lib/widgets";
+import {
+  columnsOf,
+  formatAmount,
+  formatBig,
+  periodLabel,
+  pivot,
+  type Column,
+  type Row,
+  type WidgetSpec,
+} from "@/lib/widgets";
 import { InlineChart, PALETTE } from "../viewers/InlineChart";
 
 const CHART_HEIGHT = 210;
 
-/** The answer of a data widget, drawn as the block it asks for. */
 export function WidgetBlock({ spec, rows }: { spec: WidgetSpec; rows: Row[] }) {
   const columns = useMemo(() => columnsOf(spec), [spec]);
   const main = columns.find((c) => c.key === spec.value) ?? columns.find((c) => c.kind !== "text");
   const has = main && rows.some((r) => typeof r[main.key] === "number");
-  if (!main || !has) return <p className="widget-note">Nothing to show. None of the records you can see match.</p>;
+  if (!main || !has)
+    return <p className="widget-note">Nothing to show. None of the records you can see match.</p>;
   if (spec.block === "number") return <NumberBlock spec={spec} row={rows[0]!} main={main} />;
   if (spec.block === "table") return <TableBlock spec={spec} rows={rows} columns={columns} />;
   return <ChartBlock spec={spec} rows={rows} main={main} />;
@@ -22,7 +31,6 @@ function NumberBlock({ spec, row, main }: { spec: WidgetSpec; row: Row; main: Co
   const value = row[main.key];
   const days = spec.query?.compare_days;
   const change = days ? row[`${main.key}_change`] : undefined;
-  // How far a share moved is said in points: "up 5%" of a percentage can be read in two ways.
   const share = main.kind === "percent" ? undefined : row[`${main.key}_pct_change`];
   let since = "";
   if (days) {
@@ -31,13 +39,18 @@ function NumberBlock({ spec, row, main }: { spec: WidgetSpec; row: Row; main: Co
     else if (change === 0) since = `No change ${when}`;
     else {
       const sign = change > 0 ? "+" : "";
-      const points = main.kind === "percent" ? `${sign}${formatAmount(change * 100)} points` : `${sign}${formatAmount(change)}`;
+      const points =
+        main.kind === "percent"
+          ? `${sign}${formatAmount(change * 100)} points`
+          : `${sign}${formatAmount(change)}`;
       since = `${points}${typeof share === "number" ? ` (${sign}${formatAmount(share, "percent")})` : ""} ${when}`;
     }
   }
   return (
     <div className="widget-number">
-      <strong title={typeof value === "number" && main.kind !== "percent" ? exactNumber(value) : undefined}>{formatBig(value, main.kind)}</strong>
+      <strong title={typeof value === "number" && main.kind !== "percent" ? exactNumber(value) : undefined}>
+        {formatBig(value, main.kind)}
+      </strong>
       {since && <span>{since}</span>}
     </div>
   );
@@ -61,7 +74,11 @@ function TableBlock({ spec, rows, columns }: { spec: WidgetSpec; rows: Row[]; co
             <tr key={i}>
               {columns.map((c) => (
                 <td key={c.key} className={cn(c.kind !== "text" && "num")}>
-                  {c.key === "period" ? periodLabel(row.period, spec.query?.series_by) : c.kind === "text" ? String(row[c.key] ?? "—") : formatAmount(row[c.key], c.kind)}
+                  {c.key === "period"
+                    ? periodLabel(row.period, spec.query?.series_by)
+                    : c.kind === "text"
+                      ? String(row[c.key] ?? "—")
+                      : formatAmount(row[c.key], c.kind)}
                 </td>
               ))}
             </tr>
@@ -85,7 +102,10 @@ function ChartBlock({ spec, rows, main }: { spec: WidgetSpec; rows: Row[]; main:
       const split = pivot(rows, group, main.key);
       names = split.names;
       made = {
-        type: "line", xKey: "period", valueSuffix, series: names.map((label, i) => ({ key: `g${i}`, label })),
+        type: "line",
+        xKey: "period",
+        valueSuffix,
+        series: names.map((label, i) => ({ key: `g${i}`, label })),
         data: split.data.map((r) => ({
           period: periodLabel(r.period, by),
           ...Object.fromEntries(names.map((_n, i) => [`g${i}`, amount(r[`g${i}`])])),
@@ -94,10 +114,16 @@ function ChartBlock({ spec, rows, main }: { spec: WidgetSpec; rows: Row[]; main:
     } else {
       const xKey = spec.block === "line" ? "period" : group!;
       const label = (r: Row) => (xKey === "period" ? periodLabel(r.period, by) : String(r[xKey] ?? "None"));
-      const ordered = spec.block === "line" ? [...rows].sort((a, b) => String(a.period).localeCompare(String(b.period))) : rows;
+      const ordered =
+        spec.block === "line"
+          ? [...rows].sort((a, b) => String(a.period).localeCompare(String(b.period)))
+          : rows;
       if (spec.block === "donut") names = rows.map(label);
       made = {
-        type: spec.block, xKey: "name", valueSuffix, series: [{ key: "value", label: main.label }],
+        type: spec.block,
+        xKey: "name",
+        valueSuffix,
+        series: [{ key: "value", label: main.label }],
         data: ordered.map((r) => ({ name: label(r), value: amount(r[main.key]) })),
       } as ChartSpec;
     }

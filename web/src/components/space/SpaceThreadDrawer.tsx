@@ -93,7 +93,6 @@ type SpaceThreadDrawerProps = {
   onInspectCitation?: (target: CitationTarget) => void;
   onOpenTask?: (taskId: string) => void;
   onCancelTask?: (taskId: string) => void;
-  /** The room is closed: read, but don't write. */
   readOnly?: boolean;
   onPin?: (message: Message) => void;
   onUnpin?: (memoryId: string) => void;
@@ -156,7 +155,6 @@ export function SpaceThreadDrawer({
   const [replies, setReplies] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Kept while another panel covers the thread.
   const draftKey = threadDraftKey(me, rootMessage.message_id);
   const [text, setText] = useState(() => readDraft(draftKey).text);
   useEffect(() => {
@@ -172,7 +170,6 @@ export function SpaceThreadDrawer({
   const effectiveFocusId = focusMessageId ?? focusReplyId ?? null;
   const [focusedReplyId, setFocusedReplyId] = useState<string | null>(effectiveFocusId);
   const focusScrolledRef = useRef<string | null>(null);
-  /** Opened at an old reply of a long thread: the list ends before the newest replies. */
   const [showingOlder, setShowingOlder] = useState(false);
   const showingOlderRef = useRef(false);
   showingOlderRef.current = showingOlder;
@@ -191,10 +188,8 @@ export function SpaceThreadDrawer({
       }),
     [draftKey],
   );
-  /** The linked reply the reader has moved on from, to the newest ones. */
   const newestForRef = useRef<string | null>(null);
 
-  // @mention autocomplete inside thread composer
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
@@ -267,10 +262,8 @@ export function SpaceThreadDrawer({
     latestReplyStampRef.current = rootMessage.last_reply_at;
     setAudience(loadRoomAudience(me, spaceId, spaceKind, people.length));
     inputRef.current?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, spaceId, spaceKind, rootMessage.message_id]);
 
-  // Keyboard shortcut ⌘⇧M / Ctrl+Shift+M inside thread drawer
   useEffect(() => {
     if (isPersonal) return;
     const onKey = (e: KeyboardEvent) => {
@@ -304,9 +297,7 @@ export function SpaceThreadDrawer({
           if (fetchSeqRef.current !== seq) return;
           list = around.messages;
           older = around.newer !== null;
-        } catch {
-          /* keep default thread replies */
-        }
+        } catch {}
       }
       const filtered = list.filter((m) => m.message_id !== rootMessage.message_id);
       setReplies(filtered);
@@ -350,12 +341,10 @@ export function SpaceThreadDrawer({
 
   const hasActiveRun = pendingTaskIds.length > 0 || streams.length > 0;
 
-  // Immediate refresh whenever room live updates arrive or reply_count changes
   useEffect(() => {
     void fetchReplies();
   }, [fetchReplies, replyCountHint, liveMessageTick]);
 
-  // Mark thread read when the browser tab becomes visible again (A59)
   useEffect(() => {
     if (typeof document === "undefined") return;
     const onVis = () => {
@@ -375,13 +364,11 @@ export function SpaceThreadDrawer({
   }, [fetchReplies, hasActiveRun]);
 
   const streamingIds = streams.map((s) => s.task_id).join(" ");
-  // Keep up with pending runs so failed/cancelled ones stop spinning cleanly
   useEffect(() => {
     if (pendingTaskIds.length === 0) return;
     const settled = new Set<string>();
     const check = (tid: string) => {
       const status = getRunSnapshot(tid)?.status;
-      // One that can't be had never says that it ended.
       if (settled.has(tid) || !(isRunOver(status) || isRunUnavailable(tid))) return;
       settled.add(tid);
       setPendingTaskIds((prev) => prev.filter((id) => id !== tid));
@@ -392,11 +379,10 @@ export function SpaceThreadDrawer({
     const stops = pendingTaskIds.map((tid) =>
       subscribeRunState(tid, { active: true, streaming: live.has(tid) }, () => check(tid)),
     );
-    pendingTaskIds.forEach(check); // it may be known already
+    pendingTaskIds.forEach(check);
     return () => stops.forEach((stop) => stop());
   }, [pendingTaskIds, streamingIds, fetchReplies]);
 
-  // Scroll to deep-linked reply if present, otherwise bottom on new replies
   useEffect(() => {
     if (effectiveFocusId && focusScrolledRef.current !== effectiveFocusId) {
       const target =
@@ -425,13 +411,8 @@ export function SpaceThreadDrawer({
     () => people.map((p) => `${p.principal_id}:${p.display_name}`).join(","),
     [people],
   );
-  const filesKey = useMemo(
-    () => files.map((f) => f.artifact_id).join(","),
-    [files],
-  );
+  const filesKey = useMemo(() => files.map((f) => f.artifact_id).join(","), [files]);
 
-  // Ask core before sending whether this thread is hidden from any current room members
-  // (private pre-join epoch OR restricted thread-root labels in private/division rooms).
   useEffect(() => {
     if (!spaceId || spaceKind === "personal" || !rootMessage.message_id) {
       setHiddenFrom([]);
@@ -470,10 +451,7 @@ export function SpaceThreadDrawer({
     effectiveRole,
   ]);
 
-  const hiddenIds = useMemo(
-    () => new Set(hiddenFrom.map((p) => p.principal_id)),
-    [hiddenFrom],
-  );
+  const hiddenIds = useMemo(() => new Set(hiddenFrom.map((p) => p.principal_id)), [hiddenFrom]);
 
   const mentionCandidates = useMemo(() => {
     if (!mention) return [];
@@ -628,33 +606,31 @@ export function SpaceThreadDrawer({
     [visiblePendingReplies],
   );
   const unstreamedPendingIds = useMemo(
-    () =>
-      pendingTaskIds.filter(
-        (id) => !streamingTaskIds.has(id) && !pendingOptimisticTaskIds.has(id),
-      ),
+    () => pendingTaskIds.filter((id) => !streamingTaskIds.has(id) && !pendingOptimisticTaskIds.has(id)),
     [pendingTaskIds, streamingTaskIds, pendingOptimisticTaskIds],
   );
 
   const showAgentSteps = useShowAgentSteps();
-  // Without steps, one line for a run is enough: a prompt that is there has its own.
   const showAnswering = unstreamedPendingIds.some(
     (id) => showAgentSteps || !replies.some((m) => m.kind === "task" && m.task_id === id),
   );
   const isLongRoot = rootText.length > 240;
-  // Numbered from the whole answer, so a source has the same number here as in the room.
   const rootSources = rootMessage.body?.sources;
   const rootCitations = useMemo(
     () => indexCitations(rootText, Array.isArray(rootSources) ? rootSources : [], files),
     [rootText, rootSources, files],
   );
-  const { refOf: rootRef } = useAnswerRefs(rootMessage, rootCitations, files, NO_FILES, onInspectCitation, onOpenArtifact);
+  const { refOf: rootRef } = useAnswerRefs(
+    rootMessage,
+    rootCitations,
+    files,
+    NO_FILES,
+    onInspectCitation,
+    onOpenArtifact,
+  );
 
   return (
-    <aside
-      className="aside thread-drawer"
-      data-testid="conclave-thread-drawer"
-      aria-label="Message thread"
-    >
+    <aside className="aside thread-drawer" data-testid="conclave-thread-drawer" aria-label="Message thread">
       <div className="drawer-head">
         <div style={{ minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -707,7 +683,6 @@ export function SpaceThreadDrawer({
       </div>
 
       <div ref={scrollRef} className="thread-drawer-scroll">
-        {/* Anchored parent message */}
         <div className="thread-anchor-card">
           <div
             style={{
@@ -766,15 +741,15 @@ export function SpaceThreadDrawer({
           visiblePendingReplies.length === 0 &&
           streams.length === 0 &&
           unstreamedPendingIds.length === 0 && (
-          <div className="thread-empty-hint">
-            <MessageSquare size={14} className="text-blue-500 shrink-0" />
-            <div>
-              {isPersonal
-                ? "Ask a follow-up here without cluttering the main session. The agent sees the conversation up to this message."
-                : "Discuss this with teammates or ask the agent a follow-up without cluttering the main room."}
+            <div className="thread-empty-hint">
+              <MessageSquare size={14} className="text-blue-500 shrink-0" />
+              <div>
+                {isPersonal
+                  ? "Ask a follow-up here without cluttering the main session. The agent sees the conversation up to this message."
+                  : "Discuss this with teammates or ask the agent a follow-up without cluttering the main room."}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
         {replies.map((m) => (
           <div
@@ -782,10 +757,7 @@ export function SpaceThreadDrawer({
             id={`thread-msg-${m.message_id}`}
             data-message-id={m.message_id}
             data-highlighted={focusedReplyId === m.message_id ? "true" : undefined}
-            className={cn(
-              "thread-msg-slot",
-              focusedReplyId === m.message_id && "is-search-focus",
-            )}
+            className={cn("thread-msg-slot", focusedReplyId === m.message_id && "is-search-focus")}
           >
             <MessageRow
               inThread
@@ -814,7 +786,12 @@ export function SpaceThreadDrawer({
         ))}
 
         {showingOlder && (
-          <button type="button" className="link-btn" style={{ alignSelf: "center", padding: "6px 0" }} onClick={() => void showNewest()}>
+          <button
+            type="button"
+            className="link-btn"
+            style={{ alignSelf: "center", padding: "6px 0" }}
+            onClick={() => void showNewest()}
+          >
             There are newer replies · Show the newest
           </button>
         )}
@@ -868,7 +845,17 @@ export function SpaceThreadDrawer({
               title={showAgentSteps ? "Thinking" : "Working"}
               showTimer={false}
               collapsible={false}
-              steps={showAgentSteps ? [{ id: "thread-answering", label: "Agent is answering in this thread…", status: "active" }] : []}
+              steps={
+                showAgentSteps
+                  ? [
+                      {
+                        id: "thread-answering",
+                        label: "Agent is answering in this thread…",
+                        status: "active",
+                      },
+                    ]
+                  : []
+              }
             />
           </div>
         )}
@@ -912,7 +899,15 @@ export function SpaceThreadDrawer({
           )}
 
           {!isPersonal && (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 6,
+                flexWrap: "wrap",
+              }}
+            >
               <div className="seg" role="radiogroup" aria-label="Thread recipient">
                 <button
                   type="button"
@@ -944,11 +939,7 @@ export function SpaceThreadDrawer({
           )}
 
           {threadNotice && (
-            <div
-              className="composer-attachment-notice"
-              role="status"
-              data-testid="thread-visibility-notice"
-            >
+            <div className="composer-attachment-notice" role="status" data-testid="thread-visibility-notice">
               <AlertTriangle size={13} className="shrink-0" />
               <span>{threadNotice}</span>
             </div>
@@ -1004,7 +995,15 @@ export function SpaceThreadDrawer({
             className="thread-composer-input"
           />
 
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 6,
+              flexWrap: "wrap",
+            }}
+          >
             <span className="lbl" style={{ fontSize: 11 }}>
               {effectiveAudience.triggeredByMention
                 ? "The agent will answer"
@@ -1014,13 +1013,14 @@ export function SpaceThreadDrawer({
             </span>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               {willAskAgent && (
-                <CheckAnswerToggle
-                  spaceId={spaceId}
-                  checked={checkAnswer}
-                  onChange={setCheckAnswer}
-                />
+                <CheckAnswerToggle spaceId={spaceId} checked={checkAnswer} onChange={setCheckAnswer} />
               )}
-              <Button type="submit" size="sm" variant={willAskAgent ? "accent" : "default"} disabled={!text.trim()}>
+              <Button
+                type="submit"
+                size="sm"
+                variant={willAskAgent ? "accent" : "default"}
+                disabled={!text.trim()}
+              >
                 {willAskAgent ? <Bot size={12} /> : <Send size={12} />}
                 {willAskAgent ? "Ask agent" : "Send reply"}
               </Button>

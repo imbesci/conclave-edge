@@ -13,7 +13,6 @@ import { api, clearClientCaches, signInAs, type ArtifactDetail } from "@/lib/api
 import * as notificationsMod from "@/lib/notifications";
 import { reviewApi } from "@/lib/review";
 
-// Mock OfficeViewer so tests can simulate unsaved Office edits without WASM
 let mockOfficeDirty = false;
 let mockOfficeMountCount = 0;
 
@@ -90,7 +89,6 @@ const MD_DETAIL: ArtifactDetail = {
 
 const asking = () => screen.queryByRole("alertdialog");
 
-/** Answers the app's own question, then waits for it to go away. */
 async function answer(button: "Keep editing" | "Discard") {
   fireEvent.click(await screen.findByRole("button", { name: button }));
   await waitFor(() => expect(asking()).toBeNull());
@@ -130,17 +128,14 @@ describe("Unsaved document changes guard (A56)", () => {
     expect(screen.getByTestId("office-local-state").textContent).toBe("edited-in-office");
     expect(mockOfficeMountCount).toBe(1);
 
-    // Click "Comment on C14" -> switches to Comments tab WITHOUT prompting and keeps editor alive
     fireEvent.click(screen.getByTestId("office-comment-c14"));
     await screen.findByTestId("review-comments-panel");
     expect(asking()).toBeNull();
 
-    // Switch back to Preview -> same OfficeViewer instance is still mounted with local edits intact
     fireEvent.click(screen.getByRole("button", { name: /^Preview$/i }));
     expect(mockOfficeMountCount).toBe(1);
     expect(screen.getByTestId("office-local-state").textContent).toBe("edited-in-office");
 
-    // Switching to Extracted text WOULD unmount OfficeViewer -> MUST ask and stay if declined
     fireEvent.click(screen.getByRole("button", { name: /Extracted text/i }));
     await answer("Keep editing");
     expect(screen.getByTestId("office-local-state").textContent).toBe("edited-in-office");
@@ -165,25 +160,21 @@ describe("Unsaved document changes guard (A56)", () => {
     const editorArea = await screen.findByLabelText(/Document source editor/i);
     fireEvent.change(editorArea, { target: { value: "Updated memo draft" } });
 
-    // Switch to Comments -> NO prompt, editor stays alive in background
     fireEvent.click(screen.getByTestId("artifact-comments-tab"));
     await screen.findByTestId("review-comments-panel");
     expect(asking()).toBeNull();
 
-    // Switch back to Edit -> draft text is still there!
     fireEvent.click(screen.getByTestId("artifact-edit-tab"));
     expect((screen.getByLabelText(/Document source editor/i) as HTMLTextAreaElement).value).toBe(
       "Updated memo draft",
     );
 
-    // Switch to Preview tab (first Preview button in drawer toolbar) while dirty -> asks and stays if user cancels
     fireEvent.click(screen.getAllByRole("button", { name: /^Preview$/i })[0]!);
     await answer("Keep editing");
     expect((screen.getByLabelText(/Document source editor/i) as HTMLTextAreaElement).value).toBe(
       "Updated memo draft",
     );
 
-    // beforeunload fires when dirty (even while switched to Comments tab in background)
     fireEvent.click(screen.getByTestId("artifact-comments-tab"));
     const unloadEv = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unloadEv);
@@ -199,10 +190,7 @@ describe("Unsaved document changes guard (A56)", () => {
         <button
           type="button"
           onClick={() =>
-            open(
-              { server: "room_files", object_ref: "art_md", artifact_id: "art_md" },
-              { spaceId: "sp_1" },
-            )
+            open({ server: "room_files", object_ref: "art_md", artifact_id: "art_md" }, { spaceId: "sp_1" })
           }
         >
           Open source
@@ -222,7 +210,6 @@ describe("Unsaved document changes guard (A56)", () => {
     const editorArea = await screen.findByLabelText(/Document source editor/i);
     fireEvent.change(editorArea, { target: { value: "Unsaved evidence edit" } });
 
-    // Dispatching popstate must NOT silently close EvidenceProvider
     act(() => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
@@ -230,7 +217,6 @@ describe("Unsaved document changes guard (A56)", () => {
     expect((screen.getByLabelText(/Document source editor/i) as HTMLTextAreaElement).value).toBe(
       "Unsaved evidence edit",
     );
-    // Closing it for real asks first
     expect(asking()).toBeNull();
     fireEvent.keyDown(window, { key: "Escape" });
     await answer("Keep editing");
@@ -291,7 +277,6 @@ describe("Unsaved document changes guard (A56)", () => {
       },
     });
 
-    // Start at /inbox then navigate to /spaces/sp_1/artifacts/art_md via history
     window.history.replaceState(null, "", "/inbox");
     window.history.pushState(null, "", "/spaces/sp_1/artifacts/art_md");
 
@@ -302,7 +287,6 @@ describe("Unsaved document changes guard (A56)", () => {
     const editorArea = await screen.findByLabelText(/Document source editor/i);
     fireEvent.change(editorArea, { target: { value: "Dirty doc edit" } });
 
-    // 1. Push notification message from service worker -> asks before navigating, stays if declined
     act(() => {
       for (const fn of swListeners) {
         fn({ data: { type: "conclave:navigate", link: "/spaces/sp_1/artifacts/art_other" } });
@@ -314,7 +298,6 @@ describe("Unsaved document changes guard (A56)", () => {
       "Dirty doc edit",
     );
 
-    // 2. Pressing Back -> asks before navigating, restores address bar when user stays
     await act(async () => {
       window.history.back();
       await new Promise((r) => setTimeout(r, 60));
@@ -325,12 +308,10 @@ describe("Unsaved document changes guard (A56)", () => {
       "Dirty doc edit",
     );
 
-    // 3. Same-space notification / route change (e.g. clicking Inbox in sidebar) -> asks, stays if declined
     fireEvent.click(screen.getByRole("button", { name: /^Inbox$/i }));
     await answer("Keep editing");
     expect(window.location.pathname).toBe("/spaces/sp_1/artifacts/art_md");
 
-    // 4. Opening Cmd+K does not discard or close edits; picking a result goes through the guard
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     await screen.findByTestId("conclave-command-palette");
     expect(asking()).toBeNull();
@@ -339,7 +320,6 @@ describe("Unsaved document changes guard (A56)", () => {
     );
     fireEvent.keyDown(window, { key: "Escape" });
 
-    // 5. Same file at another page via SW/notification link asks before reloading
     act(() => {
       for (const fn of swListeners) {
         fn({ data: { type: "conclave:navigate", link: "/spaces/sp_1/artifacts/art_md?page=3" } });
@@ -349,16 +329,14 @@ describe("Unsaved document changes guard (A56)", () => {
     expect(window.location.pathname).toBe("/spaces/sp_1/artifacts/art_md");
     expect(window.location.search).toBe("");
 
-    // 6. Confirming discard lets Back succeed, then navigate forward to test Forward guard too
     await act(async () => {
       window.history.back();
       await new Promise((r) => setTimeout(r, 60));
     });
-    expect(window.location.pathname).toBe("/spaces/sp_1/artifacts/art_md"); // stays put while asking
+    expect(window.location.pathname).toBe("/spaces/sp_1/artifacts/art_md");
     await answer("Discard");
     await waitFor(() => expect(window.location.pathname).toBe("/inbox"));
 
-    // Navigate from /inbox -> /spaces/sp_1/artifacts/art_md -> /skills -> Back to art_md, then edit & try Forward
     act(() => {
       for (const fn of swListeners) {
         fn({ data: { type: "conclave:navigate", link: "/spaces/sp_1/artifacts/art_md" } });

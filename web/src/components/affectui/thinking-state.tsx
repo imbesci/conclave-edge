@@ -1,22 +1,8 @@
 import { AlertCircle, Check, ChevronDown } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import {
-  memo,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import {
-  SourceChip,
-  SourceStack,
-  type SourceChipItem,
-  type SourceProviderId,
-} from "./source-badge";
+import { SourceChip, SourceStack, type SourceChipItem, type SourceProviderId } from "./source-badge";
 import "./thinking-state.css";
 
 export type ThinkingSource = SourceChipItem;
@@ -28,21 +14,13 @@ export type ThinkingStepKind = "default" | "search";
 
 export type ThinkingStep = {
   id: string;
-  /** Concise step description, e.g. "Searched", "Reading 7 sources about the trip", "Drafting the offsite agenda". */
   label: string;
-  /** Optional stable screen-reader text (e.g. without live line counters) to avoid live-region spam. */
   announcement?: string;
-  /** Current lifecycle state of this step. */
   status: ThinkingStepStatus;
-  /** Visual marker hint. `"search"` (or any step with `sources`) uses the globe-search icon on the rail. */
   kind?: ThinkingStepKind;
-  /** Optional custom rail icon (14–15px). */
   icon?: ReactNode;
-  /** Rich sources discovered or consulted during this step. */
   sources?: ThinkingSource[];
-  /** Optional brief subtext or error detail rendered under the step label. */
   detail?: string;
-  /** Override how many source chips render before the `+N more` pill. */
   maxVisibleSources?: number;
 };
 
@@ -51,56 +29,29 @@ export type ThinkingStateStatus = "thinking" | "done" | "error";
 export type ThinkingStateVariant = "minimal" | "panel";
 
 export type ThinkingStateProps = {
-  /**
-   * Overall run state. Defaults to `"thinking"` (or `"error"` if any step failed).
-   * Pass `status="done"` explicitly when the run completes — never inferred mid-run from
-   * transiently completed steps so timers and `collapseOnDone` stay stable between steps.
-   */
   status?: ThinkingStateStatus;
-  /** Header label while actively thinking. Defaults to `"Thinking"`. */
   title?: string;
-  /** Header label once completed. Static string or formatter receiving final floored elapsed seconds. */
   doneLabel?: string | ((seconds: number) => string);
-  /** Header label when `status === "error"`. Defaults to `"Stopped"`. */
   errorLabel?: string;
-  /** Dynamic sequence of reasoning / search / action steps. */
   steps: ThinkingStep[];
-  /** Start timestamp (epoch ms or ISO string) for live timer computation. */
   startedAt?: number | string;
-  /** Persisted total duration in ms for completed / historical runs. */
   durationMs?: number;
-  /** Explicit elapsed seconds override (useful for deterministic replays or tests). */
   elapsedSeconds?: number;
-  /** Show elapsed duration beside the header label. Defaults to `true`. */
   showTimer?: boolean;
-  /** Optional subtle inline badge beside the header label/timer (e.g. "· 1 failed"). */
   headerMeta?: ReactNode;
-  /** Emit polite `role="status"` announcements. Set `false` for nested or historical instances to avoid live-region noise. */
   announce?: boolean;
-  /** Two visual styles: `"minimal"` (unboxed canvas timeline) or `"panel"` (subtle framed card). */
   variant?: ThinkingStateVariant;
-  /** Allow clicking the header to expand/collapse the timeline body. Defaults to `true`. */
   collapsible?: boolean;
-  /** Initial expanded state (uncontrolled). Defaults to `true`. */
   defaultOpen?: boolean;
-  /** Controlled expanded state. */
   open?: boolean;
-  /** Called when expanded state changes (including when `collapseOnDone` fires). */
   onOpenChange?: (open: boolean) => void;
-  /** Automatically collapse the timeline body when `status` transitions to `"done"`. */
   collapseOnDone?: boolean;
-  /** Max visible source chips per step before showing `+N more`. Defaults to `4`. */
   maxVisibleSources?: number;
-  /** Platform callback when a user clicks any source chip. */
   onSourceClick?: (source: ThinkingSource, step: ThinkingStep) => void;
-  /** Optional trailing slot on the header row (e.g. Stop or Run details controls). */
   actions?: ReactNode;
-  /** Optional expandable body content rendered inside the collapsible panel below steps. */
   children?: ReactNode;
   className?: string;
 };
-
-/* ---------- Formatting & Leaf Live Timer ---------- */
 
 export function formatThinkingElapsed(seconds: number): string {
   const s = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
@@ -122,9 +73,7 @@ function parseStartMs(startedAt?: number | string): number | null {
 }
 
 function normalizePositiveInt(value: number | undefined, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 1
-    ? Math.floor(value)
-    : fallback;
+  return typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.floor(value) : fallback;
 }
 
 function dedupeSources(sources?: ThinkingSource[]): ThinkingSource[] {
@@ -139,10 +88,6 @@ function dedupeSources(sources?: ThinkingSource[]): ThinkingSource[] {
   return out;
 }
 
-/**
- * Isolated leaf timer so live 1s updates never re-render the step timeline,
- * source chips, or motion layout tree.
- */
 function LiveElapsedTimer({ startMs, className }: { startMs: number; className?: string }) {
   const [seconds, setSeconds] = useState<number>(() =>
     Math.max(0, Math.floor((Date.now() - startMs) / 1000)),
@@ -165,9 +110,6 @@ function LiveElapsedTimer({ startMs, className }: { startMs: number; className?:
   );
 }
 
-/* ---------- Reusable Micro-Primitives ---------- */
-
-/** 3x3 animated dot-matrix grid loader matching the signature Thinking State glyph. */
 const MATRIX_CELLS: Array<{ x: number; y: number; delay: number }> = [
   { x: 0.6, y: 0.6, delay: 0.0 },
   { x: 5.4, y: 0.6, delay: 0.16 },
@@ -215,7 +157,6 @@ export function MatrixLoader({
   );
 }
 
-/** Crisp globe-with-magnifying-glass icon used on search steps. */
 export function GlobeSearchIcon({ size = 15, className }: { size?: number; className?: string }) {
   return (
     <svg
@@ -240,7 +181,6 @@ export function GlobeSearchIcon({ size = 15, className }: { size?: number; class
   );
 }
 
-/** Smooth directional highlight shimmer for active reasoning text. */
 export function ShimmerText({
   children,
   active = true,
@@ -252,8 +192,6 @@ export function ShimmerText({
 }) {
   return <span className={cn(active && "ui-ts-shimmer", className)}>{children}</span>;
 }
-
-/* ---------- Timeline Step Row ---------- */
 
 const STEP_SR_STATUS: Record<ThinkingStepStatus, string> = {
   active: "In progress: ",
@@ -353,7 +291,6 @@ const StepRow = memo(function StepRow({
       aria-current={isActive ? "step" : undefined}
       className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-[12px]"
     >
-      {/* Left vertical timeline rail with symmetrical breathing room around markers */}
       <div className="relative flex flex-col items-center">
         <div className="flex h-[21px] w-4 shrink-0 items-center justify-center">{renderRailMarker()}</div>
         {!isLast && (
@@ -368,7 +305,6 @@ const StepRow = memo(function StepRow({
         )}
       </div>
 
-      {/* Right step content */}
       <div className={cn("min-w-0", !isLast && (sources.length > 0 ? "pb-[18px]" : "pb-[14px]"))}>
         <div
           className={cn(
@@ -418,7 +354,6 @@ const StepRow = memo(function StepRow({
               </motion.div>
             ))}
 
-            {/* Single persistent toggle button so keyboard focus stays anchored when expanding/collapsing */}
             {hasOverflow && (
               <button
                 type="button"
@@ -447,19 +382,15 @@ const StepRow = memo(function StepRow({
   );
 });
 
-/* ---------- Main ThinkingState Component ---------- */
-
-function resolveStatus(statusProp: ThinkingStateStatus | undefined, steps: ThinkingStep[]): ThinkingStateStatus {
+function resolveStatus(
+  statusProp: ThinkingStateStatus | undefined,
+  steps: ThinkingStep[],
+): ThinkingStateStatus {
   if (statusProp) return statusProp;
   if (steps.some((s) => s.status === "error")) return "error";
   return "thinking";
 }
 
-/**
- * Dynamic, minimal, platform-wide Thinking State visualization with an isolated live timer,
- * animated 3x3 matrix indicator, rich self-hosted source chips, overflow expansion,
- * vertical rail timeline, and active step shimmer.
- */
 export function ThinkingState({
   status: statusProp,
   title = "Thinking",
@@ -493,7 +424,6 @@ export function ThinkingState({
   const maxVisibleSources = normalizePositiveInt(maxVisibleSourcesProp, 4);
 
   const [openState, setOpenState] = useState(defaultOpen);
-  // Clip overflow only while height is animating so focus rings on children aren't clipped once settled (L1)
   const [bodyAnimating, setBodyAnimating] = useState(false);
 
   const prevStatusRef = useRef<ThinkingStateStatus>(status);
@@ -554,24 +484,15 @@ export function ThinkingState({
     onOpenChange?.(next);
   };
 
-  const allSources = useMemo(
-    () => dedupeSources(steps.flatMap((s) => s.sources ?? [])),
-    [steps],
-  );
-  const activeStep = useMemo(
-    () => [...steps].reverse().find((s) => s.status === "active"),
-    [steps],
-  );
+  const allSources = useMemo(() => dedupeSources(steps.flatMap((s) => s.sources ?? [])), [steps]);
+  const activeStep = useMemo(() => [...steps].reverse().find((s) => s.status === "active"), [steps]);
 
-  // Determine static/known duration (never invent a duration for a run mounted already done without durationMs)
   const controlledSec =
     elapsedSecondsProp !== undefined && Number.isFinite(elapsedSecondsProp)
       ? Math.max(0, Math.floor(elapsedSecondsProp))
       : null;
   const fixedDurationSec =
-    durationMs != null && Number.isFinite(durationMs)
-      ? Math.max(0, Math.floor(durationMs / 1000))
-      : null;
+    durationMs != null && Number.isFinite(durationMs) ? Math.max(0, Math.floor(durationMs / 1000)) : null;
   const completedSeconds = controlledSec ?? fixedDurationSec ?? capturedSeconds;
 
   const resolvedTitle = isDone
@@ -609,7 +530,6 @@ export function ThinkingState({
     return null;
   };
 
-  // Dedicated concise live-region announcement using stable step announcement (M5)
   const activeAnnouncement = activeStep ? (activeStep.announcement ?? activeStep.label) : undefined;
   const srAnnouncement = isThinking
     ? activeAnnouncement
@@ -624,7 +544,12 @@ export function ThinkingState({
   ) : isError ? (
     <AlertCircle size={14} aria-hidden="true" className="shrink-0 text-destructive" />
   ) : (
-    <Check size={14} strokeWidth={2.2} aria-hidden="true" className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+    <Check
+      size={14}
+      strokeWidth={2.2}
+      aria-hidden="true"
+      className="shrink-0 text-emerald-600 dark:text-emerald-400"
+    />
   );
 
   const headerContent = (
@@ -638,7 +563,6 @@ export function ThinkingState({
         {headerMeta}
       </span>
 
-      {/* Compact collapsed summary: source stack + active step hint */}
       {!open && hasSteps && (
         <span className="ml-1 inline-flex min-w-0 items-center gap-2">
           {allSources.length > 0 && <SourceStack sources={allSources} max={4} size="xs" />}
@@ -672,14 +596,12 @@ export function ThinkingState({
         className,
       )}
     >
-      {/* Polite status announcements decoupled from the ticking timer; optional so nested/historical runs stay quiet (M5) */}
       {announce && (
         <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {srAnnouncement}
         </span>
       )}
 
-      {/* Header row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {canToggle ? (
           <button
@@ -711,7 +633,6 @@ export function ThinkingState({
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
 
-      {/* Collapsible vertical timeline & optional custom body */}
       <AnimatePresence initial={false}>
         {open && hasBody && (
           <motion.div
@@ -737,9 +658,9 @@ export function ThinkingState({
                     const next = steps[index + 1];
                     const nextHasLargeMarker = Boolean(
                       next &&
-                        (next.icon ||
-                          next.kind === "search" ||
-                          (next.kind === undefined && (next.sources?.length ?? 0) > 0)),
+                      (next.icon ||
+                        next.kind === "search" ||
+                        (next.kind === undefined && (next.sources?.length ?? 0) > 0)),
                     );
                     return (
                       <StepRow

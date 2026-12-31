@@ -5,7 +5,6 @@ import type { PageShare } from "@/lib/pages";
 import { dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 
-/** A page that waits for this person's check. It is decided on the page itself, with the page in view. */
 export function PageShareInboxCard({ share }: { share: PageShare }) {
   const navigate = useContext(NavigateContext);
   return (
@@ -24,7 +23,10 @@ export function PageShareInboxCard({ share }: { share: PageShare }) {
         {share.reason && <span className="text-[13px]">“{share.reason}”</span>}
         <span className="lbl">{dateTime(share.created_at)}</span>
       </div>
-      <Button variant="accent" onClick={() => navigate({ view: "page", pageId: share.page_id, shareId: share.share_id })}>
+      <Button
+        variant="accent"
+        onClick={() => navigate({ view: "page", pageId: share.page_id, shareId: share.share_id })}
+      >
         Check page
       </Button>
     </div>

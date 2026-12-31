@@ -44,7 +44,6 @@ describe("ArtifactDrawer live refresh loop (A55)", () => {
     vi.spyOn(reviewApi, "listComments").mockImplementation(async () => {
       commentCalls += 1;
       if (commentCalls > 15) {
-        // Stop runaway test loop by throwing after demonstrating the loop
         throw new Error("loop cap");
       }
       return [
@@ -81,13 +80,11 @@ describe("ArtifactDrawer live refresh loop (A55)", () => {
     await waitFor(() => expect(reviewCalls).toBe(1));
     expect(commentCalls).toBe(0);
 
-    // First live WebSocket event arrives
     rerender(<ArtifactDrawer {...props} liveRefreshTick={1} />);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80));
     });
 
-    // Parent re-renders with the same liveRefreshTick (e.g. App unread update)
     rerender(<ArtifactDrawer {...props} liveRefreshTick={1} />);
     rerender(<ArtifactDrawer {...props} liveRefreshTick={1} />);
     await act(async () => {
@@ -95,10 +92,9 @@ describe("ArtifactDrawer live refresh loop (A55)", () => {
     });
 
     expect(commentCalls).toBe(1);
-    expect(reviewCalls).toBe(2); // 1 initial + 1 live refresh
+    expect(reviewCalls).toBe(2);
     expect(detailCalls).toBe(1);
 
-    // Second live WebSocket event arrives
     rerender(<ArtifactDrawer {...props} liveRefreshTick={2} />);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60));
@@ -168,7 +164,6 @@ describe("ArtifactDrawer live refresh loop (A55)", () => {
     expect(reviewCalls).toBe(2);
     expect(detailCalls).toBe(2);
 
-    // Later events find the same finished review: the file itself is not loaded again.
     rerender(<ArtifactDrawer {...props} liveRefreshTick={2} />);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80));
@@ -222,10 +217,11 @@ describe("ArtifactDrawer switching between stored files", () => {
   });
   const props = { spaceId: "sp_1", me: "alice", onClose: vi.fn(), onSelectArtifact: vi.fn() };
 
-  /** File A answers at once; file B's details wait until they are let through. */
   function mockFiles(mode?: string) {
     let releaseB = () => {};
-    const bReady = new Promise<void>((resolve) => { releaseB = resolve; });
+    const bReady = new Promise<void>((resolve) => {
+      releaseB = resolve;
+    });
     vi.spyOn(api, "artifactDetail").mockImplementation(async (_space, id) => {
       if (id === "art_B") await bReady;
       return stored(id, id === "art_A" ? "File A" : "File B", mode);
@@ -236,7 +232,10 @@ describe("ArtifactDrawer switching between stored files", () => {
     }));
     return { bytes, releaseB };
   }
-  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
 
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -265,11 +264,19 @@ describe("ArtifactDrawer switching between stored files", () => {
 
   it("asks before leaving unsaved edits for another version, then opens that version's own text", async () => {
     const { releaseB } = mockFiles();
-    const both = [stored("art_A", "File A").versions[0]!, { artifact_id: "art_B", version: 2, created_at: "2026-01-11T10:00:00Z" }];
+    const both = [
+      stored("art_A", "File A").versions[0]!,
+      { artifact_id: "art_B", version: 2, created_at: "2026-01-11T10:00:00Z" },
+    ];
     const detail = vi.mocked(api.artifactDetail).getMockImplementation()!;
-    vi.mocked(api.artifactDetail).mockImplementation(async (...args) => ({ ...(await detail(...args)), versions: both }));
+    vi.mocked(api.artifactDetail).mockImplementation(async (...args) => ({
+      ...(await detail(...args)),
+      versions: both,
+    }));
     const onSelectArtifact = vi.fn();
-    const { rerender } = render(<ArtifactDrawer {...props} onSelectArtifact={onSelectArtifact} artifactId="art_A" />);
+    const { rerender } = render(
+      <ArtifactDrawer {...props} onSelectArtifact={onSelectArtifact} artifactId="art_A" />,
+    );
     await screen.findByText("Text of art_A");
     fireEvent.click(screen.getByTestId("artifact-edit-tab"));
     const editor = () => screen.getByLabelText(/Document source editor/i) as HTMLTextAreaElement;
@@ -296,7 +303,10 @@ describe("ArtifactDrawer switching between stored files", () => {
     const { bytes, releaseB } = mockFiles("image");
     let n = 0;
     const createUrl = vi.fn(() => `blob:${++n}`);
-    vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: createUrl, revokeObjectURL: vi.fn() }));
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, { createObjectURL: createUrl, revokeObjectURL: vi.fn() }),
+    );
     try {
       const { rerender, unmount } = render(<ArtifactDrawer {...props} artifactId="art_A" />);
       await screen.findByAltText("File A");
@@ -317,7 +327,9 @@ describe("ArtifactDrawer switching between stored files", () => {
     const { rerender } = render(<ArtifactDrawer {...props} artifactId="art_A" />);
     await screen.findByText("Text of art_A");
 
-    rerender(<ArtifactDrawer {...props} artifactId="art_A" initialFocusAnchor={{ kind: "text", quote: "Text" }} />);
+    rerender(
+      <ArtifactDrawer {...props} artifactId="art_A" initialFocusAnchor={{ kind: "text", quote: "Text" }} />,
+    );
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /^Preview$/ }));
     await waitFor(() => expect(bytes).toHaveBeenCalledTimes(2));
@@ -329,16 +341,28 @@ describe("ArtifactDrawer switching between stored files", () => {
 describe("ArtifactDrawer when a stored file's text does not load", () => {
   const file = (id: string): ArtifactDetail => ({
     artifact: {
-      artifact_id: id, space_id: "sp_1", name: `${id}.txt`, title: `File ${id}`, kind: "text", render_mode: "text",
-      version: 1, uploaded_by: "alice",
+      artifact_id: id,
+      space_id: "sp_1",
+      name: `${id}.txt`,
+      title: `File ${id}`,
+      kind: "text",
+      render_mode: "text",
+      version: 1,
+      uploaded_by: "alice",
     },
     versions: [{ artifact_id: id, version: 1, created_at: "2026-01-10T10:00:00Z" }],
     chunks: [],
     comments: [],
   });
   const props = { spaceId: "sp_1", me: "alice", onClose: vi.fn(), onSelectArtifact: vi.fn() };
-  const answer = (text: string) => ({ bytes: new TextEncoder().encode(text).buffer as ArrayBuffer, contentType: "text/plain" });
-  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  const answer = (text: string) => ({
+    bytes: new TextEncoder().encode(text).buffer as ArrayBuffer,
+    contentType: "text/plain",
+  });
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
   const editor = () => screen.queryByLabelText(/Document source editor/i) as HTMLTextAreaElement | null;
 
   beforeEach(() => {
@@ -388,8 +412,11 @@ describe("ArtifactDrawer when a stored file's text does not load", () => {
   });
 
   it("does not open the editor on text it could not read exactly, such as an Excel CSV that is not UTF-8", async () => {
-    const latin1 = new Uint8Array([0x43, 0x61, 0x66, 0xe9]); // "Café" in Windows-1252
-    vi.spyOn(api, "artifactBytes").mockResolvedValue({ bytes: latin1.buffer as ArrayBuffer, contentType: "text/csv" });
+    const latin1 = new Uint8Array([0x43, 0x61, 0x66, 0xe9]);
+    vi.spyOn(api, "artifactBytes").mockResolvedValue({
+      bytes: latin1.buffer as ArrayBuffer,
+      contentType: "text/csv",
+    });
     render(<ArtifactDrawer {...props} artifactId="art_latin" />);
     await screen.findByText("Caf\ufffd");
     fireEvent.click(screen.getByTestId("artifact-edit-tab"));

@@ -1,13 +1,5 @@
 import "@xyflow/react/dist/style.css";
-import {
-  Background,
-  Controls,
-  MarkerType,
-  Position,
-  ReactFlow,
-  type Edge,
-  type Node,
-} from "@xyflow/react";
+import { Background, Controls, MarkerType, Position, ReactFlow, type Edge, type Node } from "@xyflow/react";
 import {
   Bot,
   Cpu,
@@ -43,7 +35,17 @@ const KIND_ICON: Record<string, ReactNode> = {
   message: <MessageSquare size={11} />,
 };
 
-const ORDER = ["space", "source", "task", "sandbox_session", "sandbox", "artifact", "approval", "release", "message"];
+const ORDER = [
+  "space",
+  "source",
+  "task",
+  "sandbox_session",
+  "sandbox",
+  "artifact",
+  "approval",
+  "release",
+  "message",
+];
 const LABELS: Record<string, string> = {
   space: "Space & epoch",
   source: "Source records",
@@ -132,14 +134,13 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
     for (const group of grouped) {
       group.nodes.forEach((n, rowIdx) => {
         const accent = KIND_ACCENT[n.kind] ?? "#2563eb";
-        const sub =
-          n["label"]
-            ? `all=${n["label"].all_of.join(",") || "∅"}`
-            : n["requested_by"]
-              ? `by ${n["requested_by"]}`
-              : n["approver"]
-                ? `approver: ${n["approver"]}`
-                : (n["session_id"] ?? n["sandbox_id"] ?? n.kind);
+        const sub = n["label"]
+          ? `all=${n["label"].all_of.join(",") || "∅"}`
+          : n["requested_by"]
+            ? `by ${n["requested_by"]}`
+            : n["approver"]
+              ? `approver: ${n["approver"]}`
+              : (n["session_id"] ?? n["sandbox_id"] ?? n.kind);
         nodes.push({
           id: n.id,
           position: { x: 24 + colIdx * colGap, y: 24 + rowIdx * rowGap },
@@ -251,19 +252,21 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
   );
 
   return (
-    <div
-      className="overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label="How this was made"
-      onClick={onClose}
-    >
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="How this was made" onClick={onClose}>
       <div
         className="dialog"
         style={{ maxWidth: 920, maxHeight: "88vh", overflowY: "auto" }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
           <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Shield size={17} color="var(--brand-accent)" />
             How this was made
@@ -317,7 +320,9 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
                 </div>
                 {selectedNode && (
                   <div className="card" style={{ padding: "10px 12px", fontSize: 12.5 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <div
+                      style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}
+                    >
                       <b>{selectedNode.title}</b>
                       <Badge variant="outline">{LABELS[selectedNode.kind] ?? selectedNode.kind}</Badge>
                     </div>
@@ -374,7 +379,9 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
                           ) : n["approver"] ? (
                             <span className="lbl">approver: {n["approver"]}</span>
                           ) : n["session_id"] || n["sandbox_id"] ? (
-                            <span className="mono" style={{ fontSize: 11 }}>{n["session_id"] ?? n["sandbox_id"]}</span>
+                            <span className="mono" style={{ fontSize: 11 }}>
+                              {n["session_id"] ?? n["sandbox_id"]}
+                            </span>
                           ) : null}
                         </div>
                       ))}
@@ -407,7 +414,9 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
               showTimer={false}
               variant="minimal"
               collapsible={false}
-              steps={[{ id: "graph", label: "Tracing provenance and resolving lineage graph…", status: "active" }]}
+              steps={[
+                { id: "graph", label: "Tracing provenance and resolving lineage graph…", status: "active" },
+              ]}
             />
           </div>
         )}

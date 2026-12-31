@@ -4,6 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"preview/**/*.{ts,tsx,css}\" \"*.ts\"",
     "start": "vite",
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -44,6 +45,7 @@
     "@types/react-dom": "^19.1.5",
     "@vitejs/plugin-react": "^4.5.0",
     "jsdom": "^31.3.0",
+    "prettier": "^3.10.3",
     "tailwindcss": "^4.1.8",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",

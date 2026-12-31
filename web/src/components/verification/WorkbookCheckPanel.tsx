@@ -1,20 +1,10 @@
-import {
-  AlertCircle,
-  AlertTriangle,
-  CheckCircle2,
-  RotateCcw,
-  Sheet,
-} from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, RotateCcw, Sheet } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ThinkingState } from "@/components/affectui/thinking-state";
 import { cn, dateTime } from "@/lib/utils";
-import {
-  verificationApi,
-  type WorkbookCheck,
-  type WorkbookFinding,
-} from "@/lib/verification";
+import { verificationApi, type WorkbookCheck, type WorkbookFinding } from "@/lib/verification";
 import { Badge, Button } from "../ui/primitives";
 
 const KIND_LABELS: Record<string, string> = {
@@ -98,10 +88,7 @@ export function WorkbookCheckPanel({
   }, [findings]);
 
   const visible = useMemo(
-    () =>
-      sevFilter === "all"
-        ? findings
-        : findings.filter((f) => f.severity === sevFilter),
+    () => (sevFilter === "all" ? findings : findings.filter((f) => f.severity === sevFilter)),
     [findings, sevFilter],
   );
 
@@ -176,7 +163,8 @@ export function WorkbookCheckPanel({
 
       {data?.truncated && (
         <div className="safe-note m-0">
-          Large workbook: inspection stopped at safety limits, so only the first set of sheets and findings is shown.
+          Large workbook: inspection stopped at safety limits, so only the first set of sheets and findings is
+          shown.
         </div>
       )}
 
@@ -185,12 +173,17 @@ export function WorkbookCheckPanel({
           <CheckCircle2 size={22} className="text-[var(--ok)]" />
           <strong>Workbook formulas look consistent</strong>
           <span className="lbl">
-            No error values, typed-over cells, broken formula patterns, incomplete totals, circular references, external links, hidden total inputs, or stale cached values were found.
+            No error values, typed-over cells, broken formula patterns, incomplete totals, circular
+            references, external links, hidden total inputs, or stale cached values were found.
           </span>
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter formula findings by severity">
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="tablist"
+            aria-label="Filter formula findings by severity"
+          >
             {(
               [
                 ["all", `All (${findings.length})`],
@@ -223,7 +216,13 @@ export function WorkbookCheckPanel({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge
-                        variant={f.severity === "high" ? "destructive" : f.severity === "medium" ? "warning" : "secondary"}
+                        variant={
+                          f.severity === "high"
+                            ? "destructive"
+                            : f.severity === "medium"
+                              ? "warning"
+                              : "secondary"
+                        }
                       >
                         {f.severity === "high" ? <AlertCircle size={10} /> : <AlertTriangle size={10} />}
                         {f.severity}
@@ -247,7 +246,9 @@ export function WorkbookCheckPanel({
                       </span>
                     </div>
                   </div>
-                  <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">{f.message}</div>
+                  <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">
+                    {f.message}
+                  </div>
                 </div>
               );
             })}

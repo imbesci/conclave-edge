@@ -67,7 +67,6 @@ from .routes import (
     workflows_events,
 )
 
-# Ensure self-hosted Extend-HQ WASM binaries always serve with application/wasm.
 mimetypes.add_type("application/wasm", ".wasm")
 
 
@@ -86,7 +85,6 @@ async def _auth_eviction_loop() -> None:
                     continue
                 etype = ev.get("type")
                 if etype == "ready":
-                    # M-2: On every reconnect, flush L1 so any eviction missed while disconnected cannot linger.
                     auth().set_eviction_stream_connected(True, reconnected=seen_ready)
                     if seen_ready:
                         auth().evict_all()
@@ -96,14 +94,13 @@ async def _auth_eviction_loop() -> None:
                         external_oid=ev.get("external_oid"),
                         principal_id=ev.get("principal_id"),
                     )
-            # M-3: Clean EOF from upstream must still back off instead of tight-spinning.
             auth().set_eviction_stream_connected(False)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2.0, 10.0)
         except asyncio.CancelledError:
             auth().set_eviction_stream_connected(False)
             return
-        except Exception as exc:  # noqa: BLE001 - M-3: catch all stream errors (e.g. httpx.StreamError) so loop never dies
+        except Exception as exc:
             auth().set_eviction_stream_connected(False)
             log.warning("auth eviction SSE reconnecting in %.1fs: %s", backoff, exc)
             await asyncio.sleep(backoff)
@@ -112,9 +109,7 @@ async def _auth_eviction_loop() -> None:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    # Prevent same-UID child parser processes from inspecting /proc/<ppid>/environ on Linux (H3).
     disable_process_dumpable()
-    # Validate auth configuration eagerly at startup rather than failing lazily on ready pods (H4).
     auth()
     async with svc.connected():
         stop_worker = start_review_worker()
@@ -202,13 +197,17 @@ app.include_router(spaces.router, dependencies=[Depends(features.require_feature
 app.include_router(messages_live.router)
 app.include_router(runs_approvals.router)
 app.include_router(artifacts_files.router, dependencies=[Depends(features.require_feature_by_path)])
-app.include_router(file_sources.router, dependencies=[Depends(features.require_feature("external_file_sources"))])
+app.include_router(
+    file_sources.router, dependencies=[Depends(features.require_feature("external_file_sources"))]
+)
 app.include_router(access.router)
 app.include_router(admin_runs.router)
 app.include_router(features.router)
 app.include_router(compliance.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(memory_skills.router, dependencies=[Depends(features.require_feature_by_path)])
-app.include_router(slide_packs.router, dependencies=[Depends(features.require_feature("office_deliverables"))])
+app.include_router(
+    slide_packs.router, dependencies=[Depends(features.require_feature("office_deliverables"))]
+)
 app.include_router(admin_bridges.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(agent_ops.router)
 app.include_router(grids.router, dependencies=[Depends(features.require_feature_by_path)])
@@ -223,8 +222,6 @@ app.include_router(pages.router)
 app.include_router(board.router)
 app.include_router(workflows_events.router, dependencies=[Depends(features.require_feature_by_path)])
 
-
-# ---------------------------------------------------------------- the web app
 
 _STATIC_ASSET_EXTS = frozenset(
     {
@@ -247,8 +244,6 @@ _STATIC_ASSET_EXTS = frozenset(
         ".json",
     }
 )
-# H2: Strict frame-src on the parent SPA blocks sandboxed srcdoc iframes from exfiltrating via location= or meta-refresh
-# to ANY http/https origin while still permitting about:srcdoc previews and blob: PDF viewers.
 _SPA_INDEX_HEADERS = {
     "Cache-Control": "no-cache",
     "X-Content-Type-Options": "nosniff",
@@ -261,10 +256,9 @@ _HOST_RE = re.compile(r"^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$")
 
 def _spa_headers(host: str) -> dict[str, str]:
     """The headers of the app's page. It loads pictures and data only from here, so nothing on it can send data away."""
-    # Older Safari doesn't count this host's WebSocket as 'self'.
     known = bool(_HOST_RE.match(host))
     live = f" ws://{host} wss://{host}" if known else ""
-    pages = f" {host}/page-content/" if known else ""  # published pages, sealed by their own headers
+    pages = f" {host}/page-content/" if known else ""
     policy = (
         f"frame-src blob:{pages}; object-src 'none'; base-uri 'self'; img-src 'self' data: blob:; "
         "font-src 'self' data:; "
@@ -273,11 +267,25 @@ def _spa_headers(host: str) -> dict[str, str]:
     return {**_SPA_INDEX_HEADERS, "Content-Security-Policy": policy}
 
 
-# Top-level Vite content-hashed chunks only (e.g. assets/index-XOh3_2KO.js); never matches unhashed subdirectory
-# files like assets/pdf/cmaps/78-RKSJ-H.bcmap or assets/excalidraw/fonts/Assistant-Regular.woff2.
 _VITE_HASHED_BUNDLE_RE = re.compile(r"^assets/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]{1,8}$")
 _VERSION_QUERY_RE = re.compile(r"^[a-f0-9]{8,32}$")
-_STATIC_CACHEABLE_EXTS = frozenset({".wasm", ".woff", ".woff2", ".ttf", ".bcmap", ".icc", ".pfb", ".js", ".mjs", ".css", ".svg", ".png", ".webp"})
+_STATIC_CACHEABLE_EXTS = frozenset(
+    {
+        ".wasm",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".bcmap",
+        ".icc",
+        ".pfb",
+        ".js",
+        ".mjs",
+        ".css",
+        ".svg",
+        ".png",
+        ".webp",
+    }
+)
 
 
 _BUILD_ID_CACHE: tuple[Path, float, int | None, str | None] | None = None
@@ -388,7 +396,6 @@ def _serve_static_file(target: Path, rel_path: str, request: Request) -> Respons
         return Response(b"", status_code=200, media_type=media_type, headers=head_headers)
 
     if encoding:
-        # Stream pre-compressed variant without Starlette FileResponse's unconditional Accept-Ranges header.
         return StreamingResponse(
             _stream_file_chunks(chosen),
             status_code=200,
@@ -398,7 +405,9 @@ def _serve_static_file(target: Path, rel_path: str, request: Request) -> Respons
     return FileResponse(chosen, media_type=media_type, headers=headers)
 
 
-WEB = Path(os.environ.get("CONCLAVE_WEB_DIR", Path(__file__).resolve().parents[4] / "web" / "dist" / "browser"))
+WEB = Path(
+    os.environ.get("CONCLAVE_WEB_DIR", Path(__file__).resolve().parents[4] / "web" / "dist" / "browser")
+)
 if (WEB / "index.html").is_file():
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -407,7 +416,6 @@ if (WEB / "index.html").is_file():
         or direct .br/.gz sidecars, CSP-hardened index.html for SPA routes."""
         if "\x00" in path:
             raise HTTPException(400, "invalid path")
-        # HIGH 2: Always apply strict SPA CSP headers whether requested as `/`, `/index.html`, `/INDEX.HTML`, or any client route!
         norm = path.strip("/").lower()
         page_headers = _spa_headers(request.headers.get("host", ""))
         if norm == "api" or norm.startswith("api/"):
@@ -429,7 +437,6 @@ if (WEB / "index.html").is_file():
                     target, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"}
                 )
             return _serve_static_file(target, path, request)
-        # H3: Never return index.html for missing .js/.wasm/.css worker or asset files!
         if Path(path).suffix.lower() in _STATIC_ASSET_EXTS:
             raise HTTPException(404, "asset not found")
         return FileResponse(WEB / "index.html", headers=page_headers)

@@ -36,7 +36,6 @@ describe("InboxView approval deep-link request loop (A74)", () => {
     let detailCalls = 0;
     vi.spyOn(notificationsApi, "mark").mockImplementation(async () => {
       markCalls += 1;
-      // Cap runaway loop in test so a failing assertion finishes cleanly
       if (markCalls > 15) return { changed: 0 };
       return { changed: 1 };
     });
@@ -117,7 +116,6 @@ describe("InboxView approval deep-link request loop (A74)", () => {
     });
     vi.spyOn(notificationsApi, "unread").mockImplementation(async () => {
       unreadCalls += 1;
-      // Cap runaway loop in test while still exposing > 1 calls
       if (unreadCalls > 12) {
         return { rooms: [], notifications: 0, cap: 100 };
       }
@@ -128,7 +126,6 @@ describe("InboxView approval deep-link request loop (A74)", () => {
 
     await waitFor(() => expect(markCalls).toBeGreaterThanOrEqual(1));
 
-    // Simulate live unread updates that cause App to re-render several times
     await act(async () => {
       liveCb?.({ type: "changed", unread: { rooms: [], notifications: 3, cap: 100 } });
       liveCb?.({ type: "changed", unread: { rooms: [], notifications: 4, cap: 100 } });
@@ -161,9 +158,7 @@ describe("InboxView approval deep-link request loop (A74)", () => {
       mentions: [],
     });
 
-    const { findByText, queryByText } = render(
-      <InboxView onOpenSpace={vi.fn()} onOpenTask={vi.fn()} />,
-    );
+    const { findByText, queryByText } = render(<InboxView onOpenSpace={vi.fn()} onOpenTask={vi.fn()} />);
 
     expect(await findByText("All caught up")).toBeTruthy();
     expect(queryByText("Finished")).toBeNull();
@@ -224,7 +219,6 @@ describe("InboxView approval deep-link request loop (A74)", () => {
       return { applied: true, request: {} as any };
     });
     vi.spyOn(notificationsMod, "liveMe").mockImplementation((cb) => {
-      // Seed initial unread count over live stream
       setTimeout(
         () =>
           cb({
@@ -288,13 +282,7 @@ describe("InboxView approval deep-link request loop (A74)", () => {
       throw new ApiError(409, "Request already expired");
     });
 
-    render(
-      <InboxView
-        onOpenSpace={vi.fn()}
-        onOpenTask={vi.fn()}
-        onApprovalsChanged={onApprovalsChanged}
-      />,
-    );
+    render(<InboxView onOpenSpace={vi.fn()} onOpenTask={vi.fn()} onApprovalsChanged={onApprovalsChanged} />);
 
     expect(await screen.findByTestId("feature-approval-card-freq_stale")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));

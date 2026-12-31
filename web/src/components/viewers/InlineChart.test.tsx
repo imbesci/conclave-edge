@@ -7,14 +7,12 @@ import { InlineChart } from "./InlineChart";
 
 afterEach(cleanup);
 
-// jsdom gives everything a size of 0, and recharts draws nothing into that.
 vi.mock("recharts", async (original) => ({
   ...(await original<typeof import("recharts")>()),
   ResponsiveContainer: ({ children }: { children: ReactElement<{ width: number; height: number }> }) =>
     cloneElement(children, { width: 600, height: 300 }),
 }));
 
-/** Where each bar is drawn, by colour: its top and bottom in pixels, which grow downwards. */
 function drawnBars(): { fill: string; top: number; bottom: number }[] {
   return [...document.querySelectorAll("path.recharts-rectangle")]
     .filter((p) => p.getAttribute("fill") !== "transparent")
@@ -47,8 +45,17 @@ it("shows the stored figures in the data table, not rounded ones", () => {
 });
 
 it("shows a missing value as a dash in the data table, not as 0", () => {
-  const data = [{ year: "2024", rate: "" }, { year: "2025", rate: null }, { year: "2026" }, { year: "2027", rate: 0 }];
-  render(<InlineChart spec={{ type: "bar", xKey: "year", series: [{ key: "rate", label: "Rate" }], data } as never} />);
+  const data = [
+    { year: "2024", rate: "" },
+    { year: "2025", rate: null },
+    { year: "2026" },
+    { year: "2027", rate: 0 },
+  ];
+  render(
+    <InlineChart
+      spec={{ type: "bar", xKey: "year", series: [{ key: "rate", label: "Rate" }], data } as never}
+    />,
+  );
   fireEvent.click(screen.getByRole("button", { name: /Data/ }));
   expect([...document.querySelectorAll("td.num")].map((c) => c.textContent)).toEqual(["—", "—", "—", "0"]);
 });
@@ -68,7 +75,9 @@ it("stacks a negative part below zero, not over the positive ones", () => {
       }}
     />,
   );
-  const [core, newco, other] = ["#111111", "#222222", "#333333"].map((c) => drawnBars().find((b) => b.fill === c)!);
+  const [core, newco, other] = ["#111111", "#222222", "#333333"].map((c) =>
+    drawnBars().find((b) => b.fill === c)!,
+  );
   expect(newco!.top).toBeCloseTo(core!.bottom);
   expect(newco!.bottom).toBeGreaterThan(core!.bottom);
   expect(other!.bottom).toBeCloseTo(core!.top);
@@ -82,7 +91,11 @@ describe("waterfall", () => {
           type: "waterfall",
           xKey: "stage",
           series: [{ key, label: "Value" }],
-          data: rows.map(([stage, val, isTotal]) => ({ stage, [key]: val, ...(isTotal === undefined ? {} : { isTotal }) })),
+          data: rows.map(([stage, val, isTotal]) => ({
+            stage,
+            [key]: val,
+            ...(isTotal === undefined ? {} : { isTotal }),
+          })),
         }}
       />,
     );
@@ -95,14 +108,25 @@ describe("waterfall", () => {
     ["Total", 9],
     ["Northwind PF", 4.105],
   ])("draws a closing %s of %s from zero", (label, value) => {
-    show([["Opening", 3.5], ["Add-on debt", 0.9], ["EBITDA growth", value === 4.105 ? -0.295 : -0.3], [label, value]]);
+    show([
+      ["Opening", 3.5],
+      ["Add-on debt", 0.9],
+      ["EBITDA growth", value === 4.105 ? -0.295 : -0.3],
+      [label, value],
+    ]);
     const bars = drawnBars();
     expect(bars[3]!.fill).toBe(TOTAL);
     expect(bars[3]!.bottom).toBeCloseTo(bars[0]!.bottom);
   });
 
   it("carries on from subtotals", () => {
-    show([["Revenue", 100], ["Cost of sales", -60], ["Gross profit", 40], ["Overheads", -25], ["Operating profit", 15]]);
+    show([
+      ["Revenue", 100],
+      ["Cost of sales", -60],
+      ["Gross profit", 40],
+      ["Overheads", -25],
+      ["Operating profit", 15],
+    ]);
     const bars = drawnBars();
     expect(bars.map((b) => b.fill === TOTAL)).toEqual([false, false, true, false, true]);
     expect(bars[3]!.top).toBeCloseTo(bars[2]!.top);
@@ -110,12 +134,48 @@ describe("waterfall", () => {
   });
 
   it.each([
-    [[["Price", 12], ["Volume", 5], ["Mix", -3], ["FX", -8]]],
-    [[["Price", 12], ["Volume", 5], ["Net new debt", 3]]],
-    [[["Price", 5], ["Volume", 5]]],
-    [[["Price", 5], ["Volume", 3], ["Mix", 8]]],
-    [[["Price", 5.25], ["Volume", 3.5], ["Volume growth", 8.75]]],
-    [[["Price", 5, false], ["Volume", 3, false], ["Mix", 8, false]]],
+    [
+      [
+        ["Price", 12],
+        ["Volume", 5],
+        ["Mix", -3],
+        ["FX", -8],
+      ],
+    ],
+    [
+      [
+        ["Price", 12],
+        ["Volume", 5],
+        ["Net new debt", 3],
+      ],
+    ],
+    [
+      [
+        ["Price", 5],
+        ["Volume", 5],
+      ],
+    ],
+    [
+      [
+        ["Price", 5],
+        ["Volume", 3],
+        ["Mix", 8],
+      ],
+    ],
+    [
+      [
+        ["Price", 5.25],
+        ["Volume", 3.5],
+        ["Volume growth", 8.75],
+      ],
+    ],
+    [
+      [
+        ["Price", 5, false],
+        ["Volume", 3, false],
+        ["Mix", 8, false],
+      ],
+    ],
   ] as [string, number, boolean?][][][])("gives changes alone no total: %j", (rows) => {
     show(rows);
     const bars = drawnBars();
@@ -125,7 +185,6 @@ describe("waterfall", () => {
     expect(rows.at(-1)![1] >= 0 ? last!.bottom : last!.top).toBeCloseTo(start);
   });
 
-  // The same cases as in conclave-sandbox's test_sandbox_helpers.py, which draws the first bar as a total.
   it.each([
     [["FY23", "Price", "FX", "FY24"], [100, 12, -3, 110], true],
     [["FY23 EBITDA", "Price", "Volume", "FX", "FY24 EBITDA"], [100, 12, 5, -8, 110], true],
@@ -145,18 +204,33 @@ describe("waterfall", () => {
     [["FY23", "Price", "FX", "FY24"], [100, 12, -3, 130], false],
     [["Q1", "Q2", "Q3"], [10, 5, 15], false],
     [["2022", "2023", "2024E"], [125, 110, 235], false],
-  ] as [string[], number[], boolean][])("tells a closing level that is off by rounding: %j %j", (labels, values, closes) => {
-    expect(waterfallTotals(labels, values)).toEqual(labels.map((_, i) => closes && i === labels.length - 1));
-  });
+  ] as [string[], number[], boolean][])(
+    "tells a closing level that is off by rounding: %j %j",
+    (labels, values, closes) => {
+      expect(waterfallTotals(labels, values)).toEqual(
+        labels.map((_, i) => closes && i === labels.length - 1),
+      );
+    },
+  );
 
   it("starts the changes from an opening row marked as a total", () => {
-    show([["Opening", 100, true], ["Price", 12], ["Exit", 112, true]]);
+    show([
+      ["Opening", 100, true],
+      ["Price", 12],
+      ["Exit", 112, true],
+    ]);
     const bars = drawnBars();
     expect(bars[1]!.bottom).toBeCloseTo(bars[0]!.top);
   });
 
   it("does not take a series named total for the mark of a total", () => {
-    show([["Price", 12], ["Volume", 5]], "total");
+    show(
+      [
+        ["Price", 12],
+        ["Volume", 5],
+      ],
+      "total",
+    );
     expect(drawnBars().some((b) => b.fill === TOTAL)).toBe(false);
   });
 });

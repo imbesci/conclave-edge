@@ -1,8 +1,27 @@
-import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, Copy, FlaskConical, Plus, RotateCcw, ShieldCheck, Trash2, Zap } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Copy,
+  FlaskConical,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  Zap,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { api, type ApprovalPolicy, type ApprovalRole, type Division, type PlatformConfig, type Space, type ToolApprovalEntry } from "@/lib/api";
+import {
+  api,
+  type ApprovalPolicy,
+  type ApprovalRole,
+  type Division,
+  type PlatformConfig,
+  type Space,
+  type ToolApprovalEntry,
+} from "@/lib/api";
 import { toolInWords } from "@/lib/tool-choice";
 import { cn, humanToolName, stageWords } from "@/lib/utils";
 import { Menu, MenuItem } from "../ui/Menu";
@@ -10,8 +29,18 @@ import { Modal } from "../ui/Modal";
 import { Badge, Button } from "../ui/primitives";
 import { PickField, PickList, ToolSelect, useToolCatalog, type GroupOption } from "./AdminPickers";
 import {
-  AdminAlertBanner, AdminCard, AdminCardHeader, AdminEmptyState, AdminField, AdminFieldset,
-  AdminFilterBar, AdminMetaGrid, AdminMetaItem, AdminShowMore, AdminToggle, ConfirmDeleteAction,
+  AdminAlertBanner,
+  AdminCard,
+  AdminCardHeader,
+  AdminEmptyState,
+  AdminField,
+  AdminFieldset,
+  AdminFilterBar,
+  AdminMetaGrid,
+  AdminMetaItem,
+  AdminShowMore,
+  AdminToggle,
+  ConfirmDeleteAction,
 } from "./AdminPrimitives";
 
 type StageDraft = ApprovalPolicy["stages"][number];
@@ -33,16 +62,21 @@ type PolicyFormState = {
 };
 
 const PAGE_SIZE = 30;
-const STAGE_NUM_CLS = "inline-flex h-[15px] w-[15px] items-center justify-center rounded-full bg-[var(--primary)] text-[10px] font-bold text-[var(--primary-foreground)]";
+const STAGE_NUM_CLS =
+  "inline-flex h-[15px] w-[15px] items-center justify-center rounded-full bg-[var(--primary)] text-[10px] font-bold text-[var(--primary-foreground)]";
 
 const TTLS = [60, 240, 480, 1440, 4320, 10080];
 const RECIPIENTS = [2, 3, 5, 10, 25, 50, 100];
 const MB = 1024 * 1024;
 const SIZES = [100 * 1024, MB, 10 * MB, 50 * MB];
-const sizeInWords = (n: number) => (n % MB === 0 ? `${n / MB} MB` : n % 1024 === 0 ? `${n / 1024} KB` : `${n} bytes`);
-const listOf = (raw: string) => raw.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+const sizeInWords = (n: number) =>
+  n % MB === 0 ? `${n / MB} MB` : n % 1024 === 0 ? `${n / 1024} KB` : `${n} bytes`;
+const listOf = (raw: string) =>
+  raw
+    .split(/[,;\s]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
 
-// The server matches the subject against a pattern. People type plain words, so the words are escaped on the way there.
 const asPattern = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function wordsOf(pattern: unknown): string | null {
   if (typeof pattern !== "string") return "";
@@ -50,14 +84,29 @@ export function wordsOf(pattern: unknown): string | null {
   return asPattern(words) === pattern ? words : null;
 }
 
-/** A number from a list, or none. */
-function MaybeNumber({ none, presets, words, value, onChange }: { none: string; presets: number[]; words: (n: number) => string; value: unknown; onChange: (n: number | undefined) => void }) {
+function MaybeNumber({
+  none,
+  presets,
+  words,
+  value,
+  onChange,
+}: {
+  none: string;
+  presets: number[];
+  words: (n: number) => string;
+  value: unknown;
+  onChange: (n: number | undefined) => void;
+}) {
   const now = value === undefined ? "" : String(value);
   const all = [...new Set([...presets, ...(now ? [Number(now)] : [])])].sort((a, b) => a - b);
   return (
     <select value={now} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}>
       <option value="">{none}</option>
-      {all.map((n) => <option key={n} value={n}>{words(n)}</option>)}
+      {all.map((n) => (
+        <option key={n} value={n}>
+          {words(n)}
+        </option>
+      ))}
     </select>
   );
 }
@@ -73,15 +122,25 @@ type AdminApprovalsTabProps = {
   onChanged: () => void;
 };
 
-const canManagePolicy = (p: ApprovalPolicy, isPlatform: boolean, isCompliance: boolean, adminDivisions: string[]) =>
-  p.owner_tier === "platform" ? isPlatform : p.owner_tier === "compliance" ? isCompliance : isCompliance || Boolean(p.division_id && adminDivisions.includes(p.division_id));
+const canManagePolicy = (
+  p: ApprovalPolicy,
+  isPlatform: boolean,
+  isCompliance: boolean,
+  adminDivisions: string[],
+) =>
+  p.owner_tier === "platform"
+    ? isPlatform
+    : p.owner_tier === "compliance"
+      ? isCompliance
+      : isCompliance || Boolean(p.division_id && adminDivisions.includes(p.division_id));
 
 function formatArgRulesBadges(rules?: Record<string, unknown>): string[] {
   if (!rules || typeof rules !== "object") return [];
   return Object.entries(rules).flatMap(([k, v]) => {
     if (k === "min_recipients") return [`Recipients ≥ ${v}`];
     if (k === "min_bytes") return [`${sizeInWords(Number(v))} or more`];
-    if (k === "external_domain") return v ? [typeof v === "string" ? `To ${v.replace(/^@/, "")}` : "To an email address"] : [];
+    if (k === "external_domain")
+      return v ? [typeof v === "string" ? `To ${v.replace(/^@/, "")}` : "To an email address"] : [];
     if (k === "subject_regex") return [`Subject has “${wordsOf(v) ?? String(v)}”`];
     if (k === "max_recipients") return [`Recipients ≤ ${v}`];
     if (k === "external_only" || k === "external_recipient_only") return v ? ["External recipients"] : [];
@@ -91,12 +150,24 @@ function formatArgRulesBadges(rules?: Record<string, unknown>): string[] {
 }
 
 function duration(minutes: number): string {
-  const [n, unit] = minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
+  const [n, unit] =
+    minutes % 1440 === 0
+      ? [minutes / 1440, "day"]
+      : minutes % 60 === 0
+        ? [minutes / 60, "hour"]
+        : [minutes, "minute"];
   return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
 export function AdminApprovalsTab({
-  policies, divisions, spaces, platform, isPlatform, isCompliance, adminDivisions, onChanged,
+  policies,
+  divisions,
+  spaces,
+  platform,
+  isPlatform,
+  isCompliance,
+  adminDivisions,
+  onChanged,
 }: AdminApprovalsTabProps) {
   const [section, setSection] = useState<"rules" | "tools">("rules");
   const [toolRows, setToolRows] = useState<ToolApprovalEntry[]>([]);
@@ -111,7 +182,6 @@ export function AdminApprovalsTab({
       const rows = await api.toolApprovals();
       setToolRows(Array.isArray(rows) ? rows : []);
     } catch {
-      // Non-fatal if older backend or viewer lacks access
     } finally {
       setToolsLoading(false);
     }
@@ -122,7 +192,9 @@ export function AdminApprovalsTab({
   }, [loadToolApprovals]);
 
   const toolCounts = useMemo(() => {
-    let required = 0, none = 0, overridden = 0;
+    let required = 0,
+      none = 0,
+      overridden = 0;
     for (const r of toolRows) {
       if (r.effective_mode === "required") required++;
       else none++;
@@ -138,8 +210,18 @@ export function AdminApprovalsTab({
       if (toolModeFilter === "required" && r.effective_mode !== "required") continue;
       if (toolModeFilter === "none" && r.effective_mode !== "none") continue;
       if (toolModeFilter === "overridden" && !r.overridden) continue;
-      if (q && ![r.tool, r.label, r.server_label, r.server_id, r.description].some((s) => (s ?? "").toLowerCase().includes(q))) continue;
-      const g = groups.get(r.server_id) ?? { server_id: r.server_id, server_label: r.server_label, items: [] };
+      if (
+        q &&
+        ![r.tool, r.label, r.server_label, r.server_id, r.description].some((s) =>
+          (s ?? "").toLowerCase().includes(q),
+        )
+      )
+        continue;
+      const g = groups.get(r.server_id) ?? {
+        server_id: r.server_id,
+        server_label: r.server_label,
+        items: [],
+      };
       g.items.push(r);
       groups.set(r.server_id, g);
     }
@@ -153,12 +235,15 @@ export function AdminApprovalsTab({
       const updated = await api.setToolApproval(
         row.tool,
         nextMode,
-        nextMode === "required" ? "Promoted to require Temporal approval" : "Unpromoted to auto-run without confirmation",
+        nextMode === "required"
+          ? "Promoted to require Temporal approval"
+          : "Unpromoted to auto-run without confirmation",
       );
       setToolRows((prev) => prev.map((x) => (x.tool === row.tool ? { ...x, ...updated } : x)));
-      const msg = nextMode === "required"
-        ? `Promoted "${row.tool}" to require approval (Temporal)`
-        : `Unpromoted "${row.tool}" to run without confirmation`;
+      const msg =
+        nextMode === "required"
+          ? `Promoted "${row.tool}" to require approval (Temporal)`
+          : `Unpromoted "${row.tool}" to run without confirmation`;
       setNotice(msg);
       toast.success(msg);
     } catch (err) {
@@ -197,27 +282,55 @@ export function AdminApprovalsTab({
   const { servers: catalog, failed: noCatalog } = useToolCatalog(platform);
   const servers = useMemo(() => catalog ?? [], [catalog]);
   const nameOfTool = (pattern: string) => toolInWords(servers, pattern) ?? humanToolName(pattern);
-  /** A single tool that a rule for `pattern` is about. */
   const exampleOf = (pattern: string) =>
-    pattern.endsWith(".*") ? servers.find((s) => pattern === `${s.server_id}.*`)?.tools[0]?.name ?? "actions.email_send" : pattern;
+    pattern.endsWith(".*")
+      ? (servers.find((s) => pattern === `${s.server_id}.*`)?.tools[0]?.name ?? "actions.email_send")
+      : pattern;
   const [groups, setGroups] = useState<GroupOption[]>([]);
-  useEffect(() => { api.groupNames().then(setGroups).catch(() => undefined); }, []);
+  useEffect(() => {
+    api
+      .groupNames()
+      .then(setGroups)
+      .catch(() => undefined);
+  }, []);
   const groupOptions = (chosen: string[]) => [
     ...groups.map((g) => ({ id: g.group_id, label: g.display_name })),
-    ...chosen.filter((id) => !groups.some((g) => g.group_id === id)).map((id) => ({ id, label: id, about: "Not in the directory" })),
+    ...chosen
+      .filter((id) => !groups.some((g) => g.group_id === id))
+      .map((id) => ({ id, label: id, about: "Not in the directory" })),
   ];
 
-  const defaultTier: PolicyFormState["owner_tier"] = isPlatform ? "platform" : isCompliance ? "compliance" : "division";
+  const defaultTier: PolicyFormState["owner_tier"] = isPlatform
+    ? "platform"
+    : isCompliance
+      ? "compliance"
+      : "division";
   const [form, setForm] = useState<PolicyFormState>({
-    name: "", description: "", owner_tier: defaultTier, division_id: adminDivisions[0] ?? "",
-    space_kind: "", space_id: "", tool_pattern: "actions.email_send", require_when_untrusted_only: false,
-    label_groups: [], arg_rules: {}, ttl_minutes: "", stages: [{ role: "requester" }], enabled: true,
+    name: "",
+    description: "",
+    owner_tier: defaultTier,
+    division_id: adminDivisions[0] ?? "",
+    space_kind: "",
+    space_id: "",
+    tool_pattern: "actions.email_send",
+    require_when_untrusted_only: false,
+    label_groups: [],
+    arg_rules: {},
+    ttl_minutes: "",
+    stages: [{ role: "requester" }],
+    enabled: true,
   });
 
   const [simOpen, setSimOpen] = useState(false);
   const [sim, setSim] = useState({
-    tool: "actions.email_send", spaceKind: "private" as "personal" | "private" | "division",
-    division: "", untrusted: false, labels: [] as string[], to: "", subject: "", bytes: undefined as number | undefined,
+    tool: "actions.email_send",
+    spaceKind: "private" as "personal" | "private" | "division",
+    division: "",
+    untrusted: false,
+    labels: [] as string[],
+    to: "",
+    subject: "",
+    bytes: undefined as number | undefined,
   });
   const [simRunning, setSimRunning] = useState(false);
   const [simResult, setSimResult] = useState<{
@@ -228,13 +341,17 @@ export function AdminApprovalsTab({
   const [roles, setRoles] = useState<ApprovalRole[] | null>(null);
   const nameOfRole = (id?: string) => roles?.find((r) => r.role_id === id)?.name ?? id;
   useEffect(() => {
-    api.approvalRoles().then(setRoles).catch(() => setRoles([]));
+    api
+      .approvalRoles()
+      .then(setRoles)
+      .catch(() => setRoles([]));
   }, []);
 
   useEffect(() => setVisibleLimit(PAGE_SIZE), [statusFilter, tierFilter, divFilter, search]);
 
   const counts = useMemo(() => {
-    let active = 0, paused = 0;
+    let active = 0,
+      paused = 0;
     for (const p of policies) p.enabled ? active++ : paused++;
     return { active, paused, all: policies.length };
   }, [policies]);
@@ -245,8 +362,15 @@ export function AdminApprovalsTab({
       if (statusFilter === "active" && !p.enabled) return false;
       if (statusFilter === "paused" && p.enabled) return false;
       if (tierFilter !== "all" && p.owner_tier !== tierFilter) return false;
-      if (divFilter !== "all" && (divFilter === "__firmwide__" ? Boolean(p.division_id) : p.division_id !== divFilter)) return false;
-      return !q || [p.name, p.description, p.tool_pattern, p.division_id ?? ""].some((s) => s.toLowerCase().includes(q));
+      if (
+        divFilter !== "all" &&
+        (divFilter === "__firmwide__" ? Boolean(p.division_id) : p.division_id !== divFilter)
+      )
+        return false;
+      return (
+        !q ||
+        [p.name, p.description, p.tool_pattern, p.division_id ?? ""].some((s) => s.toLowerCase().includes(q))
+      );
     });
   }, [policies, statusFilter, tierFilter, divFilter, search]);
 
@@ -264,20 +388,37 @@ export function AdminApprovalsTab({
     setEditing(null);
     const divId = adminDivisions[0] ?? divisions[0]?.division_id ?? "";
     setForm({
-      name: "", description: "", owner_tier: defaultTier, division_id: defaultTier === "division" ? divId : "",
-      space_kind: "", space_id: "", tool_pattern: "actions.email_send", require_when_untrusted_only: false,
-      label_groups: [], arg_rules: {}, ttl_minutes: "", enabled: true,
-      stages: [{
-        role: defaultTier === "compliance" ? "compliance" : defaultTier === "division" ? "division_admin" : "requester",
-        ...(defaultTier === "division" && divId ? { division_id: divId } : {}),
-      }],
+      name: "",
+      description: "",
+      owner_tier: defaultTier,
+      division_id: defaultTier === "division" ? divId : "",
+      space_kind: "",
+      space_id: "",
+      tool_pattern: "actions.email_send",
+      require_when_untrusted_only: false,
+      label_groups: [],
+      arg_rules: {},
+      ttl_minutes: "",
+      enabled: true,
+      stages: [
+        {
+          role:
+            defaultTier === "compliance"
+              ? "compliance"
+              : defaultTier === "division"
+                ? "division_admin"
+                : "requester",
+          ...(defaultTier === "division" && divId ? { division_id: divId } : {}),
+        },
+      ],
     });
     setModalOpen(true);
   };
 
   const openEdit = (p: ApprovalPolicy, duplicate = false) => {
     setEditing(duplicate ? null : p);
-    const manageableTier = duplicate && !isPlatform && p.owner_tier === "platform" ? defaultTier : p.owner_tier;
+    const manageableTier =
+      duplicate && !isPlatform && p.owner_tier === "platform" ? defaultTier : p.owner_tier;
     setForm({
       policy_id: duplicate ? undefined : p.policy_id,
       name: duplicate ? `${p.name} (copy)` : p.name,
@@ -305,8 +446,11 @@ export function AdminApprovalsTab({
     setSimResult(null);
     if (p) {
       setSim((s) => ({
-        ...s, tool: exampleOf(p.tool_pattern), spaceKind: p.space_kind || "private",
-        division: p.division_id || "", untrusted: Boolean(p.require_when_untrusted_only),
+        ...s,
+        tool: exampleOf(p.tool_pattern),
+        spaceKind: p.space_kind || "private",
+        division: p.division_id || "",
+        untrusted: Boolean(p.require_when_untrusted_only),
         labels: p.label_groups ?? [],
       }));
     }
@@ -316,30 +460,46 @@ export function AdminApprovalsTab({
   const savePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.tool_pattern || saving) return;
-    if (form.stages.some((s) => s.role === "access_role" && !s.role_id)) return void toast.error("Choose which role has to approve");
+    if (form.stages.some((s) => s.role === "access_role" && !s.role_id))
+      return void toast.error("Choose which role has to approve");
     if (form.owner_tier === "division" && !form.division_id) return void toast.error("Choose the division.");
     setSaving(true);
     try {
       const parsedTtl = form.ttl_minutes.trim() ? Number(form.ttl_minutes.trim()) : null;
       await api.saveApprovalPolicy({
         ...(form.policy_id ? { policy_id: form.policy_id } : {}),
-        name: form.name.trim(), description: form.description.trim(), owner_tier: form.owner_tier,
-        division_id: form.division_id || null, space_kind: form.space_kind || null, space_id: form.space_id || null,
-        tool_pattern: form.tool_pattern, require_when_untrusted_only: form.require_when_untrusted_only,
+        name: form.name.trim(),
+        description: form.description.trim(),
+        owner_tier: form.owner_tier,
+        division_id: form.division_id || null,
+        space_kind: form.space_kind || null,
+        space_id: form.space_id || null,
+        tool_pattern: form.tool_pattern,
+        require_when_untrusted_only: form.require_when_untrusted_only,
         label_groups: form.label_groups,
         arg_rules: form.arg_rules,
-        ...(parsedTtl && Number.isFinite(parsedTtl) && parsedTtl > 0 ? { ttl_minutes: Math.round(parsedTtl) } : {}),
+        ...(parsedTtl && Number.isFinite(parsedTtl) && parsedTtl > 0
+          ? { ttl_minutes: Math.round(parsedTtl) }
+          : {}),
         stages: form.stages.map((st) => ({
           role: st.role,
-          ...((st.role === "division_admin" || st.role === "access_role") && st.division_id ? { division_id: st.division_id } : {}),
+          ...((st.role === "division_admin" || st.role === "access_role") && st.division_id
+            ? { division_id: st.division_id }
+            : {}),
           ...(st.role === "access_role" ? { role_id: st.role_id } : {}),
         })),
         enabled: form.enabled,
       });
       const msg = `Approval rule saved (${form.name.trim()})`;
-      setNotice(msg); toast.success(msg); setModalOpen(false); onChanged();
-    } catch (err) { toast.error((err as Error).message || "Could not save approval rule"); }
-    finally { setSaving(false); }
+      setNotice(msg);
+      toast.success(msg);
+      setModalOpen(false);
+      onChanged();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not save approval rule");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const toggleEnabled = async (p: ApprovalPolicy) => {
@@ -347,16 +507,27 @@ export function AdminApprovalsTab({
     try {
       await api.toggleApprovalPolicy(p.policy_id, !p.enabled);
       const msg = p.enabled ? `Paused "${p.name}"` : `Enabled "${p.name}"`;
-      setNotice(msg); toast.success(msg); onChanged();
-    } catch (err) { toast.error((err as Error).message || "Could not update policy"); }
-    finally { setBusyId(null); }
+      setNotice(msg);
+      toast.success(msg);
+      onChanged();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not update policy");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const deletePolicy = async (p: ApprovalPolicy) => {
     setBusyId(p.policy_id);
-    try { await api.deleteApprovalPolicy(p.policy_id); toast.success(`Deleted "${p.name}"`); onChanged(); }
-    catch (err) { toast.error((err as Error).message || "Could not delete policy"); }
-    finally { setBusyId(null); }
+    try {
+      await api.deleteApprovalPolicy(p.policy_id);
+      toast.success(`Deleted "${p.name}"`);
+      onChanged();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not delete policy");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const runSimulation = async (e: React.FormEvent) => {
@@ -364,24 +535,35 @@ export function AdminApprovalsTab({
     if (!sim.tool.trim() || simRunning) return;
     setSimRunning(true);
     try {
-      setSimResult(await api.simulateApproval({
-        tool: sim.tool.trim(), space_kind: sim.spaceKind, division_id: sim.division || null, untrusted: sim.untrusted,
-        label_groups: sim.labels,
-        args: {
-          ...(sim.to.trim() ? { to: listOf(sim.to) } : {}), ...(sim.subject.trim() ? { subject: sim.subject.trim() } : {}),
-          ...(sim.bytes ? { bytes: sim.bytes } : {}),
-        },
-      }));
-    } catch (err) { toast.error((err as Error).message || "Simulation failed"); }
-    finally { setSimRunning(false); }
+      setSimResult(
+        await api.simulateApproval({
+          tool: sim.tool.trim(),
+          space_kind: sim.spaceKind,
+          division_id: sim.division || null,
+          untrusted: sim.untrusted,
+          label_groups: sim.labels,
+          args: {
+            ...(sim.to.trim() ? { to: listOf(sim.to) } : {}),
+            ...(sim.subject.trim() ? { subject: sim.subject.trim() } : {}),
+            ...(sim.bytes ? { bytes: sim.bytes } : {}),
+          },
+        }),
+      );
+    } catch (err) {
+      toast.error((err as Error).message || "Simulation failed");
+    } finally {
+      setSimRunning(false);
+    }
   };
 
   const simKillSwitchWarning = useMemo(() => {
     if (!platform || !sim.tool.trim()) return null;
     const tool = sim.tool.trim();
     const srv = tool.split(".")[0] ?? "";
-    if (platform.actions_frozen && srv === "actions") return "Outgoing actions are stopped for the whole firm right now, so this is refused before any rule is looked at.";
-    if ((platform.disabled_servers ?? []).includes(srv)) return `${nameOfTool(tool)} is turned off for the whole firm right now.`;
+    if (platform.actions_frozen && srv === "actions")
+      return "Outgoing actions are stopped for the whole firm right now, so this is refused before any rule is looked at.";
+    if ((platform.disabled_servers ?? []).includes(srv))
+      return `${nameOfTool(tool)} is turned off for the whole firm right now.`;
     for (const pat of platform.disabled_tools ?? []) {
       const re = new RegExp(`^${pat.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
       if (re.test(tool)) return `${nameOfTool(tool)} is turned off for the whole firm right now.`;
@@ -389,7 +571,6 @@ export function AdminApprovalsTab({
     return null;
   }, [platform, sim.tool, servers]);
 
-  /** How many people hold a step's role where the rule applies. Unknown until the roles are loaded. */
   const heldBy = (st: StageDraft): number | undefined => {
     const holders = roles?.find((r) => r.role_id === st.role_id)?.holders;
     if (!holders) return undefined;
@@ -399,8 +580,11 @@ export function AdminApprovalsTab({
   };
 
   const plainEnglishPreview = useMemo(() => {
-    const where = form.space_id ? `in ${spaces.find((x) => x.space_id === form.space_id)?.name ?? form.space_id}`
-      : form.division_id ? `in ${divisions.find((d) => d.division_id === form.division_id)?.display_name ?? form.division_id}` : "anywhere in the firm";
+    const where = form.space_id
+      ? `in ${spaces.find((x) => x.space_id === form.space_id)?.name ?? form.space_id}`
+      : form.division_id
+        ? `in ${divisions.find((d) => d.division_id === form.division_id)?.display_name ?? form.division_id}`
+        : "anywhere in the firm";
     const kind = form.space_kind ? ` (${form.space_kind} rooms only)` : "";
     const when = form.require_when_untrusted_only ? ", after reading something from outside" : "";
     const who = form.stages.map((s) => stageWords(s, nameOfRole(s.role_id))).join(", then ");
@@ -409,10 +593,18 @@ export function AdminApprovalsTab({
 
   return (
     <div data-testid="conclave-admin-approvals-tab" className="flex flex-col gap-3">
-      {notice && <AdminAlertBanner tone="success" onDismiss={() => setNotice(null)}>{notice}</AdminAlertBanner>}
+      {notice && (
+        <AdminAlertBanner tone="success" onDismiss={() => setNotice(null)}>
+          {notice}
+        </AdminAlertBanner>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
-        <div className="inline-flex rounded-md border border-[var(--border)] bg-[var(--surface-2)] p-0.5" role="tablist" aria-label="Approval configuration view">
+        <div
+          className="inline-flex rounded-md border border-[var(--border)] bg-[var(--surface-2)] p-0.5"
+          role="tablist"
+          aria-label="Approval configuration view"
+        >
           <button
             type="button"
             role="tab"
@@ -420,7 +612,9 @@ export function AdminApprovalsTab({
             onClick={() => setSection("rules")}
             className={cn(
               "rounded px-3 py-1 text-xs font-medium transition-colors",
-              section === "rules" ? "bg-[var(--surface-1)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
+              section === "rules"
+                ? "bg-[var(--surface-1)] text-[var(--foreground)] shadow-sm"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
             )}
           >
             Conditional rules ({counts.active})
@@ -433,7 +627,9 @@ export function AdminApprovalsTab({
             onClick={() => setSection("tools")}
             className={cn(
               "rounded px-3 py-1 text-xs font-medium transition-colors",
-              section === "tools" ? "bg-[var(--surface-1)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
+              section === "tools"
+                ? "bg-[var(--surface-1)] text-[var(--foreground)] shadow-sm"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
             )}
           >
             Tool approval modes ({toolCounts.required} gated · {toolCounts.overridden} overridden)
@@ -441,7 +637,8 @@ export function AdminApprovalsTab({
         </div>
         {section === "tools" && (
           <span className="text-xs text-[var(--muted-foreground)]">
-            Promote any tool to pause for Temporal confirmation, or unpromote to auto-run (explicit Compliance rules always stay enforced).
+            Promote any tool to pause for Temporal confirmation, or unpromote to auto-run (explicit Compliance
+            rules always stay enforced).
           </span>
         )}
       </div>
@@ -465,7 +662,9 @@ export function AdminApprovalsTab({
           />
 
           {toolsLoading && toolRows.length === 0 ? (
-            <div className="py-8 text-center text-sm text-[var(--muted-foreground)]">Loading tool approval settings…</div>
+            <div className="py-8 text-center text-sm text-[var(--muted-foreground)]">
+              Loading tool approval settings…
+            </div>
           ) : groupedTools.length === 0 ? (
             <AdminEmptyState
               icon={<ShieldCheck size={22} />}
@@ -478,7 +677,11 @@ export function AdminApprovalsTab({
                 <AdminCard key={group.server_id}>
                   <AdminCardHeader
                     title={group.server_label}
-                    badges={<span className="lbl">{group.server_id} · {group.items.length} tool{group.items.length === 1 ? "" : "s"}</span>}
+                    badges={
+                      <span className="lbl">
+                        {group.server_id} · {group.items.length} tool{group.items.length === 1 ? "" : "s"}
+                      </span>
+                    }
                   />
                   <div className="divide-y divide-[var(--border)]">
                     {group.items.map((row) => {
@@ -492,20 +695,24 @@ export function AdminApprovalsTab({
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono text-xs font-medium text-[var(--foreground)]">{row.tool}</span>
+                              <span className="font-mono text-xs font-medium text-[var(--foreground)]">
+                                {row.tool}
+                              </span>
                               <span className="text-xs text-[var(--muted-foreground)]">— {row.label}</span>
                               <Badge variant={isReq ? "default" : "secondary"}>
                                 {isReq ? "Approval needed (Temporal)" : "No approval"}
                               </Badge>
                               {row.overridden && (
                                 <Badge variant="outline">
-                                  Overridden (default: {row.default_mode === "required" ? "approval" : "none"})
+                                  Overridden (default: {row.default_mode === "required" ? "approval" : "none"}
+                                  )
                                 </Badge>
                               )}
                             </div>
                             {row.overridden && row.updated_by && (
                               <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
-                                Set by {row.updated_by}{row.reason ? ` · ${row.reason}` : ""}
+                                Set by {row.updated_by}
+                                {row.reason ? ` · ${row.reason}` : ""}
                               </div>
                             )}
                           </div>
@@ -531,9 +738,13 @@ export function AdminApprovalsTab({
                                 onClick={() => void toggleToolApproval(row)}
                               >
                                 {isReq ? (
-                                  <><ArrowDownCircle size={13} /> Unpromote to auto-run</>
+                                  <>
+                                    <ArrowDownCircle size={13} /> Unpromote to auto-run
+                                  </>
                                 ) : (
-                                  <><ArrowUpCircle size={13} /> Promote to approval</>
+                                  <>
+                                    <ArrowUpCircle size={13} /> Promote to approval
+                                  </>
                                 )}
                               </Button>
                             ) : (
@@ -552,127 +763,204 @@ export function AdminApprovalsTab({
           )}
         </div>
       ) : (
-      <>
-      <AdminFilterBar
-        status={statusFilter}
-        onStatusChange={setStatusFilter}
-        statusLabel="Filter approval rules by status"
-        statusTabs={[
-          { id: "active", label: "Active", count: counts.active },
-          { id: "paused", label: "Paused", count: counts.paused },
-          { id: "all", label: "All", count: counts.all },
-        ]}
-        search={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search rules"
-        searchAriaLabel="Search approval policies"
-        filters={
-          <>
-            <select className="admin-select-compact" aria-label="Filter by policy tier" value={tierFilter} onChange={(e) => setTierFilter(e.target.value as typeof tierFilter)}>
-              <option value="all">All tiers</option>
-              <option value="platform">Platform</option>
-              <option value="compliance">Compliance</option>
-              <option value="division">Division</option>
-            </select>
-            <select className="admin-select-compact" aria-label="Filter by division" value={divFilter} onChange={(e) => setDivFilter(e.target.value)}>
-              <option value="all">All divisions</option>
-              <option value="__firmwide__">Firmwide only</option>
-              {divisions.map((d) => <option key={d.division_id} value={d.division_id}>{d.display_name}</option>)}
-            </select>
-          </>
-        }
-        actions={
-          <>
-            <Button size="sm" variant="outline" onClick={() => openSimulatorFor()}>Try the rules</Button>
-            {(isPlatform || isCompliance || adminDivisions.length > 0) && (
-              <Button size="sm" variant="accent" onClick={openCreate}><Plus size={13} /> New approval rule</Button>
-            )}
-          </>
-        }
-      />
+        <>
+          <AdminFilterBar
+            status={statusFilter}
+            onStatusChange={setStatusFilter}
+            statusLabel="Filter approval rules by status"
+            statusTabs={[
+              { id: "active", label: "Active", count: counts.active },
+              { id: "paused", label: "Paused", count: counts.paused },
+              { id: "all", label: "All", count: counts.all },
+            ]}
+            search={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search rules"
+            searchAriaLabel="Search approval policies"
+            filters={
+              <>
+                <select
+                  className="admin-select-compact"
+                  aria-label="Filter by policy tier"
+                  value={tierFilter}
+                  onChange={(e) => setTierFilter(e.target.value as typeof tierFilter)}
+                >
+                  <option value="all">All tiers</option>
+                  <option value="platform">Platform</option>
+                  <option value="compliance">Compliance</option>
+                  <option value="division">Division</option>
+                </select>
+                <select
+                  className="admin-select-compact"
+                  aria-label="Filter by division"
+                  value={divFilter}
+                  onChange={(e) => setDivFilter(e.target.value)}
+                >
+                  <option value="all">All divisions</option>
+                  <option value="__firmwide__">Firmwide only</option>
+                  {divisions.map((d) => (
+                    <option key={d.division_id} value={d.division_id}>
+                      {d.display_name}
+                    </option>
+                  ))}
+                </select>
+              </>
+            }
+            actions={
+              <>
+                <Button size="sm" variant="outline" onClick={() => openSimulatorFor()}>
+                  Try the rules
+                </Button>
+                {(isPlatform || isCompliance || adminDivisions.length > 0) && (
+                  <Button size="sm" variant="accent" onClick={openCreate}>
+                    <Plus size={13} /> New approval rule
+                  </Button>
+                )}
+              </>
+            }
+          />
 
-      {shown.length === 0 ? (
-        <AdminEmptyState
-          icon={<ShieldCheck size={22} />}
-          title={statusFilter === "active" && counts.active === 0 ? "No active approval rules" : "No rules match these filters"}
-          description={
-            statusFilter === "active" && counts.paused > 0
-              ? `${counts.paused} paused rule(s) are hidden. Switch to Paused or All to inspect them.`
-              : "Adjust your search/tier filters or create a new approval rule."
-          }
-        />
-      ) : (
-        <div className="flex flex-col gap-2.5">
-          {shown.map((p) => {
-            const manageable = canManagePolicy(p, isPlatform, isCompliance, adminDivisions);
-            const isBusy = busyId === p.policy_id;
-            const argBadges = formatArgRulesBadges(p.arg_rules);
-            return (
-              <AdminCard key={p.policy_id} paused={!p.enabled}>
-                <AdminCardHeader
-                  title={p.name}
-                  badges={
-                    <>
-                      <span className={cn("state lbl", p.enabled && "is-ok")}>{p.enabled ? "Active" : "Paused"}</span>
-                      <span className="lbl">
-                        {[`${p.owner_tier[0]!.toUpperCase()}${p.owner_tier.slice(1)} rule`, p.division_id, p.space_kind && `${p.space_kind} spaces only`].filter(Boolean).join(" · ")}
-                      </span>
-                    </>
-                  }
-                  subtitle={p.description || undefined}
-                  actions={
-                    <>
-                      <Button size="sm" variant="ghost" title="Test this rule in the policy simulator" onClick={() => openSimulatorFor(p)}>Test</Button>
-                      {manageable && (
+          {shown.length === 0 ? (
+            <AdminEmptyState
+              icon={<ShieldCheck size={22} />}
+              title={
+                statusFilter === "active" && counts.active === 0
+                  ? "No active approval rules"
+                  : "No rules match these filters"
+              }
+              description={
+                statusFilter === "active" && counts.paused > 0
+                  ? `${counts.paused} paused rule(s) are hidden. Switch to Paused or All to inspect them.`
+                  : "Adjust your search/tier filters or create a new approval rule."
+              }
+            />
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {shown.map((p) => {
+                const manageable = canManagePolicy(p, isPlatform, isCompliance, adminDivisions);
+                const isBusy = busyId === p.policy_id;
+                const argBadges = formatArgRulesBadges(p.arg_rules);
+                return (
+                  <AdminCard key={p.policy_id} paused={!p.enabled}>
+                    <AdminCardHeader
+                      title={p.name}
+                      badges={
                         <>
-                          <Button size="sm" variant="ghost" disabled={isBusy} onClick={() => void toggleEnabled(p)}>{p.enabled ? "Pause" : "Enable"}</Button>
-                          <Button size="sm" variant="ghost" onClick={() => openEdit(p, false)}>Edit</Button>
-                          <ConfirmDeleteAction
-                            busy={isBusy}
-                            onConfirm={() => deletePolicy(p)}
-                            renderIdle={(arm) => (
-                              <Menu label={`More for ${p.name}`} align="end">
-                                <MenuItem icon={<Copy size={14} />} onClick={() => openEdit(p, true)}>Duplicate</MenuItem>
-                                <MenuItem icon={<Trash2 size={14} />} aria-label={`Delete ${p.name}`} onClick={arm}>Delete</MenuItem>
-                              </Menu>
-                            )}
-                          />
+                          <span className={cn("state lbl", p.enabled && "is-ok")}>
+                            {p.enabled ? "Active" : "Paused"}
+                          </span>
+                          <span className="lbl">
+                            {[
+                              `${p.owner_tier[0]!.toUpperCase()}${p.owner_tier.slice(1)} rule`,
+                              p.division_id,
+                              p.space_kind && `${p.space_kind} spaces only`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
                         </>
+                      }
+                      subtitle={p.description || undefined}
+                      actions={
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            title="Test this rule in the policy simulator"
+                            onClick={() => openSimulatorFor(p)}
+                          >
+                            Test
+                          </Button>
+                          {manageable && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={isBusy}
+                                onClick={() => void toggleEnabled(p)}
+                              >
+                                {p.enabled ? "Pause" : "Enable"}
+                              </Button>
+                              <Button size="sm" variant="ghost" onClick={() => openEdit(p, false)}>
+                                Edit
+                              </Button>
+                              <ConfirmDeleteAction
+                                busy={isBusy}
+                                onConfirm={() => deletePolicy(p)}
+                                renderIdle={(arm) => (
+                                  <Menu label={`More for ${p.name}`} align="end">
+                                    <MenuItem icon={<Copy size={14} />} onClick={() => openEdit(p, true)}>
+                                      Duplicate
+                                    </MenuItem>
+                                    <MenuItem
+                                      icon={<Trash2 size={14} />}
+                                      aria-label={`Delete ${p.name}`}
+                                      onClick={arm}
+                                    >
+                                      Delete
+                                    </MenuItem>
+                                  </Menu>
+                                )}
+                              />
+                            </>
+                          )}
+                        </>
+                      }
+                    />
+                    <AdminMetaGrid>
+                      <AdminMetaItem label="Tool">
+                        <span title={p.tool_pattern}>{nameOfTool(p.tool_pattern)}</span>
+                      </AdminMetaItem>
+                      <AdminMetaItem label="When">
+                        <span>
+                          {p.require_when_untrusted_only ? "Only after reading untrusted content" : "Always"}
+                        </span>
+                      </AdminMetaItem>
+                      {p.ttl_minutes ? (
+                        <AdminMetaItem label="Expires after">
+                          <span>{duration(p.ttl_minutes)}</span>
+                        </AdminMetaItem>
+                      ) : null}
+                      {(p.label_groups?.length ?? 0) > 0 && (
+                        <AdminMetaItem label="Labels">
+                          <span>{p.label_groups.join(", ")}</span>
+                        </AdminMetaItem>
                       )}
-                    </>
-                  }
-                />
-                <AdminMetaGrid>
-                  <AdminMetaItem label="Tool"><span title={p.tool_pattern}>{nameOfTool(p.tool_pattern)}</span></AdminMetaItem>
-                  <AdminMetaItem label="When"><span>{p.require_when_untrusted_only ? "Only after reading untrusted content" : "Always"}</span></AdminMetaItem>
-                  {p.ttl_minutes ? <AdminMetaItem label="Expires after"><span>{duration(p.ttl_minutes)}</span></AdminMetaItem> : null}
-                  {(p.label_groups?.length ?? 0) > 0 && <AdminMetaItem label="Labels"><span>{p.label_groups.join(", ")}</span></AdminMetaItem>}
-                  {argBadges.length > 0 && (
-                    <AdminMetaItem label="Limits">
-                      {argBadges.map((b, i) => <Badge key={i} variant="secondary">{b}</Badge>)}
-                    </AdminMetaItem>
-                  )}
-                  <AdminMetaItem label="Approved by">
-                    <span>{p.stages.map((st) => stageWords(st, nameOfRole(st.role_id))).join(", then ")}</span>
-                  </AdminMetaItem>
-                </AdminMetaGrid>
-              </AdminCard>
-            );
-          })}
-          <AdminShowMore remaining={filtered.length - visibleLimit} onMore={() => setVisibleLimit((n) => n + PAGE_SIZE)} />
-        </div>
-      )}
+                      {argBadges.length > 0 && (
+                        <AdminMetaItem label="Limits">
+                          {argBadges.map((b, i) => (
+                            <Badge key={i} variant="secondary">
+                              {b}
+                            </Badge>
+                          ))}
+                        </AdminMetaItem>
+                      )}
+                      <AdminMetaItem label="Approved by">
+                        <span>
+                          {p.stages.map((st) => stageWords(st, nameOfRole(st.role_id))).join(", then ")}
+                        </span>
+                      </AdminMetaItem>
+                    </AdminMetaGrid>
+                  </AdminCard>
+                );
+              })}
+              <AdminShowMore
+                remaining={filtered.length - visibleLimit}
+                onMore={() => setVisibleLimit((n) => n + PAGE_SIZE)}
+              />
+            </div>
+          )}
 
-      <details className="page-more">
-        <summary>How rules are applied</summary>
-        <ol>
-          <li>Anything the platform team froze or blocked is refused straight away.</li>
-          <li>The division and the people in the space limit what an agent can see and use.</li>
-          <li>Every active rule that matches adds its approvals, in order. Paused rules are skipped.</li>
-          <li>Files leaving Conclave are checked for blocked content and written to the audit log.</li>
-        </ol>
-      </details>
-      </>
+          <details className="page-more">
+            <summary>How rules are applied</summary>
+            <ol>
+              <li>Anything the platform team froze or blocked is refused straight away.</li>
+              <li>The division and the people in the space limit what an agent can see and use.</li>
+              <li>Every active rule that matches adds its approvals, in order. Paused rules are skipped.</li>
+              <li>Files leaving Conclave are checked for blocked content and written to the audit log.</li>
+            </ol>
+          </details>
+        </>
       )}
 
       <Modal
@@ -686,8 +974,12 @@ export function AdminApprovalsTab({
         onSubmit={(e) => void savePolicy(e)}
         footer={
           <>
-            <Button variant="outline" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="accent" disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Save approval rule"}</Button>
+            <Button variant="outline" onClick={() => setModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="accent" disabled={saving}>
+              {saving ? "Saving…" : editing ? "Save changes" : "Save approval rule"}
+            </Button>
           </>
         }
       >
@@ -696,7 +988,12 @@ export function AdminApprovalsTab({
         </AdminAlertBanner>
         <div className="form-row-2">
           <AdminField label="Name">
-            <input required value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Dual-approve external email sends" />
+            <input
+              required
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="e.g. Dual-approve external email sends"
+            />
           </AdminField>
           <AdminField label="Whose rule it is">
             <select
@@ -706,36 +1003,75 @@ export function AdminApprovalsTab({
                 setForm((f) => ({
                   ...f,
                   owner_tier: nextTier,
-                  division_id: nextTier === "division" ? f.division_id || adminDivisions[0] || divisions[0]?.division_id || "" : f.division_id,
-                  // A division's rule asks its own division, so where the role is held can't be chosen, or seen, there.
-                  stages: nextTier === "division" ? f.stages.map((s) => (s.role === "access_role" ? { ...s, division_id: "" } : s)) : f.stages,
+                  division_id:
+                    nextTier === "division"
+                      ? f.division_id || adminDivisions[0] || divisions[0]?.division_id || ""
+                      : f.division_id,
+                  stages:
+                    nextTier === "division"
+                      ? f.stages.map((s) => (s.role === "access_role" ? { ...s, division_id: "" } : s))
+                      : f.stages,
                 }));
               }}
             >
               {isPlatform && <option value="platform">Platform</option>}
               {isCompliance && <option value="compliance">Compliance</option>}
-              {(adminDivisions.length > 0 || form.owner_tier === "division") && <option value="division">Division</option>}
+              {(adminDivisions.length > 0 || form.owner_tier === "division") && (
+                <option value="division">Division</option>
+              )}
             </select>
           </AdminField>
         </div>
         <AdminField label="Description">
-          <input value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} placeholder="Why this guardrail exists…" />
+          <input
+            value={form.description}
+            onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+            placeholder="Why this guardrail exists…"
+          />
         </AdminField>
         <AdminFieldset title="What needs approval">
-          <AdminField label="Tool" hint={noCatalog ? "The list of tools didn’t load. Refresh the page to choose another." : undefined}>
-            <ToolSelect required servers={servers} value={form.tool_pattern} onChange={(tool_pattern) => setForm((f) => ({ ...f, tool_pattern }))} />
+          <AdminField
+            label="Tool"
+            hint={
+              noCatalog ? "The list of tools didn’t load. Refresh the page to choose another." : undefined
+            }
+          >
+            <ToolSelect
+              required
+              servers={servers}
+              value={form.tool_pattern}
+              onChange={(tool_pattern) => setForm((f) => ({ ...f, tool_pattern }))}
+            />
           </AdminField>
           <div className="form-row-3">
             <AdminField label="Division">
-              <select value={form.division_id} onChange={(e) => setForm((f) => ({ ...f, division_id: e.target.value }))}>
+              <select
+                value={form.division_id}
+                onChange={(e) => setForm((f) => ({ ...f, division_id: e.target.value }))}
+              >
                 {form.owner_tier !== "division" && <option value="">The whole firm</option>}
-                {divisions.filter((d) => isPlatform || isCompliance || adminDivisions.includes(d.division_id) || d.division_id === form.division_id).map((d) => (
-                  <option key={d.division_id} value={d.division_id}>{d.display_name}</option>
-                ))}
+                {divisions
+                  .filter(
+                    (d) =>
+                      isPlatform ||
+                      isCompliance ||
+                      adminDivisions.includes(d.division_id) ||
+                      d.division_id === form.division_id,
+                  )
+                  .map((d) => (
+                    <option key={d.division_id} value={d.division_id}>
+                      {d.display_name}
+                    </option>
+                  ))}
               </select>
             </AdminField>
             <AdminField label="Kind of room">
-              <select value={form.space_kind} onChange={(e) => setForm((f) => ({ ...f, space_kind: e.target.value as PolicyFormState["space_kind"] }))}>
+              <select
+                value={form.space_kind}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, space_kind: e.target.value as PolicyFormState["space_kind"] }))
+                }
+              >
                 <option value="">Any</option>
                 <option value="personal">Personal</option>
                 <option value="private">Private</option>
@@ -743,46 +1079,109 @@ export function AdminApprovalsTab({
               </select>
             </AdminField>
             <AdminField label="Room">
-              <select value={form.space_id} onChange={(e) => setForm((f) => ({ ...f, space_id: e.target.value }))}>
+              <select
+                value={form.space_id}
+                onChange={(e) => setForm((f) => ({ ...f, space_id: e.target.value }))}
+              >
                 <option value="">Any</option>
-                {spaces.map((s) => <option key={s.space_id} value={s.space_id}>{s.name}</option>)}
+                {spaces.map((s) => (
+                  <option key={s.space_id} value={s.space_id}>
+                    {s.name}
+                  </option>
+                ))}
               </select>
             </AdminField>
           </div>
         </AdminFieldset>
 
         <AdminFieldset title="Only when… (leave as is for every time)">
-          <AdminToggle checked={form.require_when_untrusted_only} onChange={(require_when_untrusted_only) => setForm((f) => ({ ...f, require_when_untrusted_only }))} label="The agent has read something from outside the firm" />
+          <AdminToggle
+            checked={form.require_when_untrusted_only}
+            onChange={(require_when_untrusted_only) =>
+              setForm((f) => ({ ...f, require_when_untrusted_only }))
+            }
+            label="The agent has read something from outside the firm"
+          />
           <div className="form-row-2">
             <AdminField label="It goes to">
-              <MaybeNumber none="Any number of people" presets={RECIPIENTS} words={(n) => `${n} people or more`} value={form.arg_rules.min_recipients} onChange={(n) => setRule("min_recipients", n)} />
+              <MaybeNumber
+                none="Any number of people"
+                presets={RECIPIENTS}
+                words={(n) => `${n} people or more`}
+                value={form.arg_rules.min_recipients}
+                onChange={(n) => setRule("min_recipients", n)}
+              />
             </AdminField>
             <AdminField label="It is">
-              <MaybeNumber none="Any size" presets={SIZES} words={(n) => `${sizeInWords(n)} or more`} value={form.arg_rules.min_bytes} onChange={(n) => setRule("min_bytes", n)} />
+              <MaybeNumber
+                none="Any size"
+                presets={SIZES}
+                words={(n) => `${sizeInWords(n)} or more`}
+                value={form.arg_rules.min_bytes}
+                onChange={(n) => setRule("min_bytes", n)}
+              />
             </AdminField>
             <PickField label="Somebody it goes to">
               <select
-                aria-label="Where it goes" value={domain === undefined ? "" : domain === true ? "any" : "one"}
+                aria-label="Where it goes"
+                value={domain === undefined ? "" : domain === true ? "any" : "one"}
                 onChange={(e) => setRule("external_domain", { any: true, one: "" }[e.target.value])}
               >
                 <option value="">Can be anybody</option>
                 <option value="any">Has an email address</option>
                 <option value="one">Has an address at…</option>
               </select>
-              {typeof domain === "string" && <input className="field-input" aria-label="Email domain" required value={domain} onChange={(e) => setRule("external_domain", e.target.value.trim())} placeholder="example.com" />}
+              {typeof domain === "string" && (
+                <input
+                  className="field-input"
+                  aria-label="Email domain"
+                  required
+                  value={domain}
+                  onChange={(e) => setRule("external_domain", e.target.value.trim())}
+                  placeholder="example.com"
+                />
+              )}
             </PickField>
-            <AdminField label="The subject has the words" hint={wordsOf(form.arg_rules.subject_regex) === null ? `Now the pattern ${String(form.arg_rules.subject_regex)}. Typing here replaces it.` : undefined}>
-              <input maxLength={90} value={wordsOf(form.arg_rules.subject_regex) ?? ""} onChange={(e) => setRule("subject_regex", e.target.value ? asPattern(e.target.value) : undefined)} placeholder="term sheet" />
+            <AdminField
+              label="The subject has the words"
+              hint={
+                wordsOf(form.arg_rules.subject_regex) === null
+                  ? `Now the pattern ${String(form.arg_rules.subject_regex)}. Typing here replaces it.`
+                  : undefined
+              }
+            >
+              <input
+                maxLength={90}
+                value={wordsOf(form.arg_rules.subject_regex) ?? ""}
+                onChange={(e) =>
+                  setRule("subject_regex", e.target.value ? asPattern(e.target.value) : undefined)
+                }
+                placeholder="term sheet"
+              />
             </AdminField>
           </div>
           <PickField label="The agent has read content of">
-            <PickList label="Groups" options={groupOptions(form.label_groups)} value={form.label_groups} onChange={(label_groups) => setForm((f) => ({ ...f, label_groups }))} empty="The directory has no groups to choose from." />
+            <PickList
+              label="Groups"
+              options={groupOptions(form.label_groups)}
+              value={form.label_groups}
+              onChange={(label_groups) => setForm((f) => ({ ...f, label_groups }))}
+              empty="The directory has no groups to choose from."
+            />
           </PickField>
         </AdminFieldset>
 
         <AdminFieldset
           title="Who approves, in this order"
-          action={<Button size="sm" variant="outline" onClick={() => setForm((f) => ({ ...f, stages: [...f.stages, { role: "compliance" }] }))}><Plus size={12} /> Add a step</Button>}
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setForm((f) => ({ ...f, stages: [...f.stages, { role: "compliance" }] }))}
+            >
+              <Plus size={12} /> Add a step
+            </Button>
+          }
         >
           {form.stages.map((st, idx) => (
             <div key={idx} className="flex flex-wrap items-center gap-2">
@@ -790,10 +1189,21 @@ export function AdminApprovalsTab({
               <select
                 className="admin-select-compact"
                 value={st.role}
-                onChange={(e) => setForm((f) => ({
-                  ...f,
-                  stages: f.stages.map((s, i) => i === idx ? { role: e.target.value as StageDraft["role"], ...(e.target.value === "division_admin" ? { division_id: s.division_id || divisions[0]?.division_id } : {}) } : s),
-                }))}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    stages: f.stages.map((s, i) =>
+                      i === idx
+                        ? {
+                            role: e.target.value as StageDraft["role"],
+                            ...(e.target.value === "division_admin"
+                              ? { division_id: s.division_id || divisions[0]?.division_id }
+                              : {}),
+                          }
+                        : s,
+                    ),
+                  }))
+                }
               >
                 <option value="requester">The person who asked</option>
                 <option value="peer">Another room member</option>
@@ -804,48 +1214,112 @@ export function AdminApprovalsTab({
               {st.role === "access_role" && (
                 <>
                   <select
-                    className="admin-select-compact" aria-label="Role that approves" value={st.role_id ?? ""}
-                    onChange={(e) => setForm((f) => ({ ...f, stages: f.stages.map((s, i) => (i === idx ? { ...s, role_id: e.target.value } : s)) }))}
+                    className="admin-select-compact"
+                    aria-label="Role that approves"
+                    value={st.role_id ?? ""}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        stages: f.stages.map((s, i) => (i === idx ? { ...s, role_id: e.target.value } : s)),
+                      }))
+                    }
                   >
-                    <option value="" disabled>Choose a role</option>
-                    {(roles ?? []).map((r) => <option key={r.role_id} value={r.role_id}>{r.name}</option>)}
+                    <option value="" disabled>
+                      Choose a role
+                    </option>
+                    {(roles ?? []).map((r) => (
+                      <option key={r.role_id} value={r.role_id}>
+                        {r.name}
+                      </option>
+                    ))}
                   </select>
                   {form.owner_tier !== "division" && (
                     <select
-                      className="admin-select-compact" aria-label="Division of the role" value={st.division_id ?? ""}
-                      onChange={(e) => setForm((f) => ({ ...f, stages: f.stages.map((s, i) => (i === idx ? { ...s, division_id: e.target.value || undefined } : s)) }))}
+                      className="admin-select-compact"
+                      aria-label="Division of the role"
+                      value={st.division_id ?? ""}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          stages: f.stages.map((s, i) =>
+                            i === idx ? { ...s, division_id: e.target.value || undefined } : s,
+                          ),
+                        }))
+                      }
                     >
                       <option value="">In the division it comes from</option>
-                      {divisions.map((d) => <option key={d.division_id} value={d.division_id}>{d.display_name}</option>)}
+                      {divisions.map((d) => (
+                        <option key={d.division_id} value={d.division_id}>
+                          {d.display_name}
+                        </option>
+                      ))}
                     </select>
                   )}
-                  {st.role_id && heldBy(st) === 0 && <span className="lbl">Nobody holds this role there yet, so requests will be refused.</span>}
+                  {st.role_id && heldBy(st) === 0 && (
+                    <span className="lbl">
+                      Nobody holds this role there yet, so requests will be refused.
+                    </span>
+                  )}
                 </>
               )}
               {st.role === "division_admin" && (
                 <select
                   className="admin-select-compact"
                   value={st.division_id ?? ""}
-                  onChange={(e) => setForm((f) => ({ ...f, stages: f.stages.map((s, i) => (i === idx ? { ...s, division_id: e.target.value } : s)) }))}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      stages: f.stages.map((s, i) => (i === idx ? { ...s, division_id: e.target.value } : s)),
+                    }))
+                  }
                 >
-                  {divisions.map((d) => <option key={d.division_id} value={d.division_id}>{d.display_name}</option>)}
+                  {divisions.map((d) => (
+                    <option key={d.division_id} value={d.division_id}>
+                      {d.display_name}
+                    </option>
+                  ))}
                 </select>
               )}
               {form.stages.length > 1 && (
-                <button type="button" className="icon-tiny" aria-label="Remove this step" onClick={() => setForm((f) => ({ ...f, stages: f.stages.filter((_, i) => i !== idx) }))}>
+                <button
+                  type="button"
+                  className="icon-tiny"
+                  aria-label="Remove this step"
+                  onClick={() => setForm((f) => ({ ...f, stages: f.stages.filter((_, i) => i !== idx) }))}
+                >
                   <Trash2 size={12} />
                 </button>
               )}
             </div>
           ))}
           {form.stages.some((s) => s.role === "access_role") && (
-            <p className="lbl">The person who asked always confirms first. Then somebody else with the role approves.</p>
+            <p className="lbl">
+              The person who asked always confirms first. Then somebody else with the role approves.
+            </p>
           )}
-          <AdminToggle checked={form.enabled} onChange={(enabled) => setForm((f) => ({ ...f, enabled }))} label="In force as soon as it is saved" />
+          <AdminToggle
+            checked={form.enabled}
+            onChange={(enabled) => setForm((f) => ({ ...f, enabled }))}
+            label="In force as soon as it is saved"
+          />
           <AdminField label="A request runs out after">
-            <select value={form.ttl_minutes} onChange={(e) => setForm((f) => ({ ...f, ttl_minutes: e.target.value }))}>
+            <select
+              value={form.ttl_minutes}
+              onChange={(e) => setForm((f) => ({ ...f, ttl_minutes: e.target.value }))}
+            >
               <option value="">3 days (the usual)</option>
-              {[...new Set([...TTLS.filter((n) => n !== 4320), ...(form.ttl_minutes ? [Number(form.ttl_minutes)] : [])])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{duration(n)}</option>)}
+              {[
+                ...new Set([
+                  ...TTLS.filter((n) => n !== 4320),
+                  ...(form.ttl_minutes ? [Number(form.ttl_minutes)] : []),
+                ]),
+              ]
+                .sort((a, b) => a - b)
+                .map((n) => (
+                  <option key={n} value={n}>
+                    {duration(n)}
+                  </option>
+                ))}
             </select>
           </AdminField>
         </AdminFieldset>
@@ -857,27 +1331,48 @@ export function AdminApprovalsTab({
         portal={false}
         className="admin-modal"
         ariaLabel="Policy simulator"
-        title={<><FlaskConical size={16} className="mr-1.5 inline" />Try the approval rules</>}
+        title={
+          <>
+            <FlaskConical size={16} className="mr-1.5 inline" />
+            Try the approval rules
+          </>
+        }
         formId="policy-sim-form"
         onSubmit={(e) => void runSimulation(e)}
         footer={
           <>
-            <Button variant="outline" onClick={() => setSimOpen(false)}>Close</Button>
-            <Button type="submit" variant="accent" disabled={simRunning}>{simRunning ? "Checking…" : "Check"}</Button>
+            <Button variant="outline" onClick={() => setSimOpen(false)}>
+              Close
+            </Button>
+            <Button type="submit" variant="accent" disabled={simRunning}>
+              {simRunning ? "Checking…" : "Check"}
+            </Button>
           </>
         }
       >
         {simKillSwitchWarning && (
           <AdminAlertBanner>
-            <span className="inline-flex items-center gap-1.5"><AlertTriangle size={14} />{simKillSwitchWarning}</span>
+            <span className="inline-flex items-center gap-1.5">
+              <AlertTriangle size={14} />
+              {simKillSwitchWarning}
+            </span>
           </AdminAlertBanner>
         )}
         <div className="form-row-2">
           <AdminField label="Tool">
-            <ToolSelect required wholeServers={false} servers={servers} value={sim.tool} onChange={(tool) => setSim((s) => ({ ...s, tool }))} />
+            <ToolSelect
+              required
+              wholeServers={false}
+              servers={servers}
+              value={sim.tool}
+              onChange={(tool) => setSim((s) => ({ ...s, tool }))}
+            />
           </AdminField>
           <AdminField label="Kind of room">
-            <select value={sim.spaceKind} onChange={(e) => setSim((s) => ({ ...s, spaceKind: e.target.value as typeof sim.spaceKind }))}>
+            <select
+              value={sim.spaceKind}
+              onChange={(e) => setSim((s) => ({ ...s, spaceKind: e.target.value as typeof sim.spaceKind }))}
+            >
               <option value="personal">Personal</option>
               <option value="private">Private</option>
               <option value="division">Division</option>
@@ -886,42 +1381,77 @@ export function AdminApprovalsTab({
         </div>
         <div className="form-row-2">
           <AdminField label="Division">
-            <select value={sim.division} onChange={(e) => setSim((s) => ({ ...s, division: e.target.value }))}>
+            <select
+              value={sim.division}
+              onChange={(e) => setSim((s) => ({ ...s, division: e.target.value }))}
+            >
               <option value="">None</option>
-              {divisions.map((d) => <option key={d.division_id} value={d.division_id}>{d.display_name}</option>)}
+              {divisions.map((d) => (
+                <option key={d.division_id} value={d.division_id}>
+                  {d.display_name}
+                </option>
+              ))}
             </select>
           </AdminField>
           <AdminField label="Size">
-            <MaybeNumber none="Not given" presets={SIZES} words={sizeInWords} value={sim.bytes} onChange={(bytes) => setSim((s) => ({ ...s, bytes }))} />
+            <MaybeNumber
+              none="Not given"
+              presets={SIZES}
+              words={sizeInWords}
+              value={sim.bytes}
+              onChange={(bytes) => setSim((s) => ({ ...s, bytes }))}
+            />
           </AdminField>
           <AdminField label="Goes to (email addresses)">
-            <input value={sim.to} onChange={(e) => setSim((s) => ({ ...s, to: e.target.value }))} placeholder="ana@example.com, ben@example.com" />
+            <input
+              value={sim.to}
+              onChange={(e) => setSim((s) => ({ ...s, to: e.target.value }))}
+              placeholder="ana@example.com, ben@example.com"
+            />
           </AdminField>
           <AdminField label="Subject">
             <input value={sim.subject} onChange={(e) => setSim((s) => ({ ...s, subject: e.target.value }))} />
           </AdminField>
         </div>
-        <AdminToggle checked={sim.untrusted} onChange={(untrusted) => setSim((s) => ({ ...s, untrusted }))} label="The agent has read something from outside the firm" />
+        <AdminToggle
+          checked={sim.untrusted}
+          onChange={(untrusted) => setSim((s) => ({ ...s, untrusted }))}
+          label="The agent has read something from outside the firm"
+        />
         <PickField label="The agent has read content of">
-          <PickList label="Groups" options={groupOptions(sim.labels)} value={sim.labels} onChange={(labels) => setSim((s) => ({ ...s, labels }))} empty="The directory has no groups to choose from." />
+          <PickList
+            label="Groups"
+            options={groupOptions(sim.labels)}
+            value={sim.labels}
+            onChange={(labels) => setSim((s) => ({ ...s, labels }))}
+            empty="The directory has no groups to choose from."
+          />
         </PickField>
         {simResult && (
-          <AdminAlertBanner tone={simResult.required ? "info" : "success"} className="flex-col items-start gap-1.5">
+          <AdminAlertBanner
+            tone={simResult.required ? "info" : "success"}
+            className="flex-col items-start gap-1.5"
+          >
             <div className="flex flex-col gap-1.5">
               <strong>
-                {simResult.required
-                  ? "Somebody has to approve this"
-                  : "This runs without approval"}
+                {simResult.required ? "Somebody has to approve this" : "This runs without approval"}
               </strong>
               {simResult.matched_policies.length > 0 && (
                 <div className="flex flex-wrap gap-[5px]">
-                  {simResult.matched_policies.map((m) => <Badge key={m.policy_id} variant="outline">{m.name}</Badge>)}
+                  {simResult.matched_policies.map((m) => (
+                    <Badge key={m.policy_id} variant="outline">
+                      {m.name}
+                    </Badge>
+                  ))}
                 </div>
               )}
               {simResult.stages.length > 0 && (
                 <div className="inline-flex flex-wrap items-center gap-[5px]">
                   {simResult.stages.map((st, idx) => (
-                    <span key={idx} className="inline-flex items-center gap-[5px] rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text)]">
+                    <span
+                      key={idx}
+                      className="inline-flex items-center gap-[5px] rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text)]"
+                    >
                       <span className={STAGE_NUM_CLS}>{idx + 1}</span>
                       {stageWords(st, nameOfRole(st.role_id))}
                     </span>

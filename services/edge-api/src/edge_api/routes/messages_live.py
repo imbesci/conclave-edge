@@ -80,12 +80,10 @@ async def post(space_id: str, body: Post, user: str = Depends(current_user)) -> 
     return await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=payload)
 
 
-# Everything that changes in a room is told by its live stream. The room is read again this often in case something wasn't.
 SNAPSHOT_SECONDS = 120.0
-RETRY_SECONDS = 5.0  # after a reading that failed
+RETRY_SECONDS = 5.0
 PRESENCE_SECONDS = 60.0
-OLD_PRESENCE_SECONDS = 15.0  # for a core that doesn't say it goes by the above, as during an update
-# Told for the list of rooms: they change nothing that a room's page gets from here.
+OLD_PRESENCE_SECONDS = 15.0
 _NOT_FOR_ROOM = frozenset({"run", "room"})
 
 
@@ -93,7 +91,11 @@ def _state_of(message: dict) -> tuple:
     """What can change about a message that is already there: its replies, whether its question is still open, and whom its
     approval waits for."""
     changes = {"question": "status", "approval": "waiting_for"}.get(message.get("kind") or "")
-    return (message.get("reply_count", 0), message.get("last_reply_at"), (message.get("body") or {}).get(changes) if changes else None)
+    return (
+        message.get("reply_count", 0),
+        message.get("last_reply_at"),
+        (message.get("body") or {}).get(changes) if changes else None,
+    )
 
 
 def _approvals_digest(approvals: list[dict[str, Any]]) -> str:
@@ -133,7 +135,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
     last_presence: list[dict] = []
     last_typing: list[dict] = []
     interval = max(float(os.environ.get("CONCLAVE_LIVE_INTERVAL") or SNAPSHOT_SECONDS), 0.25)
-    interval *= random.uniform(0.8, 1.2)  # pages opened together don't go on reading together
+    interval *= random.uniform(0.8, 1.2)
     next_full_read = 0.0
     beat = OLD_PRESENCE_SECONDS
     wake = asyncio.Event()
@@ -155,7 +157,12 @@ async def live(ws: WebSocket, space_id: str) -> None:
             pr_res = await svc.core(
                 "POST",
                 f"/v1/spaces/{space_id}/presence",
-                json={"principal_id": user, "online": True, "client_id": client_id, "every_seconds": PRESENCE_SECONDS},
+                json={
+                    "principal_id": user,
+                    "online": True,
+                    "client_id": client_id,
+                    "every_seconds": PRESENCE_SECONDS,
+                },
             )
             beat = OLD_PRESENCE_SECONDS
             if isinstance(pr_res, dict) and pr_res.get("every_seconds") == PRESENCE_SECONDS:
@@ -174,9 +181,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
             await relay.close_now(4401)
             return False
         wanted = (
-            {"messages", "approvals", "files", "memories"}
-            if (initial or not sections)
-            else set(sections)
+            {"messages", "approvals", "files", "memories"} if (initial or not sections) else set(sections)
         )
         if force_files:
             wanted.add("files")
@@ -189,7 +194,9 @@ async def live(ws: WebSocket, space_id: str) -> None:
             coros.append(_register_presence())
         if "messages" in wanted:
             ordered_keys.append("messages")
-            coros.append(svc.core("GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 100}))
+            coros.append(
+                svc.core("GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 100})
+            )
         if "approvals" in wanted:
             ordered_keys.append("approvals")
             coros.append(svc.core("GET", "/v1/approvals", params={"principal_id": user}))
@@ -227,17 +234,21 @@ async def live(ws: WebSocket, space_id: str) -> None:
             fresh = [m for m in msgs if seen.get(m["message_id"]) != _state_of(m)]
             for m in fresh:
                 seen[m["message_id"]] = _state_of(m)
-            # If a "message" event brought an approval card, task/thread update, or attached/generated artifacts, refresh those too.
             extra_keys: list[str] = []
             extra_coros: list[Any] = []
-            if "approvals" not in results and any(m.get("kind") == "approval" or m.get("task_id") for m in fresh):
+            if "approvals" not in results and any(
+                m.get("kind") == "approval" or m.get("task_id") for m in fresh
+            ):
                 extra_keys.append("approvals")
                 extra_coros.append(svc.core("GET", "/v1/approvals", params={"principal_id": user}))
             if "files" not in results and any(
-                (m.get("body") or {}).get("attachments") or (m.get("body") or {}).get("artifacts") for m in fresh
+                (m.get("body") or {}).get("attachments") or (m.get("body") or {}).get("artifacts")
+                for m in fresh
             ):
                 extra_keys.append("files")
-                extra_coros.append(svc.core("GET", f"/v1/spaces/{space_id}/artifacts", params={"viewer": user}))
+                extra_coros.append(
+                    svc.core("GET", f"/v1/spaces/{space_id}/artifacts", params={"viewer": user})
+                )
             if extra_coros:
                 try:
                     results.update(dict(zip(extra_keys, await asyncio.gather(*extra_coros), strict=True)))
@@ -245,8 +256,6 @@ async def live(ws: WebSocket, space_id: str) -> None:
                     retry_at = time.monotonic() + min(interval, RETRY_SECONDS)
                     next_full_read = retry_at if next_full_read <= 0.0 else min(next_full_read, retry_at)
 
-        # Only full-snapshot syncs advance the periodic full-read deadline, so frequent partial
-        # syncs cannot starve non-evented updates (e.g., 30s approval expiry sweeps or grid updates).
         if is_full:
             next_full_read = time.monotonic() + interval
         payload: dict[str, Any] = {}
@@ -296,7 +305,6 @@ async def live(ws: WebSocket, space_id: str) -> None:
         if etype == "stream":
             if not await relay.send_safe({"stream": ev}):
                 return False
-            # "clear" also ends a run, and with it the question it may have been waiting on.
             if ev.get("status") in ("waiting", "done", "failed") or ev.get("kind") == "clear":
                 _mark_dirty("messages", "approvals", "files", "memories")
         elif etype == "presence":
@@ -316,9 +324,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
             if kind in _NOT_FOR_ROOM:
                 return True
             if kind == "renamed":
-                return await relay.send_safe(
-                    {"space_event": {"kind": "renamed", "epoch": ev.get("epoch")}}
-                )
+                return await relay.send_safe({"space_event": {"kind": "renamed", "epoch": ev.get("epoch")}})
             if kind in ("grid", "file_text", "epoch", "question") and not await relay.send_safe(
                 {"space_event": {"kind": kind, "epoch": ev.get("epoch")}}
             ):
@@ -414,7 +420,10 @@ async def live(ws: WebSocket, space_id: str) -> None:
             now = time.monotonic()
             switched_thread = is_typing and thread_id != typing_thread
             should_send = (
-                (((not typing_active or switched_thread) and now - last_typing_true >= 0.5) or now - last_typing_true >= 1.5)
+                (
+                    ((not typing_active or switched_thread) and now - last_typing_true >= 0.5)
+                    or now - last_typing_true >= 1.5
+                )
                 if is_typing
                 else (typing_active and now - last_typing_false >= 0.5)
             )
@@ -457,5 +466,5 @@ async def live(ws: WebSocket, space_id: str) -> None:
                 ),
                 timeout=1.5,
             )
-        except Exception as exc:  # noqa: BLE001 - best-effort leave on disconnect
+        except Exception as exc:
             logging.getLogger("conclave.edge.ws").debug("presence leave skipped: %s", exc)

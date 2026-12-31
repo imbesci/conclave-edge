@@ -18,7 +18,10 @@ const row = (row_id: string, cells: Record<string, string>) =>
   ({
     row_id,
     cells: Object.fromEntries(
-      Object.entries(cells).map(([k, v]) => [k, v === "done" ? { state: "answered", checked_by_person: "confirmation" } : { state: v }]),
+      Object.entries(cells).map(([k, v]) => [
+        k,
+        v === "done" ? { state: "answered", checked_by_person: "confirmation" } : { state: v },
+      ]),
     ),
   }) as unknown as GridRow;
 
@@ -38,7 +41,10 @@ describe("finding what still needs a person", () => {
 });
 
 it("starts with the passage that holds the answer, not the table's heading", () => {
-  const e = [{ quote: "Metric ($M) FY 2025A FY 2026A" }, { quote: "Regulated Revenue $3,245 $3,420" }] as GridEvidenceItem[];
+  const e = [
+    { quote: "Metric ($M) FY 2025A FY 2026A" },
+    { quote: "Regulated Revenue $3,245 $3,420" },
+  ] as GridEvidenceItem[];
   expect(bestEvidence(e, "$3,420m")).toBe(1);
   expect(bestEvidence(e, "Harbor")).toBe(0);
   expect(bestEvidence([], "x")).toBe(0);
@@ -52,7 +58,7 @@ it("reads an answer out of selected words", () => {
   const d = col("d", "date");
   expect(valueFromSelection(d, "The Maturity Date is June 3, 2029")).toBe("2029-06-03");
   expect(valueFromSelection(d, "15th day of March 2027")).toBe("2027-03-15");
-  expect(valueFromSelection(d, "03/04/2027")).toBeNull(); // could be either month
+  expect(valueFromSelection(d, "03/04/2027")).toBeNull();
   expect(valueFromSelection(col("c", "choice", ["Senior", "Junior"]), "senior secured")).toBe("Senior");
   expect(valueFromSelection(col("y", "yes_no"), "The borrower may prepay")).toBeNull();
 });
@@ -83,8 +89,14 @@ describe("calibrated deal grid proof helpers", () => {
       tone: "alert",
       label: "Check failed",
     });
-    expect(describeCellProof({ flag: "check", confidence: "low" })).toMatchObject({ tone: "alert", label: "Check failed" });
-    expect(describeCellProof({ confidence: "high", hasMissingEvidence: true })).toMatchObject({ tone: "alert", label: "Check failed" });
+    expect(describeCellProof({ flag: "check", confidence: "low" })).toMatchObject({
+      tone: "alert",
+      label: "Check failed",
+    });
+    expect(describeCellProof({ confidence: "high", hasMissingEvidence: true })).toMatchObject({
+      tone: "alert",
+      label: "Check failed",
+    });
     expect(describeCellProof({ error: "Timed out", hasAnswer: true })).toMatchObject({
       tone: "warn",
       label: "Re-ask failed",
@@ -93,7 +105,9 @@ describe("calibrated deal grid proof helpers", () => {
       tone: "alert",
       label: "Couldn't answer",
     });
-    expect(describeCellProof({ checkedByPerson: "confirmation", createdByName: "Ana", flag: "check" })).toMatchObject({
+    expect(
+      describeCellProof({ checkedByPerson: "confirmation", createdByName: "Ana", flag: "check" }),
+    ).toMatchObject({
       tone: "signed",
       label: "Confirmed by Ana",
     });
@@ -113,11 +127,10 @@ describe("calibrated deal grid proof helpers", () => {
     } as unknown as GridRow;
     expect(needsAttention(r, "a")).toBe(false);
     expect(needsAttention(r, "b")).toBe(true);
-    expect(needsAttention(r, "c")).toBe(false); // already confirmed by person
+    expect(needsAttention(r, "c")).toBe(false);
     expect(needsAttention(r, "d")).toBe(false);
     expect(needsAttention(r, "e")).toBe(true);
     expect(attentionCount(r, columns)).toBe(2);
-    // From mid-list unflagged column d, +1 goes forward to e and -1 goes backward to b
     expect(stepAttentionInFile(r, columns, "d", 1)).toBe("e");
     expect(stepAttentionInFile(r, columns, "d", -1)).toBe("b");
     expect(stepAttentionInFile(r, columns, "a", 1)).toBe("b");

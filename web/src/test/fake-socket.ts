@@ -1,4 +1,3 @@
-/** Stands in for the browser's WebSocket: a test opens it, sends frames and closes it with a code. */
 export class FakeSocket {
   static all: FakeSocket[] = [];
   static OPEN = 1;

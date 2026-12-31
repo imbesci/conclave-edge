@@ -62,7 +62,6 @@ type InlineChartProps = {
   activeCommentId?: string | null;
   onRequestComment?: (anchor: ChartAnchor) => void;
   onClickCommentMark?: (commentId: string) => void;
-  /** Only the drawing, this high: whatever it stands in has the title and the buttons. */
   bare?: number;
 };
 
@@ -119,11 +118,7 @@ export function InlineChart({
     if (chart.xKey) return chart.xKey;
     const first = chart.data[0] ?? {};
     const seriesKeys = new Set(chart.series.map((s) => s.key));
-    return (
-      Object.keys(first).find((k) => !seriesKeys.has(k)) ??
-      Object.keys(first)[0] ??
-      "label"
-    );
+    return Object.keys(first).find((k) => !seriesKeys.has(k)) ?? Object.keys(first)[0] ?? "label";
   }, [chart]);
 
   const waterfallData = useMemo(() => {
@@ -132,7 +127,8 @@ export function InlineChart({
     const labels = chart.data.map((row, idx) => String(row[xKey] ?? `#${idx + 1}`));
     const values = chart.data.map((row) => Number(row[key] ?? 0));
     const marks = chart.data.map((row) => {
-      if (key !== "isTotal" && row["isTotal"] !== undefined && row["isTotal"] !== null) return Boolean(row["isTotal"]);
+      if (key !== "isTotal" && row["isTotal"] !== undefined && row["isTotal"] !== null)
+        return Boolean(row["isTotal"]);
       return key !== "total" && row["total"] === true ? true : undefined;
     });
     const totals = waterfallTotals(labels, values, marks);
@@ -146,7 +142,6 @@ export function InlineChart({
         base,
         value: isTotal ? val : Math.abs(val),
         raw: val,
-        // Not named "fill": recharts would paint the unseen bar under a change with it too.
         color: isTotal ? "#2563eb" : val >= 0 ? "#059669" : "#e11d48",
       };
     });
@@ -172,17 +167,13 @@ export function InlineChart({
     const esc = (v: unknown) => {
       if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
       let s = String(v ?? "");
-      // Neutralize spreadsheet formula triggers while keeping plain negative numbers numeric.
       const isPlainNegative = /^-\d+(?:\.\d+)?$/.test(s);
       if (!isPlainNegative && (/^[=+\-@]/.test(s.trimStart()) || /^[\t\r\n]/.test(s))) {
         s = `'${s}`;
       }
       return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const lines = [
-      cols.map(esc).join(","),
-      ...chart.data.map((r) => cols.map((k) => esc(r[k])).join(",")),
-    ];
+    const lines = [cols.map(esc).join(","), ...chart.data.map((r) => cols.map((k) => esc(r[k])).join(","))];
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -296,12 +287,7 @@ export function InlineChart({
         <ResponsiveContainer width="100%" height={height}>
           <ScatterChart margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
-            <XAxis
-              type="number"
-              dataKey="x"
-              name={xKey}
-              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
-            />
+            <XAxis type="number" dataKey="x" name={xKey} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
             <YAxis
               type="number"
               dataKey="y"
@@ -403,7 +389,6 @@ export function InlineChart({
       );
     }
 
-    // bar / grouped_bar / stacked_bar
     const stacked = chart.type === "stacked_bar";
     return (
       <ResponsiveContainer width="100%" height={height}>
@@ -476,12 +461,7 @@ export function InlineChart({
             </button>
           )}
           {showExpand && onExpand && (
-            <button
-              className="btn small"
-              type="button"
-              title="Open in Artifact Drawer"
-              onClick={onExpand}
-            >
+            <button className="btn small" type="button" title="Open in Artifact Drawer" onClick={onExpand}>
               <Maximize2 size={13} />
             </button>
           )}
@@ -505,7 +485,10 @@ export function InlineChart({
       )}
 
       {onRequestComment && pickedAnchor && (
-        <div className="review-select-bar" style={{ borderRadius: 8, marginTop: 6, border: "1px solid var(--line)" }}>
+        <div
+          className="review-select-bar"
+          style={{ borderRadius: 8, marginTop: 6, border: "1px solid var(--line)" }}
+        >
           <span className="review-anchor-pill">
             <MapPin size={11} />
             {pickedAnchor.quote || pickedAnchor.series || String(pickedAnchor.point ?? "")}
@@ -538,14 +521,19 @@ export function InlineChart({
               className="review-anchor-pill is-clickable"
               style={
                 activeCommentId === c.comment_id
-                  ? { borderColor: "var(--brand-accent)", background: "var(--accent-bg)", color: "var(--brand-accent)" }
+                  ? {
+                      borderColor: "var(--brand-accent)",
+                      background: "var(--accent-bg)",
+                      color: "var(--brand-accent)",
+                    }
                   : undefined
               }
               title={`${c.author_name || c.author}: ${c.body}`}
               onClick={() => onClickCommentMark(c.comment_id)}
             >
               <MapPin size={10} />
-              {[c.anchor.series, c.anchor.point].filter((v) => v !== undefined && v !== "").join(", ") || "Chart"}
+              {[c.anchor.series, c.anchor.point].filter((v) => v !== undefined && v !== "").join(", ") ||
+                "Chart"}
             </button>
           ))}
         </div>
@@ -567,7 +555,9 @@ export function InlineChart({
             <tbody>
               {chart.data.map((row, idx) => {
                 const ptLabel = String(row[xKey] ?? "");
-                const rowHasComment = openChartComments.some((c) => String(c.anchor?.point ?? "") === ptLabel);
+                const rowHasComment = openChartComments.some(
+                  (c) => String(c.anchor?.point ?? "") === ptLabel,
+                );
                 return (
                   <tr key={idx} className={cn(rowHasComment && "review-commented-row")}>
                     <td>{ptLabel}</td>

@@ -114,7 +114,12 @@ export function CheckItem({
   className?: string;
 }) {
   return (
-    <label className={cn("inline-flex items-center gap-1.5 text-[13px] text-[var(--text)] cursor-pointer", className)}>
+    <label
+      className={cn(
+        "inline-flex items-center gap-1.5 text-[13px] text-[var(--text)] cursor-pointer",
+        className,
+      )}
+    >
       <input type={type} name={name} checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>{label}</span>
     </label>
@@ -142,7 +147,13 @@ export function MonitorDialog({
 }) {
   const { modal, contentProps } = useDialogLayerProps();
   return (
-    <Dialog.Root open={open} modal={modal} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog.Root
+      open={open}
+      modal={modal}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
       <Dialog.Portal>
         <Dialog.Overlay className={cn("overlay", zIndexClass)}>
           <Dialog.Content

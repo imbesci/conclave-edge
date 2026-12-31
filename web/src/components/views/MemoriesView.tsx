@@ -48,7 +48,14 @@ type MemoriesViewProps = {
   navigate: (route: AppRoute) => void;
 };
 
-const VALID_TABS = new Set<MemoriesTab>(["personal", "shared", "space", "division", "candidates", "requests"]);
+const VALID_TABS = new Set<MemoriesTab>([
+  "personal",
+  "shared",
+  "space",
+  "division",
+  "candidates",
+  "requests",
+]);
 
 export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }: MemoriesViewProps) {
   const startTab: MemoriesTab =
@@ -71,7 +78,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
   const [detail, setDetail] = useState<MemoryDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
-  // Create form state
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newBody, setNewBody] = useState("");
@@ -82,7 +88,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
   const [newOptIn, setNewOptIn] = useState(false);
   const [savingNew, setSavingNew] = useState(false);
 
-  // Edit state in detail panel
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editBody, setEditBody] = useState("");
@@ -92,17 +97,15 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
   const [savingEdit, setSavingEdit] = useState(false);
   const [promotingPersonal, setPromotingPersonal] = useState(false);
 
-  // Share modal state
   const [shareOpen, setShareOpen] = useState(false);
   const [shareRecipients, setShareRecipients] = useState("");
   const [shareNote, setShareNote] = useState("");
   const [sharing, setSharing] = useState(false);
 
-  // Publish modal state
   const [publishOpen, setPublishOpen] = useState(false);
-  const [publishKind, setPublishKind] = useState<"publish_division" | "publish_space" | "upgrade_room_directive">(
-    "publish_division",
-  );
+  const [publishKind, setPublishKind] = useState<
+    "publish_division" | "publish_space" | "upgrade_room_directive"
+  >("publish_division");
   const [publishTargetId, setPublishTargetId] = useState("");
   const [publishAuthority, setPublishAuthority] = useState<MemoryAuthority>("directive");
   const [publishRationale, setPublishRationale] = useState("");
@@ -110,7 +113,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
   const [divisions, setDivisions] = useState<Array<{ division_id: string; display_name: string }>>([]);
   const [people, setPeople] = useState<Person[]>([]);
 
-  // L11: Debounce search input (250ms) so typing does not fire 4 requests per keystroke.
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -131,7 +133,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
         memoriesApi.listShares(),
         memoriesApi.listChangeRequests(),
       ]);
-      // L11: Sequence guard — drop stale responses if a newer search/reload finished first.
       if (loadSeqRef.current !== seq) return;
       const combined = new Map<string, GovernedMemory>();
       for (const m of memRes.memories) combined.set(m.memory_id, m);
@@ -163,8 +164,14 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
   }, [focusMemoryId]);
 
   useEffect(() => {
-    void api.divisions?.().then((d) => setDivisions(d ?? [])).catch(() => undefined);
-    void api.people?.().then((p) => setPeople(p ?? [])).catch(() => undefined);
+    void api
+      .divisions?.()
+      .then((d) => setDivisions(d ?? []))
+      .catch(() => undefined);
+    void api
+      .people?.()
+      .then((p) => setPeople(p ?? []))
+      .catch(() => undefined);
   }, []);
 
   const loadDetail = useCallback(async (id: string) => {
@@ -196,7 +203,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
   const personalMemories = useMemo(
     () =>
       memories.filter(
-        (m) => m.status === "active" && (m.effective_scope === "personal" || m.scope === "personal" || m.scope === "session"),
+        (m) =>
+          m.status === "active" &&
+          (m.effective_scope === "personal" || m.scope === "personal" || m.scope === "session"),
       ),
     [memories],
   );
@@ -209,18 +218,26 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     [personalMemories],
   );
   const spaceMemories = useMemo(
-    () => memories.filter((m) => m.status === "active" && (m.effective_scope === "space" || m.scope === "space")),
+    () =>
+      memories.filter((m) => m.status === "active" && (m.effective_scope === "space" || m.scope === "space")),
     [memories],
   );
   const divisionMemories = useMemo(
-    () => memories.filter((m) => m.status === "active" && (m.effective_scope === "division" || m.scope === "division")),
+    () =>
+      memories.filter(
+        (m) => m.status === "active" && (m.effective_scope === "division" || m.scope === "division"),
+      ),
     [memories],
   );
   const candidateMemories = useMemo(
     () =>
       memories
         .filter((m) => m.status === "candidate")
-        .sort((a, b) => Number(b.graduation_ready) - Number(a.graduation_ready) || b.distinct_sessions - a.distinct_sessions),
+        .sort(
+          (a, b) =>
+            Number(b.graduation_ready) - Number(a.graduation_ready) ||
+            b.distinct_sessions - a.distinct_sessions,
+        ),
     [memories],
   );
   const pendingRequests = useMemo(() => requests.filter((r) => r.status === "pending"), [requests]);
@@ -503,7 +520,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {/* Filter & Search row */}
         <div className="page-filters">
           <div className="page-search" style={{ flex: "0 1 360px", maxWidth: 420 }}>
             <Search size={14} />
@@ -568,7 +584,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
           )}
         </div>
 
-        {/* Create personal memory form */}
         {creating && (
           <form
             onSubmit={(e) => void handleCreate(e)}
@@ -584,17 +599,26 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
               maxWidth: 740,
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+            <div
+              style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}
+            >
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <strong style={{ fontSize: 14.5 }}>New personal memory</strong>
                   <Badge variant="accent">Personal · all your chats</Badge>
                 </div>
                 <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--muted-text)" }}>
-                  Applies automatically across all your personal sessions. Stay off in shared rooms unless you opt in below.
+                  Applies automatically across all your personal sessions. Stay off in shared rooms unless you
+                  opt in below.
                 </p>
               </div>
-              <button type="button" className="head-icon-btn" onClick={() => setCreating(false)} aria-label="Close" style={{ width: 28, height: 28 }}>
+              <button
+                type="button"
+                className="head-icon-btn"
+                onClick={() => setCreating(false)}
+                aria-label="Close"
+                style={{ width: 28, height: 28 }}
+              >
                 <X size={15} />
               </button>
             </div>
@@ -620,8 +644,14 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
               }}
             >
               <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="lbl" style={{ fontWeight: 500 }}>Kind</span>
-                <select className="version-select" value={newKind} onChange={(e) => setNewKind(e.target.value as MemoryKind)}>
+                <span className="lbl" style={{ fontWeight: 500 }}>
+                  Kind
+                </span>
+                <select
+                  className="version-select"
+                  value={newKind}
+                  onChange={(e) => setNewKind(e.target.value as MemoryKind)}
+                >
                   <option value="preference">Preference</option>
                   <option value="correction">Correction</option>
                   <option value="procedure">Procedure</option>
@@ -631,7 +661,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                 </select>
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="lbl" style={{ fontWeight: 500 }}>Authority</span>
+                <span className="lbl" style={{ fontWeight: 500 }}>
+                  Authority
+                </span>
                 <select
                   className="version-select"
                   value={newAuthority}
@@ -642,7 +674,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                 </select>
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="lbl" style={{ fontWeight: 500 }}>Subject key</span>
+                <span className="lbl" style={{ fontWeight: 500 }}>
+                  Subject key
+                </span>
                 <Input
                   value={newSubjectKey}
                   onChange={(e) => setNewSubjectKey(e.target.value)}
@@ -650,7 +684,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                 />
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="lbl" style={{ fontWeight: 500 }}>Keywords</span>
+                <span className="lbl" style={{ fontWeight: 500 }}>
+                  Keywords
+                </span>
                 <Input
                   value={newKeywords}
                   onChange={(e) => setNewKeywords(e.target.value)}
@@ -659,12 +695,24 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
               </label>
             </div>
             {newAuthority === "directive" && (
-              <label className="lbl" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+              <label
+                className="lbl"
+                style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}
+              >
                 <input type="checkbox" checked={newOptIn} onChange={(e) => setNewOptIn(e.target.checked)} />
-                Allow in shared rooms (unlabelled style directives only; always suppressed in Teams-bridged rooms)
+                Allow in shared rooms (unlabelled style directives only; always suppressed in Teams-bridged
+                rooms)
               </label>
             )}
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 4, borderTop: "1px solid var(--line)" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: 8,
+                paddingTop: 4,
+                borderTop: "1px solid var(--line)",
+              }}
+            >
               <Button size="sm" variant="ghost" onClick={() => setCreating(false)}>
                 Cancel
               </Button>
@@ -675,7 +723,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
           </form>
         )}
 
-        {/* Tab: Shared with Me */}
         {tab === "shared" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {shares.incoming.length === 0 ? (
@@ -701,10 +748,20 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                       gap: 10,
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 10,
+                        flexWrap: "wrap",
+                      }}
+                    >
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                         {!derived && <strong style={{ fontSize: 14 }}>{sh.title}</strong>}
-                        <Badge variant={sh.authority === "directive" ? "success" : "secondary"}>{sh.authority}</Badge>
+                        <Badge variant={sh.authority === "directive" ? "success" : "secondary"}>
+                          {sh.authority}
+                        </Badge>
                         <Badge variant={sh.status === "accepted" ? "success" : "warning"}>{sh.status}</Badge>
                         {sh.needs_reacceptance && (
                           <Badge variant="warning">Updated to v{sh.version} — review diff to re-accept</Badge>
@@ -714,32 +771,75 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                     </div>
                     {sh.note && <div className="lbl">Note: {sh.note}</div>}
                     {sh.needs_reacceptance && sh.accepted_body ? (
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 12.5 }}>
-                        <div style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--surface-subtle)" }}>
-                          <div className="lbl" style={{ marginBottom: 4, fontWeight: 600 }}>Currently active (accepted v{sh.accepted_version})</div>
+                      <div
+                        style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 12.5 }}
+                      >
+                        <div
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: 8,
+                            border: "1px solid var(--line)",
+                            background: "var(--surface-subtle)",
+                          }}
+                        >
+                          <div className="lbl" style={{ marginBottom: 4, fontWeight: 600 }}>
+                            Currently active (accepted v{sh.accepted_version})
+                          </div>
                           <div style={{ color: "var(--text)", lineHeight: 1.5 }}>{sh.accepted_body}</div>
                         </div>
-                        <div style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid var(--warn-line)", background: "var(--warn-bg)" }}>
-                          <div className="lbl" style={{ marginBottom: 4, fontWeight: 600, color: "var(--warn-ink)" }}>Latest update (v{sh.version})</div>
+                        <div
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: 8,
+                            border: "1px solid var(--warn-line)",
+                            background: "var(--warn-bg)",
+                          }}
+                        >
+                          <div
+                            className="lbl"
+                            style={{ marginBottom: 4, fontWeight: 600, color: "var(--warn-ink)" }}
+                          >
+                            Latest update (v{sh.version})
+                          </div>
                           <div style={{ color: "var(--text)", lineHeight: 1.5 }}>{sh.body}</div>
                         </div>
                       </div>
                     ) : (
                       <div style={{ fontSize: 13.5, lineHeight: 1.5, color: "var(--text)" }}>{sh.body}</div>
                     )}
-                    <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 8,
+                        justifyContent: "flex-end",
+                        paddingTop: 8,
+                        borderTop: "1px solid var(--line)",
+                      }}
+                    >
                       {sh.status === "offered" && (
                         <>
-                          <Button size="sm" variant="accent" onClick={() => void handleRespondShare(sh, "accept")}>
+                          <Button
+                            size="sm"
+                            variant="accent"
+                            onClick={() => void handleRespondShare(sh, "accept")}
+                          >
                             <Check size={13} /> Accept
                           </Button>
-                          <Button size="sm" variant="outline" onClick={() => void handleRespondShare(sh, "decline")}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleRespondShare(sh, "decline")}
+                          >
                             Decline
                           </Button>
                         </>
                       )}
                       {sh.needs_reacceptance && (
-                        <Button size="sm" variant="accent" onClick={() => void handleRespondShare(sh, "reaccept")}>
+                        <Button
+                          size="sm"
+                          variant="accent"
+                          onClick={() => void handleRespondShare(sh, "reaccept")}
+                        >
                           <Check size={13} /> Re-accept v{sh.version}
                         </Button>
                       )}
@@ -749,7 +849,11 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                         </Button>
                       )}
                       {sh.status === "muted" && (
-                        <Button size="sm" variant="outline" onClick={() => void handleRespondShare(sh, "accept")}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleRespondShare(sh, "accept")}
+                        >
                           Unmute
                         </Button>
                       )}
@@ -772,14 +876,16 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
           </div>
         )}
 
-        {/* Tab: Pending Requests */}
         {tab === "requests" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {requests.length === 0 ? (
               <div className="page-empty">
                 <Shield size={20} />
                 <h2>No pending memory requests</h2>
-                <p>Agent removal proposals, room directive confirmations, and division publications appear here.</p>
+                <p>
+                  Agent removal proposals, room directive confirmations, and division publications appear
+                  here.
+                </p>
               </div>
             ) : (
               requests.map((req) => {
@@ -798,14 +904,32 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                       gap: 10,
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                        {!derived && <strong style={{ fontSize: 14 }}>{req.snapshot_title || req.request_kind}</strong>}
+                        {!derived && (
+                          <strong style={{ fontSize: 14 }}>{req.snapshot_title || req.request_kind}</strong>
+                        )}
                         <Badge variant="outline">{req.request_kind.replace(/_/g, " ")}</Badge>
                         <Badge variant={req.target_authority === "directive" ? "success" : "secondary"}>
                           {req.target_authority}
                         </Badge>
-                        <Badge variant={req.status === "pending" ? "warning" : req.status === "applied" ? "success" : "secondary"}>
+                        <Badge
+                          variant={
+                            req.status === "pending"
+                              ? "warning"
+                              : req.status === "applied"
+                                ? "success"
+                                : "secondary"
+                          }
+                        >
                           {req.status}
                         </Badge>
                         {req.untrusted_source && (
@@ -820,7 +944,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                     </div>
                     {req.rationale && (
                       <div style={{ fontSize: 12.5, color: "var(--soft)" }}>
-                        <span className="lbl" style={{ marginRight: 6 }}>Rationale:</span>
+                        <span className="lbl" style={{ marginRight: 6 }}>
+                          Rationale:
+                        </span>
                         {req.rationale}
                       </div>
                     )}
@@ -843,7 +969,16 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                       SHA-256: {req.snapshot_sha256.slice(0, 16)}…
                     </div>
                     {req.status === "pending" && req.can_decide && req.request_kind !== "remove_active" && (
-                      <label className="lbl" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", color: "var(--soft)" }}>
+                      <label
+                        className="lbl"
+                        style={{
+                          display: "flex",
+                          gap: 8,
+                          alignItems: "center",
+                          cursor: "pointer",
+                          color: "var(--soft)",
+                        }}
+                      >
                         <input
                           type="checkbox"
                           checked={Boolean(attestedReqs[req.request_id])}
@@ -851,11 +986,20 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                             setAttestedReqs((prev) => ({ ...prev, [req.request_id]: e.target.checked }))
                           }
                         />
-                        I reviewed this frozen memory snapshot (<code>{req.snapshot_sha256.slice(0, 12)}…</code>)
+                        I reviewed this frozen memory snapshot (
+                        <code>{req.snapshot_sha256.slice(0, 12)}…</code>)
                       </label>
                     )}
                     {req.status === "pending" && (
-                      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 8,
+                          justifyContent: "flex-end",
+                          paddingTop: 8,
+                          borderTop: "1px solid var(--line)",
+                        }}
+                      >
                         {req.can_decide && (
                           <>
                             <Button
@@ -866,7 +1010,11 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                             >
                               <Check size={13} /> Approve
                             </Button>
-                            <Button size="sm" variant="outline" onClick={() => void handleDecideRequest(req, false)}>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleDecideRequest(req, false)}
+                            >
                               Decline
                             </Button>
                           </>
@@ -897,12 +1045,12 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
           </div>
         )}
 
-        {/* Main 2-column Memory List + Sticky Detail Inspector for personal/space/division/candidates */}
         {tab !== "shared" && tab !== "requests" && (
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: detail || detailLoading ? "minmax(320px, 1fr) minmax(360px, 1.05fr)" : "1fr",
+              gridTemplateColumns:
+                detail || detailLoading ? "minmax(320px, 1fr) minmax(360px, 1.05fr)" : "1fr",
               gap: 16,
               alignItems: "start",
             }}
@@ -968,8 +1116,14 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                         transition: "border-color 140ms ease, background-color 140ms ease",
                       }}
                     >
-                      {/* Primary statement / title+body (never duplicated) */}
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "flex-start",
+                          gap: 12,
+                        }}
+                      >
                         <div style={{ minWidth: 0, flex: 1 }}>
                           {derived ? (
                             <div
@@ -1026,12 +1180,13 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                         </span>
                       </div>
 
-                      {/* Badges */}
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                         <Badge variant={sc.variant} title={sc.hint}>
                           {sc.label}
                         </Badge>
-                        <Badge variant={m.authority === "directive" ? "success" : "secondary"}>{m.authority}</Badge>
+                        <Badge variant={m.authority === "directive" ? "success" : "secondary"}>
+                          {m.authority}
+                        </Badge>
                         <Badge variant="outline">{m.kind}</Badge>
                         {m.graduation_ready && (
                           <Badge variant="warning">
@@ -1042,7 +1197,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                         {m.untrusted && <Badge variant="warning">Untrusted data</Badge>}
                       </div>
 
-                      {/* Footer metadata + inline actions */}
                       <div
                         style={{
                           display: "flex",
@@ -1055,23 +1209,40 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                         }}
                       >
                         <span className="lbl" style={{ overflowWrap: "anywhere" }}>
-                          {m.space_name ? `${m.space_name} · ` : m.division_name ? `${m.division_name} · ` : ""}
-                          {m.subject_key ? `${m.subject_key} · ` : ""}
-                          v{m.version} · {dateTime(m.updated_at)}
+                          {m.space_name
+                            ? `${m.space_name} · `
+                            : m.division_name
+                              ? `${m.division_name} · `
+                              : ""}
+                          {m.subject_key ? `${m.subject_key} · ` : ""}v{m.version} · {dateTime(m.updated_at)}
                         </span>
-                        <div style={{ display: "flex", gap: 4, alignItems: "center" }} onClick={(e) => e.stopPropagation()}>
+                        <div
+                          style={{ display: "flex", gap: 4, alignItems: "center" }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           {m.status === "candidate" && (
                             <Button size="sm" variant="accent" onClick={() => void handleConfirmCandidate(m)}>
                               <Check size={12} /> Save across sessions
                             </Button>
                           )}
-                          {(m.origin === "agent" || m.origin === "extractor" || Boolean(m.supersedes_id)) && m.can_edit && (
-                            <Button size="sm" variant="ghost" title="Undo save" onClick={() => void handleUndo(m)}>
-                              <Undo2 size={12} /> Undo
-                            </Button>
-                          )}
+                          {(m.origin === "agent" || m.origin === "extractor" || Boolean(m.supersedes_id)) &&
+                            m.can_edit && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="Undo save"
+                                onClick={() => void handleUndo(m)}
+                              >
+                                <Undo2 size={12} /> Undo
+                              </Button>
+                            )}
                           {m.can_delete && (
-                            <Button size="sm" variant="ghost" title="Delete memory" onClick={() => void handleDelete(m)}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              title="Delete memory"
+                              onClick={() => void handleDelete(m)}
+                            >
                               <Trash2 size={12} />
                             </Button>
                           )}
@@ -1083,7 +1254,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
               )}
             </div>
 
-            {/* Sticky Detail & Provenance Inspector */}
             {(detail || detailLoading) && (
               <div
                 style={{
@@ -1100,10 +1270,11 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                 }}
               >
                 {detailLoading && !detail ? (
-                  <div style={{ padding: 18 }} className="lbl">Loading details…</div>
+                  <div style={{ padding: 18 }} className="lbl">
+                    Loading details…
+                  </div>
                 ) : detail ? (
                   <>
-                    {/* Header */}
                     <div
                       style={{
                         padding: "16px 18px 14px",
@@ -1113,7 +1284,14 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                         gap: 8,
                       }}
                     >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "flex-start",
+                          gap: 10,
+                        }}
+                      >
                         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                           {detailScope && (
                             <Badge variant={detailScope.variant} title={detailScope.hint}>
@@ -1143,19 +1321,26 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                       </div>
 
                       {!editing && !detailDerived && (
-                        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600, lineHeight: 1.35, color: "var(--text)" }}>
+                        <h3
+                          style={{
+                            margin: 0,
+                            fontSize: 16,
+                            fontWeight: 600,
+                            lineHeight: 1.35,
+                            color: "var(--text)",
+                          }}
+                        >
                           {detail.title}
                         </h3>
                       )}
 
                       <div className="lbl">
-                        {detailScope?.hint ? `${detailScope.hint} · ` : ""}
-                        v{detail.version} · Used {detail.hit_count} times
+                        {detailScope?.hint ? `${detailScope.hint} · ` : ""}v{detail.version} · Used{" "}
+                        {detail.hit_count} times
                         {detail.subject_key ? ` · ${detail.subject_key}` : ""}
                       </div>
                     </div>
 
-                    {/* Content + Actions */}
                     <div
                       style={{
                         padding: "16px 18px",
@@ -1166,15 +1351,26 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                       }}
                     >
                       {editing ? (
-                        <form onSubmit={(e) => void handleSaveEdit(e)} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                          <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} placeholder="Title" />
+                        <form
+                          onSubmit={(e) => void handleSaveEdit(e)}
+                          style={{ display: "flex", flexDirection: "column", gap: 10 }}
+                        >
+                          <Input
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                            placeholder="Title"
+                          />
                           <textarea
                             rows={4}
                             required
                             value={editBody}
                             onChange={(e) => setEditBody(e.target.value)}
                             className="sidecard-textarea"
-                            style={{ background: "var(--surface-subtle)", borderRadius: 8, padding: "10px 12px" }}
+                            style={{
+                              background: "var(--surface-subtle)",
+                              borderRadius: 8,
+                              padding: "10px 12px",
+                            }}
                           />
                           <Input
                             value={editKeywords}
@@ -1190,12 +1386,21 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                               <option value="directive">Directive</option>
                               <option value="data">Data</option>
                             </select>
-                            {detail.scope === "personal" && editAuthority === "directive" && detail.label_ids.length === 0 && (
-                              <label className="lbl" style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
-                                <input type="checkbox" checked={editOptIn} onChange={(e) => setEditOptIn(e.target.checked)} />
-                                Opt in for shared rooms
-                              </label>
-                            )}
+                            {detail.scope === "personal" &&
+                              editAuthority === "directive" &&
+                              detail.label_ids.length === 0 && (
+                                <label
+                                  className="lbl"
+                                  style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={editOptIn}
+                                    onChange={(e) => setEditOptIn(e.target.checked)}
+                                  />
+                                  Opt in for shared rooms
+                                </label>
+                              )}
                           </div>
                           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                             <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
@@ -1223,7 +1428,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
 
                           {detail.keywords && detail.keywords.length > 0 && (
                             <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
-                              <span className="lbl" style={{ marginRight: 2 }}>Keywords:</span>
+                              <span className="lbl" style={{ marginRight: 2 }}>
+                                Keywords:
+                              </span>
                               {detail.keywords.map((kw) => (
                                 <span
                                   key={kw}
@@ -1249,7 +1456,11 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                               </Button>
                             )}
                             {detail.status === "candidate" && detail.can_edit && (
-                              <Button size="sm" variant="accent" onClick={() => void handleConfirmCandidate(detail)}>
+                              <Button
+                                size="sm"
+                                variant="accent"
+                                onClick={() => void handleConfirmCandidate(detail)}
+                              >
                                 <Check size={12} /> Save across sessions
                               </Button>
                             )}
@@ -1258,15 +1469,16 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                               detail.can_edit &&
                               detail.label_ids.length === 0 &&
                               !detail.untrusted && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={promotingPersonal}
-                                onClick={() => void handlePromoteSessionToPersonal(detail)}
-                              >
-                                <ArrowUpRight size={12} /> {promotingPersonal ? "Saving…" : "Save to Personal"}
-                              </Button>
-                            )}
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={promotingPersonal}
+                                  onClick={() => void handlePromoteSessionToPersonal(detail)}
+                                >
+                                  <ArrowUpRight size={12} />{" "}
+                                  {promotingPersonal ? "Saving…" : "Save to Personal"}
+                                </Button>
+                              )}
                             {detail.scope === "personal" && detail.status === "active" && detail.can_edit && (
                               <Button size="sm" variant="outline" onClick={() => setShareOpen((v) => !v)}>
                                 <Share2 size={12} /> Share
@@ -1282,15 +1494,24 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                                       ? "upgrade_room_directive"
                                       : "publish_division",
                                   );
-                                  setPublishTargetId(divisions[0]?.division_id ?? nonPersonalSpaces[0]?.space_id ?? "");
+                                  setPublishTargetId(
+                                    divisions[0]?.division_id ?? nonPersonalSpaces[0]?.space_id ?? "",
+                                  );
                                   setPublishOpen((v) => !v);
                                 }}
                               >
-                                <Upload size={12} /> {detail.scope === "space" ? "Upgrade / Publish" : "Publish to Space / Division"}
+                                <Upload size={12} />{" "}
+                                {detail.scope === "space"
+                                  ? "Upgrade / Publish"
+                                  : "Publish to Space / Division"}
                               </Button>
                             )}
                             {detail.can_delete && (
-                              <Button size="sm" variant="destructive" onClick={() => void handleDelete(detail)}>
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={() => void handleDelete(detail)}
+                              >
                                 <Trash2 size={12} /> Delete
                               </Button>
                             )}
@@ -1298,7 +1519,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                         </>
                       )}
 
-                      {/* Inline Share form */}
                       {shareOpen && (
                         <form
                           onSubmit={(e) => void handleShareSubmit(e)}
@@ -1312,7 +1532,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                             gap: 8,
                           }}
                         >
-                          <strong style={{ fontSize: 13 }}>Share with colleagues (live link with re-acceptance)</strong>
+                          <strong style={{ fontSize: 13 }}>
+                            Share with colleagues (live link with re-acceptance)
+                          </strong>
                           {people.filter((p) => p.principal_id !== me.principal_id).length > 0 && (
                             <select
                               className="version-select"
@@ -1354,7 +1576,11 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                                 </option>
                               ))}
                           </datalist>
-                          <Input value={shareNote} onChange={(e) => setShareNote(e.target.value)} placeholder="Optional note" />
+                          <Input
+                            value={shareNote}
+                            onChange={(e) => setShareNote(e.target.value)}
+                            placeholder="Optional note"
+                          />
                           <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
                             <Button size="sm" variant="ghost" onClick={() => setShareOpen(false)}>
                               Cancel
@@ -1366,7 +1592,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                         </form>
                       )}
 
-                      {/* Inline Publish / Upgrade form */}
                       {publishOpen && (
                         <form
                           onSubmit={(e) => void handlePublishSubmit(e)}
@@ -1380,21 +1605,30 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                             gap: 8,
                           }}
                         >
-                          <strong style={{ fontSize: 13 }}>Publish or upgrade scope (governed approval)</strong>
+                          <strong style={{ fontSize: 13 }}>
+                            Publish or upgrade scope (governed approval)
+                          </strong>
                           <select
                             className="version-select"
                             value={publishKind}
                             onChange={(e) => {
-                              const next = e.target.value as "publish_division" | "publish_space" | "upgrade_room_directive";
+                              const next = e.target.value as
+                                "publish_division" | "publish_space" | "upgrade_room_directive";
                               setPublishKind(next);
-                              if (next === "publish_division") setPublishTargetId(divisions[0]?.division_id ?? "");
-                              else if (next === "publish_space") setPublishTargetId(nonPersonalSpaces[0]?.space_id ?? "");
+                              if (next === "publish_division")
+                                setPublishTargetId(divisions[0]?.division_id ?? "");
+                              else if (next === "publish_space")
+                                setPublishTargetId(nonPersonalSpaces[0]?.space_id ?? "");
                             }}
                           >
-                            <option value="publish_division">Publish to Division (requires memory.manage approval)</option>
+                            <option value="publish_division">
+                              Publish to Division (requires memory.manage approval)
+                            </option>
                             <option value="publish_space">Publish to a Room</option>
                             {detail.scope === "space" && (
-                              <option value="upgrade_room_directive">Upgrade room note to team directive (4-eyes)</option>
+                              <option value="upgrade_room_directive">
+                                Upgrade room note to team directive (4-eyes)
+                              </option>
                             )}
                           </select>
                           {publishKind === "publish_division" && (
@@ -1452,8 +1686,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                       )}
                     </div>
 
-                    {/* Provenance ("Why Conclave saved this") */}
-                    <section style={{ padding: "14px 18px", display: "flex", flexDirection: "column", gap: 8 }}>
+                    <section
+                      style={{ padding: "14px 18px", display: "flex", flexDirection: "column", gap: 8 }}
+                    >
                       <div
                         style={{
                           fontSize: 11.5,
@@ -1497,13 +1732,18 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                       )}
                     </section>
 
-                    {/* Version history */}
                     {detail.versions.length > 1 && (
                       <div style={{ padding: "0 18px 16px" }}>
                         <details>
                           <summary
                             className="lbl"
-                            style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 6, fontWeight: 550 }}
+                            style={{
+                              cursor: "pointer",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
+                              fontWeight: 550,
+                            }}
                           >
                             <Clock size={12} /> Version history ({detail.versions.length})
                           </summary>
@@ -1520,7 +1760,8 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                                 }}
                               >
                                 <div className="lbl">
-                                  v{v.version} · {v.edited_by_name || v.edited_by} · {v.change_note} · {dateTime(v.created_at)}
+                                  v{v.version} · {v.edited_by_name || v.edited_by} · {v.change_note} ·{" "}
+                                  {dateTime(v.created_at)}
                                 </div>
                                 <div style={{ marginTop: 4, color: "var(--text)" }}>{v.body}</div>
                               </div>

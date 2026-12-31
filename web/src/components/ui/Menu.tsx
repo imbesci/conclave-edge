@@ -1,13 +1,17 @@
 import { MoreHorizontal } from "lucide-react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "@/lib/utils";
 
-/**
- * A small "more" menu. Its items stay mounted while it is closed, so a feature that keeps its own state
- * (a dialog, a running check) can put its button in here with `InMenu`.
- */
 export function Menu({
   label = "More",
   align = "start",
@@ -39,13 +43,11 @@ export function Menu({
     }
     const r = button.current.getBoundingClientRect();
     const h = list.current.offsetHeight + 12;
-    // Room is measured inside the scrolling area, so the menu is not cut off by the composer.
     let box: HTMLElement | null = wrap.current;
     while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
     const edge = box?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
     setUp(r.bottom + h > Math.min(edge.bottom, window.innerHeight) && r.top - h > Math.max(edge.top, 0));
 
-    // Clamp horizontally inside the viewport (pad 8px) so end/start menus never clip off mobile screens.
     const w = list.current.offsetWidth;
     const naturalLeft = align === "end" ? r.right - w : r.left;
     const naturalRight = naturalLeft + w;
@@ -131,10 +133,8 @@ export function MenuItem({
   );
 }
 
-/** The open menu a message offers to the features attached to it. */
 export const MenuSlotContext = createContext<HTMLElement | null>(null);
 
-/** Puts a feature's button in the surrounding menu, or leaves it in place when there is none. */
 export function InMenu({ children }: { children: ReactNode }) {
   const slot = useContext(MenuSlotContext);
   return slot ? createPortal(children, slot) : <>{children}</>;

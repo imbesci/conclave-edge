@@ -1,7 +1,17 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { adminParts, can, canSomewhere, divisionsFrom, rolesApi, seesAdmin, spendApi, type AccessRoles, type Spend } from "@/lib/access";
+import {
+  adminParts,
+  can,
+  canSomewhere,
+  divisionsFrom,
+  rolesApi,
+  seesAdmin,
+  spendApi,
+  type AccessRoles,
+  type Spend,
+} from "@/lib/access";
 import { api, type Person, type PlatformConfig } from "@/lib/api";
 import { AdminRolesTab } from "./AdminRolesTab";
 import { AdminSpendTab } from "./AdminSpendTab";
@@ -87,7 +97,9 @@ it("shows how much of a cap is used, and removes it when it is emptied", async (
   render(<AdminSpendTab />);
   await settle();
   expect(screen.getByText(/90% of a cap of \$100 a month/)).toBeTruthy();
-  expect(within(screen.getByText("Credit").closest(".list-row") as HTMLElement).getByText("$0.00")).toBeTruthy();
+  expect(
+    within(screen.getByText("Credit").closest(".list-row") as HTMLElement).getByText("$0.00"),
+  ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Change the cap for the firm" }));
   const box = screen.getByLabelText(/Monthly cap for the firm/);
   fireEvent.change(box, { target: { value: "" } });
@@ -96,7 +108,8 @@ it("shows how much of a cap is used, and removes it when it is emptied", async (
 });
 
 it("offers Admin only to people it has something for", () => {
-  const holding = (permission: string, ...scopes: string[]) => ({ permissions: [{ permission, scopes }] }) as unknown as Person;
+  const holding = (permission: string, ...scopes: string[]) =>
+    ({ permissions: [{ permission, scopes }] }) as unknown as Person;
   const open = (me: Person) =>
     Object.entries(adminParts(me))
       .filter(([, on]) => on)
@@ -111,12 +124,33 @@ it("offers Admin only to people it has something for", () => {
 });
 
 it("opens the platform settings for a role that may only manage models, with the lists editable", async () => {
-  const me = { principal_id: "ben", permissions: [{ permission: "models.manage", scopes: ["*"] }] } as unknown as Person;
-  for (const list of ["approvalPolicies", "playbooks", "schedules", "divisions", "platformConfigHistory", "connectors", "channelBindings", "adminDivisionSpaces", "agentModes"] as const)
+  const me = {
+    principal_id: "ben",
+    permissions: [{ permission: "models.manage", scopes: ["*"] }],
+  } as unknown as Person;
+  for (const list of [
+    "approvalPolicies",
+    "playbooks",
+    "schedules",
+    "divisions",
+    "platformConfigHistory",
+    "connectors",
+    "channelBindings",
+    "adminDivisionSpaces",
+    "agentModes",
+  ] as const)
     vi.spyOn(api, list).mockResolvedValue([] as never);
-  vi.spyOn(api, "models").mockResolvedValue({ provider: "openrouter", default_model: "lab/one", specialist_model: "lab/one", models: [] });
+  vi.spyOn(api, "models").mockResolvedValue({
+    provider: "openrouter",
+    default_model: "lab/one",
+    specialist_model: "lab/one",
+    models: [],
+  });
   vi.spyOn(api, "platformConfig").mockResolvedValue({
-    version: 3, model_provider: "openrouter", lead_model: "lab/one", specialist_model: "",
+    version: 3,
+    model_provider: "openrouter",
+    lead_model: "lab/one",
+    specialist_model: "",
     model_pools: { openrouter: [{ id: "lab/one", name: "One", note: "" }], bedrock: [] },
   } as unknown as PlatformConfig);
   render(<AdminView me={me} spaces={[]} initialTab="platform" onSpacesChanged={() => {}} />);

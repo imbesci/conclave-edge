@@ -136,7 +136,12 @@ async def new_personal_session(body: PersonalSessionIn, user: str = Depends(curr
     return await svc.core(
         "POST",
         "/v1/spaces",
-        json={"kind": "personal", "name": body.name.strip() or "New session", "created_by": user, "members": []},
+        json={
+            "kind": "personal",
+            "name": body.name.strip() or "New session",
+            "created_by": user,
+            "members": [],
+        },
     )
 
 
@@ -190,7 +195,9 @@ async def join(space_id: str, user: str = Depends(current_user)) -> dict:
     listed = {s["space_id"]: s for s in await svc.core("GET", "/v1/spaces", params={"principal_id": user})}
     if space_id not in listed or listed[space_id]["kind"] != "division":
         raise HTTPException(404, "no such space")
-    return await svc.core("POST", f"/v1/spaces/{space_id}/members", json={"principal_id": user, "added_by": user})
+    return await svc.core(
+        "POST", f"/v1/spaces/{space_id}/members", json={"principal_id": user, "added_by": user}
+    )
 
 
 @router.post("/api/spaces/{space_id}/members")

@@ -10,7 +10,10 @@ import { AdminAlertBanner, AdminEmptyState, AdminFilterBar } from "./AdminPrimit
 
 const POLL_MS = 5000;
 
-const STATES: Record<RunningState, { label: string; variant: "secondary" | "warning" | "destructive" | "outline" }> = {
+const STATES: Record<
+  RunningState,
+  { label: string; variant: "secondary" | "warning" | "destructive" | "outline" }
+> = {
   working: { label: "Working", variant: "secondary" },
   waiting_approval: { label: "Waiting for approval", variant: "outline" },
   waiting_answer: { label: "Waiting for an answer", variant: "outline" },
@@ -21,12 +24,19 @@ const STATES: Record<RunningState, { label: string; variant: "secondary" | "warn
 };
 const isTrouble = (r: RunningAgent) => r.state === "lost" || r.state === "quiet" || r.state === "not_started";
 
-/** What a run is for when nobody asked for it in a conversation. */
 const PURPOSES: Record<string, string> = {
-  workflow: "Workflow", "grid.row": "Review grid", "monitor.check": "Monitor check", "monitor.draft": "Monitor setup",
-  "review.apply": "Applying review comments", "verify.message": "Checking an answer",
+  workflow: "Workflow",
+  "grid.row": "Review grid",
+  "monitor.check": "Monitor check",
+  "monitor.draft": "Monitor setup",
+  "review.apply": "Applying review comments",
+  "verify.message": "Checking an answer",
 };
-const ROOMS: Record<string, string> = { private: "Private room", personal: "Personal chat", division: "Division room" };
+const ROOMS: Record<string, string> = {
+  private: "Private room",
+  personal: "Personal chat",
+  division: "Division room",
+};
 
 function span(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -44,14 +54,14 @@ function titleOf(r: RunningAgent): string {
 }
 
 const matches = (r: RunningAgent, words: string) =>
-  [r.task_id, r.requested_by_name, r.requested_by, r.space_name, r.division_name, titleOf(r)].some((s) => s?.toLowerCase().includes(words));
+  [r.task_id, r.requested_by_name, r.requested_by, r.space_name, r.division_name, titleOf(r)].some((s) =>
+    s?.toLowerCase().includes(words),
+  );
 
-/** Every agent run in the firm that goes on now, those that seem to hang first, and a way to stop one. */
 export function AdminRunsTab({ onOpenTask }: { onOpenTask?: (taskId: string) => void }) {
   const [data, setData] = useState<RunningAgents | null>(null);
   const [problem, setProblem] = useState("");
   const [search, setSearch] = useState("");
-  /** Stopped from here. An answer asked for before that may still list it. */
   const stopped = useRef(new Set<string>());
 
   const load = useCallback(async () => {
@@ -91,7 +101,12 @@ export function AdminRunsTab({ onOpenTask }: { onOpenTask?: (taskId: string) => 
   if (!data) {
     if (!problem) return <div className="lbl">Loading…</div>;
     return (
-      <AdminEmptyState role="alert" title="Running agents didn’t load" description={problem} action={<Button onClick={() => void load()}>Try again</Button>} />
+      <AdminEmptyState
+        role="alert"
+        title="Running agents didn’t load"
+        description={problem}
+        action={<Button onClick={() => void load()}>Try again</Button>}
+      />
     );
   }
   const words = search.trim().toLowerCase();
@@ -102,7 +117,11 @@ export function AdminRunsTab({ onOpenTask }: { onOpenTask?: (taskId: string) => 
 
   return (
     <div className="flex flex-col gap-4" data-testid="conclave-admin-runs-tab">
-      {problem && <AdminAlertBanner tone="warn" role="alert">Can’t refresh: {problem} This list may be out of date.</AdminAlertBanner>}
+      {problem && (
+        <AdminAlertBanner tone="warn" role="alert">
+          Can’t refresh: {problem} This list may be out of date.
+        </AdminAlertBanner>
+      )}
       {!data.agents_reachable && (
         <AdminAlertBanner tone="warn" role="status">
           The agents service isn’t answering, so it’s not known which runs are stuck. You can still stop them.
@@ -115,13 +134,16 @@ export function AdminRunsTab({ onOpenTask }: { onOpenTask?: (taskId: string) => 
         searchAriaLabel="Search running agents"
         actions={
           <span className="lbl" role="status">
-            {data.runs.length}{data.more ? "+" : ""} running{trouble > 0 && ` · ${trouble} may need attention`}
+            {data.runs.length}
+            {data.more ? "+" : ""} running{trouble > 0 && ` · ${trouble} may need attention`}
           </span>
         }
       />
       {shown.length ? (
         <div className="row-list">
-          {shown.map((r) => <RunRow key={r.task_id} run={r} onOpenTask={onOpenTask} onStopped={onStopped} />)}
+          {shown.map((r) => (
+            <RunRow key={r.task_id} run={r} onOpenTask={onOpenTask} onStopped={onStopped} />
+          ))}
         </div>
       ) : (
         <AdminEmptyState title={words ? "No running agent matches" : "No agents are running"} />
@@ -130,8 +152,14 @@ export function AdminRunsTab({ onOpenTask }: { onOpenTask?: (taskId: string) => 
   );
 }
 
-function RunRow({ run, onOpenTask, onStopped }: {
-  run: RunningAgent; onOpenTask?: (taskId: string) => void; onStopped: (taskId: string) => void;
+function RunRow({
+  run,
+  onOpenTask,
+  onStopped,
+}: {
+  run: RunningAgent;
+  onOpenTask?: (taskId: string) => void;
+  onStopped: (taskId: string) => void;
 }) {
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
@@ -147,7 +175,10 @@ function RunRow({ run, onOpenTask, onStopped }: {
     try {
       const { agent_told } = await runsApi.stop(run.task_id, reason.trim());
       if (agent_told) toast.success(`Stopped ${run.requested_by_name}’s run`);
-      else toast.warning("The run is stopped and can’t use tools any more, but its agent couldn’t be told yet. It may think on for a while.");
+      else
+        toast.warning(
+          "The run is stopped and can’t use tools any more, but its agent couldn’t be told yet. It may think on for a while.",
+        );
       onStopped(run.task_id);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -161,10 +192,17 @@ function RunRow({ run, onOpenTask, onStopped }: {
   };
 
   return (
-    <div className="list-row flex flex-col gap-2 text-[13px]" role="group" aria-labelledby={titleId} data-run-state={run.state}>
+    <div
+      className="list-row flex flex-col gap-2 text-[13px]"
+      role="group"
+      aria-labelledby={titleId}
+      data-run-state={run.state}
+    >
       <div className="flex items-start gap-3 max-[640px]:flex-wrap">
         <div className="flex min-w-0 flex-1 flex-col gap-1 max-[640px]:basis-full">
-          <span id={titleId} className={run.prompt ? "line-clamp-2 break-words font-medium" : "lbl"}>{titleOf(run)}</span>
+          <span id={titleId} className={run.prompt ? "line-clamp-2 break-words font-medium" : "lbl"}>
+            {titleOf(run)}
+          </span>
           <span className="lbl">
             {[
               run.unattended ? null : run.requested_by_name,
@@ -172,21 +210,28 @@ function RunRow({ run, onOpenTask, onStopped }: {
               run.division_name !== room ? run.division_name : null,
               run.model_id && formatModelShortName(run.model_id),
               run.subagents > 0 && `${run.subagents} subagent${run.subagents === 1 ? "" : "s"}`,
-            ].filter(Boolean).join(" · ")}
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
           <span className="lbl">
             Started {span(run.age_seconds)} ago
             {run.quiet_seconds !== null &&
-              (run.steps ? ` · ${doing ? `${doing}, ` : ""}last step ${span(run.quiet_seconds)} ago` : " · No steps yet")}
+              (run.steps
+                ? ` · ${doing ? `${doing}, ` : ""}last step ${span(run.quiet_seconds)} ago`
+                : " · No steps yet")}
             {" · "}
             <code className="select-all break-all">{run.task_id}</code>
           </span>
         </div>
         <Badge variant={state.variant}>
-          {state.label}{run.state === "quiet" && run.quiet_seconds !== null && ` for ${span(run.quiet_seconds)}`}
+          {state.label}
+          {run.state === "quiet" && run.quiet_seconds !== null && ` for ${span(run.quiet_seconds)}`}
         </Badge>
         {run.can_open && onOpenTask && (
-          <Button size="sm" variant="ghost" onClick={() => onOpenTask(run.task_id)}>Details</Button>
+          <Button size="sm" variant="ghost" onClick={() => onOpenTask(run.task_id)}>
+            Details
+          </Button>
         )}
         {!asking && (
           <Button size="sm" variant="outline" aria-describedby={titleId} onClick={() => setAsking(true)}>
@@ -197,20 +242,31 @@ function RunRow({ run, onOpenTask, onStopped }: {
       {asking && (
         <form
           className="flex flex-wrap items-center gap-2"
-          onSubmit={(e) => { e.preventDefault(); void stop(); }}
-          onKeyDown={(e) => { if (e.key === "Escape" && !busy) setAsking(false); }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void stop();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !busy) setAsking(false);
+          }}
         >
           <Input
             autoFocus
             className="min-w-[180px] flex-1"
             aria-label="Reason for stopping"
-            placeholder={run.unattended ? "Reason (optional)" : `Reason (optional), shown to ${run.requested_by_name}`}
+            placeholder={
+              run.unattended ? "Reason (optional)" : `Reason (optional), shown to ${run.requested_by_name}`
+            }
             maxLength={500}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
-          <Button type="submit" size="sm" variant="destructive" disabled={busy}>Stop run</Button>
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(false)}>Keep running</Button>
+          <Button type="submit" size="sm" variant="destructive" disabled={busy}>
+            Stop run
+          </Button>
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(false)}>
+            Keep running
+          </Button>
         </form>
       )}
     </div>

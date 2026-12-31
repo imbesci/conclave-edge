@@ -11,8 +11,17 @@ const MOST = 20;
 const loadTeams = () => widgetsApi.shareTargets();
 type Choice = { id: string; title: string; gone?: boolean };
 
-/** Makes a team board from the widgets on one's Home, or changes one. Somebody else checks it before anybody sees it. */
-export function TeamBoardDialog({ me, board, onClose, onAsked }: { me: string; board?: TeamBoard; onClose: () => void; onAsked: (boardId: string) => void }) {
+export function TeamBoardDialog({
+  me,
+  board,
+  onClose,
+  onAsked,
+}: {
+  me: string;
+  board?: TeamBoard;
+  onClose: () => void;
+  onAsked: (boardId: string) => void;
+}) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [problem, setProblem] = useState("");
   const [on, setOn] = useState<Set<string>>(new Set(board?.sources.map((s) => s.source)));
@@ -27,7 +36,9 @@ export function TeamBoardDialog({ me, board, onClose, onAsked }: { me: string; b
       .board()
       .then(({ widgets }) => {
         if (!live) return;
-        const home = widgets.filter((w) => w.spec.type === "data").map((w): Choice => ({ id: w.widget_id, title: w.title }));
+        const home = widgets
+          .filter((w) => w.spec.type === "data")
+          .map((w): Choice => ({ id: w.widget_id, title: w.title }));
         const gone = (board?.sources ?? []).filter((s) => !home.some((h) => h.id === s.source));
         setChoices([...home, ...gone.map((s) => ({ id: s.source, title: s.title, gone: true }))]);
         if (!board) setOn(new Set(home.slice(0, MOST).map((h) => h.id)));
@@ -36,17 +47,31 @@ export function TeamBoardDialog({ me, board, onClose, onAsked }: { me: string; b
     return () => {
       live = false;
     };
-    // The board is as it was when this opened; a refresh behind it doesn't start over.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const chosen = (choices ?? []).filter((c) => on.has(c.id)).map((c) => c.id);
-  const missing = !title.trim() ? "Give the board a name." : !chosen.length ? "Choose at least one widget." : chosen.length > MOST ? `A board holds up to ${MOST} widgets.` : !picked.length ? "Choose who it is for." : "";
+  const missing = !title.trim()
+    ? "Give the board a name."
+    : !chosen.length
+      ? "Choose at least one widget."
+      : chosen.length > MOST
+        ? `A board holds up to ${MOST} widgets.`
+        : !picked.length
+          ? "Choose who it is for."
+          : "";
   const ask = async () => {
     if (missing) return void toast.error(missing);
     setBusy(true);
     try {
-      const asked = await widgetsApi.askBoard({ title: title.trim(), widget_ids: chosen, targets: picked.map((t) => t.target), reason: reason.trim() }, board?.board_id);
+      const asked = await widgetsApi.askBoard(
+        {
+          title: title.trim(),
+          widget_ids: chosen,
+          targets: picked.map((t) => t.target),
+          reason: reason.trim(),
+        },
+        board?.board_id,
+      );
       toast.success("Sent for approval");
       if (asked.kind === "board") onAsked(asked.board_id);
     } catch (err) {
@@ -76,10 +101,20 @@ export function TeamBoardDialog({ me, board, onClose, onAsked }: { me: string; b
         </>
       }
     >
-      {problem && <div className="alert-box" role="alert">{problem}</div>}
+      {problem && (
+        <div className="alert-box" role="alert">
+          {problem}
+        </div>
+      )}
       <label className="field">
         Name
-        <input value={title} maxLength={80} autoFocus placeholder="Such as Credit desk" onChange={(e) => setTitle(e.target.value)} />
+        <input
+          value={title}
+          maxLength={80}
+          autoFocus
+          placeholder="Such as Credit desk"
+          onChange={(e) => setTitle(e.target.value)}
+        />
       </label>
       <div className="field" role="group" aria-label="Widgets">
         Widgets
@@ -109,11 +144,17 @@ export function TeamBoardDialog({ me, board, onClose, onAsked }: { me: string; b
       </div>
       <label className="field">
         Note for whoever checks it
-        <input value={reason} maxLength={500} placeholder="Optional" onChange={(e) => setReason(e.target.value)} />
+        <input
+          value={reason}
+          maxLength={500}
+          placeholder="Optional"
+          onChange={(e) => setReason(e.target.value)}
+        />
       </label>
       <p className="lbl leading-[1.5]">
-        Someone else checks the board first.{board && " Until then people keep the one they have."} Your figures don&apos;t go along: everyone sees only what they
-        are allowed to see. Later changes on your Home don&apos;t reach the board until you share them.
+        Someone else checks the board first.{board && " Until then people keep the one they have."} Your
+        figures don&apos;t go along: everyone sees only what they are allowed to see. Later changes on your
+        Home don&apos;t reach the board until you share them.
       </p>
     </Modal>
   );

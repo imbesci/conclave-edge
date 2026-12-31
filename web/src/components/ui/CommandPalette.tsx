@@ -1,9 +1,33 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
 import {
-  AlertTriangle, Archive, ArrowRight, Bot, Calculator, CornerDownLeft, FileText, Hash, Inbox, Loader2, Lock,
-  MessageSquare, Moon, Pin, Plus, Radar, Search, Settings, Shapes, Shield, SlidersHorizontal, Sparkles, Sun,
-  Table2, User, Wand2, X,
+  AlertTriangle,
+  Archive,
+  ArrowRight,
+  Bot,
+  Calculator,
+  CornerDownLeft,
+  FileText,
+  Hash,
+  Inbox,
+  Loader2,
+  Lock,
+  MessageSquare,
+  Moon,
+  Pin,
+  Plus,
+  Radar,
+  Search,
+  Settings,
+  Shapes,
+  Shield,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Table2,
+  User,
+  Wand2,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -12,8 +36,17 @@ import { useFeatures } from "@/lib/feature-flags";
 import { FEATURE_NAV } from "@/lib/features";
 import { routePath, type AppRoute } from "@/lib/router";
 import {
-  applyFilterSuggestion, buildLocalFilterSuggestions, detectFilterToken, hitHref, hrefToRoute, searchApi,
-  searchDate, splitHighlight, stripFilterTokens, type SearchPersonSuggestion, type SearchResponse,
+  applyFilterSuggestion,
+  buildLocalFilterSuggestions,
+  detectFilterToken,
+  hitHref,
+  hrefToRoute,
+  searchApi,
+  searchDate,
+  splitHighlight,
+  stripFilterTokens,
+  type SearchPersonSuggestion,
+  type SearchResponse,
 } from "@/lib/search";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -42,8 +75,15 @@ type CommandPaletteProps = {
 
 type TagTone = "default" | "accent" | "warn";
 type Entry = {
-  key: string; group: string; href?: string; icon: ReactNode; title: ReactNode;
-  tags?: { label: string; tone?: TagTone }[]; right?: ReactNode; snippet?: ReactNode; meta?: ReactNode;
+  key: string;
+  group: string;
+  href?: string;
+  icon: ReactNode;
+  title: ReactNode;
+  tags?: { label: string; tone?: TagTone }[];
+  right?: ReactNode;
+  snippet?: ReactNode;
+  meta?: ReactNode;
   run: () => void;
 };
 
@@ -55,8 +95,17 @@ const FILTER_STARTERS = [
 ];
 
 const HIT_ICONS: Record<string, typeof Search> = {
-  file: FileText, grid: Table2, monitor: Radar, scenario: Calculator, diagram: Shapes,
-  answer: Bot, message: MessageSquare, note: Pin, skill: Wand2, person: User, room: Lock,
+  file: FileText,
+  grid: Table2,
+  monitor: Radar,
+  scenario: Calculator,
+  diagram: Shapes,
+  answer: Bot,
+  message: MessageSquare,
+  note: Pin,
+  skill: Wand2,
+  person: User,
+  room: Lock,
 };
 
 const TAG_TONE: Record<TagTone, string> = {
@@ -66,7 +115,12 @@ const TAG_TONE: Record<TagTone, string> = {
 };
 
 const Tag = ({ label, tone = "default" }: { label: string; tone?: TagTone }) => (
-  <span className={cn("inline-flex items-center whitespace-nowrap rounded-full border px-1.5 py-px text-[10.5px] font-medium", TAG_TONE[tone])}>
+  <span
+    className={cn(
+      "inline-flex items-center whitespace-nowrap rounded-full border px-1.5 py-px text-[10.5px] font-medium",
+      TAG_TONE[tone],
+    )}
+  >
     {label}
   </span>
 );
@@ -75,7 +129,12 @@ const HighlightText = ({ text, ranges }: { text: string; ranges?: [number, numbe
   <>
     {splitHighlight(text, ranges).map((p, i) =>
       p.hit ? (
-        <mark key={i} className="search-hit rounded-[3px] bg-[var(--highlight-bg)] px-0.5 font-semibold text-[var(--text)]">{p.text}</mark>
+        <mark
+          key={i}
+          className="search-hit rounded-[3px] bg-[var(--highlight-bg)] px-0.5 font-semibold text-[var(--text)]"
+        >
+          {p.text}
+        </mark>
       ) : (
         <span key={i}>{p.text}</span>
       ),
@@ -84,9 +143,18 @@ const HighlightText = ({ text, ranges }: { text: string; ranges?: [number, numbe
 );
 
 const spaceIcon = (kind: string, archived?: boolean) =>
-  archived ? <Archive size={14} /> : kind === "personal" ? <User size={14} /> : kind === "division" ? <Hash size={14} /> : <Lock size={14} />;
+  archived ? (
+    <Archive size={14} />
+  ) : kind === "personal" ? (
+    <User size={14} />
+  ) : kind === "division" ? (
+    <Hash size={14} />
+  ) : (
+    <Lock size={14} />
+  );
 
-const kindLabel = (kind: string) => (kind === "personal" ? "Personal" : kind === "division" ? "Division" : "Shared");
+const kindLabel = (kind: string) =>
+  kind === "personal" ? "Personal" : kind === "division" ? "Division" : "Shared";
 
 export function CommandPalette(props: CommandPaletteProps) {
   const { open, onOpenChange, spaces, recentSpaceIds, currentSpace, hasAdminRole, pendingApprovals } = props;
@@ -108,7 +176,6 @@ export function CommandPalette(props: CommandPaletteProps) {
   const [retryTick, setRetryTick] = useState(0);
   const [peopleSuggestions, setPeopleSuggestions] = useState<SearchPersonSuggestion[]>([]);
 
-  // Global ⌘K / Ctrl-K toggle & Escape close
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -123,27 +190,36 @@ export function CommandPalette(props: CommandPaletteProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onOpenChange]);
 
-  // Reset transient state each time palette opens
   useEffect(() => {
     if (!open) return;
-    setQuery(""); setScopedSpace(null); setResponse(null); setSearchError(null); setSearching(false); setSelectedKey("");
+    setQuery("");
+    setScopedSpace(null);
+    setResponse(null);
+    setSearchError(null);
+    setSearching(false);
+    setSelectedKey("");
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }, [open]);
 
   const trimmed = query.trim();
   const activeFilter = useMemo(() => detectFilterToken(query), [query]);
 
-  // Fetch people suggestions when typing `from:...`
   useEffect(() => {
     if (!open || activeFilter?.op !== "from") return setPeopleSuggestions([]);
     const seq = ++peopleSeqRef.current;
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => {
-      void searchApi.suggestPeople(activeFilter.prefix, 6, ctrl.signal)
-        .then((rows) => { if (peopleSeqRef.current === seq) setPeopleSuggestions(rows); })
+      void searchApi
+        .suggestPeople(activeFilter.prefix, 6, ctrl.signal)
+        .then((rows) => {
+          if (peopleSeqRef.current === seq) setPeopleSuggestions(rows);
+        })
         .catch(() => undefined);
     }, 90);
-    return () => { window.clearTimeout(timer); ctrl.abort(); };
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
   }, [open, activeFilter?.op, activeFilter?.prefix]);
 
   const filterSuggestions = useMemo(
@@ -151,7 +227,6 @@ export function CommandPalette(props: CommandPaletteProps) {
     [activeFilter, spaces, peopleSuggestions],
   );
 
-  // Debounced, abortable server search while typing
   useEffect(() => {
     if (!open) return;
     const stripped = trimmed.replace(/(?:^|\s)(?:in|from|type|before|after|on):$/i, "").trim();
@@ -166,8 +241,14 @@ export function CommandPalette(props: CommandPaletteProps) {
     setSearching(true);
     setSearchError(null);
     const timer = window.setTimeout(() => {
-      void searchApi.search({ q: trimmed, space_id: scopedSpace?.space_id ?? null, limit: 5 }, ctrl.signal)
-        .then((res) => { if (searchSeqRef.current === seq) { setResponse(res); setSearching(false); } })
+      void searchApi
+        .search({ q: trimmed, space_id: scopedSpace?.space_id ?? null, limit: 5 }, ctrl.signal)
+        .then((res) => {
+          if (searchSeqRef.current === seq) {
+            setResponse(res);
+            setSearching(false);
+          }
+        })
         .catch((err: { status?: number; message?: string }) => {
           if (ctrl.signal.aborted || searchSeqRef.current !== seq) return;
           setSearching(false);
@@ -182,14 +263,25 @@ export function CommandPalette(props: CommandPaletteProps) {
           }
         });
     }, 150);
-    return () => { window.clearTimeout(timer); ctrl.abort(); };
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
   }, [open, trimmed, scopedSpace, retryTick]);
 
-  const closeAnd = useCallback((fn: () => void) => { onOpenChange(false); fn(); }, [onOpenChange]);
+  const closeAnd = useCallback(
+    (fn: () => void) => {
+      onOpenChange(false);
+      fn();
+    },
+    [onOpenChange],
+  );
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member), [spaces]);
   const recentSpaces = useMemo(() => {
     const byId = new Map(memberSpaces.map((s) => [s.space_id, s]));
-    const ordered = recentSpaceIds.map((id) => byId.get(id)).filter((s): s is Space => Boolean(s && !s.archived_at));
+    const ordered = recentSpaceIds
+      .map((id) => byId.get(id))
+      .filter((s): s is Space => Boolean(s && !s.archived_at));
     const seen = new Set(ordered.map((s) => s.space_id));
     const rest = memberSpaces
       .filter((s) => !s.archived_at && !seen.has(s.space_id))
@@ -206,49 +298,161 @@ export function CommandPalette(props: CommandPaletteProps) {
     if (activeFilter && filterSuggestions.length > 0) {
       for (const sug of filterSuggestions) {
         out.push({
-          key: `suggest:${sug.key}`, group: `Filter by ${activeFilter.op}`, icon: <Search size={14} />,
-          title: sug.label, right: sug.detail,
-          run: () => { setQuery((prev) => applyFilterSuggestion(prev, activeFilter, sug.insertValue)); inputRef.current?.focus(); },
+          key: `suggest:${sug.key}`,
+          group: `Filter by ${activeFilter.op}`,
+          icon: <Search size={14} />,
+          title: sug.label,
+          right: sug.detail,
+          run: () => {
+            setQuery((prev) => applyFilterSuggestion(prev, activeFilter, sug.insertValue));
+            inputRef.current?.focus();
+          },
         });
       }
     }
 
-    type Cmd = { id: string; label: string; kw: string; meta?: string; pill?: string; href?: string; icon: ReactNode; run: () => void };
+    type Cmd = {
+      id: string;
+      label: string;
+      kw: string;
+      meta?: string;
+      pill?: string;
+      href?: string;
+      icon: ReactNode;
+      run: () => void;
+    };
     const cmds: Cmd[] = [
-      { id: "new-personal", label: "New personal agent session", kw: "new personal session chat agent workspace", meta: "Private workspace", icon: <Sparkles size={14} />, run: () => closeAnd(() => cbRef.current.onNewPersonal()) },
-      { id: "new-room", label: "Start a shared space", kw: "new room shared space create invite", meta: "Invite teammates", href: routePath({ view: "new-room" }), icon: <Plus size={14} />, run: () => closeAnd(() => cbRef.current.onNewRoom()) },
-      { id: "open-search", label: "Open full search page", kw: "search all filters results history", meta: "Filters & sort", href: routePath({ view: "search" }), icon: <Search size={14} />, run: () => closeAnd(() => cbRef.current.onOpenSearchPage({ q: trimmed, spaceId: scopedSpace?.space_id ?? null })) },
-      { id: "inbox", label: "Open Inbox & approvals", kw: "inbox approvals notifications mentions", pill: pendingApprovals > 0 ? `${pendingApprovals} pending` : undefined, href: routePath({ view: "inbox" }), icon: <Inbox size={14} />, run: () => closeAnd(() => cbRef.current.onOpenInbox()) },
-      ...(features["skills"] !== false ? [{ id: "skills", label: "Skills", kw: "skills templates slash commands prompts", meta: "Slash commands", href: routePath({ view: "skills" }), icon: <Wand2 size={14} />, run: () => closeAnd(() => cbRef.current.onOpenSkills()) }] : []),
+      {
+        id: "new-personal",
+        label: "New personal agent session",
+        kw: "new personal session chat agent workspace",
+        meta: "Private workspace",
+        icon: <Sparkles size={14} />,
+        run: () => closeAnd(() => cbRef.current.onNewPersonal()),
+      },
+      {
+        id: "new-room",
+        label: "Start a shared space",
+        kw: "new room shared space create invite",
+        meta: "Invite teammates",
+        href: routePath({ view: "new-room" }),
+        icon: <Plus size={14} />,
+        run: () => closeAnd(() => cbRef.current.onNewRoom()),
+      },
+      {
+        id: "open-search",
+        label: "Open full search page",
+        kw: "search all filters results history",
+        meta: "Filters & sort",
+        href: routePath({ view: "search" }),
+        icon: <Search size={14} />,
+        run: () =>
+          closeAnd(() =>
+            cbRef.current.onOpenSearchPage({ q: trimmed, spaceId: scopedSpace?.space_id ?? null }),
+          ),
+      },
+      {
+        id: "inbox",
+        label: "Open Inbox & approvals",
+        kw: "inbox approvals notifications mentions",
+        pill: pendingApprovals > 0 ? `${pendingApprovals} pending` : undefined,
+        href: routePath({ view: "inbox" }),
+        icon: <Inbox size={14} />,
+        run: () => closeAnd(() => cbRef.current.onOpenInbox()),
+      },
+      ...(features["skills"] !== false
+        ? [
+            {
+              id: "skills",
+              label: "Skills",
+              kw: "skills templates slash commands prompts",
+              meta: "Slash commands",
+              href: routePath({ view: "skills" }),
+              icon: <Wand2 size={14} />,
+              run: () => closeAnd(() => cbRef.current.onOpenSkills()),
+            },
+          ]
+        : []),
       ...FEATURE_NAV.filter((f) => f.ready && (!f.flag || features[f.flag] !== false)).map((f) => ({
-        id: `feature:${f.label.toLowerCase()}`, label: f.label, kw: `${f.label.toLowerCase()} ${f.views.join(" ")}`,
-        href: routePath(f.route), icon: <f.icon size={14} />, run: () => closeAnd(() => cbRef.current.onNavigate(f.route)),
+        id: `feature:${f.label.toLowerCase()}`,
+        label: f.label,
+        kw: `${f.label.toLowerCase()} ${f.views.join(" ")}`,
+        href: routePath(f.route),
+        icon: <f.icon size={14} />,
+        run: () => closeAnd(() => cbRef.current.onNavigate(f.route)),
       })),
-      { id: "compliance", label: "Compliance", kw: "compliance barriers wall crossings releases audit", meta: "Governance", href: routePath({ view: "compliance" }), icon: <Shield size={14} />, run: () => closeAnd(() => cbRef.current.onOpenCompliance()) },
-      ...(hasAdminRole ? [{ id: "admin", label: "Admin", kw: "admin policy config playbooks divisions", meta: "Rules & playbooks", href: routePath({ view: "admin", tab: "approvals" }), icon: <SlidersHorizontal size={14} />, run: () => closeAnd(() => cbRef.current.onOpenAdmin()) }] : []),
-      { id: "preferences", label: "Open Preferences", kw: "preferences settings theme density model keyboard defaults", href: routePath({ view: "preferences" }), icon: <Settings size={14} />, run: () => closeAnd(() => cbRef.current.onNavigate({ view: "preferences" })) },
-      { id: "theme", label: `Switch to ${isDark ? "light" : "dark"} mode`, kw: "theme dark light appearance color mode", icon: isDark ? <Sun size={14} /> : <Moon size={14} />, run: () => closeAnd(toggle) },
+      {
+        id: "compliance",
+        label: "Compliance",
+        kw: "compliance barriers wall crossings releases audit",
+        meta: "Governance",
+        href: routePath({ view: "compliance" }),
+        icon: <Shield size={14} />,
+        run: () => closeAnd(() => cbRef.current.onOpenCompliance()),
+      },
+      ...(hasAdminRole
+        ? [
+            {
+              id: "admin",
+              label: "Admin",
+              kw: "admin policy config playbooks divisions",
+              meta: "Rules & playbooks",
+              href: routePath({ view: "admin", tab: "approvals" }),
+              icon: <SlidersHorizontal size={14} />,
+              run: () => closeAnd(() => cbRef.current.onOpenAdmin()),
+            },
+          ]
+        : []),
+      {
+        id: "preferences",
+        label: "Open Preferences",
+        kw: "preferences settings theme density model keyboard defaults",
+        href: routePath({ view: "preferences" }),
+        icon: <Settings size={14} />,
+        run: () => closeAnd(() => cbRef.current.onNavigate({ view: "preferences" })),
+      },
+      {
+        id: "theme",
+        label: `Switch to ${isDark ? "light" : "dark"} mode`,
+        kw: "theme dark light appearance color mode",
+        icon: isDark ? <Sun size={14} /> : <Moon size={14} />,
+        run: () => closeAnd(toggle),
+      },
     ];
 
-    const pushCmd = (c: Cmd) => out.push({
-      key: `cmd:${c.id}`, group: "Commands", href: c.href, icon: c.icon, title: c.label,
-      right: <>{c.pill && <Tag label={c.pill} tone="warn" />}{c.meta && <span>{c.meta}</span>}</>,
-      run: c.run,
-    });
+    const pushCmd = (c: Cmd) =>
+      out.push({
+        key: `cmd:${c.id}`,
+        group: "Commands",
+        href: c.href,
+        icon: c.icon,
+        title: c.label,
+        right: (
+          <>
+            {c.pill && <Tag label={c.pill} tone="warn" />}
+            {c.meta && <span>{c.meta}</span>}
+          </>
+        ),
+        run: c.run,
+      });
 
-    const pushSpace = (s: Space, group: string, prefix: string, activity = false) => out.push({
-      key: `${prefix}:${s.space_id}`, group, href: routePath({ view: "space", spaceId: s.space_id }),
-      icon: spaceIcon(s.kind, Boolean(s.archived_at)), title: s.name,
-      right: (
-        <>
-          {activity && s.activity_state === "working" && <Tag label="Working" tone="accent" />}
-          {activity && s.activity_state === "needs_input" && <Tag label="Needs input" tone="warn" />}
-          {!activity && s.archived_at && <Tag label={s.closed ? "Closed" : "Archived"} />}
-          <span>{kindLabel(s.kind)}</span>
-        </>
-      ),
-      run: () => closeAnd(() => cbRef.current.onSelectSpace(s.space_id)),
-    });
+    const pushSpace = (s: Space, group: string, prefix: string, activity = false) =>
+      out.push({
+        key: `${prefix}:${s.space_id}`,
+        group,
+        href: routePath({ view: "space", spaceId: s.space_id }),
+        icon: spaceIcon(s.kind, Boolean(s.archived_at)),
+        title: s.name,
+        right: (
+          <>
+            {activity && s.activity_state === "working" && <Tag label="Working" tone="accent" />}
+            {activity && s.activity_state === "needs_input" && <Tag label="Needs input" tone="warn" />}
+            {!activity && s.archived_at && <Tag label={s.closed ? "Closed" : "Archived"} />}
+            <span>{kindLabel(s.kind)}</span>
+          </>
+        ),
+        run: () => closeAnd(() => cbRef.current.onSelectSpace(s.space_id)),
+      });
 
     if (!trimmed && !scopedSpace) {
       recentSpaces.forEach((s) => pushSpace(s, "Recent spaces", "recent", true));
@@ -258,19 +462,27 @@ export function CommandPalette(props: CommandPaletteProps) {
 
     const instantRoomIds = new Set<string>();
     if (!scopedSpace && plainQuery) {
-      memberSpaces.filter((s) => s.name.toLowerCase().includes(qLower)).slice(0, 4).forEach((s) => {
-        instantRoomIds.add(s.space_id);
-        pushSpace(s, "Spaces", "room");
-      });
+      memberSpaces
+        .filter((s) => s.name.toLowerCase().includes(qLower))
+        .slice(0, 4)
+        .forEach((s) => {
+          instantRoomIds.add(s.space_id);
+          pushSpace(s, "Spaces", "room");
+        });
     }
-    if (plainQuery) cmds.filter((c) => c.label.toLowerCase().includes(qLower) || c.kw.includes(qLower)).slice(0, 4).forEach(pushCmd);
+    if (plainQuery)
+      cmds
+        .filter((c) => c.label.toLowerCase().includes(qLower) || c.kw.includes(qLower))
+        .slice(0, 4)
+        .forEach(pushCmd);
 
     for (const grp of response?.groups ?? []) {
       for (const hit of grp.items) {
         if (hit.kind === "room" && instantRoomIds.has(hit.id)) continue;
         const Icon = HIT_ICONS[hit.kind] ?? Search;
         const author = hit.author ? (hit.author.agent ? "Agent" : hit.author.name || hit.author.id) : null;
-        const fallbackTitle = hit.kind === "answer" ? "Agent answer" : hit.kind === "message" ? author || "Message" : grp.label;
+        const fallbackTitle =
+          hit.kind === "answer" ? "Agent answer" : hit.kind === "message" ? author || "Message" : grp.label;
         const tags: Entry["tags"] = [
           ...(hit.page != null ? [{ label: `p. ${hit.page}`, tone: "accent" as const }] : []),
           ...(hit.pages?.length ? [{ label: `+${hit.pages.length} pg` }] : []),
@@ -280,16 +492,26 @@ export function CommandPalette(props: CommandPaletteProps) {
         ];
         const href = hitHref(hit);
         out.push({
-          key: `hit:${hit.kind}:${hit.id}`, group: grp.label, href, icon: <Icon size={14} />,
+          key: `hit:${hit.kind}:${hit.id}`,
+          group: grp.label,
+          href,
+          icon: <Icon size={14} />,
           title: hit.title ? <HighlightText text={hit.title} ranges={hit.title_ranges} /> : fallbackTitle,
-          tags, right: searchDate(hit.created_at) || undefined,
+          tags,
+          right: searchDate(hit.created_at) || undefined,
           snippet: hit.snippet ? <HighlightText text={hit.snippet} ranges={hit.ranges} /> : undefined,
-          meta: hit.space || author ? (
-            <>
-              {hit.space && <span>{hit.space.name}{hit.space.archived ? " (Archived)" : ""}</span>}
-              {author && <span>{author}</span>}
-            </>
-          ) : undefined,
+          meta:
+            hit.space || author ? (
+              <>
+                {hit.space && (
+                  <span>
+                    {hit.space.name}
+                    {hit.space.archived ? " (Archived)" : ""}
+                  </span>
+                )}
+                {author && <span>{author}</span>}
+              </>
+            ) : undefined,
           run: () => closeAnd(() => cbRef.current.onNavigate(hrefToRoute(href))),
         });
       }
@@ -298,7 +520,9 @@ export function CommandPalette(props: CommandPaletteProps) {
     if (plainQuery) {
       const target = scopedSpace?.name || currentSpace?.name;
       out.push({
-        key: "action:ask-agent", group: "Actions", icon: <Sparkles size={14} />,
+        key: "action:ask-agent",
+        group: "Actions",
+        icon: <Sparkles size={14} />,
         title: `Ask the agent about “${plainQuery}”`,
         right: target ? <span className="truncate">in {target}</span> : undefined,
         run: () => closeAnd(() => cbRef.current.onAskAgent(plainQuery)),
@@ -306,21 +530,40 @@ export function CommandPalette(props: CommandPaletteProps) {
     }
 
     out.push({
-      key: "action:full-search", group: "Actions",
+      key: "action:full-search",
+      group: "Actions",
       href: routePath({ view: "search", initialSpaceId: scopedSpace?.space_id }),
       icon: <ArrowRight size={14} />,
       title: trimmed ? `View all results for “${trimmed}”` : "Open full search",
       right: "Filters & sort",
-      run: () => closeAnd(() => cbRef.current.onOpenSearchPage({ q: trimmed, spaceId: scopedSpace?.space_id ?? null })),
+      run: () =>
+        closeAnd(() =>
+          cbRef.current.onOpenSearchPage({ q: trimmed, spaceId: scopedSpace?.space_id ?? null }),
+        ),
     });
     return out;
   }, [
-    activeFilter, filterSuggestions, trimmed, scopedSpace, plainQuery, qLower, recentSpaces, memberSpaces,
-    response, currentSpace, hasAdminRole, pendingApprovals, isDark, toggle, features, closeAnd,
+    activeFilter,
+    filterSuggestions,
+    trimmed,
+    scopedSpace,
+    plainQuery,
+    qLower,
+    recentSpaces,
+    memberSpaces,
+    response,
+    currentSpace,
+    hasAdminRole,
+    pendingApprovals,
+    isDark,
+    toggle,
+    features,
+    closeAnd,
   ]);
 
   const entryByKey = useMemo(() => new Map(entries.map((e) => [e.key, e])), [entries]);
-  const activeKey = entries.length === 0 ? "" : selectedKey && entryByKey.has(selectedKey) ? selectedKey : entries[0]!.key;
+  const activeKey =
+    entries.length === 0 ? "" : selectedKey && entryByKey.has(selectedKey) ? selectedKey : entries[0]!.key;
 
   const grouped = useMemo(() => {
     const groups: { name: string; items: Entry[] }[] = [];
@@ -340,7 +583,6 @@ export function CommandPalette(props: CommandPaletteProps) {
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Home" || e.key === "End") {
-      // Keep Home/End moving the text input caret instead of jumping cmdk list selection.
       e.stopPropagation();
       return;
     }
@@ -356,19 +598,27 @@ export function CommandPalette(props: CommandPaletteProps) {
       setScopedSpace(null);
     } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       const chosen = entryByKey.get(activeKey) ?? entries[0];
-      if (chosen?.href) { e.preventDefault(); e.stopPropagation(); openHrefInNewTab(chosen.href); }
+      if (chosen?.href) {
+        e.preventDefault();
+        e.stopPropagation();
+        openHrefInNewTab(chosen.href);
+      }
     }
   };
 
   const { modal, contentProps } = useDialogLayerProps({ aboveEvidence: true });
   const noResults =
-    Boolean(trimmed) && !searching && !searchError && (response?.groups.length ?? 0) === 0 &&
+    Boolean(trimmed) &&
+    !searching &&
+    !searchError &&
+    (response?.groups.length ?? 0) === 0 &&
     entries.every((e) => e.group === "Actions");
 
   const problemsBanner = !searchError && response?.problems.length ? response.problems.join(" ") : null;
-  const incompleteBanner = !searchError && response?.incomplete
-    ? "Some sources took too long. Narrow your search for complete results."
-    : null;
+  const incompleteBanner =
+    !searchError && response?.incomplete
+      ? "Some sources took too long. Narrow your search for complete results."
+      : null;
 
   return (
     <Dialog.Root open={open} modal={modal} onOpenChange={onOpenChange}>
@@ -384,13 +634,32 @@ export function CommandPalette(props: CommandPaletteProps) {
             className="dialog cmdk-shell !flex !max-h-[min(76vh,620px)] !max-w-[680px] flex-col !gap-0 !overflow-hidden !p-0 max-[640px]:!max-h-[calc(100dvh-max(24px,env(safe-area-inset-top)+env(safe-area-inset-bottom)))] max-[640px]:!max-w-[calc(100vw-20px)] max-[640px]:!rounded-[14px]"
           >
             <Dialog.Title className="sr-only">Search everything and commands</Dialog.Title>
-            <Command shouldFilter={false} vimBindings={false} loop value={activeKey} onValueChange={setSelectedKey} label="Search everything and commands" className="flex min-h-0 flex-1 flex-col">
+            <Command
+              shouldFilter={false}
+              vimBindings={false}
+              loop
+              value={activeKey}
+              onValueChange={setSelectedKey}
+              label="Search everything and commands"
+              className="flex min-h-0 flex-1 flex-col"
+            >
               <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] px-3.5 py-2.5 max-[640px]:px-2.5 max-[640px]:py-[9px]">
                 <Search size={16} className="shrink-0 text-muted-foreground" />
                 {scopedSpace && (
-                  <span className="inline-flex max-w-[220px] shrink-0 items-center gap-[5px] rounded-full border border-[var(--accent-line)] bg-[var(--accent-bg)] px-2 py-0.5 text-[12px] font-medium text-[var(--accent-ink)]" data-testid="cmdk-room-scope">
+                  <span
+                    className="inline-flex max-w-[220px] shrink-0 items-center gap-[5px] rounded-full border border-[var(--accent-line)] bg-[var(--accent-bg)] px-2 py-0.5 text-[12px] font-medium text-[var(--accent-ink)]"
+                    data-testid="cmdk-room-scope"
+                  >
                     <span className="truncate">in: {scopedSpace.name}</span>
-                    <button type="button" aria-label="Search all spaces" className="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-inherit" onClick={() => { setScopedSpace(null); inputRef.current?.focus(); }}>
+                    <button
+                      type="button"
+                      aria-label="Search all spaces"
+                      className="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-inherit"
+                      onClick={() => {
+                        setScopedSpace(null);
+                        inputRef.current?.focus();
+                      }}
+                    >
                       <X size={12} />
                     </button>
                   </span>
@@ -402,33 +671,71 @@ export function CommandPalette(props: CommandPaletteProps) {
                     onValueChange={setQuery}
                     onKeyDown={handleInputKeyDown}
                     aria-label="Search messages, files, notes, skills, and commands"
-                    placeholder={scopedSpace ? `Search in ${scopedSpace.name}…` : "Search messages, files, notes, skills, or run a command…"}
+                    placeholder={
+                      scopedSpace
+                        ? `Search in ${scopedSpace.name}…`
+                        : "Search messages, files, notes, skills, or run a command…"
+                    }
                     maxLength={300}
                     className="min-w-0 flex-1 border-0 bg-transparent text-[14.5px] leading-[1.4] text-[var(--text)] outline-none placeholder:text-[var(--muted-text)]"
                   />
                   {searching && <Loader2 size={14} className="shrink-0 animate-spin text-muted-foreground" />}
                   {query && (
-                    <button type="button" aria-label="Clear search" className="inline-flex h-[22px] w-[22px] max-[640px]:h-7 max-[640px]:w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--muted-text)] hover:bg-[var(--hover)] hover:text-[var(--text)]" onClick={() => { setQuery(""); inputRef.current?.focus(); }}>
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      className="inline-flex h-[22px] w-[22px] max-[640px]:h-7 max-[640px]:w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--muted-text)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+                      onClick={() => {
+                        setQuery("");
+                        inputRef.current?.focus();
+                      }}
+                    >
                       <X size={13} />
                     </button>
                   )}
                 </div>
                 {currentSpace && !scopedSpace && (
-                  <button type="button" className="inline-flex max-w-[180px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11.5px] text-[var(--muted-text)] hover:border-[var(--brand-accent)] hover:text-[var(--text)]" title={`Narrow to ${currentSpace.name} (Tab)`} onClick={() => { setScopedSpace(currentSpace); inputRef.current?.focus(); }}>
+                  <button
+                    type="button"
+                    className="inline-flex max-w-[180px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11.5px] text-[var(--muted-text)] hover:border-[var(--brand-accent)] hover:text-[var(--text)]"
+                    title={`Narrow to ${currentSpace.name} (Tab)`}
+                    onClick={() => {
+                      setScopedSpace(currentSpace);
+                      inputRef.current?.focus();
+                    }}
+                  >
                     <span className="truncate">In this space</span>
                     <kbd className="cmdk-kbd hide-sm">Tab</kbd>
                   </button>
                 )}
                 <kbd className="cmdk-kbd hide-sm">Esc</kbd>
-                <button type="button" aria-label="Close search" className="hidden h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border border-[var(--line)] bg-[var(--surface-subtle)] text-[var(--text)] max-[640px]:inline-flex" onClick={() => onOpenChange(false)}>
+                <button
+                  type="button"
+                  aria-label="Close search"
+                  className="hidden h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border border-[var(--line)] bg-[var(--surface-subtle)] text-[var(--text)] max-[640px]:inline-flex"
+                  onClick={() => onOpenChange(false)}
+                >
                   <X size={14} />
                 </button>
               </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--line)] bg-[var(--panel)] px-3.5 py-1.5 max-[640px]:flex-nowrap max-[640px]:overflow-x-auto max-[640px]:[-webkit-overflow-scrolling:touch] max-[640px]:[scrollbar-width:none] max-[640px]:[&::-webkit-scrollbar]:hidden max-[640px]:gap-[5px] max-[640px]:px-2.5" aria-label="Search filters">
+              <div
+                className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--line)] bg-[var(--panel)] px-3.5 py-1.5 max-[640px]:flex-nowrap max-[640px]:overflow-x-auto max-[640px]:[-webkit-overflow-scrolling:touch] max-[640px]:[scrollbar-width:none] max-[640px]:[&::-webkit-scrollbar]:hidden max-[640px]:gap-[5px] max-[640px]:px-2.5"
+                aria-label="Search filters"
+              >
                 <span className="lbl whitespace-nowrap text-[11px]">Filters:</span>
                 {FILTER_STARTERS.map((f) => (
-                  <button key={f.token} type="button" className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[var(--line)] bg-[var(--card)] px-2 py-0.5 max-[640px]:min-h-[28px] text-[11.5px] text-[var(--muted-text)] hover:border-[var(--brand-accent)] hover:text-[var(--text)]" onClick={() => { setQuery((prev) => (!prev || prev.endsWith(" ") ? `${prev}${f.token}` : `${prev} ${f.token}`)); inputRef.current?.focus(); }}>
+                  <button
+                    key={f.token}
+                    type="button"
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[var(--line)] bg-[var(--card)] px-2 py-0.5 max-[640px]:min-h-[28px] text-[11.5px] text-[var(--muted-text)] hover:border-[var(--brand-accent)] hover:text-[var(--text)]"
+                    onClick={() => {
+                      setQuery((prev) =>
+                        !prev || prev.endsWith(" ") ? `${prev}${f.token}` : `${prev} ${f.token}`,
+                      );
+                      inputRef.current?.focus();
+                    }}
+                  >
                     <code className="font-mono text-[11px] text-[var(--brand-accent)]">{f.token}</code>
                     <span>{f.label}</span>
                   </button>
@@ -436,39 +743,81 @@ export function CommandPalette(props: CommandPaletteProps) {
               </div>
 
               {searchError && (
-                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--alert-bg)] px-3.5 py-2 text-[12.5px] text-[var(--alert-ink)]" role="alert">
-                  <span className="inline-flex items-center gap-1.5"><AlertTriangle size={14} />{searchError}</span>
-                  <button type="button" className="link-btn" onClick={() => setRetryTick((t) => t + 1)}>Retry</button>
+                <div
+                  className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--alert-bg)] px-3.5 py-2 text-[12.5px] text-[var(--alert-ink)]"
+                  role="alert"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertTriangle size={14} />
+                    {searchError}
+                  </span>
+                  <button type="button" className="link-btn" onClick={() => setRetryTick((t) => t + 1)}>
+                    Retry
+                  </button>
                 </div>
               )}
               {problemsBanner && (
-                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--warn-bg)] px-3.5 py-2 text-[12.5px] text-[var(--warn-ink)]" role="status">
+                <div
+                  className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--warn-bg)] px-3.5 py-2 text-[12.5px] text-[var(--warn-ink)]"
+                  role="status"
+                >
                   <span>{problemsBanner}</span>
                 </div>
               )}
               {incompleteBanner && (
-                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--warn-bg)] px-3.5 py-2 text-[12.5px] text-[var(--warn-ink)]" role="status">
+                <div
+                  className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--warn-bg)] px-3.5 py-2 text-[12.5px] text-[var(--warn-ink)]"
+                  role="status"
+                >
                   <span>{incompleteBanner}</span>
                 </div>
               )}
 
               <Command.List className="min-h-0 flex-1 overflow-y-auto px-2 pb-2.5 pt-1.5">
-                <Command.Empty className="cmdk-empty px-3 pb-2.5 pt-4">No matching content in your accessible spaces.</Command.Empty>
-                {noResults && <div className="cmdk-empty px-3 pb-2.5 pt-4">No matching content in your accessible spaces.</div>}
+                <Command.Empty className="cmdk-empty px-3 pb-2.5 pt-4">
+                  No matching content in your accessible spaces.
+                </Command.Empty>
+                {noResults && (
+                  <div className="cmdk-empty px-3 pb-2.5 pt-4">
+                    No matching content in your accessible spaces.
+                  </div>
+                )}
                 {grouped.map((group) => (
-                  <Command.Group key={group.name} heading={group.name} className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-[var(--muted-text)]">
+                  <Command.Group
+                    key={group.name}
+                    heading={group.name}
+                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-[var(--muted-text)]"
+                  >
                     {group.items.map((item) => {
                       const content = (
                         <>
-                          <span className="cmdk-ico mt-0.5 shrink-0 text-[var(--muted-text)]">{item.icon}</span>
+                          <span className="cmdk-ico mt-0.5 shrink-0 text-[var(--muted-text)]">
+                            {item.icon}
+                          </span>
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span className="flex min-w-0 items-center gap-1.5">
-                              <span className="cmdk-title min-w-0 flex-[0_1_auto] truncate font-medium">{item.title}</span>
-                              {item.tags?.map((t, i) => <Tag key={i} label={t.label} tone={t.tone} />)}
-                              {item.right && <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-[11.5px] text-[var(--muted-text)]">{item.right}</span>}
+                              <span className="cmdk-title min-w-0 flex-[0_1_auto] truncate font-medium">
+                                {item.title}
+                              </span>
+                              {item.tags?.map((t, i) => (
+                                <Tag key={i} label={t.label} tone={t.tone} />
+                              ))}
+                              {item.right && (
+                                <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-[11.5px] text-[var(--muted-text)]">
+                                  {item.right}
+                                </span>
+                              )}
                             </span>
-                            {item.snippet && <span className="line-clamp-2 text-[12.5px] leading-[1.45] text-[var(--soft)] [overflow-wrap:anywhere]">{item.snippet}</span>}
-                            {item.meta && <span className="mt-px flex flex-wrap items-center gap-x-3.5 text-[11.5px] text-[var(--muted-text)]">{item.meta}</span>}
+                            {item.snippet && (
+                              <span className="line-clamp-2 text-[12.5px] leading-[1.45] text-[var(--soft)] [overflow-wrap:anywhere]">
+                                {item.snippet}
+                              </span>
+                            )}
+                            {item.meta && (
+                              <span className="mt-px flex flex-wrap items-center gap-x-3.5 text-[11.5px] text-[var(--muted-text)]">
+                                {item.meta}
+                              </span>
+                            )}
                           </span>
                         </>
                       );
@@ -477,8 +826,17 @@ export function CommandPalette(props: CommandPaletteProps) {
                           key={item.key}
                           value={item.key}
                           data-entry-key={item.key}
-                          onMouseDown={(e) => { openInNewTabRef.current = Boolean(item.href && (e.metaKey || e.ctrlKey || e.shiftKey)); }}
-                          onAuxClick={(e) => { if (e.button === 1 && item.href) { e.preventDefault(); openHrefInNewTab(item.href); } }}
+                          onMouseDown={(e) => {
+                            openInNewTabRef.current = Boolean(
+                              item.href && (e.metaKey || e.ctrlKey || e.shiftKey),
+                            );
+                          }}
+                          onAuxClick={(e) => {
+                            if (e.button === 1 && item.href) {
+                              e.preventDefault();
+                              openHrefInNewTab(item.href);
+                            }
+                          }}
                           onSelect={() => {
                             const newTab = openInNewTabRef.current;
                             openInNewTabRef.current = false;
@@ -496,7 +854,9 @@ export function CommandPalette(props: CommandPaletteProps) {
                             >
                               {content}
                             </a>
-                          ) : content}
+                          ) : (
+                            content
+                          )}
                         </Command.Item>
                       );
                     })}
@@ -506,12 +866,34 @@ export function CommandPalette(props: CommandPaletteProps) {
 
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-[var(--line)] bg-[var(--panel)] px-3.5 py-[7px] text-[11.5px] text-[var(--muted-text)]">
                 <div className="flex flex-wrap items-center gap-2.5 max-[640px]:hidden">
-                  <span className="inline-flex items-center gap-1"><kbd className="cmdk-kbd">↑↓</kbd> Move</span>
-                  <span className="inline-flex items-center gap-1"><kbd className="cmdk-kbd"><CornerDownLeft size={10} /></kbd> Open</span>
-                  <span className="inline-flex items-center gap-1"><kbd className="cmdk-kbd">⌘↵</kbd> New tab</span>
-                  {currentSpace && <span className="inline-flex items-center gap-1"><kbd className="cmdk-kbd">Tab</kbd> {scopedSpace ? "All spaces" : `Only ${currentSpace.name}`}</span>}
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="cmdk-kbd">↑↓</kbd> Move
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="cmdk-kbd">
+                      <CornerDownLeft size={10} />
+                    </kbd>{" "}
+                    Open
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="cmdk-kbd">⌘↵</kbd> New tab
+                  </span>
+                  {currentSpace && (
+                    <span className="inline-flex items-center gap-1">
+                      <kbd className="cmdk-kbd">Tab</kbd>{" "}
+                      {scopedSpace ? "All spaces" : `Only ${currentSpace.name}`}
+                    </span>
+                  )}
                 </div>
-                <button type="button" className="link-btn text-[12px]" onClick={() => closeAnd(() => cbRef.current.onOpenSearchPage({ q: trimmed, spaceId: scopedSpace?.space_id ?? null }))}>
+                <button
+                  type="button"
+                  className="link-btn text-[12px]"
+                  onClick={() =>
+                    closeAnd(() =>
+                      cbRef.current.onOpenSearchPage({ q: trimmed, spaceId: scopedSpace?.space_id ?? null }),
+                    )
+                  }
+                >
                   Full search →
                 </button>
               </div>

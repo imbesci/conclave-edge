@@ -9,7 +9,6 @@ import { useSpace } from "@/lib/space-context";
 import { Modal } from "../ui/Modal";
 import { Button, Input } from "../ui/primitives";
 
-/** Gives an HTML file of the session a link of its own. */
 export function ArtifactPageAction({ artifact }: { artifact: Artifact }) {
   const { spaceId } = useSpace();
   const navigate = useContext(NavigateContext);
@@ -69,12 +68,22 @@ export function ArtifactPageAction({ artifact }: { artifact: Artifact }) {
       >
         <label className="flex flex-col gap-1.5 text-[13px]">
           Name
-          <Input className="!h-9" value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} autoFocus />
+          <Input
+            className="!h-9"
+            value={title}
+            maxLength={160}
+            onChange={(e) => setTitle(e.target.value)}
+            autoFocus
+          />
         </label>
         {mine.length > 0 && (
           <label className="flex flex-col gap-1.5 text-[13px]">
             Publish to
-            <select className="version-select !h-9 !text-[13px]" value={into} onChange={(e) => setInto(e.target.value)}>
+            <select
+              className="version-select !h-9 !text-[13px]"
+              value={into}
+              onChange={(e) => setInto(e.target.value)}
+            >
               <option value="">A new page</option>
               {mine.map((p) => (
                 <option key={p.page_id} value={p.page_id}>
@@ -84,7 +93,9 @@ export function ArtifactPageAction({ artifact }: { artifact: Artifact }) {
             </select>
           </label>
         )}
-        <p className="lbl leading-[1.5]">It gets a link of its own. People in this session who can read its data can open it.</p>
+        <p className="lbl leading-[1.5]">
+          It gets a link of its own. People in this session who can read its data can open it.
+        </p>
       </Modal>
     </>
   );

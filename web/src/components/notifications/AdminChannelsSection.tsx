@@ -1,12 +1,4 @@
-import {
-  AlertTriangle,
-  Bell,
-  CheckCircle2,
-  Loader2,
-  Mail,
-  MessageSquare,
-  RefreshCw,
-} from "lucide-react";
+import { AlertTriangle, Bell, CheckCircle2, Loader2, Mail, MessageSquare, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -95,9 +87,7 @@ export function AdminChannelsSection() {
           ? {
               ...prev,
               policies: prev.policies.map((p) =>
-                p.policy_id === policyId
-                  ? { ...p, decide_outside_app: res.decide_outside_app }
-                  : p,
+                p.policy_id === policyId ? { ...p, decide_outside_app: res.decide_outside_app } : p,
               ),
             }
           : prev,
@@ -123,8 +113,8 @@ export function AdminChannelsSection() {
         <div>
           <h2 className="m-0 text-[14.5px] font-semibold">Notification delivery channels</h2>
           <p className="lbl mt-[3px] mb-0">
-            Connection state and firm-wide controls for push, email, and Microsoft Teams.
-            Message text stays inside Conclave unless allowed here and unrestricted.
+            Connection state and firm-wide controls for push, email, and Microsoft Teams. Message text stays
+            inside Conclave unless allowed here and unrestricted.
           </p>
         </div>
         <Button size="sm" variant="ghost" disabled={loading} onClick={() => void load()}>
@@ -204,7 +194,9 @@ export function AdminChannelsSection() {
                           type="checkbox"
                           checked={ch.allow_decisions}
                           disabled={!data.can_edit || busy}
-                          onChange={(e) => void patchChannel(ch.channel, { allow_decisions: e.target.checked })}
+                          onChange={(e) =>
+                            void patchChannel(ch.channel, { allow_decisions: e.target.checked })
+                          }
                         />
                         Allow approve/decline buttons
                       </label>
@@ -219,8 +211,8 @@ export function AdminChannelsSection() {
             <div className="mt-1">
               <div className="mb-1.5 text-[13px] font-semibold">Approval rules allowed outside the app</div>
               <p className="lbl mt-0 mb-2">
-                Approve and decline buttons in Teams only appear when both the channel
-                above and the matching approval rule allow it.
+                Approve and decline buttons in Teams only appear when both the channel above and the matching
+                approval rule allow it.
               </p>
               <div className="flex flex-col gap-1.5">
                 {data.policies.map((pol) => {

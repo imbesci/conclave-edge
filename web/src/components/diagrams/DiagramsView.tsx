@@ -30,10 +30,7 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
   const [newSpaceId, setNewSpaceId] = useState("");
   const [creating, setCreating] = useState(false);
 
-  const memberSpaces = useMemo(
-    () => spaces.filter((s) => s.member && !s.archived_at),
-    [spaces],
-  );
+  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const [defaultSpaceId, setDefaultSpaceId] = useState<string>(() => pickDefaultSpace(memberSpaces));
 
   useEffect(() => {
@@ -144,7 +141,16 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
         <div className="page-sec-head">
           <h2 className="page-sec-title">Templates</h2>
           {memberSpaces.length > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%", flexWrap: "wrap" }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                minWidth: 0,
+                maxWidth: "100%",
+                flexWrap: "wrap",
+              }}
+            >
               <label htmlFor="dg-default-room" className="lbl shrink-0">
                 Create in
               </label>
@@ -187,9 +193,7 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
                     <strong className="text-[13.5px]">{tpl.title}</strong>
                     <Badge variant="outline">{tpl.category}</Badge>
                   </div>
-                  <div className="lbl text-[12.5px] leading-[1.45]">
-                    {tpl.description}
-                  </div>
+                  <div className="lbl text-[12.5px] leading-[1.45]">{tpl.description}</div>
                   <div className={DG_META_CLS}>
                     {busy ? (
                       <>

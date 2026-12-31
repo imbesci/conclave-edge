@@ -35,8 +35,8 @@ def minimal_pdf(pages: Sequence[str] | str = ("Hello PDF",)) -> bytes:
         objs.append(body)
         return len(objs)
 
-    catalog_id = add(b"")  # placeholder
-    pages_id = add(b"")  # placeholder
+    catalog_id = add(b"")
+    pages_id = add(b"")
     font_id = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     page_ids: list[int] = []
     for text in texts:
@@ -47,7 +47,9 @@ def minimal_pdf(pages: Sequence[str] | str = ("Hello PDF",)) -> bytes:
             cmds.append(f"({line}) Tj" if i == 0 else f"T* ({line}) Tj")
         cmds.append("ET")
         stream = "\n".join(cmds).encode("latin-1", errors="replace")
-        content_id = add(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
+        content_id = add(
+            b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
+        )
         page_id = add(
             f"<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 612 792] "
             f"/Resources << /Font << /F1 {font_id} 0 R >> >> /Contents {content_id} 0 R >>".encode()

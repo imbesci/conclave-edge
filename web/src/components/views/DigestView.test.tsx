@@ -64,11 +64,9 @@ describe("DigestView", () => {
     });
     expect(screen.getByText(/3 less relevant left out/)).toBeTruthy();
 
-    // Clicking suggested action launches the prompt in Conclave chat
     fireEvent.click(screen.getByRole("button", { name: /Draft outreach to clients/ }));
     expect(onAskAgent).toHaveBeenCalledWith("Draft a brief client update on DEF Limited.");
 
-    // Clicking "Not relevant" records per-user dismissal
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Not relevant/ }));
     });

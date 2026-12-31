@@ -5,12 +5,13 @@ import { useState } from "react";
 import { Spinner } from "@/components/affectui/spinner";
 import { Button, Input } from "../../ui/primitives";
 
-/**
- * Saves the calculator. A first save goes straight through; a new version of something that already exists asks,
- * in a small panel, for a line about what changed.
- */
 export function SaveButton({
-  label, askNote, disabled, saving, testId, onSave,
+  label,
+  askNote,
+  disabled,
+  saving,
+  testId,
+  onSave,
 }: {
   label: string;
   askNote: boolean;
@@ -22,7 +23,13 @@ export function SaveButton({
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const button = (
-    <Button size="default" variant="accent" disabled={disabled || saving} data-testid={testId} onClick={askNote ? undefined : () => onSave("")}>
+    <Button
+      size="default"
+      variant="accent"
+      disabled={disabled || saving}
+      data-testid={testId}
+      onClick={askNote ? undefined : () => onSave("")}
+    >
       {saving ? <Spinner size={13} /> : <Save size={13} />} {saving ? "Saving…" : label}
     </Button>
   );
@@ -44,11 +51,23 @@ export function SaveButton({
         >
           <label className="flex flex-col gap-1.5 text-[13px] font-medium">
             What changed?
-            <Input autoFocus value={note} maxLength={500} placeholder="Optional" data-testid="builder-save-note" onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
+            <Input
+              autoFocus
+              value={note}
+              maxLength={500}
+              placeholder="Optional"
+              data-testid="builder-save-note"
+              onChange={(e) => setNote(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && save()}
+            />
           </label>
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button size="sm" variant="accent" data-testid="builder-save-confirm" onClick={save}>{label}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="accent" data-testid="builder-save-confirm" onClick={save}>
+              {label}
+            </Button>
           </div>
         </Popover.Content>
       </Popover.Portal>

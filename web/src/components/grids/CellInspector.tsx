@@ -56,14 +56,28 @@ export function CellInspector({
 }: CellInspectorProps) {
   const openEvidence = useOpenEvidence();
   const cell = useCellAnswer({ gridId, spaceId, rowId, columnId, cellSignature, onRowsUpdated, onAskAgain });
-  const { detail: d, loading, error, justChanged, saving, rerunning, startCorrect, submitChange, handleRerunCell, handleReadFileAgain } = cell;
+  const {
+    detail: d,
+    loading,
+    error,
+    justChanged,
+    saving,
+    rerunning,
+    startCorrect,
+    submitChange,
+    handleRerunCell,
+    handleReadFileAgain,
+  } = cell;
   const { editing, setEditing } = cell.form;
   const [showNotes, setShowNotes] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const asideRef = useRef<HTMLElement>(null);
   const formWrapRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { setShowNotes(false); setShowHistory(false); }, [rowId, columnId]);
+  useEffect(() => {
+    setShowNotes(false);
+    setShowHistory(false);
+  }, [rowId, columnId]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 899px)").matches) {
@@ -71,7 +85,12 @@ export function CellInspector({
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (document.querySelector('.evidence-panel, .overlay, [role="dialog"], [role="alertdialog"], [data-testid="conclave-confirm"]')) return;
+      if (
+        document.querySelector(
+          '.evidence-panel, .overlay, [role="dialog"], [role="alertdialog"], [data-testid="conclave-confirm"]',
+        )
+      )
+        return;
       if (typingInField(e.target)) return;
       e.preventDefault();
       if (editing) setEditing(false);
@@ -85,7 +104,9 @@ export function CellInspector({
     if (!editing) return;
     const el = formWrapRef.current;
     el?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-    el?.querySelector<HTMLElement>("input:not([type=checkbox]), textarea, select")?.focus({ preventScroll: true });
+    el?.querySelector<HTMLElement>("input:not([type=checkbox]), textarea, select")?.focus({
+      preventScroll: true,
+    });
   }, [editing]);
 
   const answer = d?.answer;
@@ -136,7 +157,12 @@ export function CellInspector({
               type="button"
               className="inline-flex items-center gap-[5px] mt-[3px] max-[900px]:min-h-[28px] p-0 border-0 bg-transparent text-[var(--muted-text)] font-[inherit] text-xs cursor-pointer max-w-full hover:text-[var(--text)] hover:underline"
               title={d.row.name}
-              onClick={() => openEvidence({ server: "room_files", object_ref: d.row.artifact_id, artifact_id: d.row.artifact_id }, { spaceId })}
+              onClick={() =>
+                openEvidence(
+                  { server: "room_files", object_ref: d.row.artifact_id, artifact_id: d.row.artifact_id },
+                  { spaceId },
+                )
+              }
             >
               <FileText size={12} className="shrink-0" />
               <span className="truncate">{d.row.name}</span>
@@ -158,15 +184,23 @@ export function CellInspector({
 
         {!loading && !error && d && proof && (
           <>
-            <div className={cn("p-3 rounded-xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)] flex flex-col gap-[9px]", SPOTLIGHT_TONE[proof.tone])}>
+            <div
+              className={cn(
+                "p-3 rounded-xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)] flex flex-col gap-[9px]",
+                SPOTLIGHT_TONE[proof.tone],
+              )}
+            >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 {proof.label ? (
                   <ProofBadge tone={proof.tone} label={proof.label} answerKind={answer?.kind} />
                 ) : (
-                  <span className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">In this cell</span>
+                  <span className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">
+                    In this cell
+                  </span>
                 )}
                 <span className="text-[11px] text-[var(--muted-text)] font-medium">
-                  {ANSWER_TYPE_LABELS[d.column.answer_type]}{d.column.unit ? ` · ${d.column.unit}` : ""}
+                  {ANSWER_TYPE_LABELS[d.column.answer_type]}
+                  {d.column.unit ? ` · ${d.column.unit}` : ""}
                 </span>
               </div>
 
@@ -218,7 +252,11 @@ export function CellInspector({
                       : "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]",
                   )}
                 >
-                  {d.flag === "check" || d.error ? <AlertTriangle size={13} className="shrink-0 mt-0.5" /> : <Flag size={13} className="shrink-0 mt-0.5" />}
+                  {d.flag === "check" || d.error ? (
+                    <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                  ) : (
+                    <Flag size={13} className="shrink-0 mt-0.5" />
+                  )}
                   <span>{d.error || d.flag_reason || "Flagged for review"}</span>
                 </div>
               )}
@@ -238,7 +276,9 @@ export function CellInspector({
                 </div>
               )}
 
-              {answer?.reason && <div className="text-xs leading-[1.45] text-[var(--soft)]">Note: {answer.reason}</div>}
+              {answer?.reason && (
+                <div className="text-xs leading-[1.45] text-[var(--soft)]">Note: {answer.reason}</div>
+              )}
 
               {isCorrected && d.agent_answer && (
                 <div className="text-xs leading-[1.45] text-[var(--soft)]">
@@ -249,7 +289,9 @@ export function CellInspector({
               {reasons.length > 0 &&
                 (showFindingUpfront ? (
                   <div className="flex flex-col gap-1 px-2.5 py-2 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs leading-normal text-[var(--soft)]">
-                    {reasons.map((r, i) => <div key={i}>{r}</div>)}
+                    {reasons.map((r, i) => (
+                      <div key={i}>{r}</div>
+                    ))}
                   </div>
                 ) : (
                   <div>
@@ -264,7 +306,9 @@ export function CellInspector({
                     </button>
                     {showNotes && (
                       <div className="mt-1.5 flex flex-col gap-1 px-2.5 py-2 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs leading-normal text-[var(--soft)]">
-                        {reasons.map((r, i) => <div key={i}>{r}</div>)}
+                        {reasons.map((r, i) => (
+                          <div key={i}>{r}</div>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -285,7 +329,9 @@ export function CellInspector({
 
             {evidenceList.length > 0 && (
               <div className="flex flex-col gap-1.5">
-                <div className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">What the document says</div>
+                <div className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">
+                  What the document says
+                </div>
                 <div className="flex flex-col gap-[7px]">
                   {evidenceList.map((ev, idx) => {
                     const loc = ev.missing
@@ -306,13 +352,26 @@ export function CellInspector({
                         )}
                       >
                         <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className={cn("inline-flex items-center gap-[5px] text-[11.5px] font-semibold", ev.missing ? "text-[var(--alert-ink)]" : "text-[var(--muted-text)]")}>
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-[5px] text-[11.5px] font-semibold",
+                              ev.missing ? "text-[var(--alert-ink)]" : "text-[var(--muted-text)]",
+                            )}
+                          >
                             {ev.missing && <AlertTriangle size={11} />}
                             {loc}
                           </span>
-                          <EvidenceLink evidence={ev} context={{ spaceId }} label={ev.missing ? "Open file" : "Open source"} />
+                          <EvidenceLink
+                            evidence={ev}
+                            context={{ spaceId }}
+                            label={ev.missing ? "Open file" : "Open source"}
+                          />
                         </div>
-                        {ev.quote && <p className="m-0 text-[12.5px] leading-[1.52] text-[var(--text)] [overflow-wrap:anywhere]">“{ev.quote}”</p>}
+                        {ev.quote && (
+                          <p className="m-0 text-[12.5px] leading-[1.52] text-[var(--text)] [overflow-wrap:anywhere]">
+                            “{ev.quote}”
+                          </p>
+                        )}
                       </div>
                     );
                   })}
@@ -342,7 +401,12 @@ export function CellInspector({
         <footer className="flex-none flex items-center justify-between gap-2 px-3.5 py-2.5 max-[900px]:pb-[max(10px,env(safe-area-inset-bottom))] border-t border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_45%,var(--card))]">
           <div className="flex items-center gap-1.5 flex-wrap">
             {canEdit && d.agent_answer && !checked && (
-              <Button size="sm" variant="accent" disabled={saving || justChanged} onClick={() => void submitChange("confirm")}>
+              <Button
+                size="sm"
+                variant="accent"
+                disabled={saving || justChanged}
+                onClick={() => void submitChange("confirm")}
+              >
                 <Check size={13} /> Confirm
               </Button>
             )}
@@ -366,12 +430,26 @@ export function CellInspector({
           {((canEdit && checked && d.agent_answer) || canAsk) && (
             <div className="inline-flex items-center gap-0.5 shrink-0">
               {canEdit && checked && d.agent_answer && (
-                <Button size="icon" variant="ghost" title="Use agent's answer" aria-label="Use agent's answer" disabled={saving || justChanged} onClick={() => void submitChange("withdraw")}>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  title="Use agent's answer"
+                  aria-label="Use agent's answer"
+                  disabled={saving || justChanged}
+                  onClick={() => void submitChange("withdraw")}
+                >
                   <RotateCcw size={14} />
                 </Button>
               )}
               {canAsk && (
-                <Button size="icon" variant="ghost" title="Ask again" aria-label="Ask again" disabled={rerunning || busy} onClick={() => void handleRerunCell()}>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  title="Ask again"
+                  aria-label="Ask again"
+                  disabled={rerunning || busy}
+                  onClick={() => void handleRerunCell()}
+                >
                   <RefreshCw size={14} className={cn((rerunning || busy) && "animate-spin")} />
                 </Button>
               )}

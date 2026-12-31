@@ -12,7 +12,6 @@ import { usePageStore } from "./usePageStore";
 
 const words = (err: unknown, otherwise: string) => (err as Error).message || otherwise;
 
-/** A published page across the whole window, under one slim bar. The page itself runs sealed in a frame of its own. */
 export function PageView({
   pageId,
   shareId,
@@ -50,7 +49,6 @@ export function PageView({
   }, [pageId, shareId]);
 
   useEffect(() => void load(), [load]);
-  // Once it is no longer open to them, looking again says so in place of a page that no longer changes.
   usePageStore(frame, pageId, shareId, page?.store !== false, load);
 
   useEffect(() => {
@@ -83,7 +81,9 @@ export function PageView({
         </Button>
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <h1 className="truncate text-[14px] font-semibold text-[var(--text)]">{title}</h1>
-          {page && <span className="lbl shrink-0 max-sm:hidden">by {page.is_owner ? "you" : page.owner_name}</span>}
+          {page && (
+            <span className="lbl shrink-0 max-sm:hidden">by {page.is_owner ? "you" : page.owner_name}</span>
+          )}
         </div>
         {page && (page.versions?.length ?? 0) > 1 && (
           <select
@@ -118,12 +118,18 @@ export function PageView({
         />
       )}
       {page?.store === false && page.saves && (
-        <div className="lbl flex-none border-b border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-2">Saving on pages is turned off, so what people do on this page isn&apos;t kept or shown.</div>
+        <div className="lbl flex-none border-b border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-2">
+          Saving on pages is turned off, so what people do on this page isn&apos;t kept or shown.
+        </div>
       )}
       {page?.frozen && page.saves && page.store !== false && !page.archived && (
-        <div className="lbl flex-none border-b border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-2">This page is kept as it is, so nothing more can be saved on it.</div>
+        <div className="lbl flex-none border-b border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-2">
+          This page is kept as it is, so nothing more can be saved on it.
+        </div>
       )}
-      {page?.archived && <div className="safe-note !m-2.5">This page is taken down. Only you can see it.</div>}
+      {page?.archived && (
+        <div className="safe-note !m-2.5">This page is taken down. Only you can see it.</div>
+      )}
 
       {problem ? (
         <div className="page-empty m-auto" role="alert">
@@ -154,13 +160,18 @@ export function PageView({
       )}
 
       {page?.is_owner && version !== null && (
-        <PageShareDialog open={sharing} onOpenChange={setSharing} page={page} version={version} onChanged={load} />
+        <PageShareDialog
+          open={sharing}
+          onOpenChange={setSharing}
+          page={page}
+          version={version}
+          onChanged={load}
+        />
       )}
     </div>
   );
 }
 
-/** What somebody who checks a page needs to know, and their answer. */
 function CheckBar({ page, seen, onDecided }: { page: PageInfo; seen: boolean; onDecided: () => void }) {
   const share = page.review!;
   const [note, setNote] = useState("");
@@ -169,7 +180,11 @@ function CheckBar({ page, seen, onDecided }: { page: PageInfo; seen: boolean; on
   const decide = async (allow: boolean) => {
     setBusy(true);
     try {
-      await pagesApi.decide(share.share_id, { allow, reviewed_sha256: page.content_sha256, reason: note.trim() });
+      await pagesApi.decide(share.share_id, {
+        allow,
+        reviewed_sha256: page.content_sha256,
+        reason: note.trim(),
+      });
       toast.success(allow ? `“${page.title}” is shared` : `“${page.title}” was not shared`);
       onDecided();
     } catch (err) {
@@ -190,7 +205,9 @@ function CheckBar({ page, seen, onDecided }: { page: PageInfo; seen: boolean; on
         {share.reason && <div className="text-[var(--soft)]">“{share.reason}”</div>}
         <div className="lbl">
           They will see everything on it, even if they can&apos;t open the data behind it.
-          {page.saves && page.store !== false && " They can also save things on it, which everyone who opens it can see and change."}
+          {page.saves &&
+            page.store !== false &&
+            " They can also save things on it, which everyone who opens it can see and change."}
         </div>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">

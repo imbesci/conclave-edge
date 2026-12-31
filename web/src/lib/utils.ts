@@ -7,26 +7,29 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
-/** True when a key was pressed in a text field that has something typed in it: Escape must not throw that away. */
 export function typingInField(target: EventTarget | null): boolean {
   if (target instanceof HTMLTextAreaElement) return target.value.trim() !== "";
   if (target instanceof HTMLInputElement) {
-    return !["checkbox", "radio", "button", "submit", "range"].includes(target.type) && target.value.trim() !== "";
+    return (
+      !["checkbox", "radio", "button", "submit", "range"].includes(target.type) && target.value.trim() !== ""
+    );
   }
-  return target instanceof HTMLElement && target.isContentEditable && (target.textContent ?? "").trim() !== "";
+  return (
+    target instanceof HTMLElement && target.isContentEditable && (target.textContent ?? "").trim() !== ""
+  );
 }
 
-/** A figure as it was stored, without the noise of binary fractions (0.1 + 0.2). */
 export function exactNumber(value: number): string {
   if (!Number.isFinite(value)) return String(value);
   if (Number.isInteger(value)) return Math.abs(value) >= 1000 ? value.toLocaleString("en-US") : String(value);
   return value.toLocaleString("en-US", { maximumSignificantDigits: 12 });
 }
 
-/** A record's field name in words: `as_of` is "As of". */
 export function fieldLabel(key: string): string {
   const words = key.replace(/_/g, " ").trim();
-  return /^(?:pnl|oas|dv01|ltv|cds|ebitda|isin|cusip|fx)$/i.test(words) ? words.toUpperCase().replace("PNL", "P&L") : words.charAt(0).toUpperCase() + words.slice(1);
+  return /^(?:pnl|oas|dv01|ltv|cds|ebitda|isin|cusip|fx)$/i.test(words)
+    ? words.toUpperCase().replace("PNL", "P&L")
+    : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function rawFieldValue(value: unknown): string {
@@ -34,13 +37,7 @@ export function rawFieldValue(value: unknown): string {
   return typeof value === "object" && value !== null ? JSON.stringify(value) : String(value ?? "—");
 }
 
-export const AVATAR_CLASSES = [
-  "av-violet",
-  "av-emerald",
-  "av-amber",
-  "av-blue",
-  "av-rose",
-];
+export const AVATAR_CLASSES = ["av-violet", "av-emerald", "av-amber", "av-blue", "av-rose"];
 
 const SERVER_LABELS: Record<string, string> = {
   store1: "Store 1",
@@ -73,8 +70,7 @@ export function initials(name: string): string {
 
 export function avatarClassFor(pid: string): string {
   const n =
-    [...pid].reduce((a, c, i) => (a * 31 + c.charCodeAt(0) * (i + 1)) % 9973, 7) %
-    AVATAR_CLASSES.length;
+    [...pid].reduce((a, c, i) => (a * 31 + c.charCodeAt(0) * (i + 1)) % 9973, 7) % AVATAR_CLASSES.length;
   return `av ${AVATAR_CLASSES[n]!}`;
 }
 
@@ -159,30 +155,26 @@ const STAGE_WORDS: Record<string, string> = {
   compliance: "Compliance",
 };
 
-/** Who decides one step of an approval, in plain words. */
-export function stageWords(stage: { role: string; role_name?: string; division_id?: string }, roleName?: string): string {
-  const who = stage.role === "access_role" ? stage.role_name || roleName || "Chosen role" : STAGE_WORDS[stage.role] ?? stage.role;
+export function stageWords(
+  stage: { role: string; role_name?: string; division_id?: string },
+  roleName?: string,
+): string {
+  const who =
+    stage.role === "access_role"
+      ? stage.role_name || roleName || "Chosen role"
+      : (STAGE_WORDS[stage.role] ?? stage.role);
   return stage.division_id && stage.division_id !== "*" ? `${who} (${stage.division_id})` : who;
 }
 
-export function formatApprovalAction(
-  action?: string | null,
-  tool?: string | null,
-): string {
+export function formatApprovalAction(action?: string | null, tool?: string | null): string {
   const rawAction = (action || "").trim();
   const rawTool = (tool || "").trim();
-  const effectiveTool =
-    rawTool ||
-    (/^Run\s+([a-z0-9_]+\.[a-z0-9_]+)$/i.exec(rawAction)?.[1] ?? "");
+  const effectiveTool = rawTool || (/^Run\s+([a-z0-9_]+\.[a-z0-9_]+)$/i.exec(rawAction)?.[1] ?? "");
   if (effectiveTool === "actions.email_send") {
     return 'Run tool "Email Send"';
   }
   if (effectiveTool) {
-    if (
-      !rawAction ||
-      /^Run\s+[a-z0-9_]+\.[a-z0-9_]+$/i.test(rawAction) ||
-      rawAction === effectiveTool
-    ) {
+    if (!rawAction || /^Run\s+[a-z0-9_]+\.[a-z0-9_]+$/i.test(rawAction) || rawAction === effectiveTool) {
       return `Run tool "${humanToolName(effectiveTool)}"`;
     }
   }
@@ -214,23 +206,16 @@ export function sourceLabel(src: SourceCitation, files?: Artifact[]): string {
   return `${src.object_ref} · ${srv}`;
 }
 
-export function groupCitations(
-  sources: SourceCitation[],
-  files: Artifact[] = [],
-): GroupedCitation[] {
+export function groupCitations(sources: SourceCitation[], files: Artifact[] = []): GroupedCitation[] {
   const fileById = new Map(files.map((f) => [f.artifact_id, f]));
   const groups = new Map<string, GroupedCitation>();
   for (const src of sources) {
-    const isChunked =
-      (src.server === "room_files" || src.server === "docs") &&
-      src.object_ref.includes("#");
+    const isChunked = (src.server === "room_files" || src.server === "docs") && src.object_ref.includes("#");
     const baseRef = isChunked ? src.object_ref.split("#")[0]! : src.object_ref;
-    // A file attached to the prompt and the passages read from it are one source.
     const isFile = src.server === "room_files" || src.server === "artifacts";
     const key = `${isFile ? "file" : src.server}:${baseRef}`;
     const existing = groups.get(key);
     if (existing) {
-      // A passage opens at the exact place, so it replaces the plain link to the whole file.
       if (existing.items[0]!.server === "artifacts") existing.items[0] = src;
       else if (src.server !== "artifacts") existing.items.push(src);
       continue;
@@ -261,7 +246,6 @@ export function groupCitations(
   }));
 }
 
-/** Where the source an answer names by id, such as `art_1#0` or `art_1`, stands in the list; -1 when it isn't there. */
 export function findCitation(groups: GroupedCitation[], id: string): number {
   const exact = groups.findIndex((g) => g.baseRef === id || g.items.some((s) => s.object_ref === id));
   if (exact >= 0 || !id.includes("#")) return exact;
@@ -273,7 +257,6 @@ export function time(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** "Dec 25, 9:00 AM", with the year only when it is not this one, and the zone only when one is asked for. */
 export function dateTime(iso: string, timeZone?: string): string {
   const d = new Date(iso);
   const opts: Intl.DateTimeFormatOptions = {
@@ -290,7 +273,9 @@ export function dateTime(iso: string, timeZone?: string): string {
   }
 }
 
-export function toolCategory(tool?: string | null): "data" | "docs" | "sandbox" | "action" | "skill" | "delegate" | "artifact" {
+export function toolCategory(
+  tool?: string | null,
+): "data" | "docs" | "sandbox" | "action" | "skill" | "delegate" | "artifact" {
   const t = (tool || "").toLowerCase();
   if (t.startsWith("store1.") || t.startsWith("crm.")) return "data";
   if (t.startsWith("docs.") || t.startsWith("room_files.")) return "docs";
@@ -301,13 +286,11 @@ export function toolCategory(tool?: string | null): "data" | "docs" | "sandbox" 
   return "artifact";
 }
 
-/** An answer as one line of plain words, for previews: no Markdown marks, no source ids. */
 export function preview(text: string, max = 240): string {
   const plain = text
     .replace(/```[\s\S]*?(```|$)/g, " ")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[[a-z]+-[\w:.-]+\]/gi, "")
-    // Source ids the system made up, and passages: `art_0f3c…`, `doc-1#2`.
     .replace(/\s*`(?:[a-z]{1,4}_[0-9a-f]{8,}|[\w:.-]*#\d)[\w#,;:.\s–-]*`/g, "")
     .replace(/\s*[([][\s,;]*[)\]]/g, "")
     .replace(/\n\s*([-*+]|\d+\.)\s+/g, "; ")
@@ -321,5 +304,4 @@ export function preview(text: string, max = 240): string {
   return plain.length > max ? `${plain.slice(0, max).trimEnd()}…` : plain;
 }
 
-/** Who saved something, without the agent's internal role: "Agent (lead)" → "Agent". */
 export const plainAuthor = (name: string) => name.replace(/^Agent \(.*\)$/, "Agent");

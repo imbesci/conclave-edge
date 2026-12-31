@@ -8,7 +8,6 @@ import { publishAnswerVerification, verificationApi } from "@/lib/verification";
 import { MessageVerificationScope } from "./ClaimHighlightContext";
 import { ProofActionsContext } from "./ProofContext";
 
-/** Compute UTF-16 code-unit index of `needle` (matching Core's `_utf16` storage contract). */
 function utf16IndexOf(str: string, needle: string, occurrence = 0): [number, number] {
   let from = 0;
   for (let seen = 0; ; seen++) {
@@ -48,7 +47,7 @@ describe("ClaimHighlightContext positional & word-edge matching (A68)", () => {
       "Overall margin was 15% and the fee cap is 5%.",
     ].join("\n");
 
-    const [start, end] = utf16IndexOf(answer, "5%", 0); // Fee cell only
+    const [start, end] = utf16IndexOf(answer, "5%", 0);
     publishAnswerVerification("msg_1", {
       status: "done",
       total: 1,
@@ -74,14 +73,12 @@ describe("ClaimHighlightContext positional & word-edge matching (A68)", () => {
       const marks = container.querySelectorAll("mark.verif-claim-mark");
       expect(marks.length).toBe(1);
       expect(marks[0]!.textContent).toBe("5%");
-      // Must be inside the Fee row, NOT Margin (15%), Tax (5%), or paragraph
       const row = marks[0]!.closest("tr");
       expect(row?.textContent).toContain("Fee");
     });
   });
 
   it("indexes UTF-16 offsets directly without double-converting when surrogate pairs precede the claim", async () => {
-    // Three astral code points (6 UTF-16 code units vs 3 Python code points) — core already stores UTF-16 via _utf16.
     const answer = [
       "Summary \u{1F4CA}\u{1F4C8}\u{1F4B0} table:",
       "",
@@ -91,7 +88,7 @@ describe("ClaimHighlightContext positional & word-edge matching (A68)", () => {
       "| Beta | 5% |",
     ].join("\n");
 
-    const [start, end] = utf16IndexOf(answer, "5%", 1); // Beta row (2nd occurrence of 5%)
+    const [start, end] = utf16IndexOf(answer, "5%", 1);
     publishAnswerVerification("msg_2", {
       status: "done",
       total: 1,
@@ -120,7 +117,7 @@ describe("ClaimHighlightContext positional & word-edge matching (A68)", () => {
 
   it("respects word edges and picks the right occurrence inside a paragraph", async () => {
     const answer = "Margin was 15% and spread was 2.5%, while fee was 5% vs target 5%.";
-    const [start, end] = utf16IndexOf(answer, "5%", 3); // 0=15%, 1=2.5%, 2=first 5%, 3=second 5% ("target 5%")
+    const [start, end] = utf16IndexOf(answer, "5%", 3);
 
     publishAnswerVerification("msg_3", {
       status: "done",
@@ -146,7 +143,6 @@ describe("ClaimHighlightContext positional & word-edge matching (A68)", () => {
     const marks = container.querySelectorAll("mark.verif-claim-mark");
     expect(marks.length).toBe(1);
     expect(marks[0]!.textContent).toBe("5%");
-    // The text immediately before the mark should end with "target "
     expect(marks[0]!.previousSibling?.textContent?.endsWith("target ")).toBe(true);
   });
 
@@ -208,7 +204,9 @@ describe("ClaimHighlightContext positional & word-edge matching (A68)", () => {
         </MessageVerificationScope>
       </SpaceContext>,
     );
-    const marked = Array.from(container.querySelectorAll("mark.verif-claim-mark"), (m) => m.textContent).join("");
+    const marked = Array.from(container.querySelectorAll("mark.verif-claim-mark"), (m) => m.textContent).join(
+      "",
+    );
     expect(marked).toBe("The net fee * is A&B 5% today.");
     expect(container.textContent).toBe("Before. The net fee * is A&B 5% today. After 5%.");
   });
@@ -328,18 +326,15 @@ describe("ClaimHighlightContext positional & word-edge matching (A68)", () => {
       </SpaceContext>,
     );
 
-    // Only the first word-bearing fragment gets tabIndex="0" (not punctuation-only "." or subsequent fragments)
     const focusableClaimEls = container.querySelectorAll('span.verif-claim-pass[tabindex="0"]');
     expect(focusableClaimEls.length).toBe(1);
 
-    // Clicking the nested inline [1] citation must call openSource and NOT bubble to openProof
     const citeBtn = container.querySelector("button.md-ref") as HTMLButtonElement;
     expect(citeBtn).toBeTruthy();
     citeBtn.click();
     expect(openSource).toHaveBeenCalledTimes(1);
     expect(openProof).not.toHaveBeenCalled();
 
-    // Clicking the claim span itself opens Proof
     (focusableClaimEls[0] as HTMLElement).click();
     expect(openProof).toHaveBeenCalledTimes(1);
   });

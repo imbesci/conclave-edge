@@ -13,10 +13,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-MAX_WORDS = 20_000  # on one page
-MAX_WIDTH = 400  # characters in one lined-up row
-CELL_GAP = 0.9  # of the text height: a wider gap starts a new cell. A space is about 0.3
-FIGURE_GAP = 0.5  # the same between two figures, which stand closer together than words do
+MAX_WORDS = 20_000
+MAX_WIDTH = 400
+CELL_GAP = 0.9
+FIGURE_GAP = 0.5
 
 _MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _PERIOD = re.compile(
@@ -25,11 +25,11 @@ _PERIOD = re.compile(
     re.IGNORECASE,
 )
 _FIGURE = re.compile(
-    r"[(\[+\-–−]*\s?[$€£¥]?\s?[(+\-–−]?\d[\d.,]*(?: \d{3}[\d.,]*)*\s?(?:%|x|bps|[kmb]n?)?\s?\)?\s?[%x]?[*†‡]*"  # a figure
-    r"|[$€£¥]?\s?[-–—−]+|n/?[am]\.?|nmf?|nil",  # what stands for one
+    r"[(\[+\-–−]*\s?[$€£¥]?\s?[(+\-–−]?\d[\d.,]*(?: \d{3}[\d.,]*)*\s?(?:%|x|bps|[kmb]n?)?\s?\)?\s?[%x]?[*†‡]*"
+    r"|[$€£¥]?\s?[-–—−]+|n/?[am]\.?|nmf?|nil",
     re.IGNORECASE,
 )
-_LONGEST = 40  # characters in a figure or period
+_LONGEST = 40
 _SIGN = re.compile(r"[$€£¥(]+")
 _CLOSE = re.compile(r"[)%x*]+")
 
@@ -88,8 +88,10 @@ def _words(page: Any) -> Iterator[tuple[float, float, float, float, str]]:
         return
     ops = iter(ContentStream(contents.get_object(), page.pdf, "bytes").operations)
     state = TextStateManager()
-    if turn := {90: (0, -1, 1, 0, 0, 0), 180: (-1, 0, 0, -1, 0, 0), 270: (0, 1, -1, 0, 0, 0)}.get(page.rotation % 360):
-        state.add_cm(*turn)  # a page kept on its side reads as it is shown
+    if turn := {90: (0, -1, 1, 0, 0, 0), 180: (-1, 0, 0, -1, 0, 0), 270: (0, 1, -1, 0, 0, 0)}.get(
+        page.rotation % 360
+    ):
+        state.add_cm(*turn)
     for operands, op in ops:
         if op == b"Tf":
             set_font_operation(state, fonts, operands)
@@ -131,7 +133,7 @@ def _rows(page: Any) -> list[Row]:
 def _cells(line: list[tuple[float, float, float, float, str]]) -> Row:
     parts: Row = []
     size = max(w[1] for w in line)
-    for _, _, x0, x1, text in sorted(line, key=lambda w: w[2]):  # letters and pieces of words first
+    for _, _, x0, x1, text in sorted(line, key=lambda w: w[2]):
         if parts and x0 - parts[-1].x1 < 0.12 * size:
             parts[-1].text += text
             parts[-1].x1 = max(parts[-1].x1, x1)
@@ -140,7 +142,7 @@ def _cells(line: list[tuple[float, float, float, float, str]]) -> Row:
     cells: Row = []
     for p in parts:
         last = cells[-1] if cells else None
-        if last and _SIGN.fullmatch(last.text):  # a "$" at the left edge of the column belongs to its figure
+        if last and _SIGN.fullmatch(last.text):
             last.x0, last.x1, last.text = p.x0, p.x1, f"{last.text} {p.text}"
         elif last and (
             p.x0 - last.x1 < (FIGURE_GAP if last.value and p.value else CELL_GAP) * size
@@ -164,7 +166,7 @@ def _tables(rows: list[Row]) -> Iterator[list[Row]]:
             if first and len(rows[first - 1]) > 1:
                 first -= 1
         while last + 1 < len(rows) and len(rows[last + 1]) == 1 and rows[last + 1][0].value:
-            last += 1  # a figure with no label, under the last row
+            last += 1
         yield rows[first : last + 1]
         at = [i for i in at[n:] if i > last]
 
@@ -190,22 +192,26 @@ def _place(table: list[Row]) -> tuple[list[list[tuple[int, int]]], int] | None:
     if not columns:
         return None
     body = next(i for i, r in enumerate(table) if any(c.value and not c.period for c in r))
-    # The row of column names. A heading above it may stand over several columns.
     names = max((i for i in range(body) if len(table[i]) > 1), default=0)
-    for periods in (True, False):  # then the columns with only a year or a name at the top, or words in them
-        cells = [c for r in table[names:] for c in (r if periods else r[1:]) if c.period or not (periods or c.value)]
+    for periods in (True, False):
+        cells = [
+            c
+            for r in table[names:]
+            for c in (r if periods else r[1:])
+            if c.period or not (periods or c.value)
+        ]
         columns = sorted(columns + _columns([c for c in cells if not any(_overlap(c, *k) for k in columns)]))
         if len(columns) < 2:
             return None
     head, rest = ([c for r in part for c in r] for part in (table[:body], table[body:]))
-    # A name that is centered over right-aligned figures may stand just beside them
     k = 0
     while k < len(columns):
         if not any(_overlap(c, *columns[k]) for c in rest):
             near = [
-                j for j in (k - 1, k + 1)
+                j
+                for j in (k - 1, k + 1)
                 if 0 <= j < len(columns) and not any(_overlap(c, *columns[j]) for c in head)
-            ]  # fmt: skip
+            ]
             if len(near) == 1:
                 a, b = sorted((k, near[0]))
                 columns[a : b + 1] = [(columns[a][0], max(columns[a][1], columns[b][1]))]
@@ -213,7 +219,7 @@ def _place(table: list[Row]) -> tuple[list[list[tuple[int, int]]], int] | None:
         k += 1
     full = sum(sum(c.value for c in r) >= 2 for r in table)
     if not full or any(len(c.text) > 60 for r in table for c in r[1:]):
-        return None  # prose in columns
+        return None
     gaps = clash = False
     placed = []
     for at, r in enumerate(table):
@@ -222,10 +228,14 @@ def _place(table: list[Row]) -> tuple[list[list[tuple[int, int]]], int] | None:
             hit = [k for k, (x0, x1) in enumerate(columns) if _overlap(c, x0, x1)]
             if not c.value and i == 0 and (not hit or c.x0 < columns[0][0] - 2):
                 hit = [-1]
-            if not hit and at < names:  # between two columns, so over both
+            if not hit and at < names:
                 right = sum(x0 < c.x0 for x0, _ in columns)
                 hit = sorted({max(right - 1, 0), min(right, len(columns) - 1)})
-            clash |= not hit or bool(spots and hit[0] <= spots[-1][1]) or (c.value and not c.period and len(hit) > 1)
+            clash |= (
+                not hit
+                or bool(spots and hit[0] <= spots[-1][1])
+                or (c.value and not c.period and len(hit) > 1)
+            )
             spots.append((hit[0], hit[-1]) if hit else (-1, -1))
         placed.append(spots)
         filled = {k for a, b in spots for k in range(max(a, 0), b + 1)}
@@ -240,16 +250,22 @@ def _place(table: list[Row]) -> tuple[list[list[tuple[int, int]]], int] | None:
 def _line_up(texts: list[list[str]], placed: list[list[tuple[int, int]]], n: int) -> list[str]:
     """Figures end where their column ends; a heading over several columns starts where the first of them does."""
     out = [""] * len(texts)
-    end = max((len(t[0]) for t, s in zip(texts, placed, strict=True) if len(t) > 1 and s[0][0] < 0), default=0)
+    end = max(
+        (len(t[0]) for t, s in zip(texts, placed, strict=True) if len(t) > 1 and s[0][0] < 0), default=0
+    )
     for r, (t, s) in enumerate(zip(texts, placed, strict=True)):
         if s and s[0][0] < 0:
             out[r] = t[0]
     for k in range(n):
         start = end + 2 if end else 0
-        here = [(r, texts[r][i], s) for r, spots in enumerate(placed) for i, s in enumerate(spots) if s[0] == k]
+        here = [
+            (r, texts[r][i], s) for r, spots in enumerate(placed) for i, s in enumerate(spots) if s[0] == k
+        ]
         single = [t for _, t, s in here if s[1] == k]
         starts = {r: max(start, len(out[r]) + 2 if out[r] else 0) for r, _, _ in here}
-        end = max([start + 1, *(starts[r] + len(t) for r, t, s in here if s[1] == k)]) if single else start + 1
+        end = (
+            max([start + 1, *(starts[r] + len(t) for r, t, s in here if s[1] == k)]) if single else start + 1
+        )
         for r, t, s in here:
             out[r] = out[r].ljust(end - len(t) if s[1] == k else starts[r]) + t
     if max(map(len, out)) > MAX_WIDTH:
@@ -287,8 +303,8 @@ def keep_columns(page: Any, text: str) -> tuple[str, bool]:
     try:
         rows = _rows(page)
         drawn = sum(len(_squeeze(c.text)) for r in rows for c in r)
-        lost = drawn < 0.8 * len(_squeeze(text))  # some of it is drawn in a way that has no positions here
-    except Exception:  # noqa: BLE001 - the plain text is still there
+        lost = drawn < 0.8 * len(_squeeze(text))
+    except Exception:
         return text, True
     lines = text.split("\n")
     for table in _tables(rows):
@@ -306,6 +322,6 @@ def keep_columns(page: Any, text: str) -> tuple[str, bool]:
                 for key, r in zip(row_text, table, strict=True)
             ]
             lines[span[0] : span[1]] = _line_up(texts, *found)
-        except Exception:  # noqa: BLE001
+        except Exception:
             lost = True
     return "\n".join(lines), lost

@@ -18,7 +18,16 @@ export function CorrectionForm({
   onSave: () => void;
   onCancel: () => void;
 }) {
-  const { editStated, setEditStated, editValue, setEditValue, editReason, setEditReason, editSource, setEditSource } = form;
+  const {
+    editStated,
+    setEditStated,
+    editValue,
+    setEditValue,
+    editReason,
+    setEditReason,
+    editSource,
+    setEditSource,
+  } = form;
   return (
     <form
       className="rounded-[10px] border border-[var(--line)] bg-[var(--surface-subtle)] p-3 flex flex-col gap-2.5"
@@ -47,18 +56,36 @@ export function CorrectionForm({
           {column.answer_type === "yes_no" ? (
             <div className="flex gap-1.5">
               {["Yes", "No"].map((opt) => (
-                <Button key={opt} size="sm" variant={editValue === opt ? "accent" : "outline"} onClick={() => setEditValue(opt)}>
+                <Button
+                  key={opt}
+                  size="sm"
+                  variant={editValue === opt ? "accent" : "outline"}
+                  onClick={() => setEditValue(opt)}
+                >
                   {opt}
                 </Button>
               ))}
             </div>
           ) : column.answer_type === "choice" ? (
-            <select className="grids-select !w-full !max-w-none" value={editValue} onChange={(e) => setEditValue(e.target.value)}>
+            <select
+              className="grids-select !w-full !max-w-none"
+              value={editValue}
+              onChange={(e) => setEditValue(e.target.value)}
+            >
               <option value="">Choose an option…</option>
-              {column.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              {column.options.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
             </select>
           ) : column.answer_type === "date" ? (
-            <input className={GRID_INPUT} type="date" value={editValue} onChange={(e) => setEditValue(e.target.value)} />
+            <input
+              className={GRID_INPUT}
+              type="date"
+              value={editValue}
+              onChange={(e) => setEditValue(e.target.value)}
+            />
           ) : column.answer_type === "number" ? (
             <input
               className={GRID_INPUT}
@@ -80,8 +107,12 @@ export function CorrectionForm({
 
       {editSource && editStated && (
         <div className="lbl flex items-start justify-between gap-2.5 [overflow-wrap:anywhere]">
-          <span>From {editSource.page ? `page ${editSource.page}` : "the document"}: “{editSource.quote}”</span>
-          <button type="button" className="link-btn" onClick={() => setEditSource(null)}>Remove</button>
+          <span>
+            From {editSource.page ? `page ${editSource.page}` : "the document"}: “{editSource.quote}”
+          </span>
+          <button type="button" className="link-btn" onClick={() => setEditSource(null)}>
+            Remove
+          </button>
         </div>
       )}
 
@@ -97,8 +128,15 @@ export function CorrectionForm({
       </div>
 
       <div className="flex justify-end gap-1.5">
-        <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" size="sm" variant="accent" disabled={saving || (editStated && !editValue.trim())}>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          size="sm"
+          variant="accent"
+          disabled={saving || (editStated && !editValue.trim())}
+        >
           <Check size={12} /> {saving ? "Saving…" : "Save correction"}
         </Button>
       </div>

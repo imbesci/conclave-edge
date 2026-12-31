@@ -91,7 +91,27 @@ _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _WS_RE = re.compile(r"[\r\n\t]+")
 _HEX6_RE = re.compile(r"^[0-9A-Fa-f]{6}$")
 _STOPWORDS = frozenset(
-    {"icon", "icons", "pictogram", "symbol", "shape", "graphic", "image", "picture", "the", "a", "an", "of", "for", "with", "and", "or", "in", "on", "to"}
+    {
+        "icon",
+        "icons",
+        "pictogram",
+        "symbol",
+        "shape",
+        "graphic",
+        "image",
+        "picture",
+        "the",
+        "a",
+        "an",
+        "of",
+        "for",
+        "with",
+        "and",
+        "or",
+        "in",
+        "on",
+        "to",
+    }
 )
 
 _SFNT_MAGICS = (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf")
@@ -124,7 +144,9 @@ def validate_logo_path(path: Path) -> None:
                 raise ValueError(f"logo dimensions exceed maximum pixel limit ({MAX_LOGO_PIXELS} pixels)")
             img.verify()
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError) as exc:
-        raise ValueError("logo must be a valid, uncorrupted PNG or JPEG image within safe dimensions") from exc
+        raise ValueError(
+            "logo must be a valid, uncorrupted PNG or JPEG image within safe dimensions"
+        ) from exc
     finally:
         Image.MAX_IMAGE_PIXELS = prev_max
 
@@ -171,7 +193,9 @@ def _parse_xml(raw: bytes) -> LET._Element:
 def _load_bounded_zip(path: Path) -> tuple[dict[str, bytes], dict[str, int]]:
     raw_size = path.stat().st_size
     if raw_size <= 0 or raw_size > MAX_TEMPLATE_BYTES:
-        raise ValueError(f"slide pack template must be between 1 byte and {MAX_TEMPLATE_BYTES / 1_000_000:.1f} MB")
+        raise ValueError(
+            f"slide pack template must be between 1 byte and {MAX_TEMPLATE_BYTES / 1_000_000:.1f} MB"
+        )
     with path.open("rb") as fh:
         if fh.read(4) != b"PK\x03\x04":
             raise ValueError("slide pack template must be a valid OOXML .pptx or .potx file")
@@ -197,7 +221,6 @@ def _load_bounded_zip(path: Path) -> tuple[dict[str, bytes], dict[str, int]]:
                 if total_uncomp > MAX_ARCHIVE_TOTAL_BYTES:
                     raise ValueError("slide pack template uncompressed size exceeds safety limit")
                 entry_sizes[name] = int(info.file_size)
-                # Only read XML & .rels needed for catalog/icon indexing (skip large media binaries in RAM)
                 low = name.lower()
                 if low.endswith((".xml", ".rels")):
                     parts[name] = zf.read(info)
@@ -221,7 +244,7 @@ def _rel_map_for_slide(parts: dict[str, bytes], slide_part: str) -> dict[str, tu
             tmode = (rel.get("TargetMode") or "").strip().lower()
             if rid:
                 out[rid] = (rtype, tgt, tmode)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return {}
     return out
 
@@ -261,7 +284,11 @@ def _el_icon_media_safe(
     for pnode in pic_nodes:
         bf = pnode.find(f"{{{_NS_P}}}blipFill")
         blip = bf.find(f"{{{_NS_A}}}blip") if bf is not None else None
-        if blip is None or not (blip.get(r_embed_attr) or "").strip() or (blip.get(r_link_attr) or "").strip():
+        if (
+            blip is None
+            or not (blip.get(r_embed_attr) or "").strip()
+            or (blip.get(r_link_attr) or "").strip()
+        ):
             return False
     for node in el.iter():
         if not isinstance(node.tag, str):
@@ -299,7 +326,6 @@ def _extract_slide_heading(sroot: LET._Element) -> str:
             txt = _el_text(sp)
             if txt:
                 return txt[:64]
-    # Fallback: top-most text shape on the slide (matches sandbox_mcp.pptx_templates identically, M4)
     best: tuple[int, str] | None = None
     for sp in sp_tree.findall(f"{{{_NS_P}}}sp"):
         txt = _el_text(sp)
@@ -334,7 +360,12 @@ def _el_box(el: LET._Element) -> tuple[int, int, int, int] | None:
     if off is None or ext is None:
         return None
     try:
-        x, y, cx, cy = int(off.get("x", "0")), int(off.get("y", "0")), int(ext.get("cx", "0")), int(ext.get("cy", "0"))
+        x, y, cx, cy = (
+            int(off.get("x", "0")),
+            int(off.get("y", "0")),
+            int(ext.get("cx", "0")),
+            int(ext.get("cy", "0")),
+        )
     except (TypeError, ValueError):
         return None
     return (x, y, cx, cy) if cx > 0 and cy > 0 else None
@@ -359,18 +390,25 @@ def _infer_layout_role(
     pic_phs = [(t, cx, cy) for t, cx, cy in ph_specs if t == "pic"]
     content_phs = text_phs + pic_phs
 
-    # Match sandbox pptx_templates._infer_layout_role: reject tiny header/caption strips as body placeholders
     real_body_phs = [
         (t, cx, cy)
         for t, cx, cy in text_phs
         if (cx <= 0 or cy <= 0) or (cx >= int(slide_w * 0.25) and cy >= int(slide_h * 0.28))
     ]
 
-    if lt in ("title", "ctrtitle") or "ctrTitle" in ph_types or any(k in ln for k in ("title slide", "cover", "front page")):
+    if (
+        lt in ("title", "ctrtitle")
+        or "ctrTitle" in ph_types
+        or any(k in ln for k in ("title slide", "cover", "front page"))
+    ):
         return "cover"
     if lt in ("sechead", "sechdr") or any(k in ln for k in ("section", "divider", "chapter")):
         return "section"
-    if lt == "blank" or ln == "blank" or (not content_phs and "title" not in ph_types and "ctrTitle" not in ph_types):
+    if (
+        lt == "blank"
+        or ln == "blank"
+        or (not content_phs and "title" not in ph_types and "ctrTitle" not in ph_types)
+    ):
         return "blank"
     if lt in ("pictx", "txandmedia") or (pic_phs and len(text_phs) <= 1):
         return "picture"
@@ -402,15 +440,27 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
     for rel in pres_rels_root.findall(f"{{{_NS_REL}}}Relationship"):
         rid = rel.get("Id", "")
         if rid and (rel.get("TargetMode") or "").lower() != "external":
-            pres_rels[rid] = (rel.get("Type", ""), _resolve_target("ppt/presentation.xml", rel.get("Target", "")))
+            pres_rels[rid] = (
+                rel.get("Type", ""),
+                _resolve_target("ppt/presentation.xml", rel.get("Target", "")),
+            )
 
     sld_sz = pres_root.find(f"{{{_NS_P}}}sldSz")
-    slide_w = int(sld_sz.get("cx", "12192000")) if sld_sz is not None and str(sld_sz.get("cx", "")).isdigit() else 12_192_000
-    slide_h = int(sld_sz.get("cy", "6858000")) if sld_sz is not None and str(sld_sz.get("cy", "")).isdigit() else 6_858_000
+    slide_w = (
+        int(sld_sz.get("cx", "12192000"))
+        if sld_sz is not None and str(sld_sz.get("cx", "")).isdigit()
+        else 12_192_000
+    )
+    slide_h = (
+        int(sld_sz.get("cy", "6858000"))
+        if sld_sz is not None and str(sld_sz.get("cy", "")).isdigit()
+        else 6_858_000
+    )
     ratio = slide_w / float(max(1, slide_h))
-    aspect = "16:9" if abs(ratio - 16 / 9) < 0.08 else ("4:3" if abs(ratio - 4 / 3) < 0.08 else f"{ratio:.2f}:1")
+    aspect = (
+        "16:9" if abs(ratio - 16 / 9) < 0.08 else ("4:3" if abs(ratio - 4 / 3) < 0.08 else f"{ratio:.2f}:1")
+    )
 
-    # Masters & theme
     master_parts: list[str] = []
     for m_el in pres_root.findall(f"{{{_NS_P}}}sldMasterIdLst/{{{_NS_P}}}sldMasterId"):
         rid = m_el.get(f"{{{_NS_OREL}}}id", "")
@@ -432,7 +482,7 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
             continue
         try:
             mr_root = _parse_xml(parts[mrp])
-        except Exception:  # noqa: BLE001, S112
+        except Exception:
             continue
         for rel in mr_root.findall(f"{{{_NS_REL}}}Relationship"):
             if (rel.get("TargetMode") or "").lower() == "external":
@@ -452,7 +502,11 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                             sname = slot.tag.rsplit("}", 1)[-1]
                             srgb = slot.find(f"{{{_NS_A}}}srgbClr")
                             sysc = slot.find(f"{{{_NS_A}}}sysClr")
-                            val = (srgb.get("val") if srgb is not None else (sysc.get("lastClr") if sysc is not None else "")) or ""
+                            val = (
+                                srgb.get("val")
+                                if srgb is not None
+                                else (sysc.get("lastClr") if sysc is not None else "")
+                            ) or ""
                             if _HEX6_RE.fullmatch(val.strip()):
                                 clr_scheme[sname] = val.strip().upper()
                     fs = troot.find(f".//{{{_NS_A}}}fontScheme")
@@ -463,17 +517,18 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                             major_font = _clean(maj.get("typeface"), 64)
                         if minf is not None and (minf.get("typeface") or "").strip():
                             minor_font = _clean(minf.get("typeface"), 64)
-                except Exception:  # noqa: BLE001, S110
+                except Exception:
                     pass
 
-    for extra_l in sorted(k for k in parts if re.fullmatch(r"ppt/slideLayouts/slideLayout\d+\.xml", k) and k not in seen_layouts):
+    for extra_l in sorted(
+        k for k in parts if re.fullmatch(r"ppt/slideLayouts/slideLayout\d+\.xml", k) and k not in seen_layouts
+    ):
         seen_layouts.add(extra_l)
         ordered_layouts.append(extra_l)
 
     if not ordered_layouts:
         raise ValueError("slide pack template contains no slide layouts")
 
-    # Precompute master placeholder boxes so layouts inheriting bounds from their master match sandbox parity (Low #6)
     master_ph_boxes: dict[str, dict[tuple[str, str | None], tuple[int, int]]] = {}
     for mp in master_parts:
         if mp not in parts:
@@ -492,7 +547,7 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                     mboxes[(pt, pidx)] = (box[2], box[3])
                     mboxes.setdefault((pt, None), (box[2], box[3]))
             master_ph_boxes[mp] = mboxes
-        except Exception:  # noqa: BLE001, S112
+        except Exception:
             continue
 
     layouts: list[dict[str, Any]] = []
@@ -510,12 +565,14 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
             if lr_path in parts:
                 try:
                     for rel in _parse_xml(parts[lr_path]).findall(f"{{{_NS_REL}}}Relationship"):
-                        if (rel.get("TargetMode") or "").lower() != "external" and rel.get("Type") == _REL_SLIDE_MASTER:
+                        if (rel.get("TargetMode") or "").lower() != "external" and rel.get(
+                            "Type"
+                        ) == _REL_SLIDE_MASTER:
                             cand_m = _resolve_target(lpart, rel.get("Target", ""))
                             if cand_m in master_ph_boxes:
                                 l_master = cand_m
                             break
-                except Exception:  # noqa: BLE001, S110
+                except Exception:
                     pass
             mboxes = master_ph_boxes.get(l_master, {})
             ph_specs: list[tuple[str, int, int]] = []
@@ -529,24 +586,26 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                 if box:
                     ph_specs.append((pt, box[2], box[3]))
                 else:
-                    inh = mboxes.get((pt, pidx)) or mboxes.get((pt, None)) or (mboxes.get(("body", None)) if pt == "obj" else None)
+                    inh = (
+                        mboxes.get((pt, pidx))
+                        or mboxes.get((pt, None))
+                        or (mboxes.get(("body", None)) if pt == "obj" else None)
+                    )
                     ph_specs.append((pt, inh[0], inh[1]) if inh else (pt, 0, 0))
             ph_types = [pt for pt, _, _ in ph_specs]
             role = _infer_layout_role(ltype, lname, ph_specs, slide_w=slide_w, slide_h=slide_h)
             ld = {"index": idx, "name": lname, "role": role, "type": ltype, "placeholders": ph_types[:12]}
             layouts.append(ld)
             layout_by_part[lpart] = ld
-        except Exception:  # noqa: BLE001, S112
+        except Exception:
             continue
 
-    # Ordered slides
     ordered_slides: list[str] = []
     for sid_el in pres_root.findall(f"{{{_NS_P}}}sldIdLst/{{{_NS_P}}}sldId"):
         rid = sid_el.get(f"{{{_NS_OREL}}}id", "")
         if rid in pres_rels and pres_rels[rid][1] in parts:
             ordered_slides.append(pres_rels[rid][1])
 
-    # Harvest accessible corporate icons + sample slides
     icons: list[dict[str, Any]] = []
     used_icon_ids: set[str] = set()
     sample_slides: list[dict[str, Any]] = []
@@ -556,13 +615,12 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
     for s_idx, spath in enumerate(ordered_slides[:120]):
         try:
             sroot = _parse_xml(parts[spath])
-        except Exception:  # noqa: BLE001, S112
+        except Exception:
             continue
         sp_tree = sroot.find(f"{{{_NS_P}}}cSld/{{{_NS_P}}}spTree")
         if sp_tree is None:
             continue
 
-        # Slide heading (identical top-most text fallback to sandbox_mcp.pptx_templates, M4)
         slide_heading = _extract_slide_heading(sroot)
         slide_rels = _rel_map_for_slide(parts, spath)
 
@@ -600,7 +658,6 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
             if not (0.35 <= aspect_ic <= 2.85):
                 continue
 
-            # M4/M5/M6: reject unclonable elements & unsupported media (EMF/WMF/TIFF/missing/external) at harvest time
             if _el_has_disallowed_icon_xml(child):
                 continue
             if not _el_icon_media_safe(child, entry_sizes, spath, slide_rels):
@@ -609,7 +666,11 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
             descr = _clean(cnv.get("descr"), 200)
             title_attr = _clean(cnv.get("title"), 80)
             raw_name = _clean(cnv.get("name"), 80)
-            meaningful_name = raw_name if (len(raw_name) >= 2 and _GENERIC_SHAPE_NAME_RE.fullmatch(raw_name) is None) else ""
+            meaningful_name = (
+                raw_name
+                if (len(raw_name) >= 2 and _GENERIC_SHAPE_NAME_RE.fullmatch(raw_name) is None)
+                else ""
+            )
 
             kind: str | None = None
             if tag == "pic":
@@ -617,7 +678,9 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                 blip = bf.find(f"{{{_NS_A}}}blip") if bf is not None else None
                 if blip is None or not (blip.get(f"{{{_NS_OREL}}}embed") or "").strip():
                     continue
-                kind = "svg_picture" if blip.find(f".//{{{_NS_ASVG}}}svgBlip") is not None else "raster_picture"
+                kind = (
+                    "svg_picture" if blip.find(f".//{{{_NS_ASVG}}}svgBlip") is not None else "raster_picture"
+                )
             elif tag == "grpSp":
                 has_vis = (
                     child.find(f".//{{{_NS_A}}}custGeom") is not None
@@ -631,12 +694,20 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                     for scnv in child.findall(f".//{{{_NS_P}}}cNvPr"):
                         if scnv is cnv:
                             continue
-                        sd, st, sn = _clean(scnv.get("descr"), 200), _clean(scnv.get("title"), 80), _clean(scnv.get("name"), 80)
+                        sd, st, sn = (
+                            _clean(scnv.get("descr"), 200),
+                            _clean(scnv.get("title"), 80),
+                            _clean(scnv.get("name"), 80),
+                        )
                         if sd and not descr:
                             descr = sd
                         if st and not title_attr:
                             title_attr = st
-                        if len(sn) >= 2 and _GENERIC_SHAPE_NAME_RE.fullmatch(sn) is None and not meaningful_name:
+                        if (
+                            len(sn) >= 2
+                            and _GENERIC_SHAPE_NAME_RE.fullmatch(sn) is None
+                            and not meaningful_name
+                        ):
                             meaningful_name = sn
                         if descr or title_attr:
                             break
@@ -648,7 +719,9 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                 has_cust = sp_pr is not None and sp_pr.find(f"{{{_NS_A}}}custGeom") is not None
                 prst_el = sp_pr.find(f"{{{_NS_A}}}prstGeom") if sp_pr is not None else None
                 prst = (prst_el.get("prst") or "") if prst_el is not None else ""
-                if not has_cust and (not prst or (prst in _TRIVIAL_PRST_GEOMS and not descr and not title_attr)):
+                if not has_cust and (
+                    not prst or (prst in _TRIVIAL_PRST_GEOMS and not descr and not title_attr)
+                ):
                     continue
                 if len(_el_text(child)) > 3:
                     continue
@@ -666,11 +739,10 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                 }
             )
 
-        has_long_prose = any(
-            len(_el_text(sp)) > 80
-            for sp in sp_tree.findall(f"{{{_NS_P}}}sp")
+        has_long_prose = any(len(_el_text(sp)) > 80 for sp in sp_tree.findall(f"{{{_NS_P}}}sp"))
+        is_icon_sheet = (title_hints_icons and len(candidates) >= 2) or (
+            len(candidates) >= 6 and not has_long_prose
         )
-        is_icon_sheet = (title_hints_icons and len(candidates) >= 2) or (len(candidates) >= 6 and not has_long_prose)
         if is_icon_sheet and captions:
             used_caps: set[int] = set()
             candidates.sort(key=lambda c: (c["box"][1] // 200_000, c["box"][0]))
@@ -742,7 +814,7 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                             if ld:
                                 slay_name, slay_role = ld["name"], ld["role"]
                             break
-                except Exception:  # noqa: BLE001, S110
+                except Exception:
                     pass
             sample_slides.append(
                 {
@@ -750,7 +822,11 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                     "layout_name": slay_name,
                     "layout_role": slay_role,
                     "title": slide_heading,
-                    **({"is_icon_sheet": True, "icon_count": slide_ic_count} if is_icon_sheet and slide_ic_count >= 2 else {}),
+                    **(
+                        {"is_icon_sheet": True, "icon_count": slide_ic_count}
+                        if is_icon_sheet and slide_ic_count >= 2
+                        else {}
+                    ),
                 }
             )
 

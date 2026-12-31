@@ -24,30 +24,39 @@ export type OpenAt = {
   anchor?: ReviewAnchor | null;
 };
 
-export const openAt = (at: Located): OpenAt => ({ page: at.page, highlight: at.quote, ord: at.ord, anchor: at.anchor });
+export const openAt = (at: Located): OpenAt => ({
+  page: at.page,
+  highlight: at.quote,
+  ord: at.ord,
+  anchor: at.anchor,
+});
 
 type TotalsColumn = { key: string; label: string; unit?: string };
 
-/**
- * A warehouse total by the unit its column has. Results from before columns had one are told by their label and SQL, the
- * way core's `column_unit` does. A figure whose unit is unknown is shown as it is.
- */
 function aggFigure(value: number, col: TotalsColumn, sql: unknown): string {
   const isShare = () =>
-    /^\w+$/.test(col.key) && new RegExp(` over \\([^()]*\\), 0\\)\\) as "${col.key}"`).test(String(sql ?? ""));
-  const isFraction = col.unit ? col.unit === "fraction" : String(col.label ?? "").endsWith(" % change") || isShare();
+    /^\w+$/.test(col.key) &&
+    new RegExp(` over \\([^()]*\\), 0\\)\\) as "${col.key}"`).test(String(sql ?? ""));
+  const isFraction = col.unit
+    ? col.unit === "fraction"
+    : String(col.label ?? "").endsWith(" % change") || isShare();
   if (isFraction) return `${exactNumber(Number((value * 100).toFixed(4)))}%`;
   return col.unit === "percent" ? `${exactNumber(value)}%` : exactNumber(value);
 }
 
-/** A record, with the values the statement gives marked. */
 function RecordFields({ fields, claim }: { fields: Record<string, unknown>; claim?: string | null }) {
   return (
     <dl className="cite-fields">
       {Object.entries(fields).map(([key, value]) => (
         <div key={key}>
           <dt>{fieldLabel(key)}</dt>
-          <dd>{claim && claimHasNumber(claim, value) ? <mark className="quote-hit">{rawFieldValue(value)}</mark> : rawFieldValue(value)}</dd>
+          <dd>
+            {claim && claimHasNumber(claim, value) ? (
+              <mark className="quote-hit">{rawFieldValue(value)}</mark>
+            ) : (
+              rawFieldValue(value)
+            )}
+          </dd>
         </div>
       ))}
     </dl>
@@ -58,21 +67,26 @@ function Totals({ evidence, claim }: { evidence: Record<string, any>; claim?: st
   const aggRows = Array.isArray(evidence["rows"]) ? (evidence["rows"] as Record<string, unknown>[]) : [];
   return (
     <>
-      {evidence["plain_query"] && <div className="text-[13px] leading-[1.5]">{String(evidence["plain_query"])}</div>}
+      {evidence["plain_query"] && (
+        <div className="text-[13px] leading-[1.5]">{String(evidence["plain_query"])}</div>
+      )}
       {(evidence["as_of"] || evidence["compare_to"] || evidence["series_by"]) && (
         <div className="lbl" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {evidence["as_of"] ? <span>As of {String(evidence["as_of"])}</span> : null}
-          {evidence["compare_to"] ? (
-            <span>Compared to {String(evidence["compare_to"])}</span>
-          ) : null}
-          {evidence["series_by"] ? (
-            <span>Series by {String(evidence["series_by"])}</span>
-          ) : null}
+          {evidence["compare_to"] ? <span>Compared to {String(evidence["compare_to"])}</span> : null}
+          {evidence["series_by"] ? <span>Series by {String(evidence["series_by"])}</span> : null}
         </div>
       )}
       {Array.isArray(evidence["columns"]) && evidence["columns"].length > 0 ? (
         <div style={{ width: "100%", overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, fontVariantNumeric: "tabular-nums" }}>
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              fontSize: 12.5,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
             <thead>
               <tr style={{ borderBottom: "1px solid var(--line)" }}>
                 {(evidence["columns"] as TotalsColumn[]).map((col) => (
@@ -104,7 +118,11 @@ function Totals({ evidence, claim }: { evidence: Record<string, any>; claim?: st
                           : String(raw);
                     return (
                       <td key={col.key} style={{ padding: "6px 8px 6px 0", whiteSpace: "nowrap" }}>
-                        {claim && claimHasNumber(claim, raw) ? <mark className="quote-hit">{formatted}</mark> : formatted}
+                        {claim && claimHasNumber(claim, raw) ? (
+                          <mark className="quote-hit">{formatted}</mark>
+                        ) : (
+                          formatted
+                        )}
                       </td>
                     );
                   })}
@@ -138,7 +156,6 @@ function Totals({ evidence, claim }: { evidence: Record<string, any>; claim?: st
   );
 }
 
-/** Something the agent worked out with code: the result first, the code only if somebody wants it. */
 function WorkedOut({ evidence }: { evidence: Record<string, any> }) {
   const inputs = Array.isArray(evidence["inputs"]) ? evidence["inputs"].map(String) : [];
   const failed = evidence["exit_code"] !== undefined && Number(evidence["exit_code"]) !== 0;
@@ -148,11 +165,15 @@ function WorkedOut({ evidence }: { evidence: Record<string, any> }) {
         {failed ? "This step ended with an error." : "The agent worked this out with code."}
         {inputs.length > 0 && ` It used ${inputs.map((i) => i.split("/").pop()).join(", ")}.`}
       </div>
-      {evidence["stdout"] && <pre className="email-body m-0 max-h-[340px] text-[12px]">{String(evidence["stdout"])}</pre>}
+      {evidence["stdout"] && (
+        <pre className="email-body m-0 max-h-[340px] text-[12px]">{String(evidence["stdout"])}</pre>
+      )}
       {evidence["code"] && (
         <details>
           <summary className="lbl cursor-pointer">Code</summary>
-          <pre className="email-body mt-1.5 max-h-[340px] overflow-x-auto text-[12px]">{String(evidence["code"])}</pre>
+          <pre className="email-body mt-1.5 max-h-[340px] overflow-x-auto text-[12px]">
+            {String(evidence["code"])}
+          </pre>
         </details>
       )}
     </>
@@ -165,30 +186,43 @@ function MemoryCard({ evidence, onClose }: { evidence: Record<string, any>; onCl
   const derivedMem = Boolean(memText && isTitleDerivedFromBody(memTitle, memText));
   return (
     <div className="flex flex-col gap-2">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        {!derivedMem && (
-          <strong style={{ fontSize: 14 }}>
-            {memTitle}
-          </strong>
-        )}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 8,
+          flexWrap: "wrap",
+        }}
+      >
+        {!derivedMem && <strong style={{ fontSize: 14 }}>{memTitle}</strong>}
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {evidence["scope"] && (
-            <span className="pill">{String(evidence["scope"])}</span>
-          )}
-          {evidence["authority"] && (
-            <span className="pill">{String(evidence["authority"])}</span>
-          )}
-          {evidence["memory_kind"] && (
-            <span className="pill">{String(evidence["memory_kind"])}</span>
-          )}
+          {evidence["scope"] && <span className="pill">{String(evidence["scope"])}</span>}
+          {evidence["authority"] && <span className="pill">{String(evidence["authority"])}</span>}
+          {evidence["memory_kind"] && <span className="pill">{String(evidence["memory_kind"])}</span>}
         </div>
       </div>
       {memText && (
-        <div style={{ fontSize: derivedMem ? 13.5 : 13, fontWeight: derivedMem ? 500 : 400, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>
+        <div
+          style={{
+            fontSize: derivedMem ? 13.5 : 13,
+            fontWeight: derivedMem ? 500 : 400,
+            lineHeight: 1.55,
+            whiteSpace: "pre-wrap",
+          }}
+        >
           {memText}
         </div>
       )}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 8,
+          flexWrap: "wrap",
+        }}
+      >
         <span className="lbl">
           {evidence["created_by"] ? `By ${String(evidence["created_by"])}` : ""}
           {evidence["memory_id"] ? ` · ${String(evidence["memory_id"])}` : ""}
@@ -222,18 +256,17 @@ type CitationDrawerProps = {
   onOpenArtifact?: (artifactId: string, opts?: OpenAt) => void;
 };
 
-/** What a source says, at the place an answer took it from. */
 export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact }: CitationDrawerProps) {
   const { spaceId } = useSpace();
   const hasHome = useFeature("board");
   const [at, setAt] = useState<Located | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
-  /** Another passage of the same source, once the reader steps away from the cited one. */
   const [step, setStep] = useState<{ target: CitationTarget; ref: string } | null>(null);
   const passageRef = useRef<HTMLDivElement>(null);
 
   const wanted = useMemo<CitationTarget>(() => {
-    const source = step?.target === target ? target.allSources?.find((s) => s.object_ref === step.ref) : undefined;
+    const source =
+      step?.target === target ? target.allSources?.find((s) => s.object_ref === step.ref) : undefined;
     return source ? { ...target, source, allSources: undefined } : target;
   }, [target, step]);
 
@@ -273,7 +306,10 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
   useEffect(() => () => cancelPrefetch.current?.(true), []);
   const prefetchFile = (on: boolean) => {
     cancelPrefetch.current?.(true);
-    cancelPrefetch.current = on && spaceId && target.artifactId ? schedulePrefetchDocument(spaceId, target.artifactId, { name: target.label }) : null;
+    cancelPrefetch.current =
+      on && spaceId && target.artifactId
+        ? schedulePrefetchDocument(spaceId, target.artifactId, { name: target.label })
+        : null;
   };
 
   const citation: CitationEvidence | undefined = at?.citation;
@@ -284,7 +320,12 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
   const about = [evidence["client"], evidence["date"]].filter(Boolean).join(" · ");
 
   return (
-    <aside className="drawer wide cite-panel" data-testid="conclave-citation-drawer" role="dialog" aria-label="Source">
+    <aside
+      className="drawer wide cite-panel"
+      data-testid="conclave-citation-drawer"
+      role="dialog"
+      aria-label="Source"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="lbl">Source</div>
@@ -313,30 +354,60 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
             <>
               <div ref={passageRef} className="cite-panel-text">
                 {segmentsOf(text, at!.ranges).map((seg, i) =>
-                  seg.hit ? <mark key={i} className="quote-hit">{seg.text}</mark> : <span key={i}>{seg.text}</span>,
+                  seg.hit ? (
+                    <mark key={i} className="quote-hit">
+                      {seg.text}
+                    </mark>
+                  ) : (
+                    <span key={i}>{seg.text}</span>
+                  ),
                 )}
               </div>
               {target.claimContext && at!.ranges.length === 0 && (
-                <div className="lbl">This is the passage the agent read. No single sentence in it matches the statement word for word.</div>
+                <div className="lbl">
+                  This is the passage the agent read. No single sentence in it matches the statement word for
+                  word.
+                </div>
               )}
             </>
           ) : citation.kind === "sql_row" ? (
-            <RecordFields fields={(evidence["fields"] ?? {}) as Record<string, unknown>} claim={target.claimContext} />
+            <RecordFields
+              fields={(evidence["fields"] ?? {}) as Record<string, unknown>}
+              claim={target.claimContext}
+            />
           ) : citation.kind === "sql_aggregate" ? (
             <Totals evidence={evidence} claim={target.claimContext} />
           ) : citation.kind === "sandbox_cell" ? (
             <WorkedOut evidence={evidence} />
           ) : (
-            <div className="lbl">{target.artifactId ? "The agent read this file." : "The agent read this source. No excerpt was kept."}</div>
+            <div className="lbl">
+              {target.artifactId
+                ? "The agent read this file."
+                : "The agent read this source. No excerpt was kept."}
+            </div>
           )}
 
           {here >= 0 && passages.length > 1 && (
             <div className="flex items-center gap-1.5">
-              <Button size="icon" variant="ghost" aria-label="Previous passage" disabled={here === 0} onClick={() => setStep({ target, ref: passages[here - 1]!.object_ref })}>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Previous passage"
+                disabled={here === 0}
+                onClick={() => setStep({ target, ref: passages[here - 1]!.object_ref })}
+              >
                 <ChevronLeft size={14} />
               </Button>
-              <span className="lbl">Passage {here + 1} of {passages.length} the agent read</span>
-              <Button size="icon" variant="ghost" aria-label="Next passage" disabled={here === passages.length - 1} onClick={() => setStep({ target, ref: passages[here + 1]!.object_ref })}>
+              <span className="lbl">
+                Passage {here + 1} of {passages.length} the agent read
+              </span>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Next passage"
+                disabled={here === passages.length - 1}
+                onClick={() => setStep({ target, ref: passages[here + 1]!.object_ref })}
+              >
                 <ChevronRight size={14} />
               </Button>
             </div>
@@ -345,7 +416,13 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
           {citation.related_artifacts.length > 0 && (
             <div className="chips">
               {citation.related_artifacts.map((art) => (
-                <button key={art.artifact_id} className="chip" title={`Download ${art.name}`} type="button" onClick={() => void api.download(art).catch(() => undefined)}>
+                <button
+                  key={art.artifact_id}
+                  className="chip"
+                  title={`Download ${art.name}`}
+                  type="button"
+                  onClick={() => void api.download(art).catch(() => undefined)}
+                >
                   <span>↓ {art.name}</span>
                 </button>
               ))}
@@ -371,7 +448,14 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
           </Button>
         )}
         {hasHome && citation?.kind === "sql_aggregate" && evidence["query"] && (
-          <AddToHome from={{ object_ref: citation.object_ref, ...(target.messageId ? { message_id: target.messageId } : { task_id: target.taskId ?? citation.task_id }) }}>
+          <AddToHome
+            from={{
+              object_ref: citation.object_ref,
+              ...(target.messageId
+                ? { message_id: target.messageId }
+                : { task_id: target.taskId ?? citation.task_id }),
+            }}
+          >
             {(open) => (
               <Button size="sm" variant="outline" onClick={open}>
                 <LayoutGrid size={13} /> Add to Home
@@ -380,14 +464,23 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
           </AddToHome>
         )}
         {citation && target.messageId && (
-          <ReportCitationAction messageId={target.messageId} server={citation.server} objectRef={citation.object_ref} quote={target.quote ?? at?.quote} />
+          <ReportCitationAction
+            messageId={target.messageId}
+            server={citation.server}
+            objectRef={citation.object_ref}
+            quote={target.quote ?? at?.quote}
+          />
         )}
         {target.messageId && onOpenLineage && (
           <button className="verif-quiet-btn" type="button" onClick={() => onOpenLineage(target.messageId!)}>
             How it was made
           </button>
         )}
-        {citation && <span className="lbl ml-auto" title={citation.space_name}>Read {dateTime(citation.read_at)}</span>}
+        {citation && (
+          <span className="lbl ml-auto" title={citation.space_name}>
+            Read {dateTime(citation.read_at)}
+          </span>
+        )}
       </div>
     </aside>
   );

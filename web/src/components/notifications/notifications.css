@@ -1,4 +1,3 @@
-/* External shared styles for Feed "New messages" divider & sidebar unread badges (imported by App.tsx). */
 @layer theme, base, components, utilities;
 @layer components {
   .new-messages-divider {
@@ -17,9 +16,26 @@
     height: 1px;
     background: var(--accent-line);
   }
-  .ri-badges { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: auto; }
-  .ri-badge.mention { background: var(--brand-accent); color: #ffffff; border-color: transparent; }
-  .ri-badge.muted { opacity: 0.6; }
-  .ri.is-unread .ri-lbl { font-weight: 600; color: var(--text); }
-  .ri.is-muted .ri-lbl { opacity: 0.72; }
+  .ri-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+  .ri-badge.mention {
+    background: var(--brand-accent);
+    color: #ffffff;
+    border-color: transparent;
+  }
+  .ri-badge.muted {
+    opacity: 0.6;
+  }
+  .ri.is-unread .ri-lbl {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .ri.is-muted .ri-lbl {
+    opacity: 0.72;
+  }
 }

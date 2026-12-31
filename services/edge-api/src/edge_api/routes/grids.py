@@ -132,7 +132,13 @@ register_proxy_routes(
             },
             bool_as_str=True,
         ),
-        ProxySpec("POST", "/api/spaces/{space_id}/files/known", guard="space", body=KnownFilesBody, user_key="viewer"),
+        ProxySpec(
+            "POST",
+            "/api/spaces/{space_id}/files/known",
+            guard="space",
+            body=KnownFilesBody,
+            user_key="viewer",
+        ),
         ProxySpec(
             "GET",
             "/api/spaces/{space_id}/files/{artifact_id}/text",
@@ -194,7 +200,9 @@ register_proxy_routes(
             user_key="created_by",
         ),
         ProxySpec("GET", "/api/grids/{grid_id}", id_checks=_GRID_CHK, user_key="viewer"),
-        ProxySpec("PATCH", "/api/grids/{grid_id}", id_checks=_GRID_CHK, body=GridRenameBody, user_key="actor"),
+        ProxySpec(
+            "PATCH", "/api/grids/{grid_id}", id_checks=_GRID_CHK, body=GridRenameBody, user_key="actor"
+        ),
         ProxySpec("DELETE", "/api/grids/{grid_id}", id_checks=_GRID_CHK, user_key="actor"),
         ProxySpec(
             "GET",
@@ -203,9 +211,17 @@ register_proxy_routes(
             user_key="viewer",
             query={"offset": (int, 0), "limit": (int, 100), "since": (str | None, None)},
         ),
-        ProxySpec("POST", "/api/grids/{grid_id}/rows", id_checks=_GRID_CHK, body=GridRowsBody, user_key="actor"),
+        ProxySpec(
+            "POST", "/api/grids/{grid_id}/rows", id_checks=_GRID_CHK, body=GridRowsBody, user_key="actor"
+        ),
         ProxySpec("DELETE", "/api/grids/{grid_id}/rows/{row_id}", id_checks=_GRID_ROW_CHK, user_key="actor"),
-        ProxySpec("POST", "/api/grids/{grid_id}/columns", id_checks=_GRID_CHK, body=GridColumnsBody, user_key="actor"),
+        ProxySpec(
+            "POST",
+            "/api/grids/{grid_id}/columns",
+            id_checks=_GRID_CHK,
+            body=GridColumnsBody,
+            user_key="actor",
+        ),
         ProxySpec(
             "PATCH",
             "/api/grids/{grid_id}/columns/{column_id}",
@@ -213,7 +229,9 @@ register_proxy_routes(
             body=GridColumnPatchBody,
             user_key="actor",
         ),
-        ProxySpec("DELETE", "/api/grids/{grid_id}/columns/{column_id}", id_checks=_GRID_COL_CHK, user_key="actor"),
+        ProxySpec(
+            "DELETE", "/api/grids/{grid_id}/columns/{column_id}", id_checks=_GRID_COL_CHK, user_key="actor"
+        ),
         ProxySpec(
             "POST",
             "/api/grids/{grid_id}/columns/order",
@@ -221,9 +239,22 @@ register_proxy_routes(
             body=GridColumnsOrderBody,
             user_key="actor",
         ),
-        ProxySpec("POST", "/api/grids/{grid_id}/ask-again", id_checks=_GRID_CHK, body=GridAskAgainBody, user_key="actor"),
-        ProxySpec("POST", "/api/grids/{grid_id}/stop", id_checks=_GRID_CHK, body=GridStopBody, user_key="actor"),
-        ProxySpec("GET", "/api/grids/{grid_id}/cells/{row_id}/{column_id}", id_checks=_GRID_CELL_CHK, user_key="viewer"),
+        ProxySpec(
+            "POST",
+            "/api/grids/{grid_id}/ask-again",
+            id_checks=_GRID_CHK,
+            body=GridAskAgainBody,
+            user_key="actor",
+        ),
+        ProxySpec(
+            "POST", "/api/grids/{grid_id}/stop", id_checks=_GRID_CHK, body=GridStopBody, user_key="actor"
+        ),
+        ProxySpec(
+            "GET",
+            "/api/grids/{grid_id}/cells/{row_id}/{column_id}",
+            id_checks=_GRID_CELL_CHK,
+            user_key="viewer",
+        ),
         ProxySpec(
             "POST",
             "/api/grids/{grid_id}/cells/{row_id}/{column_id}",
@@ -313,7 +344,9 @@ async def upload_zip_archive(
             raise HTTPException(400, "zip archive contains unsafe paths")
         if sum(i.file_size for i in file_entries) > MAX_ZIP_TOTAL_UNCOMPRESSED:
             raise HTTPException(400, "zip archive uncompressed size exceeds safety limit")
-        paired_entries = list(zip(file_entries, distinct_names([i.filename for i in file_entries]), strict=True))
+        paired_entries = list(
+            zip(file_entries, distinct_names([i.filename for i in file_entries]), strict=True)
+        )
         _ZIP_BATCH = 25
         for batch_start in range(0, len(paired_entries), _ZIP_BATCH):
             extracted: list[tuple[str, Path, int, str, str, str]] = []
@@ -321,7 +354,9 @@ async def upload_zip_archive(
             try:
                 for info, leaf_name in paired_entries[batch_start : batch_start + _ZIP_BATCH]:
                     if _is_zip_symlink(info):
-                        skipped.append({"name": Path(info.filename).name, "reason": "Symbolic links are not accepted."})
+                        skipped.append(
+                            {"name": Path(info.filename).name, "reason": "Symbolic links are not accepted."}
+                        )
                         continue
                     leaf = sanitize_filename(leaf_name)
                     ext = Path(leaf).suffix.lower()
@@ -332,7 +367,9 @@ async def upload_zip_archive(
                         skipped.append({"name": leaf, "reason": f"Unsupported file type ({ext or 'none'})."})
                         continue
                     if info.file_size > MAX_UPLOAD_BYTES:
-                        skipped.append({"name": leaf, "reason": f"Exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit."})
+                        skipped.append(
+                            {"name": leaf, "reason": f"Exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit."}
+                        )
                         continue
                     try:
                         entry_tmp, entry_size, sha, head = await asyncio.to_thread(
@@ -343,7 +380,10 @@ async def upload_zip_archive(
                         continue
                     except RuntimeError:
                         skipped.append(
-                            {"name": leaf, "reason": "Protected by a password, or packed in a way that can't be read."}
+                            {
+                                "name": leaf,
+                                "reason": "Protected by a password, or packed in a way that can't be read.",
+                            }
                         )
                         continue
                     except (zipfile.BadZipFile, zlib.error, EOFError):
@@ -431,11 +471,17 @@ async def upload_zip_archive(
                             await delete_artifact(uri)
                             already_here.append(reg)
                             if skip_known and reg.get("artifact_id"):
-                                known_by_sha[sha] = {"artifact_id": reg["artifact_id"], "name": reg.get("name", clean_name)}
+                                known_by_sha[sha] = {
+                                    "artifact_id": reg["artifact_id"],
+                                    "name": reg.get("name", clean_name),
+                                }
                         else:
                             uploaded.append(reg)
                             if skip_known and isinstance(reg, dict) and reg.get("artifact_id"):
-                                known_by_sha[sha] = {"artifact_id": reg["artifact_id"], "name": reg.get("name", clean_name)}
+                                known_by_sha[sha] = {
+                                    "artifact_id": reg["artifact_id"],
+                                    "name": reg.get("name", clean_name),
+                                }
                     except ValueError as exc:
                         entry_tmp.unlink(missing_ok=True)
                         if uri:

@@ -11,17 +11,32 @@ it("offers only the enabled models, with no way to type another", async () => {
     default_model: "lab/one",
     specialist_model: "lab/one",
     models: [
-      { id: "lab/one", name: "One", group: "Lab", note: "All-rounder.", reasoning: false, thinking_levels: ["off"] },
+      {
+        id: "lab/one",
+        name: "One",
+        group: "Lab",
+        note: "All-rounder.",
+        reasoning: false,
+        thinking_levels: ["off"],
+      },
       { id: "lab/two", name: "Two", group: "Lab", note: "", reasoning: false, thinking_levels: ["off"] },
     ],
   };
   const onChange = vi.fn();
   render(
-    <ModelPickerPopover catalog={catalog} pref={{ provider: "openrouter", modelId: null, thinkingLevel: null }} onChange={onChange} />,
+    <ModelPickerPopover
+      catalog={catalog}
+      pref={{ provider: "openrouter", modelId: null, thinkingLevel: null }}
+      onChange={onChange}
+    />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Choose model for this thread" }));
   const pop = await screen.findByTestId("conclave-model-popover");
-  expect([...pop.querySelectorAll("button.model-opt")].map((b) => b.textContent)).toEqual(["DefaultOne", "OneDefaultAll-rounder.", "Two"]);
+  expect([...pop.querySelectorAll("button.model-opt")].map((b) => b.textContent)).toEqual([
+    "DefaultOne",
+    "OneDefaultAll-rounder.",
+    "Two",
+  ]);
   expect(pop.querySelector("input")).toBeNull();
   fireEvent.click(screen.getByText("Two"));
   expect(onChange).toHaveBeenCalledWith({ provider: "openrouter", modelId: "lab/two", thinkingLevel: null });
@@ -33,9 +48,24 @@ it("shows an ARN by its friendly name, and never as it is", async () => {
     provider: "bedrock",
     default_model: arn,
     specialist_model: arn,
-    models: [{ id: arn, name: "Team Sonnet", group: "Anthropic", note: "", reasoning: false, thinking_levels: ["off"] }],
+    models: [
+      {
+        id: arn,
+        name: "Team Sonnet",
+        group: "Anthropic",
+        note: "",
+        reasoning: false,
+        thinking_levels: ["off"],
+      },
+    ],
   };
-  render(<ModelPickerPopover catalog={catalog} pref={{ provider: "bedrock", modelId: null, thinkingLevel: null }} onChange={vi.fn()} />);
+  render(
+    <ModelPickerPopover
+      catalog={catalog}
+      pref={{ provider: "bedrock", modelId: null, thinkingLevel: null }}
+      onChange={vi.fn()}
+    />,
+  );
   const button = screen.getByRole("button", { name: "Choose model for this thread" });
   expect(button.textContent).toBe("Team Sonnet");
   fireEvent.click(button);

@@ -20,7 +20,6 @@ log = logging.getLogger("conclave.edge.deps")
 
 svc = Services()
 
-# Per-HTTP-request memoization cache for `_space_for(space_id, viewer)`; bound & cleared by `_RequestScopeMiddleware`.
 _REQUEST_SPACE_CACHE: contextvars.ContextVar[dict[tuple[str, str], dict] | None] = contextvars.ContextVar(
     "conclave_edge_request_space_cache", default=None
 )
@@ -33,6 +32,7 @@ def request_space_cache():
         yield
     finally:
         _REQUEST_SPACE_CACHE.reset(token)
+
 
 ArtifactId = Annotated[str, Field(pattern=r"^art_[a-z0-9]+$")]
 ThinkingLevel = Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"]
@@ -122,7 +122,9 @@ async def post_run_card(space_id: str, run: dict, message: dict) -> None:
                 await svc.agents_call("POST", f"/v1/runs/{run['task_id']}/cancel")
                 break
             except (Upstream, httpx.HTTPError, OSError) as exc:
-                log.warning("run %s has no card in its room and could not be stopped yet: %s", run["task_id"], exc)
+                log.warning(
+                    "run %s has no card in its room and could not be stopped yet: %s", run["task_id"], exc
+                )
         raise
 
 
@@ -237,8 +239,6 @@ async def _launch_room_run(
         run_payload["thinking_level"] = thinking_level
     if check_answer:
         run_payload["check_answer"] = True
-    # Only when the page itself says that it shows questions. One left open since before they existed would show an empty
-    # message, and the run would wait for an answer that nobody knows to give.
     if can_ask:
         run_payload["can_ask"] = True
     run = await svc.agents_call("POST", "/v1/runs", json=run_payload)
@@ -266,7 +266,8 @@ async def _launch_room_run(
 def holds(person: dict, *permissions: str, division_id: str | None = None) -> bool:
     """Whether this person holds any of ``permissions`` for the firm, or for ``division_id``."""
     return any(
-        p["permission"] in permissions and ("*" in p["scopes"] or (division_id and division_id in p["scopes"]))
+        p["permission"] in permissions
+        and ("*" in p["scopes"] or (division_id and division_id in p["scopes"]))
         for p in person.get("permissions", [])
     )
 
@@ -286,7 +287,6 @@ async def _require_any_admin(user: str) -> dict:
     return p
 
 
-# Whoever looks after part of the platform for the firm, or oversees it, may read how it is set up. Never secrets.
 PLATFORM_READERS = (
     "models.manage",
     "keys.manage",

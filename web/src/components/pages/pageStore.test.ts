@@ -1,4 +1,3 @@
-/** The other end: `conclave.store` as a page has it (`page_store.js`), with the app around the frame played by the test. */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -13,7 +12,10 @@ type Store = {
 };
 type Conclave = { store: Store & { mine: Store }; me: () => Promise<{ id: string }> };
 
-const code = readFileSync(resolve(process.cwd(), "../services/edge-api/src/edge_api/routes/page_store.js"), "utf8");
+const code = readFileSync(
+  resolve(process.cwd(), "../services/edge-api/src/edge_api/routes/page_store.js"),
+  "utf8",
+);
 let answer: (ask: Ask) => unknown;
 let asked: Ask[];
 const conclave = () => (window as unknown as { conclave: Conclave }).conclave;
@@ -39,11 +41,15 @@ it("saves what can be written down, and refuses what would come out as nothing",
   for (const value of [0, false, "", [], { a: 1 }]) await conclave().store.save("a", value);
   expect(asked.filter((a) => a.op === "save").map((a) => a.value)).toEqual([0, false, "", [], { a: 1 }]);
   asked.length = 0;
-  for (const value of [NaN, Infinity, new Date(NaN), () => 1, 10n]) await expect(conclave().store.save("a", value)).rejects.toThrow();
+  for (const value of [NaN, Infinity, new Date(NaN), () => 1, 10n])
+    await expect(conclave().store.save("a", value)).rejects.toThrow();
   expect(asked).toEqual([]);
   await conclave().store.save("a", null);
   await conclave().store.remove("b");
-  expect(asked.filter((a) => a.op === "save").map((a) => [a.key, a.value])).toEqual([["a", null], ["b", null]]);
+  expect(asked.filter((a) => a.op === "save").map((a) => [a.key, a.value])).toEqual([
+    ["a", null],
+    ["b", null],
+  ]);
 });
 
 it("counts as saved when only looking again fails, and as failed when the save does", async () => {

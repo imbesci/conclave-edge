@@ -1,5 +1,14 @@
 import { AlertCircle, Check, ChevronDown, Copy, RotateCcw, Wrench } from "lucide-react";
-import { Children, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  Children,
+  isValidElement,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { cn } from "@/lib/utils";
 import { TOKEN_COLOR, tokenizeLines } from "./code-block";
 import { MatrixLoader } from "./thinking-state";
@@ -37,7 +46,6 @@ export type ToolCallGroupProps = {
   className?: string;
 };
 
-/** Live ms while running, the final value after. */
 function useStopwatch(running: boolean, startedAt: number | undefined, accumulate: boolean): number | null {
   const start = useRef<number | null>(null);
   const base = useRef(0);
@@ -68,7 +76,9 @@ function formatMs(ms?: number | null, live = false): string {
   const s = Math.floor(ms / 1000);
   if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
   const h = Math.floor(s / 3600);
-  return h < 24 ? `${h}h ${String(Math.floor(s / 60) % 60).padStart(2, "0")}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+  return h < 24
+    ? `${h}h ${String(Math.floor(s / 60) % 60).padStart(2, "0")}m`
+    : `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
 function formatPayload(val: unknown): string {
@@ -100,9 +110,7 @@ function PayloadSection({ title, value, maxHeight }: { title: string; value: unk
       await navigator.clipboard.writeText(text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1200);
-    } catch {
-      /* ignore */
-    }
+    } catch {}
   };
 
   return (
@@ -128,7 +136,13 @@ function PayloadSection({ title, value, maxHeight }: { title: string; value: unk
                 {tokens.length === 0
                   ? "\n"
                   : tokens.map(([kind, part], j) =>
-                      kind ? <span key={j} className={TOKEN_COLOR[kind]}>{part}</span> : part,
+                      kind ? (
+                        <span key={j} className={TOKEN_COLOR[kind]}>
+                          {part}
+                        </span>
+                      ) : (
+                        part
+                      ),
                     )}
               </span>
             ))
@@ -231,11 +245,16 @@ export function ToolCallCard({
         </span>
         <span className="ui-tool__status inline-flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted-foreground tabular-nums">
           {status === "running" && <MatrixLoader size={12} active />}
-          {status === "success" && <Check size={13} className="ui-tool__ok text-emerald-600 dark:text-emerald-400" />}
+          {status === "success" && (
+            <Check size={13} className="ui-tool__ok text-emerald-600 dark:text-emerald-400" />
+          )}
           {status === "error" && <AlertCircle size={13} className="text-destructive" />}
           <span>{status === "error" ? "Failed" : formatMs(ms, status === "running")}</span>
           {hasDetails && (
-            <ChevronDown size={13} className={cn("ui-tool__chevron transition-transform", open && "rotate-180")} />
+            <ChevronDown
+              size={13}
+              className={cn("ui-tool__chevron transition-transform", open && "rotate-180")}
+            />
           )}
         </span>
       </button>
@@ -291,13 +310,18 @@ export function ToolCallGroup({
     onOpenChange?.(next);
   };
 
-  const items = Children.toArray(children).filter((c): c is ReactElement<ToolCallCardProps> => isValidElement(c));
+  const items = Children.toArray(children).filter((c): c is ReactElement<ToolCallCardProps> =>
+    isValidElement(c),
+  );
   const running = items.some((c) => c.props.status === "running");
   const childFailed = items.filter((c) => c.props.status === "error").length;
   const errors = failedCount ?? childFailed;
   const failed = errors > 0;
   const measured = useStopwatch(running, undefined, true);
-  const summed = items.reduce((acc, c) => acc + (typeof c.props.duration === "number" ? c.props.duration : 0), 0);
+  const summed = items.reduce(
+    (acc, c) => acc + (typeof c.props.duration === "number" ? c.props.duration : 0),
+    0,
+  );
   const totalMs = running ? (measured ?? 0) : (duration ?? (summed > 0 ? summed : measured));
   const title = running
     ? (runningLabel ?? `Running ${items.length} tool${items.length === 1 ? "" : "s"}…`)
@@ -332,12 +356,21 @@ export function ToolCallGroup({
             <span className="shrink-0 text-[11.5px] text-destructive tabular-nums">· {errors} failed</span>
           )}
           {totalMs != null && totalMs > 0 && (
-            <span className="shrink-0 text-[11.5px] opacity-75 tabular-nums">· {formatMs(totalMs, running)}</span>
+            <span className="shrink-0 text-[11.5px] opacity-75 tabular-nums">
+              · {formatMs(totalMs, running)}
+            </span>
           )}
         </span>
-        <ChevronDown size={13} className={cn("ui-tool__chevron shrink-0 transition-transform", open && "rotate-180")} />
+        <ChevronDown
+          size={13}
+          className={cn("ui-tool__chevron shrink-0 transition-transform", open && "rotate-180")}
+        />
       </button>
-      {open && <div className="ui-tool-group__list flex flex-col gap-1.5 border-t border-border/60 p-2">{children}</div>}
+      {open && (
+        <div className="ui-tool-group__list flex flex-col gap-1.5 border-t border-border/60 p-2">
+          {children}
+        </div>
+      )}
     </div>
   );
 }

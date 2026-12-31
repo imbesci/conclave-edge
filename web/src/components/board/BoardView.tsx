@@ -1,4 +1,18 @@
-import { ArrowDown, ArrowUp, ArrowUpRight, EllipsisVertical, GripVertical, LayoutGrid, Pencil, Plus, RefreshCw, Share2, Trash2, TriangleAlert, Users } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  EllipsisVertical,
+  GripVertical,
+  LayoutGrid,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Share2,
+  Trash2,
+  TriangleAlert,
+  Users,
+} from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import type { Person, Space } from "@/lib/api";
@@ -17,11 +31,11 @@ import { WidgetBlock } from "./WidgetBlock";
 import { WidgetShareDialog } from "./WidgetShareDialog";
 
 function greeting(name: string, hour = new Date().getHours()): string {
-  const part = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const part =
+    hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   return `${part}, ${name.trim().split(/\s+/)[0]}`;
 }
 
-/** The page people start on: ask something, and their widgets. */
 export function BoardView({
   me,
   spaces,
@@ -38,19 +52,21 @@ export function BoardView({
   spaces: Space[];
   navigate: (route: AppRoute, replace?: boolean) => void;
   onAsk: (text: string) => Promise<boolean>;
-  /** Changes when something new has arrived for this person. */
   liveVersion?: number;
   onNotificationsRead?: () => void;
-  /** The one a link points at. */
   widgetId?: string;
-  /** One somebody shared, to add. */
   shareId?: string;
   tabs?: ReactNode;
-  /** This person asked for a new team board. */
   onBoardsChanged?: () => void;
 }) {
-  const { board, problem, stale, reading, refresh, load, apply } = useWidgets(widgetsApi.board, widgetsApi.refresh);
-  const [dialog, setDialog] = useState<{ open: boolean; widget: Widget | null }>({ open: false, widget: null });
+  const { board, problem, stale, reading, refresh, load, apply } = useWidgets(
+    widgetsApi.board,
+    widgetsApi.refresh,
+  );
+  const [dialog, setDialog] = useState<{ open: boolean; widget: Widget | null }>({
+    open: false,
+    widget: null,
+  });
   const [making, setMaking] = useState(false);
   const [sharing, setSharing] = useState<Widget | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
@@ -61,31 +77,48 @@ export function BoardView({
     if (from < 0 || to < 0 || to >= widgets.length || from === to) return;
     const next = [...widgets];
     next.splice(to, 0, next.splice(from, 1)[0]!);
-    void apply((b) => ({ ...b, widgets: next }), () => widgetsApi.order(next.map((w) => w.widget_id)));
+    void apply(
+      (b) => ({ ...b, widgets: next }),
+      () => widgetsApi.order(next.map((w) => w.widget_id)),
+    );
   };
   const save = (draft: WidgetDraft, share?: WidgetShare) => {
     const { spec, ...rest } = draft;
-    // The old answer goes when the question changes, so an unchanged one isn't sent.
     const patchFor = (was: WidgetDraft) => (JSON.stringify(spec) === JSON.stringify(was.spec) ? rest : draft);
     const was = dialog.widget;
     if (was) return apply(null, () => widgetsApi.change(was.widget_id, patchFor(was)));
     const theirs = share?.kind === "connected" ? share.content : undefined;
     if (!share || !theirs) return apply(null, () => widgetsApi.add(draft), "Widget added");
-    // Added from the share itself, so that what it was made from still counts. Then with what this person changed.
-    return apply(null, async () => {
-      const { widget_id } = await widgetsApi.addShared(share.share_id);
-      const same = (Object.keys(draft) as (keyof WidgetDraft)[]).every((k) => JSON.stringify(draft[k]) === JSON.stringify(theirs[k]));
-      // Both or neither, so that trying again doesn't add it twice.
-      if (!same)
-        await widgetsApi.change(widget_id, patchFor(theirs)).catch(async (err) => {
-          await widgetsApi.remove(widget_id).catch(() => {});
-          throw err;
-        });
-    }, "Widget added");
+    return apply(
+      null,
+      async () => {
+        const { widget_id } = await widgetsApi.addShared(share.share_id);
+        const same = (Object.keys(draft) as (keyof WidgetDraft)[]).every(
+          (k) => JSON.stringify(draft[k]) === JSON.stringify(theirs[k]),
+        );
+        if (!same)
+          await widgetsApi.change(widget_id, patchFor(theirs)).catch(async (err) => {
+            await widgetsApi.remove(widget_id).catch(() => {});
+            throw err;
+          });
+      },
+      "Widget added",
+    );
   };
   const remove = async (w: Widget) => {
-    if (!(await confirmDialog({ title: `Remove “${w.title}”?`, body: "Only the widget goes. The data behind it stays as it is.", confirm: "Remove", danger: true }))) return;
-    await apply((b) => ({ ...b, widgets: b.widgets.filter((x) => x.widget_id !== w.widget_id) }), () => widgetsApi.remove(w.widget_id));
+    if (
+      !(await confirmDialog({
+        title: `Remove “${w.title}”?`,
+        body: "Only the widget goes. The data behind it stays as it is.",
+        confirm: "Remove",
+        danger: true,
+      }))
+    )
+      return;
+    await apply(
+      (b) => ({ ...b, widgets: b.widgets.filter((x) => x.widget_id !== w.widget_id) }),
+      () => widgetsApi.remove(w.widget_id),
+    );
   };
 
   const found = widgets.some((w) => w.widget_id === widgetId);
@@ -112,7 +145,10 @@ export function BoardView({
               <Users size={14} /> Share as a board
             </Button>
           )}
-          <Button disabled={!board || widgets.length >= board.max_widgets} onClick={() => setDialog({ open: true, widget: null })}>
+          <Button
+            disabled={!board || widgets.length >= board.max_widgets}
+            onClick={() => setDialog({ open: true, widget: null })}
+          >
             <Plus size={14} /> Add widget
           </Button>
         </>
@@ -142,7 +178,13 @@ export function BoardView({
             <section
               key={w.widget_id}
               id={w.widget_id}
-              className={cn("widget", `is-${w.size}`, w.widget_id === widgetId && "is-linked", dragged === w.widget_id && "is-dragged", over === w.widget_id && dragged !== w.widget_id && "is-over")}
+              className={cn(
+                "widget",
+                `is-${w.size}`,
+                w.widget_id === widgetId && "is-linked",
+                dragged === w.widget_id && "is-dragged",
+                over === w.widget_id && dragged !== w.widget_id && "is-over",
+              )}
               aria-label={w.title}
               data-testid="widget"
               onDragOver={(e) => {
@@ -172,9 +214,17 @@ export function BoardView({
               >
                 <h2>{w.title}</h2>
                 <GripVertical size={14} className="widget-grip" aria-hidden="true" />
-                <Menu label={`Options for ${w.title}`} align="end" trigger={<EllipsisVertical size={15} />} triggerClassName="icon-tiny">
+                <Menu
+                  label={`Options for ${w.title}`}
+                  align="end"
+                  trigger={<EllipsisVertical size={15} />}
+                  triggerClassName="icon-tiny"
+                >
                   {w.spec.type === "data" && (
-                    <MenuItem icon={<RefreshCw size={14} />} onClick={() => void refresh([w.widget_id], true)}>
+                    <MenuItem
+                      icon={<RefreshCw size={14} />}
+                      onClick={() => void refresh([w.widget_id], true)}
+                    >
                       Refresh now
                     </MenuItem>
                   )}
@@ -192,7 +242,12 @@ export function BoardView({
                       icon={<LayoutGrid size={14} />}
                       onClick={() =>
                         void apply(
-                          (b) => ({ ...b, widgets: b.widgets.map((x) => (x.widget_id === w.widget_id ? { ...x, size: s.value } : x)) }),
+                          (b) => ({
+                            ...b,
+                            widgets: b.widgets.map((x) =>
+                              x.widget_id === w.widget_id ? { ...x, size: s.value } : x,
+                            ),
+                          }),
                           () => widgetsApi.change(w.widget_id, { size: s.value }),
                         )
                       }
@@ -200,10 +255,18 @@ export function BoardView({
                       Make {s.label.toLowerCase()}
                     </MenuItem>
                   ))}
-                  <MenuItem icon={<ArrowUp size={14} />} disabled={i === 0} onClick={() => reorder(w.widget_id, i - 1)}>
+                  <MenuItem
+                    icon={<ArrowUp size={14} />}
+                    disabled={i === 0}
+                    onClick={() => reorder(w.widget_id, i - 1)}
+                  >
                     Move earlier
                   </MenuItem>
-                  <MenuItem icon={<ArrowDown size={14} />} disabled={i === widgets.length - 1} onClick={() => reorder(w.widget_id, i + 1)}>
+                  <MenuItem
+                    icon={<ArrowDown size={14} />}
+                    disabled={i === widgets.length - 1}
+                    onClick={() => reorder(w.widget_id, i + 1)}
+                  >
                     Move later
                   </MenuItem>
                   <MenuItem icon={<Trash2 size={14} />} onClick={() => void remove(w)}>
@@ -212,12 +275,21 @@ export function BoardView({
                 </Menu>
               </header>
               <div className="widget-body">
-                {w.spec.type === "inbox" ? <InboxWidget navigate={navigate} liveVersion={liveVersion} onRead={onNotificationsRead} />
-                  : w.spec.type === "recent" ? <RecentWidget spaces={spaces} navigate={navigate} />
-                  : w.rows ? <WidgetBlock spec={w.spec} rows={w.rows} />
-                  : <p className="widget-note">{reading.has(w.widget_id) ? "Loading…" : w.error || stale || "Not loaded yet."}</p>}
+                {w.spec.type === "inbox" ? (
+                  <InboxWidget navigate={navigate} liveVersion={liveVersion} onRead={onNotificationsRead} />
+                ) : w.spec.type === "recent" ? (
+                  <RecentWidget spaces={spaces} navigate={navigate} />
+                ) : w.rows ? (
+                  <WidgetBlock spec={w.spec} rows={w.rows} />
+                ) : (
+                  <p className="widget-note">
+                    {reading.has(w.widget_id) ? "Loading…" : w.error || stale || "Not loaded yet."}
+                  </p>
+                )}
               </div>
-              {w.spec.type === "data" && <Source widget={w} reading={reading.has(w.widget_id)} problem={w.due ? stale : ""} />}
+              {w.spec.type === "data" && (
+                <Source widget={w} reading={reading.has(w.widget_id)} problem={w.due ? stale : ""} />
+              )}
             </section>
           ))}
         </div>
@@ -243,20 +315,33 @@ export function BoardView({
           }}
         />
       )}
-      {sharing && <WidgetShareDialog widget={sharing} me={me.principal_id} onClose={() => setSharing(null)} />}
+      {sharing && (
+        <WidgetShareDialog widget={sharing} me={me.principal_id} onClose={() => setSharing(null)} />
+      )}
     </Page>
   );
 }
 
-/** Where the figures come from and how old they are. Old ones say so. */
-export function Source({ widget: w, reading, problem }: { widget: Widget; reading: boolean; problem: string }) {
+export function Source({
+  widget: w,
+  reading,
+  problem,
+}: {
+  widget: Widget;
+  reading: boolean;
+  problem: string;
+}) {
   const failed = w.error || problem;
   return (
-    <footer className={cn(failed && w.rows && "is-old")} title={w.fetched_at ? `Read ${dateTime(w.fetched_at)}` : undefined}>
+    <footer
+      className={cn(failed && w.rows && "is-old")}
+      title={w.fetched_at ? `Read ${dateTime(w.fetched_at)}` : undefined}
+    >
       {failed && w.rows && <TriangleAlert size={12} />}
       <span>
         Warehouse
-        {w.fetched_at && ` · ${failed ? `Last updated ${ago(w.fetched_at)}. ${failed}` : `Updated ${ago(w.fetched_at)}`}`}
+        {w.fetched_at &&
+          ` · ${failed ? `Last updated ${ago(w.fetched_at)}. ${failed}` : `Updated ${ago(w.fetched_at)}`}`}
       </span>
       {reading && <RefreshCw size={11} className="animate-spin" aria-label="Refreshing" />}
     </footer>

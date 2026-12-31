@@ -13,10 +13,14 @@ const STATUS: Record<ShareStatus, { label: string; variant: "success" | "warning
   expired: { label: "Nobody decided in time", variant: "outline" },
   revoked: { label: "Taken back", variant: "outline" },
 };
-const KIND: Record<ShareTarget["kind"], string> = { firm: "Firm", user: "Person", group: "Team", division: "Division" };
+const KIND: Record<ShareTarget["kind"], string> = {
+  firm: "Firm",
+  user: "Person",
+  group: "Team",
+  division: "Division",
+};
 const MOST = 20;
 
-/** Picks the people and teams something is shared with. `load` gives the teams this person may name. */
 export function AudiencePicker({
   load,
   picked,
@@ -26,7 +30,6 @@ export function AudiencePicker({
   load: () => Promise<{ targets: ShareTarget[] }>;
   picked: ShareTarget[];
   onPick: (next: ShareTarget[]) => void;
-  /** The owner, who has it already. */
   except: string;
 }) {
   const [query, setQuery] = useState("");
@@ -35,7 +38,9 @@ export function AudiencePicker({
 
   useEffect(() => {
     let alive = true;
-    load().then((r) => alive && setTeams(r.targets)).catch(() => alive && setTeams([]));
+    load()
+      .then((r) => alive && setTeams(r.targets))
+      .catch(() => alive && setTeams([]));
     return () => {
       alive = false;
     };
@@ -46,7 +51,10 @@ export function AudiencePicker({
     if (!q) return setPeople([]);
     let alive = true;
     const timer = window.setTimeout(() => {
-      api.people(q).then((r) => alive && setPeople(r)).catch(() => alive && setPeople([]));
+      api
+        .people(q)
+        .then((r) => alive && setPeople(r))
+        .catch(() => alive && setPeople([]));
     }, 180);
     return () => {
       alive = false;
@@ -93,7 +101,10 @@ export function AudiencePicker({
         onChange={(e) => setQuery(e.target.value)}
       />
       {options.length > 0 && picked.length < MOST && (query.trim() || !picked.length) && (
-        <ul className="flex flex-col rounded-[10px] border border-[var(--line)] p-1" aria-label="People and teams">
+        <ul
+          className="flex flex-col rounded-[10px] border border-[var(--line)] p-1"
+          aria-label="People and teams"
+        >
           {options.map((t) => (
             <li key={t.target}>
               <button
@@ -115,14 +126,23 @@ export function AudiencePicker({
   );
 }
 
-type Share = { status: ShareStatus; targets: ShareTarget[]; decided_by_name: string; decision_reason: string };
+type Share = {
+  status: ShareStatus;
+  targets: ShareTarget[];
+  decided_by_name: string;
+  decision_reason: string;
+};
 
-/** Who something is shared with, or was asked to be, and what came of it. */
 export function ShareRow({ share, note, children }: { share: Share; note?: string; children?: ReactNode }) {
   const status = STATUS[share.status];
-  const by = share.decided_by_name && (share.status === "approved" ? `Approved by ${share.decided_by_name}` : share.decided_by_name);
+  const by =
+    share.decided_by_name &&
+    (share.status === "approved" ? `Approved by ${share.decided_by_name}` : share.decided_by_name);
   return (
-    <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--line)] px-3 py-2.5" data-testid="share-row">
+    <div
+      className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--line)] px-3 py-2.5"
+      data-testid="share-row"
+    >
       <div className="min-w-0 text-[13px] leading-[1.5]">
         <div className="[overflow-wrap:anywhere]">{share.targets.map((t) => t.name).join(", ")}</div>
         <div className="lbl mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">

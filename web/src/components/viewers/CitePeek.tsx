@@ -7,11 +7,16 @@ import { fieldLabel, rawFieldValue, sourceLabel } from "@/lib/utils";
 
 const PEEK_CHARS = 260;
 
-/** The supporting words with a little of what stands around them. */
 function Quoted({ at }: { at: Located }) {
   const text = String(at.citation.evidence["text"] ?? "");
   const hit = at.best;
-  if (!hit) return <p className="cite-peek-text">{text.trim().slice(0, PEEK_CHARS)}{text.trim().length > PEEK_CHARS ? "…" : ""}</p>;
+  if (!hit)
+    return (
+      <p className="cite-peek-text">
+        {text.trim().slice(0, PEEK_CHARS)}
+        {text.trim().length > PEEK_CHARS ? "…" : ""}
+      </p>
+    );
   const [from, to] = [hit[0], Math.min(hit[1], hit[0] + PEEK_CHARS)];
   const room = Math.max(0, PEEK_CHARS - (to - from)) / 2;
   const start = Math.max(0, from - room);
@@ -19,15 +24,19 @@ function Quoted({ at }: { at: Located }) {
   const tail = text.slice(to, to + room).replace(to + room < text.length ? /\s\S*$/ : /$/, "");
   return (
     <p className="cite-peek-text">
-      {start > 0 && lead ? "…" : ""}{lead}
+      {start > 0 && lead ? "…" : ""}
+      {lead}
       <mark className="quote-hit">{text.slice(from, to)}</mark>
-      {hit[1] > to ? "…" : tail}{hit[1] <= to && to + room < text.length ? "…" : ""}
+      {hit[1] > to ? "…" : tail}
+      {hit[1] <= to && to + room < text.length ? "…" : ""}
     </p>
   );
 }
 
 function Fields({ at, claim }: { at: Located; claim?: string | null }) {
-  const all = Object.entries((at.citation.evidence["fields"] ?? {}) as Record<string, unknown>).filter(([, v]) => v !== null && typeof v !== "object");
+  const all = Object.entries((at.citation.evidence["fields"] ?? {}) as Record<string, unknown>).filter(
+    ([, v]) => v !== null && typeof v !== "object",
+  );
   const cited = all.filter(([, v]) => claim && claimHasNumber(claim, v));
   const shown = [...cited, ...all.filter((f) => !cited.includes(f))].slice(0, 4);
   return (
@@ -35,7 +44,13 @@ function Fields({ at, claim }: { at: Located; claim?: string | null }) {
       {shown.map(([k, v]) => (
         <div key={k}>
           <dt>{fieldLabel(k)}</dt>
-          <dd>{cited.some(([c]) => c === k) ? <mark className="quote-hit">{rawFieldValue(v)}</mark> : rawFieldValue(v)}</dd>
+          <dd>
+            {cited.some(([c]) => c === k) ? (
+              <mark className="quote-hit">{rawFieldValue(v)}</mark>
+            ) : (
+              rawFieldValue(v)
+            )}
+          </dd>
         </div>
       ))}
     </dl>
@@ -46,7 +61,10 @@ function Body({ target }: { target: CitationTarget }) {
   const [at, setAt] = useState<Located | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    locateCitation(target).then((l) => live && setAt(l), () => live && setAt(null));
+    locateCitation(target).then(
+      (l) => live && setAt(l),
+      () => live && setAt(null),
+    );
     return () => {
       live = false;
     };
@@ -75,7 +93,6 @@ function Body({ target }: { target: CitationTarget }) {
   );
 }
 
-/** Pointing at a source number shows what the source says, so most checks need no click at all. */
 export function CitePeek({ target, children }: { target: () => CitationTarget; children: ReactElement }) {
   const [shown, setShown] = useState<CitationTarget | null>(null);
   return (
@@ -83,7 +100,13 @@ export function CitePeek({ target, children }: { target: () => CitationTarget; c
       <Tooltip.Root open={shown !== null} onOpenChange={(open) => setShown(open ? target() : null)}>
         <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
         <Tooltip.Portal>
-          <Tooltip.Content className="cite-peek" side="top" sideOffset={6} collisionPadding={12} data-testid="cite-peek">
+          <Tooltip.Content
+            className="cite-peek"
+            side="top"
+            sideOffset={6}
+            collisionPadding={12}
+            data-testid="cite-peek"
+          >
             {shown && <Body target={shown} />}
           </Tooltip.Content>
         </Tooltip.Portal>

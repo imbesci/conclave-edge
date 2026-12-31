@@ -21,17 +21,49 @@ type Token = [Kind | null, string];
 type Lang = "js" | "json" | "bash" | "python";
 
 const ALIASES: Record<string, Lang> = {
-  ts: "js", tsx: "js", typescript: "js", js: "js", jsx: "js", javascript: "js", mjs: "js", cjs: "js",
-  json: "json", jsonc: "json",
-  bash: "bash", sh: "bash", shell: "bash", zsh: "bash", console: "bash",
-  python: "python", py: "python",
+  ts: "js",
+  tsx: "js",
+  typescript: "js",
+  js: "js",
+  jsx: "js",
+  javascript: "js",
+  mjs: "js",
+  cjs: "js",
+  json: "json",
+  jsonc: "json",
+  bash: "bash",
+  sh: "bash",
+  shell: "bash",
+  zsh: "bash",
+  console: "bash",
+  python: "python",
+  py: "python",
 };
 
 const LANG_NAMES: Record<string, string> = {
-  ts: "TypeScript", typescript: "TypeScript", tsx: "TSX", js: "JavaScript", javascript: "JavaScript",
-  jsx: "JSX", mjs: "JavaScript", cjs: "JavaScript", json: "JSON", jsonc: "JSON",
-  bash: "Bash", sh: "Shell", shell: "Shell", zsh: "Zsh", console: "Terminal",
-  py: "Python", python: "Python", sql: "SQL", md: "Markdown", html: "HTML", css: "CSS", yaml: "YAML", yml: "YAML",
+  ts: "TypeScript",
+  typescript: "TypeScript",
+  tsx: "TSX",
+  js: "JavaScript",
+  javascript: "JavaScript",
+  jsx: "JSX",
+  mjs: "JavaScript",
+  cjs: "JavaScript",
+  json: "JSON",
+  jsonc: "JSON",
+  bash: "Bash",
+  sh: "Shell",
+  shell: "Shell",
+  zsh: "Zsh",
+  console: "Terminal",
+  py: "Python",
+  python: "Python",
+  sql: "SQL",
+  md: "Markdown",
+  html: "HTML",
+  css: "CSS",
+  yaml: "YAML",
+  yml: "YAML",
 };
 
 export const TOKEN_COLOR: Record<Kind, string> = {
@@ -54,7 +86,10 @@ const RULES: Record<Lang, [Kind, string][]> = {
     ["str", `"(?:[^"\\\\\\n]|\\\\.)*"?|'(?:[^'\\\\\\n]|\\\\.)*'?|\`(?:[^\`\\\\]|\\\\[\\s\\S])*\`?`],
     ["num", `\\b0[xXbBoO][\\da-fA-F_]+n?\\b|\\b\\d[\\d_]*(?:\\.\\d+)?(?:[eE][+-]?\\d+)?n?\\b`],
     ["lit", `\\b(?:true|false|null|undefined|NaN|Infinity)\\b`],
-    ["kw", `\\b(?:abstract|as|async|await|break|case|catch|class|const|continue|debugger|declare|default|delete|do|else|enum|export|extends|finally|for|from|function|if|implements|import|in|instanceof|interface|keyof|let|new|of|private|protected|public|readonly|return|satisfies|static|super|switch|this|throw|try|type|typeof|var|void|while|with|yield)\\b`],
+    [
+      "kw",
+      `\\b(?:abstract|as|async|await|break|case|catch|class|const|continue|debugger|declare|default|delete|do|else|enum|export|extends|finally|for|from|function|if|implements|import|in|instanceof|interface|keyof|let|new|of|private|protected|public|readonly|return|satisfies|static|super|switch|this|throw|try|type|typeof|var|void|while|with|yield)\\b`,
+    ],
     ["fn", `(?<![\\w$])[A-Za-z_$][\\w$]*(?=\\s*\\()`],
   ],
   json: [
@@ -68,16 +103,25 @@ const RULES: Record<Lang, [Kind, string][]> = {
     ["com", `(?<![^\\s;|&(])#[^\\n]*`],
     ["str", `"(?:[^"\\\\]|\\\\[\\s\\S])*"?|'[^']*'?`],
     ["var", `\\$\\{[^}\\n]*\\}?|\\$[A-Za-z_]\\w*|\\$[0-9@#?*$!-]`],
-    ["kw", `\\b(?:if|then|else|elif|fi|for|in|do|done|while|until|case|esac|function|return|export|local|readonly|unset|exit)\\b`],
+    [
+      "kw",
+      `\\b(?:if|then|else|elif|fi|for|in|do|done|while|until|case|esac|function|return|export|local|readonly|unset|exit)\\b`,
+    ],
     ["fn", `(?<=^[ \\t]*|[|;&(][ \\t]*)[A-Za-z_.\\/~][\\w.\\/~+-]*(?![\\w=])`],
   ],
   python: [
     ["com", `#[^\\n]*`],
-    ["str", `(?:\\b[rRbBuUfF]{1,2})?(?:"""[\\s\\S]*?(?:"""|${END})|'''[\\s\\S]*?(?:'''|${END})|"(?:[^"\\\\\\n]|\\\\.)*"?|'(?:[^'\\\\\\n]|\\\\.)*'?)`],
+    [
+      "str",
+      `(?:\\b[rRbBuUfF]{1,2})?(?:"""[\\s\\S]*?(?:"""|${END})|'''[\\s\\S]*?(?:'''|${END})|"(?:[^"\\\\\\n]|\\\\.)*"?|'(?:[^'\\\\\\n]|\\\\.)*'?)`,
+    ],
     ["fn", `@[A-Za-z_][\\w.]*`],
     ["num", `\\b0[xXoObB][\\da-fA-F_]+\\b|\\b\\d[\\d_]*(?:\\.\\d+)?(?:[eE][+-]?\\d+)?j?\\b`],
     ["lit", `\\b(?:True|False|None|self|cls)\\b`],
-    ["kw", `\\b(?:and|as|assert|async|await|break|case|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|match|nonlocal|not|or|pass|raise|return|try|while|with|yield)\\b`],
+    [
+      "kw",
+      `\\b(?:and|as|assert|async|await|break|case|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|match|nonlocal|not|or|pass|raise|return|try|while|with|yield)\\b`,
+    ],
     ["fn", `\\b[A-Za-z_]\\w*(?=\\s*\\()`],
   ],
 };
@@ -99,7 +143,10 @@ export function tokenizeLines(text: string, lang: Lang | null): Token[][] {
     let last = 0;
     let m: RegExpExecArray | null;
     while ((m = g.re.exec(text))) {
-      if (!m[0]) { g.re.lastIndex++; continue; }
+      if (!m[0]) {
+        g.re.lastIndex++;
+        continue;
+      }
       if (m.index > last) tokens.push([null, text.slice(last, m.index)]);
       const group = m.findIndex((val, i) => i > 0 && val !== undefined);
       tokens.push([g.kinds[group - 1] ?? null, m[0]]);
@@ -129,7 +176,11 @@ async function copyText(text: string): Promise<boolean> {
     document.body.appendChild(area);
     area.select();
     let ok = false;
-    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
     area.remove();
     return ok;
   }
@@ -197,15 +248,14 @@ export function CodeBlock({
       )}
       <div
         className="overflow-auto bg-card px-3 py-2.5 font-mono text-[12.5px] leading-relaxed text-foreground"
-        style={maxHeight ? { maxHeight: typeof maxHeight === "number" ? `${maxHeight}px` : maxHeight } : undefined}
+        style={
+          maxHeight ? { maxHeight: typeof maxHeight === "number" ? `${maxHeight}px` : maxHeight } : undefined
+        }
       >
         <pre className={cn("m-0", wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre")}>
           <code>
             {tokenLines.map((tokens, idx) => (
-              <span
-                key={idx}
-                className={cn("block", marked?.has(idx + 1) && "-mx-3 bg-primary/8 px-3")}
-              >
+              <span key={idx} className={cn("block", marked?.has(idx + 1) && "-mx-3 bg-primary/8 px-3")}>
                 {showLineNumbers && (
                   <span className="mr-3 inline-block w-7 select-none text-right text-muted-foreground/60">
                     {idx + 1}

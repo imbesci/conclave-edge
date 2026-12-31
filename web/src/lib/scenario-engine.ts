@@ -1,8 +1,3 @@
-// Runs a calculator in the page, so results move with the slider. The server checks a document before it stores it and says
-// in which order to work out the formulas; this file only reads and walks them. It is the same language as
-// `scenario_lang.py` and `scenario_model.py` in conclave-core, and `tests/test_scenarios.py` holds both to the same answers.
-// Nothing here runs text as code. No imports and no TypeScript-only syntax, so Node can run the file as it is.
-
 export type InputType = "number" | "percent" | "bps" | "multiple" | "currency" | "date" | "choice" | "switch";
 export type Format = "number" | "percent" | "bps" | "multiple" | "currency" | "date" | "yes_no";
 export type InputValue = number | string | boolean | (number | string)[];
@@ -20,7 +15,14 @@ export type ScenarioInput = {
   options?: string[];
   per_period?: boolean;
 };
-export type ScenarioTable = { name: string; label: string; type: InputType; keys: (string | number)[]; values: number[]; unit?: string };
+export type ScenarioTable = {
+  name: string;
+  label: string;
+  type: InputType;
+  keys: (string | number)[];
+  values: number[];
+  unit?: string;
+};
 export type ScenarioFormula = {
   name: string;
   label: string;
@@ -47,7 +49,11 @@ export type EngineDoc = {
   tables?: ScenarioTable[];
   formulas: ScenarioFormula[];
   outputs: ScenarioOutput[];
-  sensitivity?: { output: string; rows: { input: string; values: InputValue[] }; columns: { input: string; values: InputValue[] } };
+  sensitivity?: {
+    output: string;
+    rows: { input: string; values: InputValue[] };
+    columns: { input: string; values: InputValue[] };
+  };
 };
 
 const MAX_NODES = 240;
@@ -59,7 +65,6 @@ const MIN_DAY = 61;
 const MAX_DAY = 109_574;
 const SCALE: Partial<Record<Format | InputType, number>> = { percent: 100, bps: 10_000 };
 
-/** A value that can't be calculated, why, and the name it started at. */
 export class Failure {
   reason: string;
   at: string;
@@ -82,8 +87,6 @@ const stop = (reason: string) => new Stop(new Failure(reason));
 type Scalar = number | string | boolean;
 export type Value = Scalar | Failure;
 
-// ------------------------------------------------------------------------------------------- reading
-
 type Node =
   | { k: "num"; v: number }
   | { k: "bool"; v: boolean }
@@ -97,14 +100,27 @@ type Node =
 
 type Token = { kind: "num"; v: number } | { kind: "name" | "op" | "text"; v: string };
 
-const TOKEN = /\s*(?:((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(\s*%|\s?bps\b)?|([A-Za-z_][A-Za-z0-9_]*)|"([^"]*)"|'([^']*)'|(\*\*|==|!=|<>|<=|>=|[-+*/^(),=<>]))/y;
-const TIDY: Record<string, string> = { "×": "*", "÷": "/", "−": "-", "–": "-", "≤": "<=", "≥": ">=", "≠": "!=", "“": '"', "”": '"' };
+const TOKEN =
+  /\s*(?:((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(\s*%|\s?bps\b)?|([A-Za-z_][A-Za-z0-9_]*)|"([^"]*)"|'([^']*)'|(\*\*|==|!=|<>|<=|>=|[-+*/^(),=<>]))/y;
+const TIDY: Record<string, string> = {
+  "×": "*",
+  "÷": "/",
+  "−": "-",
+  "–": "-",
+  "≤": "<=",
+  "≥": ">=",
+  "≠": "!=",
+  "“": '"',
+  "”": '"',
+};
 const SAME_OP: Record<string, string> = { "**": "^", "==": "=", "<>": "!=" };
 const COMPARE = new Set(["=", "!=", "<", "<=", ">", ">="]);
 const FLEXIBLE = new Set(["sum", "avg", "min", "max"]);
 const FUNCTIONS = new Set(
-  ("if and or not prev sum avg min max abs round floor ceil sqrt pow exp ln npv irr xirr pmt pv fv at first last lookup " +
-    "date year month day edate yearfrac").split(" "),
+  (
+    "if and or not prev sum avg min max abs round floor ceil sqrt pow exp ln npv irr xirr pmt pv fv at first last lookup " +
+    "date year month day edate yearfrac"
+  ).split(" "),
 );
 
 function tokens(text: string): Token[] {
@@ -227,7 +243,6 @@ export function parse(text: string): Node {
   return tree;
 }
 
-/** Whether an argument has a value for each period. */
 function varies(n: Node, isSeries: (name: string) => boolean): boolean {
   switch (n.k) {
     case "period":
@@ -262,13 +277,10 @@ function reads(n: Node, into: Set<string>): Set<string> {
   return into;
 }
 
-// ------------------------------------------------------------------------------------------- arithmetic
-
 export function sameNumber(a: number, b: number): boolean {
   return a === b || Math.abs(a - b) <= 1e-12 * Math.max(Math.abs(a), Math.abs(b));
 }
 
-/** Excel's ROUND: halves away from zero, judged on 15 significant digits so 1.005 rounds to 1.01. */
 export function roundHalfAway(x: number, digits = 0): number {
   const scale = 10 ** Math.abs(digits);
   const scaled = digits >= 0 ? Math.abs(x) * scale : Math.abs(x) / scale;
@@ -310,7 +322,6 @@ const toDate = (day: number) => new Date(EPOCH + Math.floor(day) * DAY);
 const calendar = (day: number) => toDate(inCalendar(day));
 export const isoDay = (day: number): string => toDate(day).toISOString().slice(0, 10);
 
-/** The first day of the `n`-th month since year 0. */
 function monthStart(n: number): number {
   const y = Math.floor(n / 12);
   if (!(y >= 1900 && y <= 2199)) throw stop("the date is outside 1900 to 2199");
@@ -343,7 +354,6 @@ function signChanges(flows: number[]): number {
   return signs.filter((s, i) => i > 0 && s !== signs[i - 1]).length;
 }
 
-/** The one point on the grid's range where `f` crosses zero. Refuses when there is none, or several. */
 function solve(f: (x: number) => number, grid: number[], unique: boolean): number {
   const points = unique ? [grid[0]!, grid[grid.length - 1]!] : grid;
   const brackets: [number, number, number][] = [];
@@ -375,7 +385,10 @@ function solve(f: (x: number) => number, grid: number[], unique: boolean): numbe
 const MIN_LOG_RATE = -Math.log(100);
 const MAX_LOG_RATE = Math.log(10_000);
 const FACTORS = Array.from({ length: 401 }, (_, k) => 10 ** (-4 + (6 * k) / 400));
-const LOG_RATES = Array.from({ length: 401 }, (_, k) => MIN_LOG_RATE + ((MAX_LOG_RATE - MIN_LOG_RATE) * k) / 400);
+const LOG_RATES = Array.from(
+  { length: 401 },
+  (_, k) => MIN_LOG_RATE + ((MAX_LOG_RATE - MIN_LOG_RATE) * k) / 400,
+);
 
 function scaleFlows(flows: number[]): number[] {
   let peak = 0;
@@ -481,10 +494,15 @@ const SIMPLE: Record<string, (...v: number[]) => number> = {
   yearfrac: (a, b) => (b! - a!) / 365,
 };
 
-// ------------------------------------------------------------------------------------------- walking
-
 export type Run = { values: Record<string, Value | Value[]>; steps: number };
-export type Result = { name: string; label: string; value: Scalar | null; text: string; tone: "" | "good" | "bad"; reason: string };
+export type Result = {
+  name: string;
+  label: string;
+  value: Scalar | null;
+  text: string;
+  tone: "" | "good" | "bad";
+  reason: string;
+};
 
 export function toInner(kind: InputType, v: Scalar): Scalar {
   if (kind === "date") return dayNumber(String(v));
@@ -511,7 +529,11 @@ export class Engine {
       this.trees[f.name] = parse(f.formula);
     }
     for (const t of doc.tables ?? [])
-      this.tables[t.name] = { label: t.label, keys: t.keys, values: t.values.map((v) => toInner(t.type, v) as number) };
+      this.tables[t.name] = {
+        label: t.label,
+        keys: t.keys,
+        values: t.values.map((v) => toInner(t.type, v) as number),
+      };
   }
 
   label(name: string): string {
@@ -522,7 +544,6 @@ export class Engine {
     return Object.fromEntries(this.doc.inputs.map((i) => [i.name, i.default]));
   }
 
-  /** Works everything out for the starting values changed by `values`. With `base` and `only`, redoes just those. */
   run(values: Values = {}, base?: Run, only?: Set<string>): Run {
     const run: Run = { values: base ? { ...base.values } : {}, steps: 0 };
     for (const [n, v] of Object.entries(base ? values : { ...this.starting(), ...values })) {
@@ -534,7 +555,8 @@ export class Engine {
       const series = group.filter((n) => this.formulas[n]!.per_period);
       for (const n of group) run.values[n] = this.formulas[n]!.per_period ? [] : this.workOut(run, n, null);
       if (series.length)
-        for (let t = 1; t <= this.periods; t++) for (const n of series) (run.values[n] as Value[]).push(this.workOut(run, n, t));
+        for (let t = 1; t <= this.periods; t++)
+          for (const n of series) (run.values[n] as Value[]).push(this.workOut(run, n, t));
     }
     return run;
   }
@@ -665,14 +687,19 @@ export class Engine {
       const reason = !v.at || v.at === out.name ? v.reason : `${this.label(v.at)}: ${v.reason}`;
       return { ...about, value: null, text: formatValue(null, out.format), tone: "", reason };
     }
-    return { ...about, value: v, text: formatValue(v, out.format, out.unit, out.decimals), tone: toneOf(out, v), reason: "" };
+    return {
+      ...about,
+      value: v,
+      text: formatValue(v, out.format, out.unit, out.decimals),
+      tone: toneOf(out, v),
+      reason: "",
+    };
   }
 
   results(run: Run): Result[] {
     return this.doc.outputs.map((o) => this.result(o, run));
   }
 
-  /** The formulas that change when `inputs` change and that `output` needs: all that a table or chart has to redo. */
   between(inputs: string[], outputs: string[]): Set<string> {
     const needed = new Set<string>();
     const todo = [...outputs];
@@ -684,7 +711,8 @@ export class Engine {
     }
     const moved = new Set(inputs);
     for (const group of this.order)
-      if (group.some((n) => [...reads(this.trees[n]!, new Set())].some((r) => moved.has(r)))) group.forEach((n) => moved.add(n));
+      if (group.some((n) => [...reads(this.trees[n]!, new Set())].some((r) => moved.has(r))))
+        group.forEach((n) => moved.add(n));
     return new Set([...needed].filter((n) => moved.has(n)));
   }
 
@@ -693,19 +721,28 @@ export class Engine {
     if (!s) return [];
     const only = this.between([s.rows.input, s.columns.input], [s.output]);
     return s.rows.values.map((r) =>
-      s.columns.values.map((c) => this.run({ [s.rows.input]: r, [s.columns.input]: c }, run, only).values[s.output] as Value),
+      s.columns.values.map(
+        (c) => this.run({ [s.rows.input]: r, [s.columns.input]: c }, run, only).values[s.output] as Value,
+      ),
     );
   }
 
-  /** The outputs as one input moves through its range. */
-  sweep(run: Run, input: string, outputs: string[], points = 25): { at: number; values: (number | null)[] }[] {
+  sweep(
+    run: Run,
+    input: string,
+    outputs: string[],
+    points = 25,
+  ): { at: number; values: (number | null)[] }[] {
     const i = this.inputs[input]!;
     const only = this.between([input], outputs);
     const [low, high] = [Number(i.min), Number(i.max)];
     return Array.from({ length: points }, (_, k) => {
       const at = Number((low + ((high - low) * k) / (points - 1)).toPrecision(12));
       const values = this.run({ [input]: at }, run, only).values;
-      return { at, values: outputs.map((o) => (typeof values[o] === "number" ? (values[o] as number) : null)) };
+      return {
+        at,
+        values: outputs.map((o) => (typeof values[o] === "number" ? (values[o] as number) : null)),
+      };
     });
   }
 }
@@ -720,12 +757,9 @@ function compare(op: string, x: number, y: number): boolean {
   return x > y || same;
 }
 
-// ------------------------------------------------------------------------------------------- writing values
-
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const CANT = "Can't be calculated";
 
-/** Decimals needed to write `x` out, up to six. */
 export function placesOf(x: number): number {
   const text = Number(x.toExponential(9)).toFixed(10).replace(/0+$/, "");
   return Math.min(6, text.split(".")[1]?.length ?? 0);
@@ -784,11 +818,9 @@ export function toneOf(out: ScenarioOutput, v: Value | null): "" | "good" | "bad
   return "";
 }
 
-// 1234.5, 1,234.5, 1 234.5 and 12,34,567. A comma anywhere else could mean a decimal point, so it isn't guessed at.
 const PLAIN_NUMBER = /^(\d+|\d{1,3}(,\d{3})+|\d{1,3}(\s\d{3})+|\d{1,2}(,\d{2})*,\d{3})?(\.\d*)?$/;
 const SUFFIX_FOR: Partial<Record<InputType, string>> = { percent: "%", bps: "bps", multiple: "x" };
 
-/** The number someone typed, in the input's own unit, or what is wrong with it. */
 function readNumber(i: ScenarioInput, text: string): number | string {
   let t = text.replace(/−/g, "-");
   let sign = 1;
@@ -815,7 +847,7 @@ function readNumber(i: ScenarioInput, text: string): number | string {
     drop(money[1]!);
     drop(money[1]!.slice(-1));
   } else if (i.type === "currency") t = t.replace(/^[$€£¥₹]\s*|\s*[$€£¥₹]$/, "");
-  if (!bracketed && sign === 1) minus(); // $-5
+  if (!bracketed && sign === 1) minus();
   let scale = 1;
   const suffix = /\s*(%|bps?|x)$/i.exec(t);
   if (suffix) {
@@ -835,15 +867,19 @@ function readNumber(i: ScenarioInput, text: string): number | string {
   return scale === 1 ? n : Number((n * scale).toPrecision(12));
 }
 
-/** What someone typed or picked for an input, checked. Gives the value, or the reason it can't be used. */
-export function readValue(i: ScenarioInput, raw: string | boolean): { value: number | string | boolean } | { problem: string } {
+export function readValue(
+  i: ScenarioInput,
+  raw: string | boolean,
+): { value: number | string | boolean } | { problem: string } {
   if (typeof raw === "boolean") return { value: raw };
   const text = raw.trim();
-  if (i.type === "choice") return i.options?.includes(text) ? { value: text } : { problem: "Pick one of the choices." };
+  if (i.type === "choice")
+    return i.options?.includes(text) ? { value: text } : { problem: "Pick one of the choices." };
   let value: number | string;
   if (i.type === "date") {
     const day = dayNumber(text);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(day) || isoDay(day) !== text) return { problem: "Enter a date." };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(day) || isoDay(day) !== text)
+      return { problem: "Enter a date." };
     if (day < MIN_DAY || day > MAX_DAY) return { problem: "Enter a date between 1900 and 2199." };
     value = text;
   } else {
@@ -855,12 +891,18 @@ export function readValue(i: ScenarioInput, raw: string | boolean): { value: num
   if ((i.min !== undefined && value < i.min) || (i.max !== undefined && value > i.max)) {
     const from = i.min !== undefined ? formatInput(i, i.min) : "";
     const to = i.max !== undefined ? formatInput(i, i.max) : "";
-    return { problem: from && to ? `Enter a value from ${from} to ${to}.` : from ? `The lowest is ${from}.` : `The highest is ${to}.` };
+    return {
+      problem:
+        from && to
+          ? `Enter a value from ${from} to ${to}.`
+          : from
+            ? `The lowest is ${from}.`
+            : `The highest is ${to}.`,
+    };
   }
   return { value };
 }
 
-/** The nearest value a slider can stop at: whole steps from its lowest value. */
 export function snap(i: ScenarioInput, v: number): number {
   const low = Number(i.min);
   const high = Number(i.max);

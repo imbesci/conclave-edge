@@ -1,12 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  resolveSourceProvider,
-  safeImageUrl,
-  SourceBadge,
-  SourceChip,
-  SourceStack,
-} from "./source-badge";
+import { resolveSourceProvider, safeImageUrl, SourceBadge, SourceChip, SourceStack } from "./source-badge";
 import {
   formatThinkingElapsed,
   ThinkingState,
@@ -48,29 +42,30 @@ describe("resolveSourceProvider (M3, M4, prototype safety & edge cases)", () => 
     expect(resolveSourceProvider({ url: "https://en.wikipedia.org/wiki/Lisbon" })).toBe("wikipedia");
     expect(resolveSourceProvider({ url: "https://acme.atlassian.net/wiki/spaces/ENG" })).toBe("confluence");
     expect(resolveSourceProvider({ url: "https://acme.atlassian.net/browse/ENG-42" })).toBe("jira");
-    expect(resolveSourceProvider({ url: "https://docs.google.com/spreadsheets/d/abc" })).toBe("google-sheets");
+    expect(resolveSourceProvider({ url: "https://docs.google.com/spreadsheets/d/abc" })).toBe(
+      "google-sheets",
+    );
     expect(resolveSourceProvider({ url: "https://acme.sharepoint.com/sites/deals" })).toBe("sharepoint");
     expect(resolveSourceProvider({ url: "https://example.org/reports/annual.pdf" })).toBe("pdf");
     expect(resolveSourceProvider({ filename: "Q4_Model.xlsx" })).toBe("excel");
     expect(resolveSourceProvider({ filename: "Credit_Memo.pdf" })).toBe("pdf");
     expect(resolveSourceProvider({ filename: "Board_Deck.pptx" })).toBe("powerpoint");
-    expect(resolveSourceProvider({ mimeType: "application/vnd.google-apps.spreadsheet" })).toBe("google-sheets");
+    expect(resolveSourceProvider({ mimeType: "application/vnd.google-apps.spreadsheet" })).toBe(
+      "google-sheets",
+    );
   });
 
   it("prevents false-positive substring misattribution, generic overrides, domain spoofing, and prototype leaks", () => {
-    // M3: no false substring hits on unrelated compound ids
     expect(resolveSourceProvider({ provider: "password_manager" })).toBe("web");
     expect(resolveSourceProvider({ provider: "keyword_search" })).toBe("web");
     expect(resolveSourceProvider({ provider: "transactions_db" })).toBe("web");
     expect(resolveSourceProvider({ provider: "linear_regression" })).toBe("web");
 
-    // M3: specific URL brand overrides generic provider
     expect(resolveSourceProvider({ provider: "web", url: "https://github.com/org/repo" })).toBe("github");
     expect(
       resolveSourceProvider({ provider: "google_search", url: "https://en.wikipedia.org/wiki/Lisbon" }),
     ).toBe("wikipedia");
 
-    // M4: domain spoofing & query-param path spoofing rejected
     expect(resolveSourceProvider({ url: "https://google.evil.com/search" })).toBe("web");
     expect(resolveSourceProvider({ url: "https://accounts.google.com.attacker.io/login" })).toBe("web");
     expect(resolveSourceProvider({ url: "https://evilatlassian.net/wiki/spaces/SEC" })).toBe("web");
@@ -79,7 +74,6 @@ describe("resolveSourceProvider (M3, M4, prototype safety & edge cases)", () => 
       "google-docs",
     );
 
-    // Low: relative URLs, extensionless filenames, and Object.prototype keys
     expect(resolveSourceProvider({ url: "/github.com/org/repo" })).toBe("web");
     expect(resolveSourceProvider({ filename: "sql" })).toBe("web");
     expect(resolveSourceProvider({ filename: "query.sql" })).toBe("postgresql");
@@ -102,19 +96,16 @@ describe("SourceBadge & SourceChip security & recovery (M2, M5, M11)", () => {
     expect(safeImageUrl("blob:http://localhost/123")).toBe("blob:http://localhost/123");
     expect(safeImageUrl("/assets/icon.png")).toBe("/assets/icon.png");
 
-    // Remote imageUrl is ignored and falls back to resolved brand asset
     const { container, rerender } = render(
       <SourceBadge provider="slack" imageUrl="https://tracker.example/p.gif" />,
     );
     const img = container.querySelector("img");
     expect(img?.getAttribute("src")).not.toBe("https://tracker.example/p.gif");
 
-    // M2: Valid imageUrl fails -> falls back; new imageUrl is attempted cleanly
     rerender(<SourceBadge provider="store1" imageUrl={dataPng1} />);
     const customImg = container.querySelector("img");
     expect(customImg?.getAttribute("src")).toBe(dataPng1);
     fireEvent.error(customImg!);
-    // Fell back to native glyph SVG for store1
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("svg")).toBeTruthy();
 
@@ -129,9 +120,7 @@ describe("SourceBadge & SourceChip security & recovery (M2, M5, M11)", () => {
     expect(screen.queryByRole("link")).toBeNull();
 
     rerender(
-      <SourceChip
-        source={{ id: "u2", title: "Lisbon", url: "https://en.wikipedia.org/wiki/Lisbon" }}
-      />,
+      <SourceChip source={{ id: "u2", title: "Lisbon", url: "https://en.wikipedia.org/wiki/Lisbon" }} />,
     );
     const link = screen.getByRole("link");
     expect(link.getAttribute("href")).toBe("https://en.wikipedia.org/wiki/Lisbon");
@@ -158,20 +147,17 @@ describe("ThinkingState", () => {
       />,
     );
 
-    // H1 & M6: root is role="group" (not landmark or role="status"); dedicated sr-only status excludes ticking seconds
     const root = screen.getByTestId("thinking-state");
     expect(root.getAttribute("role")).toBe("group");
     const liveRegion = screen.getByRole("status");
     expect(liveRegion.textContent).toBe("Thinking: Drafting the offsite agenda");
     expect(screen.getByTestId("thinking-state-timer").getAttribute("aria-hidden")).toBe("true");
 
-    // M11: semantic <ol>/<li> with aria-current="step" on active step
     const listItems = screen.getAllByRole("listitem");
     expect(listItems).toHaveLength(DEMO_STEPS.length);
     expect(listItems[4]?.getAttribute("aria-current")).toBe("step");
     expect(listItems[0]?.getAttribute("aria-current")).toBeNull();
 
-    // M6: single persistent toggle preserves keyboard focus across expand/collapse
     const toggle = screen.getByRole("button", { name: "Show 3 more sources" });
     toggle.focus();
     expect(document.activeElement).toBe(toggle);
@@ -205,13 +191,11 @@ describe("ThinkingState", () => {
     const root = screen.getByTestId("thinking-state");
     expect(screen.getByTestId("thinking-state-timer").textContent).toBe("0s");
 
-    // Advance 4.6s -> live timer floors to 4s
     act(() => {
       vi.advanceTimersByTime(4600);
     });
     expect(screen.getByTestId("thinking-state-timer").textContent).toBe("4s");
 
-    // H2: Gap between steps (step 1 done, step 2 not arrived yet) MUST NOT flip to done or collapse!
     rerender(
       <ThinkingState
         collapseOnDone
@@ -222,7 +206,6 @@ describe("ThinkingState", () => {
     expect(root.getAttribute("data-status")).toBe("thinking");
     expect(root.getAttribute("data-open")).toBe("true");
 
-    // Next step arrives after another 1s (total 5.6s -> 5s, NOT reset to 0s)
     act(() => {
       vi.advanceTimersByTime(1000);
     });
@@ -238,7 +221,6 @@ describe("ThinkingState", () => {
     );
     expect(screen.getByTestId("thinking-state-timer").textContent).toBe("5s");
 
-    // M9: Explicit transition to done at 5.6s stays floored at 5s (no jump to 6s) and auto-collapses
     rerender(
       <ThinkingState
         status="done"
@@ -255,13 +237,11 @@ describe("ThinkingState", () => {
     expect(screen.getByRole("button").textContent).toContain("Thought for 5s");
     expect(root.getAttribute("data-open")).toBeNull();
 
-    // Stays frozen even as clock advances
     act(() => {
       vi.advanceTimersByTime(5000);
     });
     expect(screen.getByRole("status").textContent).toBe("Thought for 5s");
 
-    // Unmount cleans up timers without errors
     unmount();
   });
 
@@ -272,7 +252,9 @@ describe("ThinkingState", () => {
       iconRenderSpy();
       return <span data-testid="custom-icon">*</span>;
     }
-    const steps: ThinkingStep[] = [{ id: "s1", label: "Analyzing", status: "active", icon: <CountingIcon /> }];
+    const steps: ThinkingStep[] = [
+      { id: "s1", label: "Analyzing", status: "active", icon: <CountingIcon /> },
+    ];
 
     render(<ThinkingState status="thinking" steps={steps} />);
     const initialRenders = iconRenderSpy.mock.calls.length;
@@ -281,7 +263,6 @@ describe("ThinkingState", () => {
       vi.advanceTimersByTime(5000);
     });
     expect(screen.getByTestId("thinking-state-timer").textContent).toBe("5s");
-    // Step icon did NOT re-render during 5s of timer ticks
     expect(iconRenderSpy.mock.calls.length).toBe(initialRenders);
   });
 
@@ -296,7 +277,6 @@ describe("ThinkingState", () => {
     );
     expect(screen.queryByTestId("thinking-state-timer")).toBeNull();
 
-    // When durationMs IS provided on a historical run, it renders the exact floored duration
     rerender(
       <ThinkingState
         status="done"
@@ -340,11 +320,9 @@ describe("ThinkingState", () => {
       />,
     );
 
-    // No duplicate-key React errors, and NaN falls back cleanly to 4 visible chips (not 0)
     expect(warnSpy).not.toHaveBeenCalled();
-    expect(screen.getAllByText("#team-offsite")).toHaveLength(2); // 1 per step, not 2 in step 1
+    expect(screen.getAllByText("#team-offsite")).toHaveLength(2);
 
-    // Controlled open receives onOpenChange(false) when transitioning to done with collapseOnDone
     rerender(
       <ThinkingState
         status="done"
@@ -357,7 +335,6 @@ describe("ThinkingState", () => {
     );
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
-    // Empty steps renders non-button header (no dangling aria-controls)
     rerender(<ThinkingState status="thinking" steps={[]} />);
     expect(screen.queryByRole("button")).toBeNull();
 

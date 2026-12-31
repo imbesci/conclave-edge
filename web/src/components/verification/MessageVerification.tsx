@@ -38,11 +38,14 @@ import {
 } from "./verification-shared";
 import "./verification.css";
 
-const TRIGGER_OK = "border-[color-mix(in_srgb,var(--ok-line)_65%,var(--line))] bg-[color-mix(in_srgb,var(--ok-bg)_75%,transparent)] text-[var(--ok-ink)]";
+const TRIGGER_OK =
+  "border-[color-mix(in_srgb,var(--ok-line)_65%,var(--line))] bg-[color-mix(in_srgb,var(--ok-bg)_75%,transparent)] text-[var(--ok-ink)]";
 const TRIGGER_WARN = "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]";
 const TRIGGER_ERR = "border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]";
-const TRIGGER_SUBTLE = "border-transparent bg-[color-mix(in_srgb,var(--surface-subtle)_70%,transparent)] text-[var(--muted-text)]";
-const TRIGGER_ACTIVE = "border-[var(--brand-accent)] shadow-[0_0_0_2px_color-mix(in_srgb,var(--brand-accent)_28%,transparent)]";
+const TRIGGER_SUBTLE =
+  "border-transparent bg-[color-mix(in_srgb,var(--surface-subtle)_70%,transparent)] text-[var(--muted-text)]";
+const TRIGGER_ACTIVE =
+  "border-[var(--brand-accent)] shadow-[0_0_0_2px_color-mix(in_srgb,var(--brand-accent)_28%,transparent)]";
 
 export function MessageVerification({ message }: { message: Message }) {
   const { spaceId, closed } = useSpace();
@@ -51,7 +54,6 @@ export function MessageVerification({ message }: { message: Message }) {
   const scope = useMessageVerificationScope();
   const checks = useAnswerChecks();
   const proof = useProofInspector();
-  // Without claims to go through there is no use for a panel: a sign-off or a report opens right here.
   const inspector = checks ? proof : null;
   const fallback = useAnswerVerification(
     scope || (!canVerification && !canDeskSignoff) ? "" : spaceId,
@@ -105,24 +107,28 @@ export function MessageVerification({ message }: { message: Message }) {
   const myApproval = approvals.find((a) => a.mine);
   const canSignOff = canDeskSignoff && state.can_approve && !myApproval;
   const nothingToCheck = canVerification && askedToCheck && state.status === "done" && state.total === 0;
-  const hasSources = Boolean(scope?.citations && (scope.citations.cited.length > 0 || scope.citations.others.length > 0));
+  const hasSources = Boolean(
+    scope?.citations && (scope.citations.cited.length > 0 || scope.citations.others.length > 0),
+  );
   const pendingCount = state.pending ?? 0;
 
-  if (
-    !(
-      hasCheckedClaims || isWorking || isFailed || isStale || canManualCheck ||
-      nothingToCheck || approvals.length > 0 || reports.length > 0 || canSignOff
-    )
-  ) {
+  if (!(
+    hasCheckedClaims ||
+    isWorking ||
+    isFailed ||
+    isStale ||
+    canManualCheck ||
+    nothingToCheck ||
+    approvals.length > 0 ||
+    reports.length > 0 ||
+    canSignOff
+  )) {
     return null;
   }
 
   const openInspectorOrToggle = async (focusClaimN: number | null = null) => {
     if (inspector) {
-      if (
-        inspector.activeProof?.message.message_id === message.message_id &&
-        focusClaimN === null
-      ) {
+      if (inspector.activeProof?.message.message_id === message.message_id && focusClaimN === null) {
         inspector.closeProof();
         return;
       }
@@ -152,9 +158,7 @@ export function MessageVerification({ message }: { message: Message }) {
   };
 
   const allPassed = hasCheckedClaims && state.passed === state.total;
-  const inspectorOpenForThis = Boolean(
-    inspector?.activeProof?.message.message_id === message.message_id,
-  );
+  const inspectorOpenForThis = Boolean(inspector?.activeProof?.message.message_id === message.message_id);
 
   const renderInlineClaim = (c: VerifiedClaim, allowReport: boolean) => (
     <div
@@ -176,7 +180,9 @@ export function MessageVerification({ message }: { message: Message }) {
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={c.passes ? "success" : verdictVariant(c.verdict)}>{VERDICT_LABELS[c.verdict]}</Badge>
+          <Badge variant={c.passes ? "success" : verdictVariant(c.verdict)}>
+            {VERDICT_LABELS[c.verdict]}
+          </Badge>
           {c.context && <span className="text-[11px] font-medium text-[var(--muted-text)]">{c.context}</span>}
         </div>
         {allowReport && !closed && (
@@ -195,7 +201,9 @@ export function MessageVerification({ message }: { message: Message }) {
       </div>
       <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">{c.text}</div>
       {c.note && <div className="text-[12px] leading-[1.45] text-[var(--soft)]">{c.note}</div>}
-      {c.passes && <ClaimCalculations calculations={c.calculations} spaceId={spaceId} messageId={message.message_id} />}
+      {c.passes && (
+        <ClaimCalculations calculations={c.calculations} spaceId={spaceId} messageId={message.message_id} />
+      )}
       {c.evidence && c.evidence.length > 0 && (
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
           {c.evidence.map((ev, idx) => (
@@ -222,12 +230,19 @@ export function MessageVerification({ message }: { message: Message }) {
   );
 
   return (
-    <div className="flex flex-col gap-2 has-[>:only-child:empty]:hidden" data-testid="conclave-message-verification">
+    <div
+      className="flex flex-col gap-2 has-[>:only-child:empty]:hidden"
+      data-testid="conclave-message-verification"
+    >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-[var(--muted-text)]">
         {hasCheckedClaims && (
           <button
             type="button"
-            className={cn(VERIF_TRIGGER_BASE, allPassed ? TRIGGER_OK : TRIGGER_WARN, inspectorOpenForThis && TRIGGER_ACTIVE)}
+            className={cn(
+              VERIF_TRIGGER_BASE,
+              allPassed ? TRIGGER_OK : TRIGGER_WARN,
+              inspectorOpenForThis && TRIGGER_ACTIVE,
+            )}
             aria-expanded={inspector ? inspectorOpenForThis : panelOpen}
             onClick={() => void openInspectorOrToggle()}
           >
@@ -263,7 +278,9 @@ export function MessageVerification({ message }: { message: Message }) {
           <>
             <span className={cn(VERIF_TRIGGER_BASE, isFailed ? TRIGGER_ERR : TRIGGER_WARN)} role="status">
               {isFailed ? <AlertCircle size={12} /> : <AlertTriangle size={12} />}
-              <span>{isFailed ? state.error || "Couldn't finish checking" : "Answer changed since last check"}</span>
+              <span>
+                {isFailed ? state.error || "Couldn't finish checking" : "Answer changed since last check"}
+              </span>
             </span>
             {state.can_check && (
               <button
@@ -293,7 +310,9 @@ export function MessageVerification({ message }: { message: Message }) {
               onClick={() => void actions.handleCheckNow()}
             >
               <ShieldCheck size={12} />
-              <span>{actions.startingCheck ? "Verifying…" : hasSources ? "Verify" : "No sources · Verify"}</span>
+              <span>
+                {actions.startingCheck ? "Verifying…" : hasSources ? "Verify" : "No sources · Verify"}
+              </span>
             </button>
             <InMenu>
               <MenuItem
@@ -345,7 +364,6 @@ export function MessageVerification({ message }: { message: Message }) {
         )}
       </div>
 
-      {/* Inline fallback forms & panel when ProofDrawer is not mounted (e.g. inside ThreadDrawer) */}
       {!inspector && actions.approvalsExpanded && approvals.length > 0 && (
         <DeskApprovalsList
           approvals={approvals}
@@ -376,13 +394,22 @@ export function MessageVerification({ message }: { message: Message }) {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <strong className="text-[12.5px]">
-                {hasCheckedClaims ? scoreLabel(state.passed, state.total) : isWorking ? "Checking claims…" : "Verification details"}
+                {hasCheckedClaims
+                  ? scoreLabel(state.passed, state.total)
+                  : isWorking
+                    ? "Checking claims…"
+                    : "Verification details"}
               </strong>
               {state.finished_at && <span className="lbl">Checked {dateTime(state.finished_at)}</span>}
             </div>
             <div className="flex items-center gap-1.5">
               {state.can_check && (
-                <Button size="sm" variant="ghost" disabled={actions.startingCheck} onClick={() => void actions.handleCheckNow()}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={actions.startingCheck}
+                  onClick={() => void actions.handleCheckNow()}
+                >
                   <RotateCcw size={11} />
                   Re-check
                 </Button>
@@ -420,7 +447,9 @@ export function MessageVerification({ message }: { message: Message }) {
                 </button>
               )}
               {(flaggedInline.length === 0 || showInlineVerified) && (
-                <div className="flex flex-col gap-2">{passingInline.map((c) => renderInlineClaim(c, false))}</div>
+                <div className="flex flex-col gap-2">
+                  {passingInline.map((c) => renderInlineClaim(c, false))}
+                </div>
               )}
             </>
           )}

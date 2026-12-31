@@ -149,21 +149,17 @@ describe("Unified ProofDrawer", () => {
       </SpaceContext>,
     );
 
-    // Defaults spotlight to highest-severity flagged claim (#2 unsupported) with verbatim source quote
     const spotlight = screen.getByTestId("conclave-proof-spotlight");
     expect(spotlight.textContent).toContain("Covenant headroom is 18%.");
     expect(spotlight.textContent).toContain("Covenant headroom stood at 12.5% as of Q4.");
     expect(spotlight.textContent).toContain("Page 64");
 
-    // Version drift banner surfaces newer file with 1-click open
     fireEvent.click(screen.getByRole("button", { name: "Open v2 →" }));
     expect(onOpenArtifact).toHaveBeenCalledWith("art_2");
 
-    // Stepper advances to next flagged claim (#3)
     fireEvent.click(screen.getByRole("button", { name: "Next issue" }));
     expect(onSelectClaim).toHaveBeenCalledWith(3);
 
-    // Passing claims stay collapsed behind toggle while issues exist
     expect(screen.queryByText("Net leverage is 4.1x.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Verified · 1/i }));
     expect(screen.getByText("Net leverage is 4.1x.")).toBeTruthy();
@@ -249,10 +245,21 @@ describe("Unified ProofDrawer", () => {
     expect(spotlight.textContent).toContain("Debt is $100M.");
     expect(spotlight.textContent).not.toContain("art_abc123");
 
-    // Version drift must not fire when both v1 and v2 are cited (v1-vs-v2 comparison) or only uncited read
     const files = [
-      { artifact_id: "art_v1", series_id: "s1", name: "Memo.pdf", version: 1, created_at: "2026-12-25T09:00:00Z" },
-      { artifact_id: "art_v2", series_id: "s1", name: "Memo.pdf", version: 2, created_at: "2026-12-25T11:00:00Z" },
+      {
+        artifact_id: "art_v1",
+        series_id: "s1",
+        name: "Memo.pdf",
+        version: 1,
+        created_at: "2026-12-25T09:00:00Z",
+      },
+      {
+        artifact_id: "art_v2",
+        series_id: "s1",
+        name: "Memo.pdf",
+        version: 2,
+        created_at: "2026-12-25T11:00:00Z",
+      },
     ] as unknown as Artifact[];
     const bothCited = {
       cited: [{ artifactId: "art_v1" }, { artifactId: "art_v2" }],

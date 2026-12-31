@@ -1,18 +1,9 @@
-/**
- * Lazy viewer preloading & parallel document prefetching.
- *
- * Keeps heavy PDF.js and Extend-HQ Office JS+WASM modules off the initial bundle while letting
- * clicks, hover/focus, and ArtifactDrawer mount fetch metadata, file bytes, JS chunks, and WASM
- * binaries simultaneously instead of serially.
- */
 import { prefetchArtifactBytes, prefetchArtifactDetail } from "./api";
 
 declare const __CONCLAVE_BUILD_ID__: string | undefined;
 
 export const BUILD_ASSET_QUERY =
-  typeof __CONCLAVE_BUILD_ID__ === "string" && __CONCLAVE_BUILD_ID__
-    ? `?v=${__CONCLAVE_BUILD_ID__}`
-    : "";
+  typeof __CONCLAVE_BUILD_ID__ === "string" && __CONCLAVE_BUILD_ID__ ? `?v=${__CONCLAVE_BUILD_ID__}` : "";
 
 export type PdfJsModule = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 export type OfficeViewerKind = "docx" | "xlsx" | "pptx";
@@ -40,7 +31,6 @@ export function ensurePptxCssLoaded(): void {
 function warmWasmBinary(url: string): void {
   if (typeof window === "undefined" || typeof fetch !== "function" || warmedWasm.has(url)) return;
   warmedWasm.add(url);
-  // Warms the immutable HTTP cache (Brotli-compressed over the wire) in parallel with JS parsing.
   void fetch(url, { credentials: "same-origin" })
     .then((r) => (r.ok ? r.arrayBuffer() : undefined))
     .catch(() => {
@@ -118,7 +108,6 @@ export function preloadViewerForMode(mode: string): void {
 const MAX_PREFETCH_BYTES = 10 * 1024 * 1024;
 const HOVER_INTENT_MS = 160;
 
-/** Kick off detail metadata, viewer JS+WASM, and (for reasonably sized non-streaming formats) file bytes in parallel. */
 export function prefetchDocument(
   spaceId: string | undefined,
   artifactId: string | undefined,
@@ -137,7 +126,6 @@ export function prefetchDocument(
     prefetchArtifactDetail(spaceId, artifactId);
   }
   const tooLarge = typeof opts?.sizeBytes === "number" && opts.sizeBytes > MAX_PREFETCH_BYTES;
-  // PDFs stream lazily via HTTP Range (206); Office/image files <= 10 MB benefit from parallel byte prefetch.
   if (
     opts?.prefetchBytes !== false &&
     !tooLarge &&
@@ -147,8 +135,6 @@ export function prefetchDocument(
   }
 }
 
-/** Hover/focus intent wrapper: waits ~160ms before downloading WASM/bytes and aborts if the pointer leaves early.
- * Pass ``abortInflight=false`` when cancelling on click so an already-started download is adopted instead of aborted. */
 export function schedulePrefetchDocument(
   spaceId: string | undefined,
   artifactId: string | undefined,

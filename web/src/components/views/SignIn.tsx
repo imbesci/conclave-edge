@@ -21,12 +21,7 @@ type SignInProps = {
   onSignedIn: () => void;
 };
 
-export function SignIn({
-  authMode,
-  error,
-  isReauth = false,
-  onSignedIn,
-}: SignInProps) {
+export function SignIn({ authMode, error, isReauth = false, onSignedIn }: SignInProps) {
   const { isDark, toggle } = useTheme();
   const [customUser, setCustomUser] = useState("");
   const [token, setToken] = useState("");
@@ -71,12 +66,7 @@ export function SignIn({
               <div className="lbl">Governed Agentic Workspace</div>
             </div>
           </div>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label="Toggle color theme"
-            onClick={toggle}
-          >
+          <Button size="icon" variant="ghost" aria-label="Toggle color theme" onClick={toggle}>
             {isDark ? <Sun size={15} /> : <Moon size={15} />}
           </Button>
         </div>
@@ -96,8 +86,8 @@ export function SignIn({
         {authMode === "dev" && (
           <>
             <p className="lbl" style={{ marginTop: 0, marginBottom: 10 }}>
-              Local dev authentication — pick a persona to explore Conclave with their live
-              entitlements and barriers:
+              Local dev authentication — pick a persona to explore Conclave with their live entitlements and
+              barriers:
             </p>
             <div className="signin-grid">
               {DEV_USERS.map((u) => (
@@ -150,8 +140,8 @@ export function SignIn({
               Single Sign-On required
             </div>
             <p className="lbl" style={{ margin: 0 }}>
-              Authentication is managed by the AWS Application Load Balancer. Refresh or retry
-              once your SSO session is active.
+              Authentication is managed by the AWS Application Load Balancer. Refresh or retry once your SSO
+              session is active.
             </p>
             <Button variant="accent" onClick={onSignedIn}>
               Retry SSO session
@@ -160,17 +150,13 @@ export function SignIn({
         )}
 
         {authMode === "entra" && (
-          <form
-            onSubmit={submitToken}
-            style={{ display: "flex", flexDirection: "column", gap: 10 }}
-          >
+          <form onSubmit={submitToken} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 500 }}>
               <KeyRound size={15} />
               Sign in with Microsoft Entra ID
             </div>
             <p className="lbl" style={{ margin: 0 }}>
-              Paste an Entra ID Bearer access token (stored only in this browser tab&apos;s
-              sessionStorage).
+              Paste an Entra ID Bearer access token (stored only in this browser tab&apos;s sessionStorage).
             </p>
             <input
               type="password"

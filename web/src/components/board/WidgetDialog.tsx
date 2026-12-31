@@ -1,11 +1,45 @@
-import { ArrowLeft, ChartColumn, ChartLine, ChartPie, Hash, Inbox, LayoutTemplate, MessageSquare, Plug, Plus, SlidersHorizontal, Table2, X, type LucideIcon } from "lucide-react";
+import {
+  ArrowLeft,
+  ChartColumn,
+  ChartLine,
+  ChartPie,
+  Hash,
+  Inbox,
+  LayoutTemplate,
+  MessageSquare,
+  Plug,
+  Plus,
+  SlidersHorizontal,
+  Table2,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { SegmentedControl } from "@/components/affectui/segmented-control";
 import {
-  draftFromLayout, EMPTY_FORM, formFromSpec, metricKey, metricLabel, OPS, specFromForm, widgetsApi,
-  type Block, type FormFilter, type Metric, type OriginDraft, type Row, type Widget, type WidgetDraft, type WidgetForm, type WidgetOrigin, type WidgetShare, type WidgetSize, type WidgetSources, type WidgetSpec,
+  draftFromLayout,
+  EMPTY_FORM,
+  formFromSpec,
+  metricKey,
+  metricLabel,
+  OPS,
+  specFromForm,
+  widgetsApi,
+  type Block,
+  type FormFilter,
+  type Metric,
+  type OriginDraft,
+  type Row,
+  type Widget,
+  type WidgetDraft,
+  type WidgetForm,
+  type WidgetOrigin,
+  type WidgetShare,
+  type WidgetSize,
+  type WidgetSources,
+  type WidgetSpec,
 } from "@/lib/widgets";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/primitives";
@@ -37,12 +71,21 @@ const FILTER_OPS: { op: FormFilter["op"]; label: string; for: "text" | "number" 
 ];
 const PERIODS = [30, 90, 365, 1095];
 const PERIOD_LABELS: Record<number, string> = { 30: "30 days", 90: "3 months", 365: "Year", 1095: "3 years" };
-const COMPARE: [number, string][] = [[0, "Nothing"], [1, "Yesterday"], [7, "7 days earlier"], [30, "30 days earlier"], [365, "A year earlier"]];
+const COMPARE: [number, string][] = [
+  [0, "Nothing"],
+  [1, "Yesterday"],
+  [7, "7 days earlier"],
+  [30, "30 days earlier"],
+  [365, "A year earlier"],
+];
 
 const iconOf = (spec: WidgetSpec): LucideIcon =>
-  spec.type === "inbox" ? Inbox : spec.type === "recent" ? MessageSquare : (BLOCKS.find((b) => b.id === spec.block)?.icon ?? Hash);
+  spec.type === "inbox"
+    ? Inbox
+    : spec.type === "recent"
+      ? MessageSquare
+      : (BLOCKS.find((b) => b.id === spec.block)?.icon ?? Hash);
 
-/** Add a widget from the ready-made ones, from an answer or from scratch, or change one. A preview shows the real data before it is saved. */
 export function WidgetDialog({
   open,
   onOpenChange,
@@ -53,13 +96,9 @@ export function WidgetDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The one being changed. Without it a new one is made. */
   widget?: Widget | null;
-  /** Offer the questions behind this answer instead of the ready-made widgets. */
   from?: WidgetOrigin;
-  /** Start from this one, which somebody shared. */
   shareId?: string;
-  /** `share` is what the draft was made from, when somebody shared it. */
   onSave: (draft: WidgetDraft, share?: WidgetShare) => Promise<boolean>;
 }) {
   const [sources, setSources] = useState<WidgetSources | null>(null);
@@ -76,8 +115,18 @@ export function WidgetDialog({
     setProblem("");
     setShare(undefined);
     setNotes([]);
-    setDraft(widget && { title: widget.title, spec: widget.spec, size: widget.size, refresh_minutes: widget.refresh_minutes });
-    widgetsApi.sources().then(setSources).catch((err) => setProblem((err as Error).message || "Couldn't load what there is to show."));
+    setDraft(
+      widget && {
+        title: widget.title,
+        spec: widget.spec,
+        size: widget.size,
+        refresh_minutes: widget.refresh_minutes,
+      },
+    );
+    widgetsApi
+      .sources()
+      .then(setSources)
+      .catch((err) => setProblem((err as Error).message || "Couldn't load what there is to show."));
   }, [open, widget]);
 
   const pickShared = (s: WidgetShare, fields: WidgetSources["fields"]) => {
@@ -97,9 +146,13 @@ export function WidgetDialog({
     setShared(null);
     widgetsApi
       .sharedWithMe()
-      // The list has only the latest.
-      .then(async (r) => (shareId && !r.some((s) => s.share_id === shareId) ? [...(await widgetsApi.sharedWithMe(shareId)), ...r] : r))
-      .then((r) => live && setShared(r)).catch(() => live && setShared([]));
+      .then(async (r) =>
+        shareId && !r.some((s) => s.share_id === shareId)
+          ? [...(await widgetsApi.sharedWithMe(shareId)), ...r]
+          : r,
+      )
+      .then((r) => live && setShared(r))
+      .catch(() => live && setShared([]));
     return () => {
       live = false;
     };
@@ -129,10 +182,14 @@ export function WidgetDialog({
         if (!live) return;
         const usable = drafts.filter((d) => d.problem === undefined);
         setOffers([...usable, ...drafts.filter((d) => d.problem !== undefined)]);
-        if (!drafts.length) setProblem("You can't open the figures behind this answer, so they can't go on your Home page.");
+        if (!drafts.length)
+          setProblem("You can't open the figures behind this answer, so they can't go on your Home page.");
         else if (usable.length === 1) pick(usable[0]!);
       })
-      .catch((err) => live && setProblem((err as Error).message || "Couldn't look up the figures behind this answer."));
+      .catch(
+        (err) =>
+          live && setProblem((err as Error).message || "Couldn't look up the figures behind this answer."),
+      );
     return () => {
       live = false;
     };
@@ -165,7 +222,11 @@ export function WidgetDialog({
         draft ? (
           <>
             {!widget && !(origin && offers?.length === 1) && (
-              <Button variant="ghost" className="mr-auto" onClick={() => (setDraft(null), setNotes([]), setShare(undefined))}>
+              <Button
+                variant="ghost"
+                className="mr-auto"
+                onClick={() => (setDraft(null), setNotes([]), setShare(undefined))}
+              >
                 <ArrowLeft size={14} /> Back
               </Button>
             )}
@@ -177,12 +238,20 @@ export function WidgetDialog({
         ) : undefined
       }
     >
-      {problem && <div className="alert-box" role="alert">{problem}</div>}
+      {problem && (
+        <div className="alert-box" role="alert">
+          {problem}
+        </div>
+      )}
       {!problem && (!sources || (origin && !offers)) && <div className="lbl">Loading…</div>}
       {notes.length > 0 && draft && <div className="lbl mb-3">{notes.join(" ")}</div>}
       {sources && !draft && offers && offers.length > 0 && (
         <>
-          <p className="lbl mb-3">{offers.every((o) => o.problem !== undefined) ? "This can't go on your Home page." : "Which figures do you want to keep an eye on?"}</p>
+          <p className="lbl mb-3">
+            {offers.every((o) => o.problem !== undefined)
+              ? "This can't go on your Home page."
+              : "Which figures do you want to keep an eye on?"}
+          </p>
           <div className="widget-gallery">
             {offers.map((o) =>
               o.problem !== undefined ? (
@@ -219,7 +288,17 @@ export function WidgetDialog({
       )}
       {sources && !draft && !origin && (
         <div className="widget-gallery">
-          <button type="button" onClick={() => setDraft({ title: "", spec: specFromForm(EMPTY_FORM, sources.fields), size: "m", refresh_minutes: 15 })}>
+          <button
+            type="button"
+            onClick={() =>
+              setDraft({
+                title: "",
+                spec: specFromForm(EMPTY_FORM, sources.fields),
+                size: "m",
+                refresh_minutes: 15,
+              })
+            }
+          >
             <SlidersHorizontal size={16} />
             <strong>Build your own</strong>
             <span>Pick the records, the figures and how to show them.</span>
@@ -227,7 +306,12 @@ export function WidgetDialog({
           {sources.presets.map((p) => {
             const Icon = iconOf(p.spec);
             return (
-              <button key={p.key} type="button" disabled={busy} onClick={() => void save({ title: p.title, spec: p.spec, size: p.size, refresh_minutes: 15 })}>
+              <button
+                key={p.key}
+                type="button"
+                disabled={busy}
+                onClick={() => void save({ title: p.title, spec: p.spec, size: p.size, refresh_minutes: 15 })}
+              >
                 <Icon size={16} />
                 <strong>{p.title}</strong>
                 <span>{p.description}</span>
@@ -241,7 +325,15 @@ export function WidgetDialog({
   );
 }
 
-function WidgetFields({ draft, onChange, sources }: { draft: WidgetDraft; onChange: (d: WidgetDraft) => void; sources: WidgetSources }) {
+function WidgetFields({
+  draft,
+  onChange,
+  sources,
+}: {
+  draft: WidgetDraft;
+  onChange: (d: WidgetDraft) => void;
+  sources: WidgetSources;
+}) {
   const [form, setForm] = useState<WidgetForm | null>(() => formFromSpec(draft.spec, sources.fields));
   const change = (patch: Partial<WidgetForm>) => {
     if (!form) return;
@@ -253,22 +345,42 @@ function WidgetFields({ draft, onChange, sources }: { draft: WidgetDraft; onChan
     <>
       <label className="field">
         Name
-        <input value={draft.title} maxLength={80} autoFocus placeholder="Such as Exposure by sector" onChange={(e) => onChange({ ...draft, title: e.target.value })} />
+        <input
+          value={draft.title}
+          maxLength={80}
+          autoFocus
+          placeholder="Such as Exposure by sector"
+          onChange={(e) => onChange({ ...draft, title: e.target.value })}
+        />
       </label>
       {form ? (
         <DataFields form={form} change={change} sources={sources} />
       ) : (
-        draft.spec.type === "data" && <p className="lbl">What this widget reads was set up in more detail than this form can show. You can still rename it, resize it and change how often it refreshes.</p>
+        draft.spec.type === "data" && (
+          <p className="lbl">
+            What this widget reads was set up in more detail than this form can show. You can still rename it,
+            resize it and change how often it refreshes.
+          </p>
+        )
       )}
       <div className="widget-row">
         <div className="field">
           Size
-          <SegmentedControl aria-label="Size" options={SIZES} value={draft.size} onChange={(size) => onChange({ ...draft, size })} />
+          <SegmentedControl
+            aria-label="Size"
+            options={SIZES}
+            value={draft.size}
+            onChange={(size) => onChange({ ...draft, size })}
+          />
         </div>
         {draft.spec.type === "data" && (
           <label className="field">
             Refresh
-            <select className="field-input" value={draft.refresh_minutes} onChange={(e) => onChange({ ...draft, refresh_minutes: Number(e.target.value) })}>
+            <select
+              className="field-input"
+              value={draft.refresh_minutes}
+              onChange={(e) => onChange({ ...draft, refresh_minutes: Number(e.target.value) })}
+            >
               {REFRESH.map((r) => (
                 <option key={r.value} value={r.value}>
                   {r.label}
@@ -289,17 +401,30 @@ function WidgetFields({ draft, onChange, sources }: { draft: WidgetDraft; onChan
   );
 }
 
-function DataFields({ form, change, sources }: { form: WidgetForm; change: (patch: Partial<WidgetForm>) => void; sources: WidgetSources }) {
+function DataFields({
+  form,
+  change,
+  sources,
+}: {
+  form: WidgetForm;
+  change: (patch: Partial<WidgetForm>) => void;
+  sources: WidgetSources;
+}) {
   const here = sources.fields.filter((f) => f.kinds.includes(form.kind));
   const numbers = here.filter((f) => f.type === "number");
   const texts = here.filter((f) => f.type === "text");
-  const ops = OPS.filter((o) => o.op === "count" || (o.op === "used" ? form.kind === "exposure" : numbers.length > 0));
+  const ops = OPS.filter(
+    (o) => o.op === "count" || (o.op === "used" ? form.kind === "exposure" : numbers.length > 0),
+  );
   const metrics = form.block === "table" ? form.metrics : form.metrics.slice(0, 1);
   const taken = new Set(metrics.map(metricKey));
 
   const setBlock = (block: Block) => {
     const needsSplit = block === "bar" || block === "donut" || block === "table";
-    change({ block, split: needsSplit ? form.split || texts[0]?.field || "" : block === "line" ? "" : form.split });
+    change({
+      block,
+      split: needsSplit ? form.split || texts[0]?.field || "" : block === "line" ? "" : form.split,
+    });
   };
   const setKind = (kind: string) => {
     const fields = sources.fields.filter((f) => f.kinds.includes(kind));
@@ -307,18 +432,29 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
     change({
       kind,
       metrics: [number ? { op: "sum", field: number.field } : { op: "count", field: "" }],
-      split: fields.some((f) => f.field === form.split) || !form.split ? form.split : (fields.find((f) => f.type === "text")?.field ?? ""),
+      split:
+        fields.some((f) => f.field === form.split) || !form.split
+          ? form.split
+          : (fields.find((f) => f.type === "text")?.field ?? ""),
       filters: form.filters.filter((x) => fields.some((f) => f.field === x.field)),
     });
   };
   const setMetric = (i: number, m: Metric) => change({ metrics: metrics.map((x, at) => (at === i ? m : x)) });
-  const next = [...numbers.map((f): Metric => ({ op: "sum", field: f.field })), { op: "count", field: "" } as Metric].find((m) => !taken.has(metricKey(m)));
+  const next = [
+    ...numbers.map((f): Metric => ({ op: "sum", field: f.field })),
+    { op: "count", field: "" } as Metric,
+  ].find((m) => !taken.has(metricKey(m)));
 
   return (
     <>
       <div className="field">
         Show as
-        <SegmentedControl aria-label="Show as" options={BLOCKS.map((b) => ({ value: b.id, label: b.label }))} value={form.block} onChange={setBlock} />
+        <SegmentedControl
+          aria-label="Show as"
+          options={BLOCKS.map((b) => ({ value: b.id, label: b.label }))}
+          value={form.block}
+          onChange={setBlock}
+        />
       </div>
       <label className="field">
         Records
@@ -340,7 +476,10 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
               value={m.op}
               onChange={(e) => {
                 const op = e.target.value as Metric["op"];
-                setMetric(i, { op, field: op === "count" || op === "used" ? "" : m.field || numbers[0]!.field });
+                setMetric(i, {
+                  op,
+                  field: op === "count" || op === "used" ? "" : m.field || numbers[0]!.field,
+                });
               }}
             >
               {ops.map((o) => (
@@ -350,7 +489,12 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
               ))}
             </select>
             {m.op !== "count" && m.op !== "used" && (
-              <select className="field-input" aria-label="Figure" value={m.field} onChange={(e) => setMetric(i, { ...m, field: e.target.value })}>
+              <select
+                className="field-input"
+                aria-label="Figure"
+                value={m.field}
+                onChange={(e) => setMetric(i, { ...m, field: e.target.value })}
+              >
                 {numbers.map((f) => (
                   <option key={f.field} value={f.field}>
                     {f.label}
@@ -359,14 +503,24 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
               </select>
             )}
             {metrics.length > 1 && (
-              <Button variant="ghost" size="icon" aria-label="Remove this column" onClick={() => change({ metrics: metrics.filter((_m, at) => at !== i) })}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Remove this column"
+                onClick={() => change({ metrics: metrics.filter((_m, at) => at !== i) })}
+              >
                 <X size={14} />
               </Button>
             )}
           </div>
         ))}
         {form.block === "table" && metrics.length < 4 && next && (
-          <Button variant="ghost" size="sm" className="self-start" onClick={() => change({ metrics: [...metrics, next] })}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            onClick={() => change({ metrics: [...metrics, next] })}
+          >
             <Plus size={13} /> Add a column
           </Button>
         )}
@@ -375,7 +529,11 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
         <div className="widget-row">
           <label className="field">
             {form.block === "table" ? "One row for each" : "Split by"}
-            <select className="field-input" value={form.split} onChange={(e) => change({ split: e.target.value })}>
+            <select
+              className="field-input"
+              value={form.split}
+              onChange={(e) => change({ split: e.target.value })}
+            >
               {form.block === "line" && <option value="">Nothing, one line</option>}
               {texts.map((f) => (
                 <option key={f.field} value={f.field}>
@@ -387,7 +545,11 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
           {form.block === "table" && metrics.length > 1 && (
             <label className="field">
               Highest first by
-              <select className="field-input" value={taken.has(form.main) ? form.main : metricKey(metrics[0]!)} onChange={(e) => change({ main: e.target.value })}>
+              <select
+                className="field-input"
+                value={taken.has(form.main) ? form.main : metricKey(metrics[0]!)}
+                onChange={(e) => change({ main: e.target.value })}
+              >
                 {metrics.map((m) => (
                   <option key={metricKey(m)} value={metricKey(m)}>
                     {metricLabel(m, sources.fields)}
@@ -399,12 +561,18 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
           {form.block !== "line" && (
             <label className="field">
               Show at most
-              <select className="field-input" value={form.limit} onChange={(e) => change({ limit: Number(e.target.value) })}>
-                {[...new Set([5, 8, 10, 20, 50, form.limit])].sort((a, b) => a - b).map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
+              <select
+                className="field-input"
+                value={form.limit}
+                onChange={(e) => change({ limit: Number(e.target.value) })}
+              >
+                {[...new Set([5, 8, 10, 20, 50, form.limit])]
+                  .sort((a, b) => a - b)
+                  .map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
               </select>
             </label>
           )}
@@ -412,7 +580,11 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
             <>
               <label className="field">
                 A point for each
-                <select className="field-input" value={form.every} onChange={(e) => change({ every: e.target.value as WidgetForm["every"] })}>
+                <select
+                  className="field-input"
+                  value={form.every}
+                  onChange={(e) => change({ every: e.target.value as WidgetForm["every"] })}
+                >
                   <option value="day">Day</option>
                   <option value="month">Month</option>
                   <option value="quarter">Quarter</option>
@@ -420,12 +592,18 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
               </label>
               <label className="field">
                 Over the last
-                <select className="field-input" value={form.lastDays} onChange={(e) => change({ lastDays: Number(e.target.value) })}>
-                  {[...new Set([...PERIODS, form.lastDays])].sort((a, b) => a - b).map((n) => (
-                    <option key={n} value={n}>
-                      {PERIOD_LABELS[n] ?? `${n} days`}
-                    </option>
-                  ))}
+                <select
+                  className="field-input"
+                  value={form.lastDays}
+                  onChange={(e) => change({ lastDays: Number(e.target.value) })}
+                >
+                  {[...new Set([...PERIODS, form.lastDays])]
+                    .sort((a, b) => a - b)
+                    .map((n) => (
+                      <option key={n} value={n}>
+                        {PERIOD_LABELS[n] ?? `${n} days`}
+                      </option>
+                    ))}
                 </select>
               </label>
             </>
@@ -435,7 +613,11 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
       {form.block === "number" && (
         <label className="field">
           Compare with
-          <select className="field-input" value={form.compareDays} onChange={(e) => change({ compareDays: Number(e.target.value) })}>
+          <select
+            className="field-input"
+            value={form.compareDays}
+            onChange={(e) => change({ compareDays: Number(e.target.value) })}
+          >
             {COMPARE.map(([days, label]) => (
               <option key={days} value={days}>
                 {label}
@@ -448,7 +630,8 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
         Only include
         {form.filters.map((f, i) => {
           const type = here.find((x) => x.field === f.field)?.type ?? "text";
-          const set = (patch: Partial<FormFilter>) => change({ filters: form.filters.map((x, at) => (at === i ? { ...x, ...patch } : x)) });
+          const set = (patch: Partial<FormFilter>) =>
+            change({ filters: form.filters.map((x, at) => (at === i ? { ...x, ...patch } : x)) });
           return (
             <div key={i} className="widget-row is-tight">
               <select
@@ -457,7 +640,10 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
                 value={f.field}
                 onChange={(e) => {
                   const to = here.find((x) => x.field === e.target.value)!;
-                  set({ field: to.field, ...(to.type === type ? {} : { op: to.type === "number" ? "gt" : "eq", value: "" }) });
+                  set({
+                    field: to.field,
+                    ...(to.type === type ? {} : { op: to.type === "number" ? "gt" : "eq", value: "" }),
+                  });
                 }}
               >
                 {here.map((x) => (
@@ -466,23 +652,49 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
                   </option>
                 ))}
               </select>
-              <select className="field-input" aria-label="Condition" value={f.op} onChange={(e) => set({ op: e.target.value as FormFilter["op"] })}>
+              <select
+                className="field-input"
+                aria-label="Condition"
+                value={f.op}
+                onChange={(e) => set({ op: e.target.value as FormFilter["op"] })}
+              >
                 {FILTER_OPS.filter((o) => o.for === type).map((o) => (
                   <option key={o.op} value={o.op}>
                     {o.label}
                   </option>
                 ))}
               </select>
-              <input className="field-input" aria-label="Value" type={type === "number" ? "number" : "text"} step="any" maxLength={200} value={f.value} onChange={(e) => set({ value: e.target.value })} />
-              <Button variant="ghost" size="icon" aria-label="Remove this condition" onClick={() => change({ filters: form.filters.filter((_x, at) => at !== i) })}>
+              <input
+                className="field-input"
+                aria-label="Value"
+                type={type === "number" ? "number" : "text"}
+                step="any"
+                maxLength={200}
+                value={f.value}
+                onChange={(e) => set({ value: e.target.value })}
+              />
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Remove this condition"
+                onClick={() => change({ filters: form.filters.filter((_x, at) => at !== i) })}
+              >
                 <X size={14} />
               </Button>
             </div>
           );
         })}
         {form.filters.length < 4 && (
-          <Button variant="ghost" size="sm" className="self-start" onClick={() => change({ filters: [...form.filters, { field: texts[0]!.field, op: "eq", value: "" }] })}>
-            <Plus size={13} /> {form.filters.length ? "Add another condition" : "Everything you can see. Add a condition"}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            onClick={() =>
+              change({ filters: [...form.filters, { field: texts[0]!.field, op: "eq", value: "" }] })
+            }
+          >
+            <Plus size={13} />{" "}
+            {form.filters.length ? "Add another condition" : "Everything you can see. Add a condition"}
           </Button>
         )}
       </div>
@@ -490,9 +702,10 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
   );
 }
 
-/** The widget as it will look, with the person's own data. It is read again once they stop changing things. */
 export function Preview({ spec, title }: { spec: WidgetSpec; title: string }) {
-  const [shown, setShown] = useState<{ spec: WidgetSpec; rows: Row[] | null; error: string | null } | null>(null);
+  const [shown, setShown] = useState<{ spec: WidgetSpec; rows: Row[] | null; error: string | null } | null>(
+    null,
+  );
   const key = useMemo(() => JSON.stringify(spec), [spec]);
   const latest = useRef(key);
   latest.current = key;
@@ -502,16 +715,28 @@ export function Preview({ spec, title }: { spec: WidgetSpec; title: string }) {
       widgetsApi
         .preview(asked)
         .then((r) => latest.current === key && setShown({ spec: asked, ...r }))
-        .catch((err) => latest.current === key && setShown({ spec: asked, rows: null, error: (err as Error).message || "Couldn't load a preview." }));
+        .catch(
+          (err) =>
+            latest.current === key &&
+            setShown({
+              spec: asked,
+              rows: null,
+              error: (err as Error).message || "Couldn't load a preview.",
+            }),
+        );
     }, 600);
     return () => window.clearTimeout(timer);
   }, [key]);
   return (
     <section className="widget-preview" aria-label="Preview">
       <h3>{title.trim() || "Preview"}</h3>
-      {!shown ? <p className="widget-note">Loading a preview…</p>
-        : shown.rows ? <WidgetBlock spec={shown.spec} rows={shown.rows} />
-        : <p className="widget-note">{shown.error}</p>}
+      {!shown ? (
+        <p className="widget-note">Loading a preview…</p>
+      ) : shown.rows ? (
+        <WidgetBlock spec={shown.spec} rows={shown.rows} />
+      ) : (
+        <p className="widget-note">{shown.error}</p>
+      )}
     </section>
   );
 }

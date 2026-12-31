@@ -47,6 +47,12 @@ describe("value filter", () => {
     expect(after.test(day("2028"))).toBe(false);
     expect(after.test(day("2029"))).toBe(true);
     expect(valueFilter("<= 2028", date).test(day("2028-12-31"))).toBe(true);
-    expect(valueFilter("yes", { answer_type: "yes_no", unit: "" }).test({ state: "answered", stated: true, text: "Yes" })).toBe(true);
+    expect(
+      valueFilter("yes", { answer_type: "yes_no", unit: "" }).test({
+        state: "answered",
+        stated: true,
+        text: "Yes",
+      }),
+    ).toBe(true);
   });
 });

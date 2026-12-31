@@ -1,14 +1,34 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { api, ApiError, clearClientCaches, getServerClockOffsetMs, observeServerTime, req, type RunState } from "./api";
 import {
-  clearRunStore, getRunSnapshot, isRunUnavailable, MAX_IDLE_RUNS, POLL_MS, retryRun, SETTLE_TRIES, STREAMING_POLL_MS,
-  subscribeRunState, useRunState, type RunInterest,
+  api,
+  ApiError,
+  clearClientCaches,
+  getServerClockOffsetMs,
+  observeServerTime,
+  req,
+  type RunState,
+} from "./api";
+import {
+  clearRunStore,
+  getRunSnapshot,
+  isRunUnavailable,
+  MAX_IDLE_RUNS,
+  POLL_MS,
+  retryRun,
+  SETTLE_TRIES,
+  STREAMING_POLL_MS,
+  subscribeRunState,
+  useRunState,
+  type RunInterest,
 } from "./run-store";
 
 const stateOf = (id: string, status: string, over: Partial<RunState> = {}): RunState => ({
-  task_id: id, status, requested_by: "ana", role: "lead",
+  task_id: id,
+  status,
+  requested_by: "ana",
+  role: "lead",
   workflow: { phase: status, activations: 1, pendingApprovals: 0, steps: [] },
   ...over,
 });
@@ -18,7 +38,10 @@ let answer: (id: string) => Promise<RunState>;
 let stops: (() => void)[] = [];
 let tab: DocumentVisibilityState = "visible";
 const say = (status: string) => (answer = async (id) => stateOf(id, status));
-const fail = (err: Error) => (answer = async () => { throw err; });
+const fail = (err: Error) =>
+  (answer = async () => {
+    throw err;
+  });
 const wait = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 function follow(id: string, interest: RunInterest = { active: true }) {
   const heard = vi.fn();
@@ -38,7 +61,10 @@ beforeEach(() => {
   say("running");
   clearClientCaches();
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => tab);
-  vi.spyOn(api, "run").mockImplementation((id) => { asked.push(id); return answer(id); });
+  vi.spyOn(api, "run").mockImplementation((id) => {
+    asked.push(id);
+    return answer(id);
+  });
 });
 afterEach(() => {
   stops.forEach((stop) => stop());
@@ -81,15 +107,18 @@ it("goes at the pace of whoever needs it most, and slowly while the answer strea
   expect(asked.length).toBeLessThanOrEqual(6);
 });
 
-it.each(["done", "completed", "failed", "cancelled", "canceled"])("asks no more once a run is %s, also not for the next who looks", async (status) => {
-  say(status);
-  follow("r");
-  await wait(60_000);
-  expect(asked).toHaveLength(1);
-  follow("r").stop();
-  expect(asked).toHaveLength(1);
-  expect(getRunSnapshot("r")!.status).toBe(status);
-});
+it.each(["done", "completed", "failed", "cancelled", "canceled"])(
+  "asks no more once a run is %s, also not for the next who looks",
+  async (status) => {
+    say(status);
+    follow("r");
+    await wait(60_000);
+    expect(asked).toHaveLength(1);
+    follow("r").stop();
+    expect(asked).toHaveLength(1);
+    expect(getRunSnapshot("r")!.status).toBe(status);
+  },
+);
 
 it("gives a run that just ended a few chances to be saved as such", async () => {
   follow("r", { settle: true });
@@ -104,7 +133,6 @@ it("gives an ended run whose workflow came back null SETTLE_TRIES chances, then 
   expect(asked).toHaveLength(SETTLE_TRIES);
   first.stop();
 
-  // When the agents service recovers, a fresh look gets the saved steps and settles at once.
   let calls = 0;
   answer = async (id) => {
     calls += 1;
@@ -116,7 +144,6 @@ it("gives an ended run whose workflow came back null SETTLE_TRIES chances, then 
   await wait(60_000);
   expect(calls).toBe(2);
   expect(getRunSnapshot("r")?.workflow).not.toBeNull();
-  // Now truly settled: another subscriber does not refetch.
   follow("r", { settle: true }).stop();
   expect(calls).toBe(2);
 });
@@ -150,31 +177,31 @@ it.each([401, 403, 404])("takes %i for an answer", async (status) => {
   expect(getRunSnapshot("r")!.status).toBe("running");
 });
 
-it.each([["the server has a problem", new ApiError(500, "Oops")], ["there is no connection", new TypeError("Failed to fetch")]])(
-  "asks less and less often while %s, and as before when that is over",
-  async (_, err) => {
-    fail(err);
-    follow("r");
-    await wait(0);
-    for (const [i, ms] of [4000, 8000, 16_000, 30_000, 30_000].entries()) {
-      await wait(ms - 1);
-      expect(asked, `before ${ms}`).toHaveLength(i + 1);
-      if (i === 1) follow("r"); // one more who looks changes nothing
-      await wait(1);
-      expect(asked, `after ${ms}`).toHaveLength(i + 2);
-    }
-    say("running");
-    await wait(30_000);
-    expect(asked).toHaveLength(7);
-    await wait(POLL_MS);
-    expect(asked).toHaveLength(8);
-    fail(err);
-    await wait(POLL_MS);
-    expect(asked).toHaveLength(9);
-    await wait(4000);
-    expect(asked, "starts over at 4s").toHaveLength(10);
-  },
-);
+it.each([
+  ["the server has a problem", new ApiError(500, "Oops")],
+  ["there is no connection", new TypeError("Failed to fetch")],
+])("asks less and less often while %s, and as before when that is over", async (_, err) => {
+  fail(err);
+  follow("r");
+  await wait(0);
+  for (const [i, ms] of [4000, 8000, 16_000, 30_000, 30_000].entries()) {
+    await wait(ms - 1);
+    expect(asked, `before ${ms}`).toHaveLength(i + 1);
+    if (i === 1) follow("r");
+    await wait(1);
+    expect(asked, `after ${ms}`).toHaveLength(i + 2);
+  }
+  say("running");
+  await wait(30_000);
+  expect(asked).toHaveLength(7);
+  await wait(POLL_MS);
+  expect(asked).toHaveLength(8);
+  fail(err);
+  await wait(POLL_MS);
+  expect(asked).toHaveLength(9);
+  await wait(4000);
+  expect(asked, "starts over at 4s").toHaveLength(10);
+});
 
 it("rests while nobody sees the tab, and asks at once when somebody does", async () => {
   const added = vi.spyOn(document, "addEventListener");
@@ -190,7 +217,8 @@ it("rests while nobody sees the tab, and asks at once when somebody does", async
   await wait(POLL_MS);
   expect(asked).toHaveLength(4);
   stop();
-  const count = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter(([type]) => type === "visibilitychange").length;
+  const count = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.filter(([type]) => type === "visibilitychange").length;
   expect([count(added), count(removed)]).toEqual([1, 1]);
   look("hidden");
   look("visible");
@@ -208,7 +236,7 @@ it("forgets everything when someone else signs in, and what was asked for the on
   expect(getRunSnapshot("r")).toBeUndefined();
   heard.mockClear();
   await wait(0);
-  expect(asked).toHaveLength(2); // still on screen, so asked for anew
+  expect(asked).toHaveLength(2);
   expect(getRunSnapshot("r")!.status).toBe("running");
   expect(heard).toHaveBeenCalledTimes(1);
 });
@@ -222,14 +250,26 @@ it("keeps only so many runs that nobody looks at", async () => {
     stop();
   }
   const has = (id: string) => getRunSnapshot(id) !== undefined;
-  expect([has("kept"), has("r0"), has("r9"), has("r10"), has(`r${MAX_IDLE_RUNS + 9}`)]).toEqual([true, false, false, true, true]);
+  expect([has("kept"), has("r0"), has("r9"), has("r10"), has(`r${MAX_IDLE_RUNS + 9}`)]).toEqual([
+    true,
+    false,
+    false,
+    true,
+    true,
+  ]);
 });
 
 it("shows only the run it is for, whatever comes in late", async () => {
   const replies: Record<string, (s: RunState) => void> = {};
   answer = (id) => new Promise((r) => (replies[id] = r));
   let draws = 0;
-  const view = renderHook(({ id }) => { draws++; return useRunState(id, { active: true }); }, { initialProps: { id: "a" } });
+  const view = renderHook(
+    ({ id }) => {
+      draws++;
+      return useRunState(id, { active: true });
+    },
+    { initialProps: { id: "a" } },
+  );
   view.rerender({ id: "b" });
   const before = draws;
   await act(async () => replies.a!(stateOf("a", "running")));
@@ -266,7 +306,6 @@ it("learns the server's time from runs and from any answer, the exact one first"
   follow("r");
   await wait(0);
   expect(getServerClockOffsetMs()).toBe(-299_880);
-  // Neither whole seconds nor the time an answer took move it. A clock that was set does.
   await req("GET", "/api/me");
   observeServerTime("2026-12-26T10:00:00.050Z");
   observeServerTime("no time");

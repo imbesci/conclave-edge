@@ -2,11 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ApiError, type Artifact } from "@/lib/api";
-import {
-  isDiagramArtifact,
-  mergeExcalidrawElements,
-  parseDiagramVersionConflict,
-} from "@/lib/diagrams";
+import { isDiagramArtifact, mergeExcalidrawElements, parseDiagramVersionConflict } from "@/lib/diagrams";
 import { parseRoute, routePath } from "@/lib/router";
 import { DiagramChatCard } from "./DiagramCard";
 import { EmbeddedDiagramPanel } from "./EmbeddedDiagramPanel";
@@ -27,8 +23,8 @@ describe("collaborative diagrams frontend helpers, card & safety invariants", ()
     ];
     const incoming = [
       { id: "a", type: "rectangle", x: 99, y: 10, width: 100, height: 50, version: 3, versionNonce: 1 },
-      { id: "b", type: "ellipse", x: 55, y: 0, width: 100, height: 50, version: 1, versionNonce: 2 }, // LOWER nonce wins tie!
-      { id: "d", type: "rectangle", x: 88, y: 0, width: 100, height: 50, version: 1, versionNonce: 9 }, // HIGHER nonce loses tie!
+      { id: "b", type: "ellipse", x: 55, y: 0, width: 100, height: 50, version: 1, versionNonce: 2 },
+      { id: "d", type: "rectangle", x: 88, y: 0, width: 100, height: 50, version: 1, versionNonce: 9 },
       { id: "c", type: "diamond", x: 350, y: 40, width: 120, height: 80, version: 1, versionNonce: 9 },
     ];
     const merged = mergeExcalidrawElements(base, incoming);

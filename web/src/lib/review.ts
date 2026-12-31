@@ -1,60 +1,136 @@
-/** Co-review API client, typed anchors, version matching, and people-vs-agent routing helpers. */
-
 import {
-  enc, req, type Artifact, type ArtifactComment, type ChartSpec,
-  type DiffResult, type Message, type Person, type ThinkingLevel,
+  enc,
+  req,
+  type Artifact,
+  type ArtifactComment,
+  type ChartSpec,
+  type DiffResult,
+  type Message,
+  type Person,
+  type ThinkingLevel,
 } from "./api";
 import { findQuote } from "./quote";
 
 export type ReviewRole = "lead" | "analyst" | "researcher" | "reviewer";
 export type AudienceMode = "people" | "agent";
-export type ParagraphAnchor = { kind: "paragraph"; ref: string; quote?: string; start?: number; end?: number };
+export type ParagraphAnchor = {
+  kind: "paragraph";
+  ref: string;
+  quote?: string;
+  start?: number;
+  end?: number;
+};
 export type CellAnchor = { kind: "cell"; sheet?: string; range: string; quote?: string };
-export type PageAnchor = { kind: "page"; page: number; x?: number; y?: number; w?: number; h?: number; quote?: string };
+export type PageAnchor = {
+  kind: "page";
+  page: number;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  quote?: string;
+};
 export type SlideAnchor = { kind: "slide"; slide: number; shape?: string; quote?: string };
 export type ChartAnchor = { kind: "chart"; series?: string; point?: string | number; quote?: string };
 export type TextAnchor = { kind: "text"; quote: string; start?: number; end?: number };
 export type ElementAnchor = { kind: "element"; path: string; quote?: string };
 export type FileAnchor = { kind: "file"; quote?: string };
-export type LegacyAnchor = { kind?: undefined; ref?: string; page?: number; quote?: string; [k: string]: any };
+export type LegacyAnchor = {
+  kind?: undefined;
+  ref?: string;
+  page?: number;
+  quote?: string;
+  [k: string]: any;
+};
 export type ReviewAnchor =
-  | ParagraphAnchor | CellAnchor | PageAnchor | SlideAnchor | ChartAnchor
-  | TextAnchor | ElementAnchor | FileAnchor | LegacyAnchor;
+  | ParagraphAnchor
+  | CellAnchor
+  | PageAnchor
+  | SlideAnchor
+  | ChartAnchor
+  | TextAnchor
+  | ElementAnchor
+  | FileAnchor
+  | LegacyAnchor;
 export type DocumentBlock = { ref: string; text: string; place: string };
 export type TrackedChange = {
-  id: string; kind: "insert" | "delete" | "replace" | "format"; place: string;
-  author: string; date: string; before: string; after: string; lead: string; trail: string;
+  id: string;
+  kind: "insert" | "delete" | "replace" | "format";
+  place: string;
+  author: string;
+  date: string;
+  before: string;
+  after: string;
+  lead: string;
+  trail: string;
 };
 export type ReviewChange = {
-  comment_id: string; status: "applied" | "refused"; place: string; before: string; after: string; reason: string;
+  comment_id: string;
+  status: "applied" | "refused";
+  place: string;
+  before: string;
+  after: string;
+  reason: string;
 };
 export type ArtifactReview = {
-  review_id: string; space_id: string; series_id: string; artifact_id: string;
-  requested_by: string; requested_by_name?: string; role: ReviewRole; instruction: string;
+  review_id: string;
+  space_id: string;
+  series_id: string;
+  artifact_id: string;
+  requested_by: string;
+  requested_by_name?: string;
+  role: ReviewRole;
+  instruction: string;
   comment_ids: string[];
   status: "running" | "ready" | "applying" | "done" | "unchanged" | "stale" | "failed" | "cancelled";
-  changes: ReviewChange[]; not_done: { comment_id: string; reason: string }[];
-  new_artifact_id: string | null; version?: number | null; new_version?: number | null;
-  error: string | null; cancelled?: boolean; outcome?: string; created_at: string; updated_at: string;
+  changes: ReviewChange[];
+  not_done: { comment_id: string; reason: string }[];
+  new_artifact_id: string | null;
+  version?: number | null;
+  new_version?: number | null;
+  error: string | null;
+  cancelled?: boolean;
+  outcome?: string;
+  created_at: string;
+  updated_at: string;
 };
 export type SourceDocumentCandidate = {
-  artifact_id: string; series_id: string; version: number; name: string; title: string; render_mode: string;
+  artifact_id: string;
+  series_id: string;
+  version: number;
+  name: string;
+  title: string;
+  render_mode: string;
 };
 export type AddressDecision = {
-  to: AudienceMode; role: ReviewRole | null; mentions: string[];
-  hidden_from?: { principal_id: string; display_name: string }[]; attachment_notice?: string;
+  to: AudienceMode;
+  role: ReviewRole | null;
+  mentions: string[];
+  hidden_from?: { principal_id: string; display_name: string }[];
+  attachment_notice?: string;
 };
 export type SendResult =
   | { to: "people"; role: null; mentions: string[]; message: Message }
-  | { to: "agent"; role: ReviewRole; mentions: string[]; run: { task_id: string; workflow_id: string; epoch: number } };
+  | {
+      to: "agent";
+      role: ReviewRole;
+      mentions: string[];
+      run: { task_id: string; workflow_id: string; epoch: number };
+    };
 
 export function formatAnchorLabel(anchor?: Record<string, any> | null): string {
   if (!anchor) return "";
   switch (anchor.kind) {
-    case "cell": return anchor.sheet ? `${anchor.sheet}!${anchor.range}` : String(anchor.range || "");
-    case "page": return anchor.w ? `Page ${anchor.page} (region)` : `Page ${anchor.page}`;
-    case "slide": return anchor.shape ? `Slide ${anchor.slide} · ${anchor.shape}` : `Slide ${anchor.slide}`;
-    case "chart": return [anchor.series, anchor.point].filter((v) => v !== undefined && v !== null && v !== "").join(", ");
+    case "cell":
+      return anchor.sheet ? `${anchor.sheet}!${anchor.range}` : String(anchor.range || "");
+    case "page":
+      return anchor.w ? `Page ${anchor.page} (region)` : `Page ${anchor.page}`;
+    case "slide":
+      return anchor.shape ? `Slide ${anchor.slide} · ${anchor.shape}` : `Slide ${anchor.slide}`;
+    case "chart":
+      return [anchor.series, anchor.point]
+        .filter((v) => v !== undefined && v !== null && v !== "")
+        .join(", ");
     case "paragraph": {
       const ref = String(anchor.ref || "");
       const t = /^t(\d+)r(\d+)c(\d+)p(\d+)$/.exec(ref);
@@ -62,26 +138,37 @@ export function formatAnchorLabel(anchor?: Record<string, any> | null): string {
       const p = /^p(\d+)$/.exec(ref);
       return p ? `Paragraph ${Number(p[1]) + 1}` : "Paragraph";
     }
-    case "text": return "Selection";
-    case "element": return "Element";
-    case "file": return "Whole document";
-    default: return anchor.ref ? String(anchor.ref) : anchor.page ? `Page ${anchor.page}` : "";
+    case "text":
+      return "Selection";
+    case "element":
+      return "Element";
+    case "file":
+      return "Whole document";
+    default:
+      return anchor.ref ? String(anchor.ref) : anchor.page ? `Page ${anchor.page}` : "";
   }
 }
 
-/** Check whether a comment written on an earlier version still matches text in the version being viewed. */
 export function commentMatchesCurrentVersion(
   comment: ArtifactComment,
-  opts: { currentArtifactId: string; mode: string; textContent?: string; blocks?: DocumentBlock[]; chartSpec?: ChartSpec },
+  opts: {
+    currentArtifactId: string;
+    mode: string;
+    textContent?: string;
+    blocks?: DocumentBlock[];
+    chartSpec?: ChartSpec;
+  },
 ): "exact" | "matched" | "earlier" {
   if (comment.artifact_id === opts.currentArtifactId) return "exact";
   const a = comment.anchor || {};
   const quote = typeof a.quote === "string" ? a.quote.trim() : "";
   if (a.kind === "file" || (!a.kind && !a.ref && !quote)) return "matched";
   if (opts.mode === "chart" && opts.chartSpec && a.kind === "chart") {
-    const hasSeries = !a.series || opts.chartSpec.series.some((s) => s.label === a.series || s.key === a.series);
+    const hasSeries =
+      !a.series || opts.chartSpec.series.some((s) => s.label === a.series || s.key === a.series);
     const xKey = opts.chartSpec.xKey || "label";
-    const hasPoint = a.point == null || opts.chartSpec.data.some((row) => String(row[xKey] ?? "") === String(a.point));
+    const hasPoint =
+      a.point == null || opts.chartSpec.data.some((row) => String(row[xKey] ?? "") === String(a.point));
     return hasSeries && hasPoint ? "matched" : "earlier";
   }
   if (opts.blocks?.length) {
@@ -89,23 +176,33 @@ export function commentMatchesCurrentVersion(
       const base = String(a.range).split(":")[0];
       const targetRef = (a.sheet ? `${a.sheet}!${base}` : base).toUpperCase();
       const cell = opts.blocks.find((b) => b.ref.toUpperCase() === targetRef);
-      return !quote ? (cell ? "matched" : "earlier") : cell && findQuote(cell.text, quote) ? "matched" : "earlier";
+      return !quote
+        ? cell
+          ? "matched"
+          : "earlier"
+        : cell && findQuote(cell.text, quote)
+          ? "matched"
+          : "earlier";
     }
     if (quote) return opts.blocks.some((b) => findQuote(b.text, quote)) ? "matched" : "earlier";
-    if (a.kind === "paragraph" && a.ref) return opts.blocks.some((b) => b.ref === a.ref) ? "matched" : "earlier";
+    if (a.kind === "paragraph" && a.ref)
+      return opts.blocks.some((b) => b.ref === a.ref) ? "matched" : "earlier";
   }
   if (opts.textContent && quote) return findQuote(opts.textContent, quote) ? "matched" : "earlier";
   return "earlier";
 }
 
-// ---------------------------------------------------------------- audience / mention helpers
 const AGENT_WORDS: Record<string, ReviewRole> = {
-  agent: "lead", agents: "lead", assistant: "lead", lead: "lead",
-  analyst: "analyst", researcher: "researcher", reviewer: "reviewer",
+  agent: "lead",
+  agents: "lead",
+  assistant: "lead",
+  lead: "lead",
+  analyst: "analyst",
+  researcher: "researcher",
+  reviewer: "reviewer",
 };
 const CODE_STRIP_RE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
 
-/** Mirror core's `decide_audience` locally so the composer shows who will answer before sending. */
 export function previewAudience(
   text: string,
   selectedTo: AudienceMode,
@@ -119,7 +216,9 @@ export function previewAudience(
     if (p.display_name?.trim()) names.set(p.display_name.trim().toLowerCase(), p.principal_id);
   }
   const stripped = text.replace(CODE_STRIP_RE, " ");
-  const words = Array.from(new Set([...names.keys(), ...Object.keys(AGENT_WORDS)])).sort((a, b) => b.length - a.length);
+  const words = Array.from(new Set([...names.keys(), ...Object.keys(AGENT_WORDS)])).sort(
+    (a, b) => b.length - a.length,
+  );
   const mentions: string[] = [];
   let calledRole: ReviewRole | null = null;
   if (words.length > 0) {
@@ -128,13 +227,15 @@ export function previewAudience(
     for (let m: RegExpExecArray | null; (m = re.exec(stripped)) !== null;) {
       const w = m[1]!.toLowerCase();
       const pid = names.get(w);
-      if (pid) { if (!mentions.includes(pid)) mentions.push(pid); }
-      else if (!calledRole && w in AGENT_WORDS) calledRole = AGENT_WORDS[w]!;
+      if (pid) {
+        if (!mentions.includes(pid)) mentions.push(pid);
+      } else if (!calledRole && w in AGENT_WORDS) calledRole = AGENT_WORDS[w]!;
     }
   }
   const effectiveTo: AudienceMode = spaceKind === "personal" || calledRole !== null ? "agent" : selectedTo;
   if (effectiveTo === "people") return { to: "people", role: null, triggeredByMention: false, mentions };
-  const role: ReviewRole = calledRole && (selectedRole === "lead" || selectedTo === "people") ? calledRole : selectedRole || "lead";
+  const role: ReviewRole =
+    calledRole && (selectedRole === "lead" || selectedTo === "people") ? calledRole : selectedRole || "lead";
   return {
     to: "agent",
     role,
@@ -153,12 +254,14 @@ export function loadRoomAudience(
   try {
     const saved = localStorage.getItem(`conclave.audience.${me}.${spaceId}`);
     if (saved === "people" || saved === "agent") return saved;
-  } catch { /* ignore */ }
+  } catch {}
   return memberCount > 1 ? "people" : "agent";
 }
 
 export function saveRoomAudience(me: string, spaceId: string, mode: AudienceMode): void {
-  try { localStorage.setItem(`conclave.audience.${me}.${spaceId}`, mode); } catch { /* ignore */ }
+  try {
+    localStorage.setItem(`conclave.audience.${me}.${spaceId}`, mode);
+  } catch {}
 }
 
 const artUrl = (spaceId: string, artifactId: string, tail: string) =>
@@ -167,9 +270,15 @@ const artUrl = (spaceId: string, artifactId: string, tail: string) =>
 export const reviewApi = {
   listComments: (spaceId: string, artifactId: string) =>
     req<ArtifactComment[]>("GET", artUrl(spaceId, artifactId, "/comments")),
-  addComment: (spaceId: string, artifactId: string, payload: { body: string; anchor?: ReviewAnchor; reply_to?: string | null }) =>
+  addComment: (
+    spaceId: string,
+    artifactId: string,
+    payload: { body: string; anchor?: ReviewAnchor; reply_to?: string | null },
+  ) =>
     req<ArtifactComment>("POST", artUrl(spaceId, artifactId, "/comments"), {
-      body: payload.body, anchor: payload.anchor ?? {}, ...(payload.reply_to ? { reply_to: payload.reply_to } : {}),
+      body: payload.body,
+      anchor: payload.anchor ?? {},
+      ...(payload.reply_to ? { reply_to: payload.reply_to } : {}),
     }),
   editComment: (spaceId: string, artifactId: string, commentId: string, body: string) =>
     req<ArtifactComment>("PATCH", artUrl(spaceId, artifactId, `/comments/${enc(commentId)}`), { body }),
@@ -185,12 +294,17 @@ export const reviewApi = {
     spaceId: string,
     artifactId: string,
     payload: {
-      decisions?: Record<string, "accept" | "reject">; all?: "accept" | "reject";
-      remove_comments?: boolean; note?: string; only_if_latest?: boolean;
+      decisions?: Record<string, "accept" | "reject">;
+      all?: "accept" | "reject";
+      remove_comments?: boolean;
+      note?: string;
+      only_if_latest?: boolean;
     },
   ) =>
     req<{ artifact: Artifact; counts: { accepted: number; rejected: number; left: number } }>(
-      "POST", artUrl(spaceId, artifactId, "/tracked-changes/settle"), payload,
+      "POST",
+      artUrl(spaceId, artifactId, "/tracked-changes/settle"),
+      payload,
     ),
   listReviews: (spaceId: string, artifactId: string) =>
     req<ArtifactReview[]>("GET", artUrl(spaceId, artifactId, "/reviews")),
@@ -200,8 +314,12 @@ export const reviewApi = {
     spaceId: string,
     artifactId: string,
     payload: {
-      comment_ids: string[]; comments_on?: string; instruction?: string; role?: ReviewRole;
-      model_id?: string | null; thinking_level?: ThinkingLevel | null;
+      comment_ids: string[];
+      comments_on?: string;
+      instruction?: string;
+      role?: ReviewRole;
+      model_id?: string | null;
+      thinking_level?: ThinkingLevel | null;
     },
   ) => req<ArtifactReview>("POST", artUrl(spaceId, artifactId, "/reviews"), payload),
   cancelReview: (spaceId: string, reviewId: string) =>
@@ -210,19 +328,34 @@ export const reviewApi = {
     req<ArtifactReview>("POST", `/api/spaces/${enc(spaceId)}/reviews/${enc(reviewId)}/reapply`, {}),
   sourceDocuments: (spaceId: string, artifactId: string) =>
     req<SourceDocumentCandidate[]>("GET", artUrl(spaceId, artifactId, "/source-documents")),
-  saveDirectEdit: (spaceId: string, artifactId: string, payload: { content: string; title?: string; note?: string; overwrite?: boolean }) =>
-    req<Artifact>("POST", artUrl(spaceId, artifactId, "/edits"), payload),
+  saveDirectEdit: (
+    spaceId: string,
+    artifactId: string,
+    payload: { content: string; title?: string; note?: string; overwrite?: boolean },
+  ) => req<Artifact>("POST", artUrl(spaceId, artifactId, "/edits"), payload),
   compareDraft: (spaceId: string, artifactId: string, content: string) =>
     req<DiffResult>("POST", artUrl(spaceId, artifactId, "/compare"), { content }),
   address: (
     spaceId: string,
-    payload: { text?: string; to: AudienceMode; role?: ReviewRole | null; thread_root_id?: string | null; artifact_ids?: string[] },
+    payload: {
+      text?: string;
+      to: AudienceMode;
+      role?: ReviewRole | null;
+      thread_root_id?: string | null;
+      artifact_ids?: string[];
+    },
   ) => req<AddressDecision>("POST", `/api/spaces/${enc(spaceId)}/address`, payload),
   sendMessage: (
     spaceId: string,
     payload: {
-      text: string; to: AudienceMode; role?: ReviewRole | null; thread_root_id?: string | null;
-      artifact_ids?: string[]; model_id?: string | null; thinking_level?: ThinkingLevel | null; check_answer?: boolean;
+      text: string;
+      to: AudienceMode;
+      role?: ReviewRole | null;
+      thread_root_id?: string | null;
+      artifact_ids?: string[];
+      model_id?: string | null;
+      thinking_level?: ThinkingLevel | null;
+      check_answer?: boolean;
     },
   ) => req<SendResult>("POST", `/api/spaces/${enc(spaceId)}/send`, { ...payload, can_ask: true }),
   getMessage: (spaceId: string, messageId: string) =>

@@ -8,32 +8,90 @@ import { SpaceContext } from "@/lib/space-context";
 import { MessageRow } from "./Feed";
 import { QuestionCard } from "./QuestionCard";
 
-const options = (...labels: string[]) => labels.map((label, i) => ({ id: `o${i + 1}`, label, description: "" }));
+const options = (...labels: string[]) =>
+  labels.map((label, i) => ({ id: `o${i + 1}`, label, description: "" }));
 const SPECS: Record<string, QuestionSpec> = {
   yes_no: {
-    kind: "yes_no", question: "Send the draft to the client?", why: "It changes the tone.", yes_label: "Send it", no_label: "Keep it",
-    recommended: { yes: false }, recommended_reason: "The figures are not final",
+    kind: "yes_no",
+    question: "Send the draft to the client?",
+    why: "It changes the tone.",
+    yes_label: "Send it",
+    no_label: "Keep it",
+    recommended: { yes: false },
+    recommended_reason: "The figures are not final",
   },
   pick_one: {
-    kind: "pick_one", question: "Which currency?", why: "The files use two.", options: options("USD", "EUR"),
-    recommended: { option: "o2" }, recommended_reason: "The loan is in EUR",
+    kind: "pick_one",
+    question: "Which currency?",
+    why: "The files use two.",
+    options: options("USD", "EUR"),
+    recommended: { option: "o2" },
+    recommended_reason: "The loan is in EUR",
   },
-  pick_several: { kind: "pick_several", question: "Which regions?", why: "W", options: options("North", "South", "West"), min_picks: 1, max_picks: 2 },
-  rank: { kind: "rank", question: "What matters most?", why: "W", options: options("Price", "Speed", "Risk"), recommended: { order: ["o3", "o1", "o2"] } },
+  pick_several: {
+    kind: "pick_several",
+    question: "Which regions?",
+    why: "W",
+    options: options("North", "South", "West"),
+    min_picks: 1,
+    max_picks: 2,
+  },
+  rank: {
+    kind: "rank",
+    question: "What matters most?",
+    why: "W",
+    options: options("Price", "Speed", "Risk"),
+    recommended: { order: ["o3", "o1", "o2"] },
+  },
   compare: {
-    kind: "compare", question: "Which structure?", why: "W", points: ["Cost", "Time"],
-    options: [{ id: "o1", label: "Bond", values: ["2%", "6 weeks"] }, { id: "o2", label: "Loan", values: ["3%", "2 weeks"] }],
+    kind: "compare",
+    question: "Which structure?",
+    why: "W",
+    points: ["Cost", "Time"],
+    options: [
+      { id: "o1", label: "Bond", values: ["2%", "6 weeks"] },
+      { id: "o2", label: "Loan", values: ["3%", "2 weeks"] },
+    ],
     recommended: { option: "o1" },
   },
-  text: { kind: "text", question: "Who is it for?", why: "W", long: false, max_length: 200, example: "the credit committee" },
-  number: { kind: "number", question: "Which growth rate?", why: "W", unit: "%", min: "0", max: "12.5", decimals: 1, recommended: { number: "4.5" } },
+  text: {
+    kind: "text",
+    question: "Who is it for?",
+    why: "W",
+    long: false,
+    max_length: 200,
+    example: "the credit committee",
+  },
+  number: {
+    kind: "number",
+    question: "Which growth rate?",
+    why: "W",
+    unit: "%",
+    min: "0",
+    max: "12.5",
+    decimals: 1,
+    recommended: { number: "4.5" },
+  },
   assumptions: {
-    kind: "assumptions", question: "Are these right?", why: "W", recommended: { items: [{ id: "a1", keep: true }, { id: "a2", keep: true }] },
-    assumptions: [{ id: "a1", text: "Tax rate", value: "25%", source: "10-K" }, { id: "a2", text: "Year end", value: "June", source: "" }],
+    kind: "assumptions",
+    question: "Are these right?",
+    why: "W",
+    recommended: {
+      items: [
+        { id: "a1", keep: true },
+        { id: "a2", keep: true },
+      ],
+    },
+    assumptions: [
+      { id: "a1", text: "Tax rate", value: "25%", source: "10-K" },
+      { id: "a2", text: "Year end", value: "June", source: "" },
+    ],
   },
 };
 SPECS.questionnaire = {
-  kind: "questionnaire", question: "Before I build the model", why: "W",
+  kind: "questionnaire",
+  question: "Before I build the model",
+  why: "W",
   questions: [
     { id: "q1", required: true, ...SPECS.pick_one! },
     { id: "q2", required: true, ...SPECS.number!, recommended: null },
@@ -42,17 +100,33 @@ SPECS.questionnaire = {
 };
 
 const question = (kind: string, more: Partial<AgentQuestion> = {}): AgentQuestion => ({
-  question_id: "q_1", status: "pending", spec: SPECS[kind]!, expires_at: "2027-01-01T10:00:00Z", ...more,
+  question_id: "q_1",
+  status: "pending",
+  spec: SPECS[kind]!,
+  expires_at: "2027-01-01T10:00:00Z",
+  ...more,
 });
 const answered = (more: Partial<AgentQuestion> = {}) =>
-  question("pick_one", { status: "answered", answer_text: "EUR", answered_by: "ben", answered_by_name: "Ben Okafor", via: "card", settled_at: "2026-12-27T10:00:00Z", ...more });
+  question("pick_one", {
+    status: "answered",
+    answer_text: "EUR",
+    answered_by: "ben",
+    answered_by_name: "Ben Okafor",
+    via: "card",
+    settled_at: "2026-12-27T10:00:00Z",
+    ...more,
+  });
 const card = (q: AgentQuestion, me = "ana", closed = false) => (
-  <SpaceContext value={{ spaceId: "s1", me, closed }}><QuestionCard question={q} /></SpaceContext>
+  <SpaceContext value={{ spaceId: "s1", me, closed }}>
+    <QuestionCard question={q} />
+  </SpaceContext>
 );
 let sent: ReturnType<typeof vi.spyOn>;
-const press = (name: string | RegExp) => act(async () => void fireEvent.click(screen.getByRole("button", { name })));
+const press = (name: string | RegExp) =>
+  act(async () => void fireEvent.click(screen.getByRole("button", { name })));
 const choose = (name: string | RegExp, role = "radio") => fireEvent.click(screen.getByRole(role, { name }));
-const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const part = (name: RegExp) => within(screen.getByRole("group", { name }));
 const expectSent = (answer: QuestionAnswer) => expect(sent.mock.calls).toEqual([["q_1", answer]]);
 
@@ -147,7 +221,10 @@ it("written answer", async () => {
 });
 
 it.each([
-  ["1,000", "Enter a plain number"], ["13", "The most is 12.5 %."], ["-1", "The least is 0 %."], ["4.25", "At most 1 decimal is"],
+  ["1,000", "Enter a plain number"],
+  ["13", "The most is 12.5 %."],
+  ["-1", "The least is 0 %."],
+  ["4.25", "At most 1 decimal is"],
 ])("number: %s is refused with the reason", async (value, reason) => {
   render(card(question("number")));
   type(/Which growth rate/, value);
@@ -166,7 +243,12 @@ it("number: within its limits", async () => {
 it("assumptions: all correct in one click", async () => {
   render(card(question("assumptions")));
   await press("All correct");
-  expectSent({ items: [{ id: "a1", keep: true }, { id: "a2", keep: true }] });
+  expectSent({
+    items: [
+      { id: "a1", keep: true },
+      { id: "a2", keep: true },
+    ],
+  });
 });
 
 it("assumptions: one corrected", async () => {
@@ -176,7 +258,12 @@ it("assumptions: one corrected", async () => {
   expect(screen.queryByRole("button", { name: "All correct" })).toBeNull();
   type("What is right for “Year end”", "December");
   await press("Send corrections");
-  expectSent({ items: [{ id: "a1", keep: true }, { id: "a2", correction: "December" }] });
+  expectSent({
+    items: [
+      { id: "a1", keep: true },
+      { id: "a2", correction: "December" },
+    ],
+  });
 });
 
 it.each(Object.keys(SPECS))("%s: the agent can be left to decide", async (kind) => {
@@ -225,7 +312,13 @@ it("shows the answer once sent, puts the focus there and forgets the form", asyn
 });
 
 it("tells who was first to somebody who answers too late", async () => {
-  sent.mockRejectedValue(new ApiError(409, "Ben Okafor already answered.", { error: "question_settled", reason: "…", card: answered() }));
+  sent.mockRejectedValue(
+    new ApiError(409, "Ben Okafor already answered.", {
+      error: "question_settled",
+      reason: "…",
+      card: answered(),
+    }),
+  );
   render(card(question("pick_one")));
   choose("USD");
   await press("Send answer");
@@ -242,7 +335,9 @@ it("closes in front of somebody still filling it in when another person answers"
 });
 
 it("shows what the server refuses at the question it is about, and keeps the form", async () => {
-  sent.mockRejectedValue(new ApiError(422, "Too much.", { error: "invalid_answer", reason: "Too much.", question: "q2" }));
+  sent.mockRejectedValue(
+    new ApiError(422, "Too much.", { error: "invalid_answer", reason: "Too much.", question: "q2" }),
+  );
   render(card(question("questionnaire")));
   fireEvent.click(part(/Which currency/).getByRole("radio", { name: /USD/ }));
   type(/Which growth rate/, "3");
@@ -265,8 +360,14 @@ it.each([
   [{ via: "message" as const }, "Ben Okafor answered in the conversation"],
   [{ status: "expired" as const, via: "deadline" as const }, "went on with its recommendation"],
   [{ status: "expired" as const, via: "deadline" as const, answer_text: null }, "so the run ended"],
-  [{ status: "withdrawn" as const, via: "feature_off" as const, answer_text: null }, "Questions were turned off"],
-  [{ status: "cancelled" as const, via: "run_ended" as const, answer_text: null }, "The run ended before anyone answered"],
+  [
+    { status: "withdrawn" as const, via: "feature_off" as const, answer_text: null },
+    "Questions were turned off",
+  ],
+  [
+    { status: "cancelled" as const, via: "run_ended" as const, answer_text: null },
+    "The run ended before anyone answered",
+  ],
 ])("says how a question ended: %o", (more, words) => {
   render(card(answered(more)));
   expect(screen.getByText(new RegExp(words))).toBeTruthy();
@@ -281,7 +382,13 @@ it("can't be answered in a closed room", () => {
 
 it("is a card in the feed", () => {
   const message: Message = {
-    message_id: "m1", epoch: 1, author: "agent:lead", kind: "question", task_id: "t1", created_at: "2026-12-27T10:00:00Z", body: question("yes_no"),
+    message_id: "m1",
+    epoch: 1,
+    author: "agent:lead",
+    kind: "question",
+    task_id: "t1",
+    created_at: "2026-12-27T10:00:00Z",
+    body: question("yes_no"),
   };
   render(<MessageRow message={message} me="ben" people={[]} files={[]} />);
   expect(screen.getByRole("button", { name: "Send it" })).toBeTruthy();

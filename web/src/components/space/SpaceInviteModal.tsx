@@ -11,13 +11,7 @@ type SpaceInviteModalProps = {
   onInvited: () => void;
 };
 
-/** Zero-probing invite modal: search NEVER calls checkInvite automatically.
- *  Barrier / information-wall eligibility is checked ONLY when the user explicitly clicks a candidate. */
-export function SpaceInviteModal({
-  space,
-  onClose,
-  onInvited,
-}: SpaceInviteModalProps) {
+export function SpaceInviteModal({ space, onClose, onInvited }: SpaceInviteModalProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Person[]>([]);
   const [searching, setSearching] = useState(false);
@@ -29,7 +23,6 @@ export function SpaceInviteModal({
   } | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
 
-  // Wall-crossing request form when blocked by an ethical barrier
   const [wcPurpose, setWcPurpose] = useState("");
   const [wcHours, setWcHours] = useState(72);
   const [wcSubmitting, setWcSubmitting] = useState(false);
@@ -73,17 +66,11 @@ export function SpaceInviteModal({
     setBlocked(null);
     setCheckingId(person.principal_id);
     try {
-      const check = await api.checkInvite(
-        person.principal_id,
-        space.members,
-        space.space_id,
-      );
+      const check = await api.checkInvite(person.principal_id, space.members, space.space_id);
       if (!check.allowed) {
         setBlocked({
           person,
-          reason:
-            check.reason ||
-            "This person cannot join due to an information barrier.",
+          reason: check.reason || "This person cannot join due to an information barrier.",
         });
         return;
       }
@@ -104,15 +91,8 @@ export function SpaceInviteModal({
     setWcSubmitting(true);
     setError(undefined);
     try {
-      await api.requestWallCrossing(
-        blocked.person.principal_id,
-        space.space_id,
-        wcPurpose.trim(),
-        wcHours,
-      );
-      toast.success(
-        `Wall-crossing requested for ${blocked.person.display_name} — sent to Compliance`,
-      );
+      await api.requestWallCrossing(blocked.person.principal_id, space.space_id, wcPurpose.trim(), wcHours);
+      toast.success(`Wall-crossing requested for ${blocked.person.display_name} — sent to Compliance`);
       onClose();
     } catch (err) {
       setError((err as Error).message || "Could not submit wall-crossing request.");
@@ -122,13 +102,7 @@ export function SpaceInviteModal({
   };
 
   return (
-    <div
-      className="overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Invite teammate"
-      onClick={onClose}
-    >
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="Invite teammate" onClick={onClose}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <div
           style={{
@@ -139,9 +113,7 @@ export function SpaceInviteModal({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <h2 style={{ margin: 0, fontSize: 16 }}>
-              Invite to {space.name}
-            </h2>
+            <h2 style={{ margin: 0, fontSize: 16 }}>Invite to {space.name}</h2>
           </div>
           <Button size="icon" variant="ghost" aria-label="Close" onClick={onClose}>
             <X size={15} />
@@ -195,9 +167,7 @@ export function SpaceInviteModal({
               onSubmit={(e) => void submitWallCrossing(e)}
               style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}
             >
-              <label className="lbl">
-                Request a time-boxed Compliance wall-crossing
-              </label>
+              <label className="lbl">Request a time-boxed Compliance wall-crossing</label>
               <textarea
                 rows={2}
                 required
@@ -233,12 +203,7 @@ export function SpaceInviteModal({
                     fontSize: 12.5,
                   }}
                 />
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="accent"
-                  disabled={!wcPurpose.trim() || wcSubmitting}
-                >
+                <Button type="submit" size="sm" variant="accent" disabled={!wcPurpose.trim() || wcSubmitting}>
                   {wcSubmitting ? "Requesting…" : "Request wall-crossing"}
                 </Button>
               </div>
@@ -258,13 +223,12 @@ export function SpaceInviteModal({
             </div>
           )}
           {results.map((p) => (
-            <div
-              key={p.principal_id}
-              className="people-pick-row"
-            >
+            <div key={p.principal_id} className="people-pick-row">
               <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                 <Avatar pid={p.principal_id} name={p.display_name} />
-                <span className="truncate" style={{ fontSize: 13.5 }}>{p.display_name}</span>
+                <span className="truncate" style={{ fontSize: 13.5 }}>
+                  {p.display_name}
+                </span>
               </div>
               <Button
                 size="sm"

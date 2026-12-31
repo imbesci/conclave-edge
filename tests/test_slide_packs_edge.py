@@ -26,7 +26,9 @@ def _make_png_bytes(w: int = 16, h: int = 16, color: tuple[int, int, int] = (10,
 
 def _make_icon_pack_potx(path: Path, *, include_tricky_edge_cases: bool = False) -> Path:
     png_bytes = _make_png_bytes(24, 24, (20, 60, 120))
-    svg_bytes = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>'
+    svg_bytes = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>'
+    )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(
@@ -132,16 +134,13 @@ def _make_icon_pack_potx(path: Path, *, include_tricky_edge_cases: bool = False)
         if include_tricky_edge_cases:
             zf.writestr("ppt/media/legacy.emf", b"\x01\x00\x00\x00" + b"\x00" * 64)
             tricky_shapes = (
-                # EMF picture MUST be skipped by BOTH edge & sandbox (M6)
                 '<p:pic><p:nvPicPr><p:cNvPr id="30" name="Legacy EMF" descr="Unsupported EMF"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
                 '<p:blipFill><a:blip r:embed="rId4"/></p:blipFill>'
                 '<p:spPr><a:xfrm><a:off x="3500000" y="1400000"/><a:ext cx="500000" cy="500000"/></a:xfrm></p:spPr></p:pic>'
-                # mc:AlternateContent MUST be skipped by BOTH edge & sandbox (M5)
                 '<p:sp><p:nvSpPr><p:cNvPr id="31" name="Bad Alternate" descr="Alt"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
                 '<p:spPr><a:xfrm><a:off x="4500000" y="1400000"/><a:ext cx="500000" cy="500000"/></a:xfrm>'
                 '<a:prstGeom prst="star5"/><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
                 '<mc:Choice Requires="a14"><a:noFill/></mc:Choice></mc:AlternateContent></p:spPr></p:sp>'
-                # External-linked picture inside a group MUST be skipped by BOTH edge & sandbox (Low 6)
                 '<p:grpSp><p:nvGrpSpPr><p:cNvPr id="32" name="Nested Combo" descr="Has external blip link"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
                 '<p:grpSpPr><a:xfrm><a:off x="5500000" y="1400000"/><a:ext cx="500000" cy="500000"/></a:xfrm></p:grpSpPr>'
                 '<p:pic><p:nvPicPr><p:cNvPr id="33" name="Linked Pic"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
@@ -173,8 +172,6 @@ def _make_icon_pack_potx(path: Path, *, include_tricky_edge_cases: bool = False)
             + "</p:spTree></p:cSld></p:sld>",
         )
         if include_tricky_edge_cases:
-            # Slide 2: NO title placeholder; lower text appears FIRST in XML, higher "Finance Icons" appears SECOND in XML!
-            # Both edge & sandbox MUST pick top-most text by y ("Finance Icons") as heading & build identical title:caption alt_text (M4)!
             zf.writestr(
                 "ppt/slides/_rels/slide2.xml.rels",
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -190,15 +187,12 @@ def _make_icon_pack_potx(path: Path, *, include_tricky_edge_cases: bool = False)
                 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
                 "<p:cSld><p:spTree>"
                 '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>'
-                # Appears first in XML, but at y=5500000 (bottom footnote!)
                 '<p:sp><p:nvSpPr><p:cNvPr id="2" name="TextBox 1"/></p:nvSpPr>'
                 '<p:spPr><a:xfrm><a:off x="500000" y="5500000"/><a:ext cx="6000000" cy="300000"/></a:xfrm></p:spPr>'
                 "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Footer Disclaimer</a:t></a:r></a:p></p:txBody></p:sp>"
-                # Appears second in XML, but at y=250000 (top heading!)
                 '<p:sp><p:nvSpPr><p:cNvPr id="3" name="TextBox 2"/></p:nvSpPr>'
                 '<p:spPr><a:xfrm><a:off x="500000" y="250000"/><a:ext cx="6000000" cy="400000"/></a:xfrm></p:spPr>'
                 "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Finance Icons</a:t></a:r></a:p></p:txBody></p:sp>"
-                # Two shapes with title + caption below
                 '<p:sp><p:nvSpPr><p:cNvPr id="40" name="Shape 1" title="Vault"/></p:nvSpPr>'
                 '<p:spPr><a:xfrm><a:off x="700000" y="1400000"/><a:ext cx="500000" cy="500000"/></a:xfrm>'
                 '<a:prstGeom prst="hexagon"/></p:spPr></p:sp>'
@@ -262,7 +256,6 @@ def test_edge_and_sandbox_harvester_golden_parity(tmp_path: Path):
     assert edge_cat["theme"]["body_font"] == sbx_cat["theme"]["body_font"] == "Calibri"
     assert edge_cat["theme"]["major_font"] == sbx_cat["theme"]["major_font"] == "Georgia"
     assert edge_cat["theme"]["minor_font"] == sbx_cat["theme"]["minor_font"] == "Calibri"
-    # Verify alt_text parity for title + caption ("Vault: Capital Reserves")
     vault = next(ic for ic in edge_cat["icons"] if ic["id"] == "vault")
     assert vault["alt_text"] == "Vault: Capital Reserves"
 
@@ -273,7 +266,6 @@ def test_asset_validators_and_corrupt_archive_errors(tmp_path: Path):
     with pytest.raises(ValueError, match="PNG or JPEG"):
         validate_logo_head(b"<svg></svg>")
 
-    # H4: Pillow logo validator accepts valid PNG, rejects fake PNG header with corrupt body
     good_logo = tmp_path / "good.png"
     good_logo.write_bytes(_make_png_bytes(32, 32))
     validate_logo_path(good_logo)
@@ -288,7 +280,6 @@ def test_asset_validators_and_corrupt_archive_errors(tmp_path: Path):
     with pytest.raises(ValueError, match="TrueType"):
         validate_font_head(b"NOT_A_FONT_FILE")
 
-    # Corrupt ZIP raises ValueError (maps to 400 in edge, NOT 503!)
     corrupt_zip = tmp_path / "corrupt.potx"
     corrupt_zip.write_bytes(b"PK\x03\x04corrupt_zip_payload_not_valid")
     with pytest.raises(ValueError, match="valid PowerPoint archive"):
@@ -328,10 +319,14 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
                 raise Upstream(403, "forbidden")
             return {"allowed": True}
         if method == "GET" and path == "/v1/slide-packs":
-            return {"slide_packs": [], "can_manage_global": True, "manageable_divisions": [], "manageable_groups": []}
+            return {
+                "slide_packs": [],
+                "can_manage_global": True,
+                "manageable_divisions": [],
+                "manageable_groups": [],
+            }
         if method == "POST" and path == "/v1/slide-packs":
             assert json is not None
-            # C2: core strictly requires 64 hex chars (no "sha256:" prefix!)
             assert len(json["template_sha256"]) == 64
             assert not json["template_sha256"].startswith("sha256:")
             if json.get("logo_light_sha256"):
@@ -373,11 +368,9 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
 
     client = TestClient(app)
 
-    # C1: Real dev auth (returns str principal_id, NOT dict!) works across GET/POST/PATCH/DELETE/download
     r_list = client.get("/api/slide-packs", headers=admin_hdr)
     assert r_list.status_code == 200, r_list.text
 
-    # M10: Unauthorized user is rejected BEFORE storing a single byte in art_dir!
     r_unauth = client.post(
         "/api/slide-packs",
         headers=unpriv_hdr,
@@ -387,7 +380,6 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     assert r_unauth.status_code == 403
     assert list(art_dir.rglob("*")) == []
 
-    # H4: Corrupt ZIP -> HTTP 400 (NOT 503!) and cleans up blob
     r_bad_zip = client.post(
         "/api/slide-packs",
         headers=admin_hdr,
@@ -397,7 +389,6 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     assert r_bad_zip.status_code == 400, r_bad_zip.text
     assert list(art_dir.rglob("*.potx")) == []
 
-    # H4: Corrupt logo body with valid PNG magic -> HTTP 400 via Pillow in doc_worker!
     r_bad_logo = client.post(
         "/api/slide-packs",
         headers=admin_hdr,
@@ -410,7 +401,6 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     assert r_bad_logo.status_code == 400, r_bad_logo.text
     assert list(art_dir.rglob("*.potx")) == [] and list(art_dir.rglob("*.png")) == []
 
-    # 1. Valid upload with logo succeeds with 64-hex sha256 (C1 + C2)
     r = client.post(
         "/api/slide-packs",
         headers=admin_hdr,
@@ -424,7 +414,6 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     assert r.json()["catalog"]["icon_count"] == 2
     assert len(list(art_dir.rglob("*.potx"))) == 1
 
-    # 2. JSON PATCH strips raw storage URIs
     r_patch = client.patch(
         "/api/slide-packs/spk_abc12345",
         headers=admin_hdr,
@@ -434,7 +423,6 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     sent = captured[-1][2]
     assert sent is not None and "template_uri" not in sent and "label_ids" not in sent
 
-    # 3. Multipart PATCH template replacement deletes old template blob and does NOT leak replaced_uris (M9)
     r_repl = client.patch(
         "/api/slide-packs/spk_abc12345",
         headers=admin_hdr,
@@ -442,10 +430,14 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     )
     assert r_repl.status_code == 200, r_repl.text
     assert "replaced_uris" not in r_repl.json()
-    assert len(list(art_dir.rglob("*.potx"))) == 1  # old v1 deleted, only v2 remains!
+    assert len(list(art_dir.rglob("*.potx"))) == 1
 
-    # 3b. v2 M2: PATCH adding a logo when kept fonts + template + new logo > 9.5 MB returns 413 & cleans up logo!
-    existing_fonts.extend([{"uri": "file:///x/f1.ttf", "size_bytes": 3_900_000}, {"uri": "file:///x/f2.ttf", "size_bytes": 3_900_000}])
+    existing_fonts.extend(
+        [
+            {"uri": "file:///x/f1.ttf", "size_bytes": 3_900_000},
+            {"uri": "file:///x/f2.ttf", "size_bytes": 3_900_000},
+        ]
+    )
     big_img = Image.frombytes("RGB", (900, 900), os.urandom(900 * 900 * 3))
     big_buf = io.BytesIO()
     big_img.save(big_buf, format="PNG")
@@ -459,14 +451,12 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     assert r_over_patch.status_code == 413, r_over_patch.text
     existing_fonts.clear()
 
-    # 4. Download streams original template with nosniff & attachment disposition
     r_dl = client.get("/api/slide-packs/spk_abc12345/download", headers=admin_hdr)
     assert r_dl.status_code == 200
     assert r_dl.content == potx_bytes
     assert r_dl.headers["x-content-type-options"] == "nosniff"
     assert "attachment" in r_dl.headers["content-disposition"]
 
-    # 5. Core 409 rejects & cleans up newly uploaded blob (M9)
     r_fail = client.post(
         "/api/slide-packs",
         headers=admin_hdr,
@@ -476,7 +466,6 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     assert r_fail.status_code == 409
     assert len(list(art_dir.rglob("*.potx"))) == 1
 
-    # 6. Core 504 timeout (mapped to 502 Bad Gateway by edge) does NOT delete newly uploaded blob in case core committed (M9)
     r_504 = client.post(
         "/api/slide-packs",
         headers=admin_hdr,
@@ -486,8 +475,7 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     assert r_504.status_code in (502, 504)
     assert len(list(art_dir.rglob("*.potx"))) == 2
 
-    # 7. DELETE archive cleans up pack blob and does NOT leak archived_uris (M9)
     r_del = client.delete("/api/slide-packs/spk_abc12345", headers=admin_hdr)
     assert r_del.status_code == 200, r_del.text
     assert "archived_uris" not in r_del.json()
-    assert len(list(art_dir.rglob("*.potx"))) == 1  # only the 504 blob remains, archived pack's blob deleted!
+    assert len(list(art_dir.rglob("*.potx"))) == 1

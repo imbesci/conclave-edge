@@ -6,13 +6,17 @@ import { Tabs } from "../ui/Page";
 import { BoardView } from "./BoardView";
 import { TeamBoardView } from "./TeamBoardView";
 
-/** A person's own Home, and a tab for each board that is shared with them. */
-export function BoardPage({ boardId, ...home }: Omit<ComponentProps<typeof BoardView>, "tabs" | "onBoardsChanged"> & { boardId?: string }) {
+export function BoardPage({
+  boardId,
+  ...home
+}: Omit<ComponentProps<typeof BoardView>, "tabs" | "onBoardsChanged"> & { boardId?: string }) {
   const { navigate, me } = home;
   const [boards, setBoards] = useState<BoardTab[]>([]);
   const load = useCallback(() => {
-    // Home works without them, so a failure here only leaves the tabs out.
-    widgetsApi.boards().then(setBoards).catch(() => {});
+    widgetsApi
+      .boards()
+      .then(setBoards)
+      .catch(() => {});
   }, []);
   useEffect(load, [load, boardId]);
 
@@ -25,7 +29,14 @@ export function BoardPage({ boardId, ...home }: Omit<ComponentProps<typeof Board
     />
   );
   return boardId ? (
-    <TeamBoardView key={boardId} boardId={boardId} me={me} navigate={navigate} tabs={tabs} onBoardsChanged={load} />
+    <TeamBoardView
+      key={boardId}
+      boardId={boardId}
+      me={me}
+      navigate={navigate}
+      tabs={tabs}
+      onBoardsChanged={load}
+    />
   ) : (
     <BoardView {...home} tabs={tabs} onBoardsChanged={load} />
   );

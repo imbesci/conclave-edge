@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 
-/** Start an interval that skips ticks while the document is hidden and resets its schedule on tab resume. */
 export function startVisibleInterval(
   fn: () => void | Promise<unknown>,
   ms: number,
@@ -55,7 +54,6 @@ export function startVisibleInterval(
       schedule();
       return;
     }
-    // Reset the periodic interval and stagger resume slightly so tab focus never double-fires back-to-back.
     if (timer !== undefined) {
       window.clearInterval(timer);
       timer = undefined;
@@ -83,7 +81,6 @@ export function startVisibleInterval(
   };
 }
 
-/** React hook wrapper around ``startVisibleInterval`` with stable callback ref. */
 export function useVisibleInterval(
   fn: () => void | Promise<unknown>,
   ms: number | null | false,

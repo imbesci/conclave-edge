@@ -3,11 +3,24 @@ import { expect, it, vi } from "vitest";
 
 import { FormulaBar, SheetFoot, type SheetCell } from "./SheetBar";
 
-const B20: SheetCell = { sheet: "Summary", address: "B20", formula: "=SUM(B18:B19)+'Debt 2027'!C4", value: "$182.0" };
+const B20: SheetCell = {
+  sheet: "Summary",
+  address: "B20",
+  formula: "=SUM(B18:B19)+'Debt 2027'!C4",
+  value: "$182.0",
+};
 const B18: SheetCell = { sheet: "Summary", address: "B18", formula: "", value: "150" };
 
 const bar = (cell: SheetCell | null, more: Partial<Parameters<typeof FormulaBar>[0]> = {}) => (
-  <FormulaBar cell={cell} editable={false} onEnter={vi.fn()} onGoTo={vi.fn()} cameFrom={null} onBack={vi.fn()} {...more} />
+  <FormulaBar
+    cell={cell}
+    editable={false}
+    onEnter={vi.fn()}
+    onGoTo={vi.fn()}
+    cameFrom={null}
+    onBack={vi.fn()}
+    {...more}
+  />
 );
 
 it("shows a formula whose references lead to their cells", () => {

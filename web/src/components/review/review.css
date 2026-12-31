@@ -1,24 +1,137 @@
-/* External shared review styles for viewers (InlineChart, OfficeViewer, SandboxedArtifactFrame, ArtifactDrawer), Feed, SpaceComposer, SpaceThreadDrawer, and text-marks. */
 @layer theme, base, components, utilities;
 @layer components {
-  .review-select-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--accent-bg); font-size: 12.5px; }
-  .review-select-bar .review-anchor-pill { max-width: 280px; }
-  .review-anchor-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 11.5px; font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .review-anchor-pill.is-clickable { cursor: pointer; }
-  .review-anchor-pill.is-clickable:hover { border-color: var(--brand-accent); color: var(--brand-accent); }
-  .review-mark { background: var(--highlight-bg, rgba(250, 204, 21, 0.28)); border-bottom: 2px solid var(--brand-accent); border-radius: 2px; padding: 0 2px; cursor: pointer; color: inherit; }
-  .review-mark.is-active { background: var(--accent-bg); outline: 2px solid var(--brand-accent); }
-  .review-mark[data-cite-hit] { background: var(--highlight-bg); outline: 0; border-bottom: 0; cursor: auto; }
-  td.is-cited-cell { background: var(--highlight-bg); }
-  .review-commented-cell { background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--brand-accent); cursor: pointer; }
-  .review-commented-row { background: var(--accent-bg); }
-  .review-textarea { width: 100%; border-radius: 6px; border: 1px solid var(--input); background: var(--card); color: var(--text); padding: 7px 10px; font-size: 13px; font-family: inherit; resize: vertical; box-sizing: border-box; }
-  .review-mention-pop { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 4px); z-index: 30; background: var(--card); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow-float); overflow: hidden; max-height: 180px; overflow-y: auto; }
-  .composer.is-people-mode .composer-foot { flex-direction: row !important; align-items: center !important; justify-content: space-between !important; }
-  .composer.is-people-mode .composer-left-tools, .composer.is-people-mode .composer-right-tools { width: auto !important; }
-  .composer.is-people-mode .attach-btn { order: 0 !important; margin-left: 0 !important; }
-  .thread-summary-bar { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 12px; cursor: pointer; max-width: 100%; flex-wrap: wrap; }
-  .thread-summary-bar:hover { border-color: var(--brand-accent); background: var(--accent-bg); }
-  .msg-focus-ring { outline: 2px solid var(--brand-accent); outline-offset: 3px; border-radius: 10px; background: var(--accent-bg); }
-  .composer-verify-slot { display: inline-flex; align-items: center; gap: 6px; }
+  .review-select-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--accent-bg);
+    font-size: 12.5px;
+  }
+  .review-select-bar .review-anchor-pill {
+    max-width: 280px;
+  }
+  .review-anchor-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--card);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 500;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .review-anchor-pill.is-clickable {
+    cursor: pointer;
+  }
+  .review-anchor-pill.is-clickable:hover {
+    border-color: var(--brand-accent);
+    color: var(--brand-accent);
+  }
+  .review-mark {
+    background: var(--highlight-bg, rgba(250, 204, 21, 0.28));
+    border-bottom: 2px solid var(--brand-accent);
+    border-radius: 2px;
+    padding: 0 2px;
+    cursor: pointer;
+    color: inherit;
+  }
+  .review-mark.is-active {
+    background: var(--accent-bg);
+    outline: 2px solid var(--brand-accent);
+  }
+  .review-mark[data-cite-hit] {
+    background: var(--highlight-bg);
+    outline: 0;
+    border-bottom: 0;
+    cursor: auto;
+  }
+  td.is-cited-cell {
+    background: var(--highlight-bg);
+  }
+  .review-commented-cell {
+    background: var(--accent-bg);
+    box-shadow: inset 0 0 0 1px var(--brand-accent);
+    cursor: pointer;
+  }
+  .review-commented-row {
+    background: var(--accent-bg);
+  }
+  .review-textarea {
+    width: 100%;
+    border-radius: 6px;
+    border: 1px solid var(--input);
+    background: var(--card);
+    color: var(--text);
+    padding: 7px 10px;
+    font-size: 13px;
+    font-family: inherit;
+    resize: vertical;
+    box-sizing: border-box;
+  }
+  .review-mention-pop {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: calc(100% + 4px);
+    z-index: 30;
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    box-shadow: var(--shadow-float);
+    overflow: hidden;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+  .composer.is-people-mode .composer-foot {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+  }
+  .composer.is-people-mode .composer-left-tools,
+  .composer.is-people-mode .composer-right-tools {
+    width: auto !important;
+  }
+  .composer.is-people-mode .attach-btn {
+    order: 0 !important;
+    margin-left: 0 !important;
+  }
+  .thread-summary-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--text);
+    font-size: 12px;
+    cursor: pointer;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .thread-summary-bar:hover {
+    border-color: var(--brand-accent);
+    background: var(--accent-bg);
+  }
+  .msg-focus-ring {
+    outline: 2px solid var(--brand-accent);
+    outline-offset: 3px;
+    border-radius: 10px;
+    background: var(--accent-bg);
+  }
+  .composer-verify-slot {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
 }

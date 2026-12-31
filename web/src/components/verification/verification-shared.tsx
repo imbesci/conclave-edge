@@ -27,9 +27,7 @@ export const VERIF_TRIGGER_BASE =
 export const VERIF_SIGNOFF_PILL_CLS =
   "inline-flex max-w-full cursor-pointer items-center gap-[5px] rounded-full border border-[var(--ok-line)] bg-[var(--ok-bg)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--ok-ink)]";
 
-export function verdictVariant(
-  verdict: ClaimVerdict,
-): "success" | "warning" | "destructive" | "secondary" {
+export function verdictVariant(verdict: ClaimVerdict): "success" | "warning" | "destructive" | "secondary" {
   if (verdict === "supported" || verdict === "calculated") return "success";
   if (verdict === "partial") return "warning";
   if (verdict === "unsupported") return "destructive";
@@ -63,7 +61,6 @@ export function methodBadge(claim: VerifiedClaim): string | null {
   return null;
 }
 
-/** Shared desk-approval, citation-report, and re-check state/handlers for MessageVerification & ProofDrawer. */
 export function useVerificationActions(opts: {
   messageId: string;
   state: AnswerVerification | undefined;
@@ -367,9 +364,7 @@ export function ClaimCalculations({
                   <span>
                     <span className="lbl">{inp.name}:</span> <strong>{inp.value}</strong>
                   </span>
-                  {inp.evidence && (
-                    <EvidenceLink evidence={inp.evidence} context={{ spaceId, messageId }} />
-                  )}
+                  {inp.evidence && <EvidenceLink evidence={inp.evidence} context={{ spaceId, messageId }} />}
                 </div>
               ))}
             </div>

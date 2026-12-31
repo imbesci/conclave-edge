@@ -65,7 +65,6 @@ async def store_file_payload(
                             max_sections=MAX_INLINE_SECTIONS,
                         )
                 else:
-                    # Pass already-local bytes directly instead of downloading them back from S3.
                     parsed, overflowed = await parse_upload_path_isolated(
                         None,
                         clean_name,
@@ -106,7 +105,9 @@ async def store_file_payload(
     return uri, file_dict, text_pending
 
 
-async def save_generated(*, space_id: str, epoch: int, filename: str, data: bytes, path: str, body: dict[str, Any]) -> Any:
+async def save_generated(
+    *, space_id: str, epoch: int, filename: str, data: bytes, path: str, body: dict[str, Any]
+) -> Any:
     """Write ``data`` and POST ``{**body, "file": {...}}`` to core ``path``.
 
     That endpoint takes a ``StoredFile`` as ``file``, decides the labels from what went into it, and calls
@@ -168,7 +169,9 @@ async def export_workbook_response(
         except Upstream as exc:
             if exc.status not in (403, 409):
                 raise
-            detail = (str(exc.detail) if isinstance(exc.detail, str) else "").removesuffix(" Download it instead.")
+            detail = (str(exc.detail) if isinstance(exc.detail, str) else "").removesuffix(
+                " Download it instead."
+            )
             reason = detail or save_reason or "The Excel file couldn't be saved in the room."
         except DocWorkerError:
             reason = "The Excel file couldn't be saved in the room right now."

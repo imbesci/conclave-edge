@@ -15,7 +15,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const column = { column_id: "c1", title: "Margin", question: "Margin?", answer_type: "text", unit: "", guidance: "", options: [] };
+const column = {
+  column_id: "c1",
+  title: "Margin",
+  question: "Margin?",
+  answer_type: "text",
+  unit: "",
+  guidance: "",
+  options: [],
+};
 
 describe("confirming an answer in a data room", () => {
   const cell = (id: string, display: string) =>
@@ -27,12 +35,41 @@ describe("confirming an answer in a data room", () => {
       error: "",
       flag: "",
       flag_reason: "",
-      answer: { answer_id: id, kind: "agent", stated: true, value: display, display, reasons: [], evidence: [], created_at: "2026-12-24T10:00:00Z" },
-      agent_answer: { answer_id: id, kind: "agent", stated: true, value: display, display, reasons: [], evidence: [], created_at: "2026-12-24T10:00:00Z" },
+      answer: {
+        answer_id: id,
+        kind: "agent",
+        stated: true,
+        value: display,
+        display,
+        reasons: [],
+        evidence: [],
+        created_at: "2026-12-24T10:00:00Z",
+      },
+      agent_answer: {
+        answer_id: id,
+        kind: "agent",
+        stated: true,
+        value: display,
+        display,
+        reasons: [],
+        evidence: [],
+        created_at: "2026-12-24T10:00:00Z",
+      },
       history: [],
     }) as unknown as GridCellDetail;
   const inspector = (sig = "1") => (
-    <CellInspector gridId="g1" spaceId="s1" rowId="r1" columnId="c1" cellSignature={sig} canEdit canAsk onClose={() => {}} onRowsUpdated={() => {}} onAskAgain={async () => {}} />
+    <CellInspector
+      gridId="g1"
+      spaceId="s1"
+      rowId="r1"
+      columnId="c1"
+      cellSignature={sig}
+      canEdit
+      canAsk
+      onClose={() => {}}
+      onRowsUpdated={() => {}}
+      onAskAgain={async () => {}}
+    />
   );
   const confirm = () => screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement;
 
@@ -47,7 +84,7 @@ describe("confirming an answer in a data room", () => {
     expect(change).not.toHaveBeenCalled();
     expect(bad).toHaveBeenCalledWith("This answer has changed. Look at it again first.");
     await screen.findByText("15%");
-    expect(confirm().disabled).toBe(true); // rests for a moment, so the same click can't confirm the new one
+    expect(confirm().disabled).toBe(true);
   });
 
   it("says which answer is confirmed", async () => {
@@ -56,7 +93,11 @@ describe("confirming an answer in a data room", () => {
     render(inspector());
     await screen.findByText("12.5%");
     await act(async () => void fireEvent.click(confirm()));
-    expect(change.mock.calls[0]![3]).toMatchObject({ action: "confirm", answer_id: "ans_1", agent_answer_id: "ans_1" });
+    expect(change.mock.calls[0]![3]).toMatchObject({
+      action: "confirm",
+      answer_id: "ans_1",
+      agent_answer_id: "ans_1",
+    });
   });
 
   it("shows the new answer when core refuses the old one", async () => {
@@ -74,17 +115,42 @@ describe("confirming an answer in a data room", () => {
 
 describe("live updates of a grid", () => {
   const progress = { files: 1, files_done: 1, files_failed: 0, open: 0, answered: 1, flagged: 0 };
-  const page = (cursor: string): GridRowsPage => ({ cursor, rows: [], progress, rows_key: "r", columns_key: "c" });
-  const grid = { grid_id: "g1", space_id: "s1", space_name: "Deal", space_kind: "private", title: "Loans", columns: [column], progress, limits: { files: 1, questions: 1 }, notice: "" } as unknown as GridDetail;
+  const page = (cursor: string): GridRowsPage => ({
+    cursor,
+    rows: [],
+    progress,
+    rows_key: "r",
+    columns_key: "c",
+  });
+  const grid = {
+    grid_id: "g1",
+    space_id: "s1",
+    space_name: "Deal",
+    space_kind: "private",
+    title: "Loans",
+    columns: [column],
+    progress,
+    limits: { files: 1, questions: 1 },
+    notice: "",
+  } as unknown as GridDetail;
   const view = (signInCount: number, onAuthExpired = () => {}) => (
-    <GridView gridId="g1" me={{ principal_id: "ana", display_name: "Ana" } as Person} spaces={[]} navigate={() => {}} signInCount={signInCount} onAuthExpired={onAuthExpired} />
+    <GridView
+      gridId="g1"
+      me={{ principal_id: "ana", display_name: "Ana" } as Person}
+      spaces={[]}
+      navigate={() => {}}
+      signInCount={signInCount}
+      onAuthExpired={onAuthExpired}
+    />
   );
 
   it("reads once more when a change is announced during a refresh", async () => {
     vi.spyOn(gridsApi, "getGrid").mockResolvedValue(grid);
     vi.spyOn(gridsApi, "loadAllRows").mockResolvedValue(page("1"));
     const waiting: ((p: GridRowsPage) => void)[] = [];
-    const rows = vi.spyOn(gridsApi, "getRows").mockImplementation(() => new Promise((done) => waiting.push(done)));
+    const rows = vi
+      .spyOn(gridsApi, "getRows")
+      .mockImplementation(() => new Promise((done) => waiting.push(done)));
     render(view(0));
     await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
     const changed = () => act(async () => FakeSocket.last().receive({ space_event: { kind: "grid" } }));
@@ -112,7 +178,6 @@ describe("live updates of a grid", () => {
     rerender(view(1, expired));
     await waitFor(() => expect(FakeSocket.all).toHaveLength(2));
     expect(all.mock.calls.length).toBe(loads + 1);
-    // Still signed in after all: it reconnects by itself.
     me.mockResolvedValue({ principal_id: "ana" } as Person);
     await act(async () => FakeSocket.last().onclose?.({ code: 4401 }));
     await waitFor(() => expect(FakeSocket.all).toHaveLength(3));

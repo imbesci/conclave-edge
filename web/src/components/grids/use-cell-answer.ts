@@ -16,7 +16,6 @@ const ANSWER_CHANGED = "This answer has changed. Look at it again first.";
 const sameAnswers = (a: GridCellDetail, b: GridCellDetail) =>
   a.answer?.answer_id === b.answer?.answer_id && a.agent_answer?.answer_id === b.agent_answer?.answer_id;
 
-/** One answer of a review grid: loads it, keeps it current, and records what a person decides about it. */
 export function useCellAnswer({
   gridId,
   spaceId,
@@ -31,23 +30,19 @@ export function useCellAnswer({
   spaceId: string;
   rowId: string;
   columnId: string;
-  /** Changes when the answer does. */
   cellSignature?: string;
   onRowsUpdated: (rows: GridRow[]) => void;
   onAskAgain: AskAgain;
-  /** The page itself shows that a change was saved. */
   quiet?: boolean;
 }) {
   const [detail, setDetail] = useState<GridCellDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Correction form state
   const [editing, setEditing] = useState(false);
   const [editStated, setEditStated] = useState(true);
   const [editValue, setEditValue] = useState("");
   const [editReason, setEditReason] = useState("");
-  /** Where in the file the person took the new value from. */
   const [editSource, setEditSource] = useState<{ quote: string; page: number | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const [rerunning, setRerunning] = useState(false);
@@ -56,7 +51,6 @@ export function useCellAnswer({
   const activeCellKeyRef = useRef(cellKey);
   activeCellKeyRef.current = cellKey;
   const loadSeqRef = useRef(0);
-  /** What the panel shows, to notice when an answer is replaced under the reader's eyes. */
   const shownRef = useRef<GridCellDetail | null>(null);
   const [justChanged, setJustChanged] = useState(false);
   useEffect(() => {
@@ -104,8 +98,6 @@ export function useCellAnswer({
     setSaving(false);
     setRerunning(false);
     void load(false);
-    // cellSignature is tracked separately below so live updates don't clear detail or close the edit form
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gridId, rowId, columnId, load]);
 
   useEffect(() => {
@@ -142,7 +134,6 @@ export function useCellAnswer({
     }
   };
 
-  /** True once the change is saved. */
   const submitChange = async (action: "correct" | "confirm" | "withdraw"): Promise<boolean> => {
     if (saving || !currentDetail) return false;
     const reqKey = `${gridId}:${rowId}:${columnId}`;
@@ -151,7 +142,6 @@ export function useCellAnswer({
     setSaving(true);
     try {
       if (action !== "correct") {
-        // Confirming puts the person's name to an answer: only to the one they were shown.
         const now = await gridsApi.getCell(gridId, targetRowId, targetColId);
         if (!sameAnswers(currentDetail, now)) {
           toast.error(ANSWER_CHANGED);
@@ -182,22 +172,24 @@ export function useCellAnswer({
             };
       const res = await gridsApi.changeCell(gridId, targetRowId, targetColId, payload);
       onRowsUpdated(res.rows);
-      if (!quiet) toast.success(
-        action === "correct"
-          ? "Correction saved"
-          : action === "confirm"
-            ? "Answer confirmed"
-            : "Reverted to agent answer",
-      );
+      if (!quiet)
+        toast.success(
+          action === "correct"
+            ? "Correction saved"
+            : action === "confirm"
+              ? "Answer confirmed"
+              : "Reverted to agent answer",
+        );
       if (activeCellKeyRef.current === reqKey) {
         setEditing(false);
-        shownRef.current = null; // their own change is no surprise
+        shownRef.current = null;
         await load(true);
       }
       return true;
     } catch (err) {
       toast.error((err as Error).message || "Could not save change");
-      if (err instanceof ApiError && err.status === 409 && activeCellKeyRef.current === reqKey) await load(true);
+      if (err instanceof ApiError && err.status === 409 && activeCellKeyRef.current === reqKey)
+        await load(true);
       return false;
     } finally {
       if (activeCellKeyRef.current === reqKey) {
@@ -214,7 +206,14 @@ export function useCellAnswer({
     const isCorrected = currentDetail.answer?.kind === "correction";
     let replace = false;
     if (isCorrected) {
-      if (!(await confirmDialog({ title: "Replace this correction?", body: "A person corrected this cell. The agent's new answer will take its place.", confirm: "Ask again", danger: true }))) {
+      if (
+        !(await confirmDialog({
+          title: "Replace this correction?",
+          body: "A person corrected this cell. The agent's new answer will take its place.",
+          confirm: "Ask again",
+          danger: true,
+        }))
+      ) {
         return;
       }
       replace = true;

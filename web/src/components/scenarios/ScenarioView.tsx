@@ -86,7 +86,13 @@ const valuesEqual = (a: InputValue | undefined, b: InputValue | undefined) =>
 const NUMERIC_TYPES = new Set(["number", "percent", "bps", "multiple", "currency"]);
 
 function NumberField({
-  id, input, value, ariaLabel, className, onChange, onProblemChange,
+  id,
+  input,
+  value,
+  ariaLabel,
+  className,
+  onChange,
+  onProblemChange,
 }: {
   id: string;
   input: ScenarioInputDoc;
@@ -105,12 +111,18 @@ function NumberField({
   const onProbRef = useRef(onProblemChange);
   onProbRef.current = onProblemChange;
 
-  const report = useCallback((next: string | null) => { setProblem(next); onProbRef.current?.(next); }, []);
-  const commit = useCallback((next: number) => {
-    if (lastOwnRef.current === next && value === next) return;
-    lastOwnRef.current = next;
-    onChange(next);
-  }, [onChange, value]);
+  const report = useCallback((next: string | null) => {
+    setProblem(next);
+    onProbRef.current?.(next);
+  }, []);
+  const commit = useCallback(
+    (next: number) => {
+      if (lastOwnRef.current === next && value === next) return;
+      lastOwnRef.current = next;
+      onChange(next);
+    },
+    [onChange, value],
+  );
 
   useEffect(() => {
     if (value !== lastOwnRef.current) {
@@ -143,15 +155,27 @@ function NumberField({
         const txt = e.target.value;
         setDraft(txt);
         const parsed = readValue(scalarSpec, txt);
-        if ("problem" in parsed) { report(parsed.problem); commit(beforeRef.current); return; }
+        if ("problem" in parsed) {
+          report(parsed.problem);
+          commit(beforeRef.current);
+          return;
+        }
         report(null);
         commit(parsed.value as number);
       }}
       onBlur={() => {
         setEditing(false);
-        if (cancelledRef.current) { cancelledRef.current = false; return; }
+        if (cancelledRef.current) {
+          cancelledRef.current = false;
+          return;
+        }
         const parsed = readValue(scalarSpec, draft);
-        if ("problem" in parsed) { report(parsed.problem); setDraft(String(beforeRef.current)); commit(beforeRef.current); return; }
+        if ("problem" in parsed) {
+          report(parsed.problem);
+          setDraft(String(beforeRef.current));
+          commit(beforeRef.current);
+          return;
+        }
         report(null);
         const committed = parsed.value as number;
         setDraft(String(committed));
@@ -174,7 +198,13 @@ function NumberField({
 }
 
 function DateField({
-  id, input, value, ariaLabel, className, onChange, onProblemChange,
+  id,
+  input,
+  value,
+  ariaLabel,
+  className,
+  onChange,
+  onProblemChange,
 }: {
   id: string;
   input: ScenarioInputDoc;
@@ -193,17 +223,24 @@ function DateField({
   const onProbRef = useRef(onProblemChange);
   onProbRef.current = onProblemChange;
 
-  const report = useCallback((next: string | null) => { setProblem(next); onProbRef.current?.(next); }, []);
-  const commit = useCallback((next: string) => {
-    if (lastOwnRef.current === next && value === next) return;
-    lastOwnRef.current = next;
-    onChange(next);
-  }, [onChange, value]);
+  const report = useCallback((next: string | null) => {
+    setProblem(next);
+    onProbRef.current?.(next);
+  }, []);
+  const commit = useCallback(
+    (next: string) => {
+      if (lastOwnRef.current === next && value === next) return;
+      lastOwnRef.current = next;
+      onChange(next);
+    },
+    [onChange, value],
+  );
 
   useEffect(() => {
     if (value !== lastOwnRef.current) {
       lastOwnRef.current = value;
-      if (!editingRef.current && inputRef.current && inputRef.current.value !== value) inputRef.current.value = value;
+      if (!editingRef.current && inputRef.current && inputRef.current.value !== value)
+        inputRef.current.value = value;
       report(null);
     }
   }, [value, report]);
@@ -230,15 +267,27 @@ function DateField({
       }}
       onChange={(e) => {
         const parsed = readValue(scalarSpec, e.target.value);
-        if ("problem" in parsed) { report(parsed.problem); commit(beforeRef.current); return; }
+        if ("problem" in parsed) {
+          report(parsed.problem);
+          commit(beforeRef.current);
+          return;
+        }
         report(null);
         commit(String(parsed.value));
       }}
       onBlur={(e) => {
         editingRef.current = false;
-        if (cancelledRef.current) { cancelledRef.current = false; return; }
+        if (cancelledRef.current) {
+          cancelledRef.current = false;
+          return;
+        }
         const parsed = readValue(scalarSpec, e.currentTarget.value);
-        if ("problem" in parsed) { report(parsed.problem); e.currentTarget.value = beforeRef.current; commit(beforeRef.current); return; }
+        if ("problem" in parsed) {
+          report(parsed.problem);
+          e.currentTarget.value = beforeRef.current;
+          commit(beforeRef.current);
+          return;
+        }
         report(null);
         commit(String(parsed.value));
       }}
@@ -262,7 +311,11 @@ const INPUT_ROW_CLS =
   "sc-input-row flex flex-col gap-1.5 px-2 py-1 -mx-2 max-sm:mx-0 rounded-[9px] border border-transparent transition-[border-color,background-color]";
 
 function ScalarInputControl({
-  input, value, isChanged, spaceId, onChange,
+  input,
+  value,
+  isChanged,
+  spaceId,
+  onChange,
 }: {
   input: ScenarioInputDoc;
   value: InputValue;
@@ -273,12 +326,21 @@ function ScalarInputControl({
   const [problem, setProblem] = useState<string | null>(null);
   const id = `sc-in-${input.name}`;
   const isNumeric = NUMERIC_TYPES.has(input.type);
-  const unitSuffix = input.type === "percent" ? "%" : input.type === "bps" ? "bps" : input.type === "multiple" ? "x" : input.unit || "";
+  const unitSuffix =
+    input.type === "percent"
+      ? "%"
+      : input.type === "bps"
+        ? "bps"
+        : input.type === "multiple"
+          ? "x"
+          : input.unit || "";
 
   return (
     <div className={cn(INPUT_ROW_CLS, isChanged && "border-[var(--accent-line)] bg-[var(--accent-bg)]")}>
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className="text-[13px] font-[550] text-[var(--text)] [overflow-wrap:anywhere]">{input.label}</label>
+        <label htmlFor={id} className="text-[13px] font-[550] text-[var(--text)] [overflow-wrap:anywhere]">
+          {input.label}
+        </label>
         <span className="lbl tabular-nums whitespace-nowrap">{formatInput(input, value)}</span>
       </div>
 
@@ -292,8 +354,15 @@ function ScalarInputControl({
             max={Number(input.max ?? 100)}
             step={input.step ?? "any"}
             value={Number(value)}
-            style={{ "--at": `${fillOf(Number(value), Number(input.min ?? 0), Number(input.max ?? 100))}%` } as React.CSSProperties}
-            onChange={(e) => { setProblem(null); onChange(snap(input, Number(e.target.value))); }}
+            style={
+              {
+                "--at": `${fillOf(Number(value), Number(input.min ?? 0), Number(input.max ?? 100))}%`,
+              } as React.CSSProperties
+            }
+            onChange={(e) => {
+              setProblem(null);
+              onChange(snap(input, Number(e.target.value)));
+            }}
           />
           <NumberField
             id={id}
@@ -307,24 +376,51 @@ function ScalarInputControl({
       )}
 
       {input.type === "choice" && (
-        <select id={id} className="sc-select !w-full !max-w-none" value={String(value)} onChange={(e) => onChange(e.target.value)}>
-          {(input.options ?? []).map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+        <select
+          id={id}
+          className="sc-select !w-full !max-w-none"
+          value={String(value)}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          {(input.options ?? []).map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
         </select>
       )}
 
       {input.type === "switch" && (
         <div>
-          <button id={id} type="button" role="switch" aria-checked={Boolean(value)} className={SC_SWITCH} onClick={() => onChange(!value)}>
+          <button
+            id={id}
+            type="button"
+            role="switch"
+            aria-checked={Boolean(value)}
+            className={SC_SWITCH}
+            onClick={() => onChange(!value)}
+          >
             {value ? "On" : "Off"}
           </button>
         </div>
       )}
 
       {input.type === "date" && (
-        <DateField id={id} input={input} value={String(value)} className={SC_TEXT_INPUT} onChange={onChange} onProblemChange={setProblem} />
+        <DateField
+          id={id}
+          input={input}
+          value={String(value)}
+          className={SC_TEXT_INPUT}
+          onChange={onChange}
+          onProblemChange={setProblem}
+        />
       )}
 
-      {problem && <div className="text-[11.5px] text-[var(--alert-ink)]" role="alert">{problem}</div>}
+      {problem && (
+        <div className="text-[11.5px] text-[var(--alert-ink)]" role="alert">
+          {problem}
+        </div>
+      )}
 
       <div className="flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-[var(--muted-text)]">
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -338,7 +434,12 @@ function ScalarInputControl({
 }
 
 function PerPeriodInputControl({
-  input, value, labels, isChanged, spaceId, onChange,
+  input,
+  value,
+  labels,
+  isChanged,
+  spaceId,
+  onChange,
 }: {
   input: ScenarioInputDoc;
   value: InputValue;
@@ -357,20 +458,30 @@ function PerPeriodInputControl({
   return (
     <div className={cn(INPUT_ROW_CLS, isChanged && "border-[var(--accent-line)] bg-[var(--accent-bg)]")}>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[13px] font-[550] text-[var(--text)] [overflow-wrap:anywhere]">{input.label}</span>
-        <span className="lbl">{input.unit || (input.type === "percent" ? "%" : input.type === "bps" ? "bps" : "")}</span>
+        <span className="text-[13px] font-[550] text-[var(--text)] [overflow-wrap:anywhere]">
+          {input.label}
+        </span>
+        <span className="lbl">
+          {input.unit || (input.type === "percent" ? "%" : input.type === "bps" ? "bps" : "")}
+        </span>
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1.5">
         {labels.map((lbl, idx) => (
           <div key={idx} className="flex flex-col gap-[3px]">
-            <label htmlFor={`sc-pp-${input.name}-${idx}`} className="text-[11px] text-[var(--muted-text)]">{lbl}</label>
+            <label htmlFor={`sc-pp-${input.name}-${idx}`} className="text-[11px] text-[var(--muted-text)]">
+              {lbl}
+            </label>
             {input.type === "date" ? (
               <DateField
                 id={`sc-pp-${input.name}-${idx}`}
                 input={input}
                 value={String(arr[idx] ?? "")}
                 className={cn(SC_NUM_INPUT, "!text-left")}
-                onChange={(v) => { const next = [...arr]; next[idx] = v; onChange(next); }}
+                onChange={(v) => {
+                  const next = [...arr];
+                  next[idx] = v;
+                  onChange(next);
+                }}
                 onProblemChange={(p) => setCellProblem(idx, p)}
               />
             ) : (
@@ -378,14 +489,22 @@ function PerPeriodInputControl({
                 id={`sc-pp-${input.name}-${idx}`}
                 input={input}
                 value={Number(arr[idx] ?? 0)}
-                onChange={(v) => { const next = [...arr]; next[idx] = v; onChange(next); }}
+                onChange={(v) => {
+                  const next = [...arr];
+                  next[idx] = v;
+                  onChange(next);
+                }}
                 onProblemChange={(p) => setCellProblem(idx, p)}
               />
             )}
           </div>
         ))}
       </div>
-      {activeProblem && <div className="text-[11.5px] text-[var(--alert-ink)]" role="alert">{activeProblem}</div>}
+      {activeProblem && (
+        <div className="text-[11.5px] text-[var(--alert-ink)]" role="alert">
+          {activeProblem}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-[var(--muted-text)]">
         <AssumptionTag source={input.source} setByName={input.set_by?.name} spaceId={spaceId} />
       </div>
@@ -420,7 +539,10 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [openingConflictVersion, setOpeningConflictVersion] = useState(false);
-  const [versionConflict, setVersionConflict] = useState<{ conflict: ScenarioVersionConflict; pending: PendingSave } | null>(null);
+  const [versionConflict, setVersionConflict] = useState<{
+    conflict: ScenarioVersionConflict;
+    pending: PendingSave;
+  } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
@@ -431,47 +553,59 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
 
   const refreshRoomList = useCallback((spaceId: string) => {
     const seq = ++roomListSeq.current;
-    void scenariosApi.listForSpace(spaceId).then((list) => roomListSeq.current === seq && setRoomScenarios(list)).catch(() => roomListSeq.current === seq && setRoomScenarios([]));
+    void scenariosApi
+      .listForSpace(spaceId)
+      .then((list) => roomListSeq.current === seq && setRoomScenarios(list))
+      .catch(() => roomListSeq.current === seq && setRoomScenarios([]));
   }, []);
 
-  const loadScenario = useCallback(async (id: string) => {
-    const seq = ++loadSeq.current;
-    setLoading(true);
-    setErrorKind("none");
-    setErrorMsg("");
-    setSaveModalMode("closed");
-    setVersionConflict(null);
-    setTemplateModalOpen(false);
-    setCopiedLink(false);
-    try {
-      const data = await scenariosApi.get(id);
-      if (loadSeq.current !== seq) return;
-      shownIdRef.current = data.scenario_id;
-      setDetail(data);
-      const base: Values = {};
-      for (const inp of data.document.inputs) base[inp.name] = inp.default;
-      setValues(base);
-      setActiveCaseName("Base case");
-      setDetailTab("working");
-      refreshRoomList(data.space_id);
-    } catch (err) {
-      if (loadSeq.current !== seq) return;
-      shownIdRef.current = null;
-      setDetail(null);
-      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
-        setErrorKind("access");
-        setErrorMsg("This calculator is unavailable. It may have been removed, or you may no longer have access to its room.");
-      } else {
-        setErrorKind("error");
-        setErrorMsg((err as Error).message || "Could not load this calculator.");
+  const loadScenario = useCallback(
+    async (id: string) => {
+      const seq = ++loadSeq.current;
+      setLoading(true);
+      setErrorKind("none");
+      setErrorMsg("");
+      setSaveModalMode("closed");
+      setVersionConflict(null);
+      setTemplateModalOpen(false);
+      setCopiedLink(false);
+      try {
+        const data = await scenariosApi.get(id);
+        if (loadSeq.current !== seq) return;
+        shownIdRef.current = data.scenario_id;
+        setDetail(data);
+        const base: Values = {};
+        for (const inp of data.document.inputs) base[inp.name] = inp.default;
+        setValues(base);
+        setActiveCaseName("Base case");
+        setDetailTab("working");
+        refreshRoomList(data.space_id);
+      } catch (err) {
+        if (loadSeq.current !== seq) return;
+        shownIdRef.current = null;
+        setDetail(null);
+        if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+          setErrorKind("access");
+          setErrorMsg(
+            "This calculator is unavailable. It may have been removed, or you may no longer have access to its room.",
+          );
+        } else {
+          setErrorKind("error");
+          setErrorMsg((err as Error).message || "Could not load this calculator.");
+        }
+      } finally {
+        if (loadSeq.current === seq) setLoading(false);
       }
-    } finally {
-      if (loadSeq.current === seq) setLoading(false);
-    }
-  }, [refreshRoomList]);
+    },
+    [refreshRoomList],
+  );
 
   useEffect(() => {
-    if (shownIdRef.current === scenarioId) { loadSeq.current++; setLoading(false); return; }
+    if (shownIdRef.current === scenarioId) {
+      loadSeq.current++;
+      setLoading(false);
+      return;
+    }
     void loadScenario(scenarioId);
   }, [scenarioId, loadScenario]);
 
@@ -481,12 +615,19 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
 
   const engine = useMemo(() => {
     if (!detail) return null;
-    try { return new Engine(detail.document, detail.order); } catch { return null; }
+    try {
+      return new Engine(detail.document, detail.order);
+    } catch {
+      return null;
+    }
   }, [detail]);
 
   const liveRun = useMemo(() => (engine ? engine.run(values) : null), [engine, values]);
   const liveResults = useMemo(() => (engine && liveRun ? engine.results(liveRun) : []), [engine, liveRun]);
-  const liveGrid = useMemo(() => (engine && liveRun && detail?.document.sensitivity ? engine.grid(liveRun) : null), [engine, liveRun, detail]);
+  const liveGrid = useMemo(
+    () => (engine && liveRun && detail?.document.sensitivity ? engine.grid(liveRun) : null),
+    [engine, liveRun, detail],
+  );
 
   const changedInputs = useMemo(() => {
     const out = new Set<string>();
@@ -511,7 +652,8 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
   const applyCase = (name: string, overrides: Values) => {
     if (!detail) return;
     const next: Values = {};
-    for (const inp of detail.document.inputs) next[inp.name] = inp.name in overrides ? overrides[inp.name]! : inp.default;
+    for (const inp of detail.document.inputs)
+      next[inp.name] = inp.name in overrides ? overrides[inp.name]! : inp.default;
     setValues(next);
     setActiveCaseName(name);
   };
@@ -547,7 +689,8 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
         setActiveCaseName("Base case");
       } else {
         toast.success(`Removed "${pending.caseName}" (v${created.version})`);
-        if (pending.caseName && activeCaseName.toLowerCase() === pending.caseName.toLowerCase()) resetToBase();
+        if (pending.caseName && activeCaseName.toLowerCase() === pending.caseName.toLowerCase())
+          resetToBase();
       }
       navigate({ view: "scenario", scenarioId: created.scenario_id }, true);
     } catch (err) {
@@ -563,7 +706,14 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
         toast.error("This calculator was removed from the room.");
         return;
       }
-      toast.error((err as Error).message || (pending.kind === "case" ? "Could not save case." : pending.kind === "base" ? "Could not save new version." : "Could not remove case."));
+      toast.error(
+        (err as Error).message ||
+          (pending.kind === "case"
+            ? "Could not save case."
+            : pending.kind === "base"
+              ? "Could not save new version."
+              : "Could not remove case."),
+      );
     } finally {
       setSaving(false);
     }
@@ -576,7 +726,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       let targetId = versionConflict.conflict.scenario_id;
       if (!targetId) {
         const fresh = await scenariosApi.get(detail.scenario_id);
-        targetId = fresh.versions.find((v) => v.version === versionConflict.conflict.version)?.scenario_id || fresh.latest_scenario_id;
+        targetId =
+          fresh.versions.find((v) => v.version === versionConflict.conflict.version)?.scenario_id ||
+          fresh.latest_scenario_id;
       }
       setVersionConflict(null);
       setSaveModalMode("closed");
@@ -594,35 +746,60 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     if (saveModalMode === "case") {
       const trimmed = caseName.trim();
       if (!trimmed) return void toast.error("Enter a name for this case.");
-      if (trimmed.toLowerCase() === "base case") return void toast.error("Choose a name other than Base case.");
+      if (trimmed.toLowerCase() === "base case")
+        return void toast.error("Choose a name other than Base case.");
       const overrides: Values = {};
       for (const inp of detail.document.inputs) {
         if (!valuesEqual(values[inp.name], inp.default)) overrides[inp.name] = values[inp.name]!;
       }
       const existing = [...(detail.document.cases ?? [])];
       const idx = existing.findIndex((c) => c.name.toLowerCase() === trimmed.toLowerCase());
-      const nextCase: ScenarioCaseDoc = { name: trimmed, values: overrides, ...(saveNote.trim() ? { note: saveNote.trim() } : {}) };
+      const nextCase: ScenarioCaseDoc = {
+        name: trimmed,
+        values: overrides,
+        ...(saveNote.trim() ? { note: saveNote.trim() } : {}),
+      };
       if (idx >= 0) existing[idx] = nextCase;
       else existing.push(nextCase);
       await executeSave({
         scenarioId: detail.scenario_id,
         kind: "case",
         caseName: trimmed,
-        payload: { cases: existing, note: saveNote.trim() || `Saved case "${trimmed}"`, post_message: postToRoom, base_version: detail.version },
+        payload: {
+          cases: existing,
+          note: saveNote.trim() || `Saved case "${trimmed}"`,
+          post_message: postToRoom,
+          base_version: detail.version,
+        },
       });
       return;
     }
     await executeSave({
       scenarioId: detail.scenario_id,
       kind: "base",
-      payload: { defaults: values, note: saveNote.trim() || "Updated starting assumptions", post_message: postToRoom, base_version: detail.version },
+      payload: {
+        defaults: values,
+        note: saveNote.trim() || "Updated starting assumptions",
+        post_message: postToRoom,
+        base_version: detail.version,
+      },
     });
   };
 
   const handleDeleteCase = async (nameToDelete: string) => {
     if (!detail || saving) return;
-    if (!(await confirmDialog({ title: `Remove saved case “${nameToDelete}”?`, body: "This creates a new version of the calculator.", confirm: "Remove", danger: true }))) return;
-    const remaining = (detail.document.cases ?? []).filter((c) => c.name.toLowerCase() !== nameToDelete.toLowerCase());
+    if (
+      !(await confirmDialog({
+        title: `Remove saved case “${nameToDelete}”?`,
+        body: "This creates a new version of the calculator.",
+        confirm: "Remove",
+        danger: true,
+      }))
+    )
+      return;
+    const remaining = (detail.document.cases ?? []).filter(
+      (c) => c.name.toLowerCase() !== nameToDelete.toLowerCase(),
+    );
     await executeSave({
       scenarioId: detail.scenario_id,
       kind: "delete_case",
@@ -662,7 +839,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
   const handleCopyLink = async () => {
     if (!detail) return;
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/scenarios/${encodeURIComponent(detail.scenario_id)}`);
+      await navigator.clipboard.writeText(
+        `${window.location.origin}/scenarios/${encodeURIComponent(detail.scenario_id)}`,
+      );
       setCopiedLink(true);
       toast.success(`Link copied — teammates in ${detail.space_name} can open it`);
       window.setTimeout(() => setCopiedLink(false), 1800);
@@ -683,8 +862,13 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       if (res.saved) {
         toast.success(`Downloaded ${res.filename} and saved a copy in ${detail.space_name}`);
       } else {
-        toast.success(res.saveReason ? `Downloaded ${res.filename}. ${res.saveReason}` : `Downloaded ${res.filename}`);
-        if (res.saveReason) setDetail((prev) => (prev ? { ...prev, can_save_export: false, export_save_reason: res.saveReason } : prev));
+        toast.success(
+          res.saveReason ? `Downloaded ${res.filename}. ${res.saveReason}` : `Downloaded ${res.filename}`,
+        );
+        if (res.saveReason)
+          setDetail((prev) =>
+            prev ? { ...prev, can_save_export: false, export_save_reason: res.saveReason } : prev,
+          );
       }
     } catch (err) {
       toast.error((err as Error).message || "Could not export to Excel.");
@@ -695,52 +879,97 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
 
   const comparisonColumns = useMemo(() => {
     if (!detail || !engine) return [];
-    const baseValues: Values = Object.fromEntries(detail.document.inputs.map((inp) => [inp.name, inp.default]));
-    const cols: { key: string; label: string; sub?: string; values: Values; results: ReturnType<Engine["results"]> }[] = [
-      { key: "__base__", label: "Base case", values: baseValues, results: engine.results(engine.run(baseValues)) },
+    const baseValues: Values = Object.fromEntries(
+      detail.document.inputs.map((inp) => [inp.name, inp.default]),
+    );
+    const cols: {
+      key: string;
+      label: string;
+      sub?: string;
+      values: Values;
+      results: ReturnType<Engine["results"]>;
+    }[] = [
+      {
+        key: "__base__",
+        label: "Base case",
+        values: baseValues,
+        results: engine.results(engine.run(baseValues)),
+      },
       ...(detail.document.cases ?? []).map((c) => {
         const merged = { ...baseValues, ...c.values };
-        return { key: c.name, label: c.name, sub: c.by?.name ? `Saved by ${plainAuthor(c.by.name)}` : c.note, values: merged, results: engine.results(engine.run(merged)) };
+        return {
+          key: c.name,
+          label: c.name,
+          sub: c.by?.name ? `Saved by ${plainAuthor(c.by.name)}` : c.note,
+          values: merged,
+          results: engine.results(engine.run(merged)),
+        };
       }),
     ];
-    const matchesSaved = cols.some((col) => detail.document.inputs.every((inp) => valuesEqual(col.values[inp.name], values[inp.name])));
-    if (!matchesSaved && liveRun) cols.push({ key: "__current__", label: "Your sliders", sub: "Unsaved", values, results: liveResults });
+    const matchesSaved = cols.some((col) =>
+      detail.document.inputs.every((inp) => valuesEqual(col.values[inp.name], values[inp.name])),
+    );
+    if (!matchesSaved && liveRun)
+      cols.push({ key: "__current__", label: "Your sliders", sub: "Unsaved", values, results: liveResults });
     return cols;
   }, [detail, engine, values, liveRun, liveResults]);
 
   const variedComparisonInputs = useMemo(
-    () => (!detail || comparisonColumns.length <= 1 ? [] : detail.document.inputs.filter((inp) => comparisonColumns.some((col) => !valuesEqual(col.values[inp.name], inp.default)))),
+    () =>
+      !detail || comparisonColumns.length <= 1
+        ? []
+        : detail.document.inputs.filter((inp) =>
+            comparisonColumns.some((col) => !valuesEqual(col.values[inp.name], inp.default)),
+          ),
     [detail, comparisonColumns],
   );
 
   if (loading) {
     return (
-      <div className={SC_PAGE}><div className={SC_INNER}>
-        <div className="lbl flex items-center gap-2 pt-6"><Loader2 size={15} className="animate-spin" /> Loading calculator…</div>
-      </div></div>
+      <div className={SC_PAGE}>
+        <div className={SC_INNER}>
+          <div className="lbl flex items-center gap-2 pt-6">
+            <Loader2 size={15} className="animate-spin" /> Loading calculator…
+          </div>
+        </div>
+      </div>
     );
   }
 
   if (errorKind !== "none" || !detail || !engine || !liveRun) {
     return (
-      <div className={SC_PAGE}><div className={SC_INNER}>
-        <div className={cn(SC_PANEL, "max-w-[560px] mt-4")}>
-          <div className="flex items-center gap-2 mb-2">
-            <AlertTriangle size={17} className="text-[var(--alert-ink)]" />
-            <strong className="text-[15px]">{errorKind === "access" ? "Calculator unavailable" : "Could not load calculator"}</strong>
-          </div>
-          <p className="lbl text-[13.5px] leading-normal mt-0 mb-3.5">{errorMsg || "This calculator could not be opened."}</p>
-          <div className="flex gap-2 flex-wrap">
-            <Button variant="accent" onClick={() => navigate({ view: "scenarios" })}>All calculators</Button>
-            {errorKind === "error" && <Button variant="outline" onClick={() => void loadScenario(scenarioId)}>Try again</Button>}
+      <div className={SC_PAGE}>
+        <div className={SC_INNER}>
+          <div className={cn(SC_PANEL, "max-w-[560px] mt-4")}>
+            <div className="flex items-center gap-2 mb-2">
+              <AlertTriangle size={17} className="text-[var(--alert-ink)]" />
+              <strong className="text-[15px]">
+                {errorKind === "access" ? "Calculator unavailable" : "Could not load calculator"}
+              </strong>
+            </div>
+            <p className="lbl text-[13.5px] leading-normal mt-0 mb-3.5">
+              {errorMsg || "This calculator could not be opened."}
+            </p>
+            <div className="flex gap-2 flex-wrap">
+              <Button variant="accent" onClick={() => navigate({ view: "scenarios" })}>
+                All calculators
+              </Button>
+              {errorKind === "error" && (
+                <Button variant="outline" onClick={() => void loadScenario(scenarioId)}>
+                  Try again
+                </Button>
+              )}
+            </div>
           </div>
         </div>
-      </div></div>
+      </div>
     );
   }
 
   const doc = detail.document;
-  const isOlderVersion = Boolean(detail.latest_scenario_id && detail.latest_scenario_id !== detail.scenario_id);
+  const isOlderVersion = Boolean(
+    detail.latest_scenario_id && detail.latest_scenario_id !== detail.scenario_id,
+  );
   const canEdit = detail.can_edit !== false && !detail.archived;
   const canRemove = detail.can_remove === true && !detail.archived;
   const exportSaveReason = detail.export_save_reason || "";
@@ -752,14 +981,24 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
   const periodLabels = doc.periods?.labels ?? [];
   const perPeriodFormulas = doc.formulas.filter((f) => f.per_period);
   const toneCellCls = (tone: string | null | undefined) =>
-    tone === "good" ? "bg-[var(--ok-bg)] text-[var(--ok-ink)] font-semibold" : tone === "bad" ? "bg-[var(--alert-bg)] text-[var(--alert-ink)] font-semibold" : "";
+    tone === "good"
+      ? "bg-[var(--ok-bg)] text-[var(--ok-ink)] font-semibold"
+      : tone === "bad"
+        ? "bg-[var(--alert-bg)] text-[var(--alert-ink)] font-semibold"
+        : "";
 
   return (
     <div className={SC_PAGE} data-testid="scenario-view">
       <div className={SC_INNER}>
         <div className="flex items-center justify-between gap-2.5 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
-            <Button size="sm" variant="ghost" className="max-w-full min-w-0" title={detail.space_name} onClick={() => navigate({ view: "space", spaceId: detail.space_id })}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="max-w-full min-w-0"
+              title={detail.space_name}
+              onClick={() => navigate({ view: "space", spaceId: detail.space_id })}
+            >
               <ArrowLeft size={13} className="shrink-0" />
               <span className="truncate">{detail.space_name}</span>
             </Button>
@@ -773,7 +1012,11 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                   if (picked) navigate({ view: "scenario", scenarioId: picked.scenario_id });
                 }}
               >
-                {roomScenarios.map((s) => <option key={s.series_id} value={s.series_id}>{s.title} (v{s.version})</option>)}
+                {roomScenarios.map((s) => (
+                  <option key={s.series_id} value={s.series_id}>
+                    {s.title} (v{s.version})
+                  </option>
+                ))}
               </select>
             )}
           </div>
@@ -782,7 +1025,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
         <header className="flex items-start justify-between gap-4 flex-wrap pb-3.5 border-b border-[var(--line)]">
           <div className="min-w-0 flex-[1_1_240px] max-w-full">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="m-0 text-[22px] max-sm:text-[19px] font-[650] tracking-[-0.02em] leading-[1.25] [overflow-wrap:anywhere]">{detail.title}</h1>
+              <h1 className="m-0 text-[22px] max-sm:text-[19px] font-[650] tracking-[-0.02em] leading-[1.25] [overflow-wrap:anywhere]">
+                {detail.title}
+              </h1>
               {detail.versions.length > 1 && (
                 <select
                   aria-label="Select calculator version"
@@ -792,7 +1037,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                 >
                   {detail.versions.map((v) => (
                     <option key={v.scenario_id} value={v.scenario_id}>
-                      v{v.version}{v.saved_by_name ? ` · ${plainAuthor(v.saved_by_name)}` : ""}{v.save_note ? ` — ${v.save_note.slice(0, 36)}` : ""}
+                      v{v.version}
+                      {v.saved_by_name ? ` · ${plainAuthor(v.saved_by_name)}` : ""}
+                      {v.save_note ? ` — ${v.save_note.slice(0, 36)}` : ""}
                     </option>
                   ))}
                 </select>
@@ -801,7 +1048,14 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
           </div>
 
           <div className="flex items-center gap-2 flex-wrap max-sm:w-full max-sm:flex-nowrap">
-            <Button size="sm" variant="outline" className="max-sm:hidden" disabled={!hasChanges} onClick={resetToBase} title="Restore all inputs to starting values">
+            <Button
+              size="sm"
+              variant="outline"
+              className="max-sm:hidden"
+              disabled={!hasChanges}
+              onClick={resetToBase}
+              title="Restore all inputs to starting values"
+            >
               <RotateCcw size={13} /> Reset
             </Button>
             {canEdit && (
@@ -809,7 +1063,13 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                 <BookmarkPlus size={13} /> Save case
               </Button>
             )}
-            <Button size="sm" variant="outline" className="max-sm:hidden" onClick={() => void handleCopyLink()} title="Copy link to share within this room">
+            <Button
+              size="sm"
+              variant="outline"
+              className="max-sm:hidden"
+              onClick={() => void handleCopyLink()}
+              title="Copy link to share within this room"
+            >
               {copiedLink ? <Check size={13} /> : <Copy size={13} />} {copiedLink ? "Copied" : "Share link"}
             </Button>
             <Button
@@ -820,18 +1080,41 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
               data-testid="scenario-export-excel"
               onClick={() => void handleExportExcel()}
             >
-              {exporting ? <Loader2 size={13} className="animate-spin" /> : canSaveExport ? <FileSpreadsheet size={13} /> : <Download size={13} />}
+              {exporting ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : canSaveExport ? (
+                <FileSpreadsheet size={13} />
+              ) : (
+                <Download size={13} />
+              )}
               {exporting ? "Building Excel…" : canSaveExport ? "Save to Excel" : "Download Excel"}
             </Button>
-            <Menu label="More for this calculator" align="end" className="max-sm:ml-auto" triggerClassName="head-icon-btn">
-              <MenuItem className="hidden max-sm:flex" icon={<RotateCcw size={14} />} disabled={!hasChanges} onClick={resetToBase}>
+            <Menu
+              label="More for this calculator"
+              align="end"
+              className="max-sm:ml-auto"
+              triggerClassName="head-icon-btn"
+            >
+              <MenuItem
+                className="hidden max-sm:flex"
+                icon={<RotateCcw size={14} />}
+                disabled={!hasChanges}
+                onClick={resetToBase}
+              >
                 Reset inputs
               </MenuItem>
-              <MenuItem className="hidden max-sm:flex" icon={copiedLink ? <Check size={14} /> : <Copy size={14} />} onClick={() => void handleCopyLink()}>
+              <MenuItem
+                className="hidden max-sm:flex"
+                icon={copiedLink ? <Check size={14} /> : <Copy size={14} />}
+                onClick={() => void handleCopyLink()}
+              >
                 {copiedLink ? "Copied link" : "Share link"}
               </MenuItem>
               {canEdit && canUserAuthor && (
-                <MenuItem icon={<Edit3 size={14} />} onClick={() => navigate({ view: "calculator-builder", scenarioId: detail.scenario_id })}>
+                <MenuItem
+                  icon={<Edit3 size={14} />}
+                  onClick={() => navigate({ view: "calculator-builder", scenarioId: detail.scenario_id })}
+                >
                   Edit model &amp; formulas
                 </MenuItem>
               )}
@@ -845,14 +1128,20 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                         toast.success(`Saved personal copy "${created.title}" to My Calculators`);
                         navigate({ view: "calculator-builder", calcId: created.calc_id });
                       })
-                      .catch((err) => toast.error((err as Error).message || "Could not save copy to My Calculators."))
+                      .catch((err) =>
+                        toast.error((err as Error).message || "Could not save copy to My Calculators."),
+                      )
                   }
                 >
                   Save copy to My Calculators
                 </MenuItem>
               )}
-              <MenuItem icon={<Plus size={14} />} onClick={() => setTemplateModalOpen(true)}>New from library</MenuItem>
-              <MenuItem icon={<Calculator size={14} />} onClick={() => navigate({ view: "scenarios" })}>All calculators</MenuItem>
+              <MenuItem icon={<Plus size={14} />} onClick={() => setTemplateModalOpen(true)}>
+                New from library
+              </MenuItem>
+              <MenuItem icon={<Calculator size={14} />} onClick={() => navigate({ view: "scenarios" })}>
+                All calculators
+              </MenuItem>
               {canRemove && (
                 <MenuItem
                   icon={<Trash2 size={14} />}
@@ -867,9 +1156,16 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
           </div>
 
           <div className="flex-[1_1_100%] min-w-0 -mt-2">
-            {detail.description && <p className="mt-1.5 mb-0 text-[13.5px] text-[var(--muted-text)] leading-normal max-w-[78ch]">{detail.description}</p>}
+            {detail.description && (
+              <p className="mt-1.5 mb-0 text-[13.5px] text-[var(--muted-text)] leading-normal max-w-[78ch]">
+                {detail.description}
+              </p>
+            )}
             <div className="flex items-center flex-wrap gap-x-4 gap-y-0.5 mt-2 text-xs text-[var(--muted-text)] [overflow-wrap:anywhere]">
-              <span>Version {detail.version}{detail.saved_by_name && `, saved by ${plainAuthor(detail.saved_by_name)}`}</span>
+              <span>
+                Version {detail.version}
+                {detail.saved_by_name && `, saved by ${plainAuthor(detail.saved_by_name)}`}
+              </span>
               <span>{dateTime(detail.created_at)}</span>
               {detail.save_note && <span>{detail.save_note}</span>}
             </div>
@@ -888,7 +1184,15 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
         {isOlderVersion && (
           <ScBanner
             tone="warn"
-            action={<Button size="sm" variant="outline" onClick={() => navigate({ view: "scenario", scenarioId: detail.latest_scenario_id })}>Open latest version</Button>}
+            action={
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ view: "scenario", scenarioId: detail.latest_scenario_id })}
+              >
+                Open latest version
+              </Button>
+            }
           >
             <span>You are viewing an earlier version (v{detail.version}) of this calculator.</span>
           </ScBanner>
@@ -900,15 +1204,24 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
               <div className="flex gap-1.5 flex-wrap">
                 {canEdit && (
                   <>
-                    <Button size="sm" variant="accent" onClick={() => openSaveModal("case")}><BookmarkPlus size={12} /> Save as named case</Button>
-                    <Button size="sm" variant="outline" onClick={() => openSaveModal("base")}><Save size={12} /> Save as new base</Button>
+                    <Button size="sm" variant="accent" onClick={() => openSaveModal("case")}>
+                      <BookmarkPlus size={12} /> Save as named case
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => openSaveModal("base")}>
+                      <Save size={12} /> Save as new base
+                    </Button>
                   </>
                 )}
-                <Button size="sm" variant="ghost" onClick={resetToBase}>Reset</Button>
+                <Button size="sm" variant="ghost" onClick={resetToBase}>
+                  Reset
+                </Button>
               </div>
             }
           >
-            <span>Your adjustments ({changedInputs.size} {changedInputs.size === 1 ? "input" : "inputs"} changed) are private to your screen{canEdit ? " until you save" : ""}.</span>
+            <span>
+              Your adjustments ({changedInputs.size} {changedInputs.size === 1 ? "input" : "inputs"} changed)
+              are private to your screen{canEdit ? " until you save" : ""}.
+            </span>
           </ScBanner>
         )}
 
@@ -916,14 +1229,23 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
           <section className={SC_PANEL} aria-label="Adjustable inputs">
             <div className={SC_PANEL_HEAD}>
               <h2 className={SC_PANEL_TITLE}>Inputs</h2>
-              {hasChanges && <button type="button" className="link-btn text-xs" onClick={resetToBase}>Reset all</button>}
+              {hasChanges && (
+                <button type="button" className="link-btn text-xs" onClick={resetToBase}>
+                  Reset all
+                </button>
+              )}
             </div>
 
             <div className="flex flex-col gap-3.5">
               {groupedInputs.map((grp, gIdx) => (
                 <div key={grp.name} className="flex flex-col gap-2">
                   {groupedInputs.length > 1 && (
-                    <div className={cn("text-[11px] font-semibold text-[var(--muted-text)]", gIdx > 0 && "pt-2 border-t border-[var(--line)]")}>
+                    <div
+                      className={cn(
+                        "text-[11px] font-semibold text-[var(--muted-text)]",
+                        gIdx > 0 && "pt-2 border-t border-[var(--line)]",
+                      )}
+                    >
                       {grp.name}
                     </div>
                   )}
@@ -936,7 +1258,10 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                         labels={periodLabels}
                         isChanged={changedInputs.has(inp.name)}
                         spaceId={detail.space_id}
-                        onChange={(next) => { setValues((p) => ({ ...p, [inp.name]: next })); setActiveCaseName("Custom"); }}
+                        onChange={(next) => {
+                          setValues((p) => ({ ...p, [inp.name]: next }));
+                          setActiveCaseName("Custom");
+                        }}
                       />
                     ) : (
                       <ScalarInputControl
@@ -945,7 +1270,10 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                         value={values[inp.name] ?? inp.default}
                         isChanged={changedInputs.has(inp.name)}
                         spaceId={detail.space_id}
-                        onChange={(next) => { setValues((p) => ({ ...p, [inp.name]: next })); setActiveCaseName("Custom"); }}
+                        onChange={(next) => {
+                          setValues((p) => ({ ...p, [inp.name]: next }));
+                          setActiveCaseName("Custom");
+                        }}
                       />
                     ),
                   )}
@@ -955,16 +1283,26 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
 
             {(doc.tables?.length ?? 0) > 0 && (
               <details className="mt-3.5">
-                <summary className="lbl cursor-pointer font-semibold">Reference tables ({doc.tables!.length})</summary>
+                <summary className="lbl cursor-pointer font-semibold">
+                  Reference tables ({doc.tables!.length})
+                </summary>
                 <div className="flex flex-col gap-2.5 mt-2">
                   {doc.tables!.map((tbl) => (
                     <div key={tbl.name} className={SC_TABLE_WRAP}>
                       <div className="text-[12.5px] font-semibold mb-1">{tbl.label}</div>
                       <table className={SC_TABLE}>
-                        <thead><tr><th>{tbl.key_label || "Key"}</th><th className={SC_NUM_CELL}>{tbl.label}</th></tr></thead>
+                        <thead>
+                          <tr>
+                            <th>{tbl.key_label || "Key"}</th>
+                            <th className={SC_NUM_CELL}>{tbl.label}</th>
+                          </tr>
+                        </thead>
                         <tbody>
                           {tbl.keys.map((k, idx) => (
-                            <tr key={idx}><td>{String(k)}</td><td className={SC_NUM_CELL}>{formatInput(tbl, tbl.values[idx]!)}</td></tr>
+                            <tr key={idx}>
+                              <td>{String(k)}</td>
+                              <td className={SC_NUM_CELL}>{formatInput(tbl, tbl.values[idx]!)}</td>
+                            </tr>
                           ))}
                         </tbody>
                       </table>
@@ -984,7 +1322,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                   return (
                     <div key={out.name} className={SC_KPI} data-testid={`scenario-output-${out.name}`}>
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-xs font-[550] text-[var(--muted-text)] [overflow-wrap:anywhere]">{res.label}</span>
+                        <span className="text-xs font-[550] text-[var(--muted-text)] [overflow-wrap:anywhere]">
+                          {res.label}
+                        </span>
                         {res.tone === "good" && (
                           <span className="text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-[var(--ok-line)] bg-[var(--card)] text-[var(--ok-ink)] whitespace-nowrap">
                             Target met
@@ -996,11 +1336,18 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                           </span>
                         )}
                       </div>
-                      <div className={cn("text-[22px] max-sm:text-lg font-[620] tracking-[-0.02em] tabular-nums leading-[1.2]", res.tone === "bad" ? "text-[var(--alert-ink)]" : "text-[var(--text)]")}>
+                      <div
+                        className={cn(
+                          "text-[22px] max-sm:text-lg font-[620] tracking-[-0.02em] tabular-nums leading-[1.2]",
+                          res.tone === "bad" ? "text-[var(--alert-ink)]" : "text-[var(--text)]",
+                        )}
+                      >
                         {res.text}
                       </div>
                       {res.reason ? (
-                        <div className="text-[11.5px] text-[var(--alert-ink)] leading-[1.4]">{res.reason}</div>
+                        <div className="text-[11.5px] text-[var(--alert-ink)] leading-[1.4]">
+                          {res.reason}
+                        </div>
                       ) : out.note ? (
                         <div className="text-[11.5px] text-[var(--muted-text)] leading-[1.4]">{out.note}</div>
                       ) : null}
@@ -1026,18 +1373,36 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
               </div>
 
               <div className="flex items-center gap-[7px] flex-wrap">
-                <button type="button" className={cn(SC_CASE_PILL, activeCaseName === "Base case" && !hasChanges && SC_CASE_PILL_ON)} onClick={resetToBase}>
+                <button
+                  type="button"
+                  className={cn(
+                    SC_CASE_PILL,
+                    activeCaseName === "Base case" && !hasChanges && SC_CASE_PILL_ON,
+                  )}
+                  onClick={resetToBase}
+                >
                   Base case
                 </button>
                 {(doc.cases ?? []).map((c) => {
                   const active = activeCaseName.toLowerCase() === c.name.toLowerCase();
                   return (
                     <span key={c.name} className="inline-flex items-center gap-0.5">
-                      <button type="button" className={cn(SC_CASE_PILL, active && SC_CASE_PILL_ON)} title={c.note || undefined} onClick={() => applyCase(c.name, c.values)}>
+                      <button
+                        type="button"
+                        className={cn(SC_CASE_PILL, active && SC_CASE_PILL_ON)}
+                        title={c.note || undefined}
+                        onClick={() => applyCase(c.name, c.values)}
+                      >
                         {c.name}
                       </button>
                       {canEdit && (
-                        <button type="button" className="icon-tiny" aria-label={`Remove saved case ${c.name}`} title={`Remove "${c.name}"`} onClick={() => void handleDeleteCase(c.name)}>
+                        <button
+                          type="button"
+                          className="icon-tiny"
+                          aria-label={`Remove saved case ${c.name}`}
+                          title={`Remove "${c.name}"`}
+                          onClick={() => void handleDeleteCase(c.name)}
+                        >
                           <Trash2 size={11} />
                         </button>
                       )}
@@ -1055,7 +1420,11 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                         {comparisonColumns.map((col) => (
                           <th key={col.key} className={SC_NUM_CELL} title={col.sub || undefined}>
                             <div>{col.label}</div>
-                            {col.sub && <div className="lbl font-normal text-[10.5px] max-w-[130px] ml-auto truncate">{col.sub}</div>}
+                            {col.sub && (
+                              <div className="lbl font-normal text-[10.5px] max-w-[130px] ml-auto truncate">
+                                {col.sub}
+                              </div>
+                            )}
                           </th>
                         ))}
                       </tr>
@@ -1070,7 +1439,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                             <tr key={`in-${inp.name}`}>
                               <td>{inp.label}</td>
                               {comparisonColumns.map((col) => (
-                                <td key={col.key} className={SC_NUM_CELL}>{formatInput(inp, col.values[inp.name] ?? inp.default)}</td>
+                                <td key={col.key} className={SC_NUM_CELL}>
+                                  {formatInput(inp, col.values[inp.name] ?? inp.default)}
+                                </td>
                               ))}
                             </tr>
                           ))}
@@ -1084,7 +1455,11 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                           <td className="font-[550]">{out.label}</td>
                           {comparisonColumns.map((col) => {
                             const r = col.results[oi];
-                            return <td key={col.key} className={cn(SC_NUM_CELL, toneCellCls(r?.tone))}>{r?.text ?? CANT}</td>;
+                            return (
+                              <td key={col.key} className={cn(SC_NUM_CELL, toneCellCls(r?.tone))}>
+                                {r?.text ?? CANT}
+                              </td>
+                            );
                           })}
                         </tr>
                       ))}
@@ -1095,7 +1470,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
             </section>
 
             {(doc.charts?.length ?? 0) > 0 && (
-              <section aria-label="Charts"><ScenarioCharts doc={doc} engine={engine} run={liveRun} values={values} /></section>
+              <section aria-label="Charts">
+                <ScenarioCharts doc={doc} engine={engine} run={liveRun} values={values} />
+              </section>
             )}
 
             {sens && sensRowInput && sensColInput && sensOutput && liveGrid && (
@@ -1103,15 +1480,23 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                 <div className={SC_PANEL_HEAD}>
                   <div>
                     <h2 className={SC_PANEL_TITLE}>Sensitivity: {sensOutput.label}</h2>
-                    <div className="lbl mt-0.5">Rows: {sensRowInput.label} · Columns: {sensColInput.label}</div>
+                    <div className="lbl mt-0.5">
+                      Rows: {sensRowInput.label} · Columns: {sensColInput.label}
+                    </div>
                   </div>
                 </div>
                 <div className={SC_TABLE_WRAP}>
                   <table className={SC_TABLE} data-testid="scenario-sensitivity-table">
                     <thead>
                       <tr>
-                        <th>{sensRowInput.label} \ {sensColInput.label}</th>
-                        {sens.columns.values.map((cv, ci) => <th key={ci} className={SC_NUM_CELL}>{formatInput(sensColInput, cv)}</th>)}
+                        <th>
+                          {sensRowInput.label} \ {sensColInput.label}
+                        </th>
+                        {sens.columns.values.map((cv, ci) => (
+                          <th key={ci} className={SC_NUM_CELL}>
+                            {formatInput(sensColInput, cv)}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
@@ -1120,13 +1505,25 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                           <th scope="row">{formatInput(sensRowInput, rv)}</th>
                           {sens.columns.values.map((cv, ci) => {
                             const cellVal = liveGrid[ri]?.[ci] ?? null;
-                            const isCurrent = valuesEqual(values[sensRowInput.name], rv) && valuesEqual(values[sensColInput.name], cv);
+                            const isCurrent =
+                              valuesEqual(values[sensRowInput.name], rv) &&
+                              valuesEqual(values[sensColInput.name], cv);
                             return (
                               <td
                                 key={ci}
-                                className={cn(SC_NUM_CELL, toneCellCls(toneOf(sensOutput, cellVal)), isCurrent && "outline-2 outline-[var(--brand-accent)] -outline-offset-2 font-bold")}
+                                className={cn(
+                                  SC_NUM_CELL,
+                                  toneCellCls(toneOf(sensOutput, cellVal)),
+                                  isCurrent &&
+                                    "outline-2 outline-[var(--brand-accent)] -outline-offset-2 font-bold",
+                                )}
                               >
-                                {formatValue(cellVal, sensOutput.format, sensOutput.unit, sensOutput.decimals)}
+                                {formatValue(
+                                  cellVal,
+                                  sensOutput.format,
+                                  sensOutput.unit,
+                                  sensOutput.decimals,
+                                )}
                               </td>
                             );
                           })}
@@ -1140,14 +1537,32 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
 
             <section className={SC_PANEL} aria-label="Model details">
               <div className={SC_TABS} role="tablist">
-                <button type="button" role="tab" aria-selected={detailTab === "working"} className={cn(SC_TAB, detailTab === "working" && SC_TAB_ON)} onClick={() => setDetailTab("working")}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={detailTab === "working"}
+                  className={cn(SC_TAB, detailTab === "working" && SC_TAB_ON)}
+                  onClick={() => setDetailTab("working")}
+                >
                   Show the working ({detail.working.length})
                 </button>
-                <button type="button" role="tab" aria-selected={detailTab === "sources"} className={cn(SC_TAB, detailTab === "sources" && SC_TAB_ON)} onClick={() => setDetailTab("sources")}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={detailTab === "sources"}
+                  className={cn(SC_TAB, detailTab === "sources" && SC_TAB_ON)}
+                  onClick={() => setDetailTab("sources")}
+                >
                   Sources &amp; assumptions ({doc.inputs.length + (doc.tables?.length ?? 0)})
                 </button>
                 {perPeriodFormulas.length > 0 && (
-                  <button type="button" role="tab" aria-selected={detailTab === "periods"} className={cn(SC_TAB, detailTab === "periods" && SC_TAB_ON)} onClick={() => setDetailTab("periods")}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={detailTab === "periods"}
+                    className={cn(SC_TAB, detailTab === "periods" && SC_TAB_ON)}
+                    onClick={() => setDetailTab("periods")}
+                  >
                     By period ({periodLabels.length})
                   </button>
                 )}
@@ -1170,14 +1585,19 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                             typeof part === "string" ? (
                               <span key={idx}>{part}</span>
                             ) : (
-                              <span key={idx} className="inline-block px-[5px] mx-px rounded-[5px] bg-[var(--card)] border border-[var(--line)] text-[var(--text)] font-[550] text-[12.5px]">
+                              <span
+                                key={idx}
+                                className="inline-block px-[5px] mx-px rounded-[5px] bg-[var(--card)] border border-[var(--line)] text-[var(--text)] font-[550] text-[12.5px]"
+                              >
                                 {engine.label(part.name)}
                               </span>
                             ),
                           )}
                           {w.note && <div className="lbl mt-[3px]">{w.note}</div>}
                         </div>
-                        <div className="font-mono text-[13px] font-semibold text-[var(--text)] whitespace-nowrap">{formatted}</div>
+                        <div className="font-mono text-[13px] font-semibold text-[var(--text)] whitespace-nowrap">
+                          {formatted}
+                        </div>
                       </div>
                     );
                   })}
@@ -1187,7 +1607,14 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
               {detailTab === "sources" && (
                 <div className={SC_TABLE_WRAP} data-testid="scenario-sources">
                   <table className={SC_TABLE}>
-                    <thead><tr><th>Input</th><th className={SC_NUM_CELL}>Starting value</th><th>Basis</th><th>Note</th></tr></thead>
+                    <thead>
+                      <tr>
+                        <th>Input</th>
+                        <th className={SC_NUM_CELL}>Starting value</th>
+                        <th>Basis</th>
+                        <th>Note</th>
+                      </tr>
+                    </thead>
                     <tbody>
                       {doc.inputs.map((inp) => (
                         <tr key={inp.name}>
@@ -1210,7 +1637,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                         <tr key={`tbl-${tbl.name}`}>
                           <td className="font-[550]">{tbl.label} (table)</td>
                           <td className={SC_NUM_CELL}>{tbl.keys.length} rows</td>
-                          <td><AssumptionTag source={tbl.source} spaceId={detail.space_id} /></td>
+                          <td>
+                            <AssumptionTag source={tbl.source} spaceId={detail.space_id} />
+                          </td>
                           <td className="lbl">{tbl.note || "—"}</td>
                         </tr>
                       ))}
@@ -1223,7 +1652,14 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                 <div className={SC_TABLE_WRAP}>
                   <table className={SC_TABLE}>
                     <thead>
-                      <tr><th>Line item</th>{periodLabels.map((lbl, idx) => <th key={idx} className={SC_NUM_CELL}>{lbl}</th>)}</tr>
+                      <tr>
+                        <th>Line item</th>
+                        {periodLabels.map((lbl, idx) => (
+                          <th key={idx} className={SC_NUM_CELL}>
+                            {lbl}
+                          </th>
+                        ))}
+                      </tr>
                     </thead>
                     <tbody>
                       {perPeriodFormulas.map((f) => {
@@ -1234,7 +1670,11 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                             {periodLabels.map((_, idx) => {
                               const v = Array.isArray(arr) ? arr[idx] : null;
                               return (
-                                <td key={idx} className={SC_NUM_CELL} title={v instanceof Failure ? v.reason : undefined}>
+                                <td
+                                  key={idx}
+                                  className={SC_NUM_CELL}
+                                  title={v instanceof Failure ? v.reason : undefined}
+                                >
                                   {formatValue(v ?? null, f.format, f.unit, f.decimals)}
                                 </td>
                               );
@@ -1263,15 +1703,32 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
             ? "Creates a new version of this calculator with your current slider positions saved as a named case everyone in the room can compare."
             : "Creates a new version of this calculator using your current slider values as the default base case."}
         </p>
-        {isOlderVersion && <ScBanner tone="warn" className="mt-2.5"><span>You are saving from an earlier version (v{detail.version}).</span></ScBanner>}
+        {isOlderVersion && (
+          <ScBanner tone="warn" className="mt-2.5">
+            <span>You are saving from an earlier version (v{detail.version}).</span>
+          </ScBanner>
+        )}
         <div className="flex flex-col gap-3 mt-3">
           {saveModalMode === "case" && (
             <ScField label="Case name" htmlFor="sc-case-name">
-              <Input id="sc-case-name" autoFocus value={caseName} onChange={(e) => setCaseName(e.target.value)} placeholder="e.g. Downside, Upside, Committee stress" maxLength={60} />
+              <Input
+                id="sc-case-name"
+                autoFocus
+                value={caseName}
+                onChange={(e) => setCaseName(e.target.value)}
+                placeholder="e.g. Downside, Upside, Committee stress"
+                maxLength={60}
+              />
             </ScField>
           )}
           <ScField label="Note (optional)" htmlFor="sc-save-note">
-            <Input id="sc-save-note" value={saveNote} onChange={(e) => setSaveNote(e.target.value)} placeholder="Short rationale recorded with this version" maxLength={300} />
+            <Input
+              id="sc-save-note"
+              value={saveNote}
+              onChange={(e) => setSaveNote(e.target.value)}
+              placeholder="Short rationale recorded with this version"
+              maxLength={300}
+            />
           </ScField>
           <label className="lbl inline-flex items-center gap-1.5 cursor-pointer">
             <input type="checkbox" checked={postToRoom} onChange={(e) => setPostToRoom(e.target.checked)} />
@@ -1279,10 +1736,16 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
           </label>
         </div>
         <div className="flex justify-end gap-2 mt-4">
-          <Button variant="ghost" onClick={() => setSaveModalMode("closed")}>Cancel</Button>
+          <Button variant="ghost" onClick={() => setSaveModalMode("closed")}>
+            Cancel
+          </Button>
           <Button variant="accent" disabled={saving} onClick={() => void handleSaveVersion()}>
             <Calculator size={13} />
-            {saving ? "Saving…" : isOlderVersion ? `Save from v${detail.version}` : `Save v${detail.version + 1}`}
+            {saving
+              ? "Saving…"
+              : isOlderVersion
+                ? `Save from v${detail.version}`
+                : `Save v${detail.version + 1}`}
           </Button>
         </div>
       </ScDialog>
@@ -1298,17 +1761,36 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       >
         {versionConflict && (
           <>
-            <p className="mt-2.5 text-[13.5px] leading-normal text-[var(--text)]">{versionConflict.conflict.message}</p>
-            {versionConflict.conflict.saved_at && <p className="lbl mt-1">Saved {dateTime(versionConflict.conflict.saved_at)}</p>}
+            <p className="mt-2.5 text-[13.5px] leading-normal text-[var(--text)]">
+              {versionConflict.conflict.message}
+            </p>
+            {versionConflict.conflict.saved_at && (
+              <p className="lbl mt-1">Saved {dateTime(versionConflict.conflict.saved_at)}</p>
+            )}
             <p className="lbl mt-2 leading-[1.45]">
-              Your adjustments are still on screen. You can open version {versionConflict.conflict.version} to review it, or save your version on top as version {versionConflict.conflict.version + 1}.
+              Your adjustments are still on screen. You can open version {versionConflict.conflict.version} to
+              review it, or save your version on top as version {versionConflict.conflict.version + 1}.
             </p>
             <div className="flex justify-end gap-2 mt-4 flex-wrap">
-              <Button variant="ghost" disabled={saving || openingConflictVersion} onClick={() => setVersionConflict(null)}>Keep editing</Button>
-              <Button variant="outline" disabled={saving || openingConflictVersion} onClick={() => void handleOpenConflictVersion()}>
+              <Button
+                variant="ghost"
+                disabled={saving || openingConflictVersion}
+                onClick={() => setVersionConflict(null)}
+              >
+                Keep editing
+              </Button>
+              <Button
+                variant="outline"
+                disabled={saving || openingConflictVersion}
+                onClick={() => void handleOpenConflictVersion()}
+              >
                 {openingConflictVersion ? "Opening…" : `Open version ${versionConflict.conflict.version}`}
               </Button>
-              <Button variant="accent" disabled={saving || openingConflictVersion} onClick={() => void executeSave(versionConflict.pending, true)}>
+              <Button
+                variant="accent"
+                disabled={saving || openingConflictVersion}
+                onClick={() => void executeSave(versionConflict.pending, true)}
+              >
                 <Calculator size={13} />
                 {saving ? "Saving…" : `Save mine as version ${versionConflict.conflict.version + 1}`}
               </Button>
@@ -1318,7 +1800,12 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       </ScDialog>
 
       {templateModalOpen && (
-        <TemplatePickerModal spaceId={detail.space_id} spaces={spaces} onClose={() => setTemplateModalOpen(false)} onCreated={(id) => navigate({ view: "scenario", scenarioId: id })} />
+        <TemplatePickerModal
+          spaceId={detail.space_id}
+          spaces={spaces}
+          onClose={() => setTemplateModalOpen(false)}
+          onCreated={(id) => navigate({ view: "scenario", scenarioId: id })}
+        />
       )}
     </div>
   );

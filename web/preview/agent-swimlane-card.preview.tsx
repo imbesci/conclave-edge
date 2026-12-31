@@ -25,10 +25,6 @@ import {
   type SwimlaneTask,
 } from "@/components/affectui/agent-swimlane-card";
 
-/* ============================================================================
-   1. Reference Scenario ("Pricing Page")
-   ============================================================================ */
-
 const PRICING_LANES: SwimlaneAgent[] = [
   { id: "orchestrator", name: "Orchestrator", tone: "blue", glyph: "plus" },
   { id: "builder", name: "Builder", tone: "purple", glyph: "bridge" },
@@ -72,10 +68,6 @@ const PRICING_HANDOFFS: SwimlaneHandoff[] = [
 
 const PRICING_DURATION = 28.0;
 
-/* ============================================================================
-   2. 5-Lane Fan-Out / Fan-In Workflow
-   ============================================================================ */
-
 const DILIGENCE_LANES: SwimlaneAgent[] = [
   { id: "lead", name: "Deal Lead", tone: "blue", glyph: "plus" },
   { id: "sql", name: "Warehouse", tone: "cyan", glyph: "diamond", parentId: "lead" },
@@ -103,10 +95,6 @@ const DILIGENCE_HANDOFFS: SwimlaneHandoff[] = [
   { fromTaskId: "verify", toTaskId: "publish" },
 ];
 
-/* ============================================================================
-   3. Error + Recovery Workflow (Custom Metrics & Tone Progress)
-   ============================================================================ */
-
 const RECOVERY_LANES: SwimlaneAgent[] = [
   { id: "planner", name: "Release Track", tone: "indigo", glyph: "spark" },
   { id: "ci", name: "CI Runner", tone: "rose", glyph: "bars" },
@@ -124,17 +112,20 @@ const RECOVERY_TASKS: SwimlaneTask[] = [
     status: "error",
     source: "github",
   },
-  { id: "patch", laneId: "fixer", label: "Generate rollback SQL", start: 13.8, end: 22.0, source: "postgresql" },
+  {
+    id: "patch",
+    laneId: "fixer",
+    label: "Generate rollback SQL",
+    start: 13.8,
+    end: 22.0,
+    source: "postgresql",
+  },
 ];
 
 const RECOVERY_HANDOFFS: SwimlaneHandoff[] = [
   { fromTaskId: "cut", toTaskId: "tests" },
   { fromTaskId: "tests", toTaskId: "patch", status: "error" },
 ];
-
-/* ============================================================================
-   4. Completed Fit-to-Width Pipeline
-   ============================================================================ */
 
 const SNAPSHOT_LANES: SwimlaneAgent[] = [
   { id: "ingest", name: "Ingest", tone: "cyan", glyph: "diamond" },
@@ -153,10 +144,6 @@ const SNAPSHOT_HANDOFFS: SwimlaneHandoff[] = [
 ];
 
 const NOOP = () => {};
-
-/* ============================================================================
-   Capture Modes
-   ============================================================================ */
 
 function CaptureReference({ initialTheme }: { initialTheme: "light" | "dark" }) {
   const params = new URLSearchParams(window.location.search);
@@ -601,7 +588,8 @@ function InteractivePlayground() {
               AgentSwimlaneCard — Isolated Component Preview
             </h1>
             <p className="m-0 mt-1 text-[13px] text-muted-foreground">
-              Standalone multi-lane workflow swimlane card with native scroll, DAG handoffs, live scrubbing, shared-element morphing, and custom metrics.
+              Standalone multi-lane workflow swimlane card with native scroll, DAG handoffs, live scrubbing,
+              shared-element morphing, and custom metrics.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -640,7 +628,8 @@ function InteractivePlayground() {
 
         <div className="flex items-center gap-4 rounded-xl border border-border bg-card/70 px-4 py-3">
           <span className="text-[12px] font-medium text-muted-foreground shrink-0">
-            Playhead: <span className="tabular-nums text-foreground">{currentTime.toFixed(1)}s</span> / {PRICING_DURATION}s
+            Playhead: <span className="tabular-nums text-foreground">{currentTime.toFixed(1)}s</span> /{" "}
+            {PRICING_DURATION}s
           </span>
           <input
             type="range"

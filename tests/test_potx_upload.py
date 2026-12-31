@@ -100,7 +100,6 @@ def test_potx_upload_allowed_and_zero_slide_template_parses(tmp_path: Path):
     assert parsed2.meta["layouts"] == ["Title Slide", "Title and Content"]
     assert any("Corporate Cover" in ch["text"] for ch in parsed2.chunks)
 
-    # Empty .pptx (presentation main CT, not template CT) with layouts is NOT marked is_template
     empty_pptx = potx_empty
     with zipfile.ZipFile(io.BytesIO(potx_empty), "r") as zin:
         buf = io.BytesIO()
@@ -108,14 +107,15 @@ def test_potx_upload_allowed_and_zero_slide_template_parses(tmp_path: Path):
             for item in zin.infolist():
                 raw = zin.read(item.filename)
                 if item.filename == "[Content_Types].xml":
-                    raw = raw.replace(b"presentationml.template.main+xml", b"presentationml.presentation.main+xml")
+                    raw = raw.replace(
+                        b"presentationml.template.main+xml", b"presentationml.presentation.main+xml"
+                    )
                 zout.writestr(item.filename, raw)
         empty_pptx = buf.getvalue()
     parsed3 = _parse_bytes(tmp_path, "Empty_Deck.pptx", empty_pptx)
     assert parsed3.page_count == 0
     assert parsed3.meta["is_template"] is False
 
-    # Review API mode inference treats .potx as PowerPoint
     assert _infer_mode({"name": "Corporate.potx", "kind": "file"}) == "pptx"
 
 

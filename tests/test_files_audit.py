@@ -69,7 +69,10 @@ def _raw_xlsx(
         if shared_strings is not None:
             sis = "".join(f"<si><t>{s}</t></si>" for s in shared_strings)
             zf.writestr("xl/sharedStrings.xml", f'<sst xmlns="{_SS_NS}">{sis}</sst>')
-        zf.writestr("xl/worksheets/sheet1.xml", f'<worksheet xmlns="{_SS_NS}"><sheetData>{sheet_xml}</sheetData></worksheet>')
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            f'<worksheet xmlns="{_SS_NS}"><sheetData>{sheet_xml}</sheetData></worksheet>',
+        )
     return buf.getvalue()
 
 
@@ -82,7 +85,10 @@ def _with_cached(
     data = _wb_bytes(source) if isinstance(source, openpyxl.Workbook) else source
     out = io.BytesIO()
     ET.register_namespace("", _SS_NS)
-    with zipfile.ZipFile(io.BytesIO(data), "r") as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+    with (
+        zipfile.ZipFile(io.BytesIO(data), "r") as zin,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout,
+    ):
         for item in zin.infolist():
             raw = zin.read(item.filename)
             if item.filename == sheet_xml_path:
@@ -112,11 +118,6 @@ def _encrypted_pdf(text: str, *, user_password: str, owner_password: str, algori
     buf = io.BytesIO()
     writer.write(buf)
     return buf.getvalue()
-
-
-# ---------------------------------------------------------------------------
-# A37: XLSX dates, datetimes, times, booleans, percentages, float noise, 1904
-# ---------------------------------------------------------------------------
 
 
 def test_a37_xlsx_openpyxl_dates_times_booleans_percents_and_numbers():
@@ -222,11 +223,6 @@ def test_a37_xlsx_1904_date_system():
     assert _all_text(parse_upload("mac1904.xlsx", data)) == "1904-01-01 | 2029-01-01 | 2029-01-01T14:30:00"
 
 
-# ---------------------------------------------------------------------------
-# A35: Unreadable PDF page should not fail the whole file
-# ---------------------------------------------------------------------------
-
-
 def _make_pdf_with_bad_pages(pages: list[str | None]) -> bytes:
     """Build a valid multi-page PDF where ``None`` pages raise PdfStreamError during text extraction."""
     objs: list[bytes] = [
@@ -246,12 +242,18 @@ def _make_pdf_with_bad_pages(pages: list[str | None]) -> bytes:
         if content is None:
             bad = b"ZZZZZZ>"
             objs.append(
-                f"{c_id} 0 obj << /Filter /ASCIIHexDecode /Length {len(bad)} >> stream\n".encode() + bad + b"\nendstream endobj\n"
+                f"{c_id} 0 obj << /Filter /ASCIIHexDecode /Length {len(bad)} >> stream\n".encode()
+                + bad
+                + b"\nendstream endobj\n"
             )
         else:
             esc = content.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
             stream = f"BT /F1 11 Tf 72 720 Td ({esc}) Tj ET".encode("latin-1") if esc else b""
-            objs.append(f"{c_id} 0 obj << /Length {len(stream)} >> stream\n".encode() + stream + b"\nendstream endobj\n")
+            objs.append(
+                f"{c_id} 0 obj << /Length {len(stream)} >> stream\n".encode()
+                + stream
+                + b"\nendstream endobj\n"
+            )
     objs[1] = f"2 0 obj << /Type /Pages /Kids [{' '.join(kids)}] /Count {len(pages)} >> endobj\n".encode()
     buf, offs = bytearray(b"%PDF-1.4\n"), [0]
     for o in objs:
@@ -266,7 +268,10 @@ def _make_pdf_with_bad_pages(pages: list[str | None]) -> bytes:
 
 
 def test_a35_pdf_unreadable_page_does_not_fail_whole_file():
-    parsed = parse_upload("agreement.pdf", _make_pdf_with_bad_pages(["Credit Agreement Page One", None, "Covenant Schedule Page Three"]))
+    parsed = parse_upload(
+        "agreement.pdf",
+        _make_pdf_with_bad_pages(["Credit Agreement Page One", None, "Covenant Schedule Page Three"]),
+    )
     text = _all_text(parsed)
     assert parsed.page_count == 3
     assert "Credit Agreement Page One" in text and "Covenant Schedule Page Three" in text
@@ -275,7 +280,9 @@ def test_a35_pdf_unreadable_page_does_not_fail_whole_file():
 
 
 def test_a35_pdf_multiple_unreadable_pages_listed_compactly():
-    parsed = parse_upload("mixed.pdf", _make_pdf_with_bad_pages(["P1", None, None, None, "P5", "P6", None, "P8"]))
+    parsed = parse_upload(
+        "mixed.pdf", _make_pdf_with_bad_pages(["P1", None, None, None, "P5", "P6", None, "P8"])
+    )
     assert parsed.page_count == 8
     assert parsed.meta["extracted_pages"] == 4 and parsed.meta["unreadable_pages"] == [2, 3, 4, 7]
     assert "2-4" in parsed.notice and "7" in parsed.notice
@@ -287,28 +294,25 @@ def test_a35_pdf_all_pages_unreadable_keeps_file_and_reports_pages():
     assert "1-2" in parsed.notice and "scan" not in parsed.notice.lower()
 
 
-# ---------------------------------------------------------------------------
-# A36: Owner-locked / permission-restricted PDFs open with empty password
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("algorithm", ["RC4-128", "AES-128", "AES-256"])
 def test_a36_pdf_with_permissions_lock_only_opens_and_extracts(algorithm: str):
-    raw = _encrypted_pdf("Confidential Term Sheet Facility B", user_password="", owner_password="dataroom-owner-lock", algorithm=algorithm)
+    raw = _encrypted_pdf(
+        "Confidential Term Sheet Facility B",
+        user_password="",
+        owner_password="dataroom-owner-lock",
+        algorithm=algorithm,
+    )
     parsed = parse_upload("restricted.pdf", raw)
     assert parsed.page_count == 1 and "Confidential Term Sheet Facility B" in _all_text(parsed)
 
 
 @pytest.mark.parametrize("algorithm", ["RC4-128", "AES-256"])
 def test_a36_pdf_requiring_user_password_is_still_refused(algorithm: str):
-    raw = _encrypted_pdf("Secret content", user_password="open-sesame", owner_password="owner", algorithm=algorithm)
+    raw = _encrypted_pdf(
+        "Secret content", user_password="open-sesame", owner_password="owner", algorithm=algorithm
+    )
     with pytest.raises(ValueError, match="password"):
         parse_upload("locked.pdf", raw)
-
-
-# ---------------------------------------------------------------------------
-# A32: Realistic financial models produce zero false alarms; planted errors caught
-# ---------------------------------------------------------------------------
 
 
 def _model_three_statement() -> openpyxl.Workbook:
@@ -365,7 +369,14 @@ def _model_borrowing_base() -> openpyxl.Workbook:
     return _rows_wb(
         "BorrowingBase",
         [
-            ["Collateral Category", "Gross Balance", "Ineligibles", "Eligible", "Advance Rate", "Availability"],
+            [
+                "Collateral Category",
+                "Gross Balance",
+                "Ineligibles",
+                "Eligible",
+                "Advance Rate",
+                "Availability",
+            ],
             ["Domestic AR < 90d", 80.0, 5.0, "=B2-C2", 0.85, "=D2*E2"],
             ["Investment Grade AR", 45.0, 2.0, "=B3-C3", 0.90, "=D3*E3"],
             ["Finished Goods Inv", 60.0, 8.0, "=B4-C4", 0.65, "=D4*E4"],
@@ -409,7 +420,10 @@ def _model_cumulative_cash_flow() -> openpyxl.Workbook:
         ["Cumulative FCF", "=B4", *(f"=SUM($B4:{c}4)" for c in "CDEF")],
         [],
         ["Period", "Cash Flow", "Cumulative"],
-        *([f"Year {idx - 7}", cf, f"=SUM(B$8:B{idx})"] for idx, cf in enumerate((25, 32, 38, 44, 51), start=8)),
+        *(
+            [f"Year {idx - 7}", cf, f"=SUM(B$8:B{idx})"]
+            for idx, cf in enumerate((25, 32, 38, 44, 51), start=8)
+        ),
         ["Total", "=SUM(B8:B12)"],
     ]
     return _rows_wb("CashFlow", rows)
@@ -482,9 +496,7 @@ def test_figures_that_depend_on_cells_past_the_reading_limits_are_not_called_sta
         assert report.truncated
         return {(f["kind"], f["cell"]) for f in report.findings}
 
-    # Only the cell that really is empty counts as empty, and only the figure that really is wrong as stale.
     assert found() == {("stale_cached_value", "B4"), ("empty_or_text_ref", "B4")}
-    # The cell limit can stop the reading inside a sheet and leave later sheets out altogether.
     monkeypatch.setattr(workbook_check, "MAX_CELLS", 6)
     assert found() == {("stale_cached_value", "B4"), ("empty_or_text_ref", "B4")}
 
@@ -493,19 +505,16 @@ def test_a32_ten_planted_mistakes_across_models_are_all_caught():
     def kinds(raw: bytes) -> set[tuple[str, str]]:
         return {(f["kind"], f["cell"]) for f in analyze_workbook(raw).findings}
 
-    # 1-2: Three-statement -> typed-over forecast cell + pattern break
     wb1 = _model_three_statement()
     wb1["ThreeStatement"]["E2"] = 515.0
     wb1["ThreeStatement"]["D4"] = "=D2-D3+99"
     assert {("typed_over", "E2"), ("pattern_break", "D4")} <= kinds(_wb_bytes(wb1))
 
-    # 3-4: Borrowing base -> incomplete vertical SUM + text cell in arithmetic
     wb2 = _model_borrowing_base()
     wb2["BorrowingBase"]["B6"] = "=SUM(B2:B4)"
     wb2["BorrowingBase"]["C3"] = "TBD"
     assert {("incomplete_total", "B6"), ("empty_or_text_ref", "D3")} <= kinds(_wb_bytes(wb2))
 
-    # 5-6: Quarterly model -> incomplete horizontal SUM (missing Q4) + hidden row in total
     wb3 = _model_quarterly_h1_h2_fy()
     ws3 = wb3["Quarterly"]
     ws3["G2"], ws3["H2"] = "=SUM(D2:D2)", "=SUM(B2:D2)"
@@ -513,18 +522,12 @@ def test_a32_ten_planted_mistakes_across_models_are_all_caught():
     ws3["B12"] = "=SUM(B2:B3)"
     assert {("incomplete_total", "H2"), ("hidden_in_total", "B12")} <= kinds(_wb_bytes(wb3))
 
-    # 7-10: CashFlow -> error value, external link, circular ref, stale cached value
     wb4 = _model_cumulative_cash_flow()
     ws4 = wb4["CashFlow"]
     ws4["H2"], ws4["H3"], ws4["H5"], ws4["H6"] = "=1/0", "=[Other.xlsx]CashFlow!B2", "=H6+1", "=H5+1"
     f4 = kinds(_with_cached(wb4, {"H2": "#DIV/0!", "G2": "999"}))
     assert {("error_value", "H2"), ("external_link", "H3"), ("stale_cached_value", "G2")} <= f4
     assert ("circular_reference", "H5") in f4 or ("circular_reference", "H6") in f4
-
-
-# ---------------------------------------------------------------------------
-# A33: Sparse sheets with far-out cells must stay fast and bounded in memory
-# ---------------------------------------------------------------------------
 
 
 def _sparse_workbook(sheet_count: int) -> bytes:
@@ -548,13 +551,10 @@ def test_a33_sparse_sheets_stay_fast_and_low_memory(sheet_count: int):
     tracemalloc.stop()
 
     assert report.sheets == sheet_count and report.formulas == sheet_count and report.findings == []
-    assert peak < 25 * 1024 * 1024, f"Peak memory too high for {sheet_count} sparse sheets: {peak / 1024 / 1024:.1f} MB"
+    assert peak < 25 * 1024 * 1024, (
+        f"Peak memory too high for {sheet_count} sparse sheets: {peak / 1024 / 1024:.1f} MB"
+    )
     assert elapsed < 2.0, f"Elapsed time too high for {sheet_count} sparse sheets: {elapsed:.2f}s"
-
-
-# ---------------------------------------------------------------------------
-# A31: xlsx_review stores numbers as numbers and refuses non-numbers in number/date cells
-# ---------------------------------------------------------------------------
 
 
 def test_a31_number_over_placeholder_text_is_stored_as_number_unless_text_format_or_id():
@@ -613,7 +613,9 @@ def test_a31_percentages_and_ids_stay_what_they_look_like():
     data = _wb_bytes(wb)
 
     def put(ref: str, old: str, new: str):
-        changed, (res,) = xr.apply_edits(data, [{"comment_id": "c", "ref": f"Model!{ref}", "old": old, "new": new}])
+        changed, (res,) = xr.apply_edits(
+            data, [{"comment_id": "c", "ref": f"Model!{ref}", "old": old, "new": new}]
+        )
         return res, openpyxl.load_workbook(io.BytesIO(changed))["Model"][ref]
 
     res, cell = put("A1", "n/a", "18.5%")
@@ -628,7 +630,6 @@ def test_a31_percentages_and_ids_stay_what_they_look_like():
     assert res["status"] == "refused" and "% sign" in res["reason"]
     res, _ = put("B2", "18", "19%")
     assert res["status"] == "refused" and "without the % sign" in res["reason"]
-    # A new cell takes the kind of the one above it.
     res, _ = put("C2", "", "15/05/2026")
     assert res["status"] == "refused" and "date" in res["reason"]
     res, cell = put("C2", "", "2026-05-15")
@@ -650,7 +651,7 @@ def test_file_names_keep_their_letters_and_travel_in_headers(given, kept):
     name = up.sanitize_filename(given)
     assert name == kept
     header = up.content_disposition("attachment", name)
-    header.encode("latin-1")  # what a header can carry
+    header.encode("latin-1")
     assert ("filename*=UTF-8''" in header) == (not name.isascii())
 
 
@@ -658,7 +659,6 @@ def test_a_grid_title_with_a_slash_keeps_all_its_words():
     assert up.sanitize_filename("Q1/Q2 covenants.xlsx".replace("/", "-")) == "Q1-Q2 covenants.xlsx"
 
 
-# ---------------------------------------------------------------- order of additions, encodings, footnotes, zips
 def test_a7_two_additions_after_one_paragraph_keep_their_order():
     import pptx
     from edge_api import docx_review as dr
@@ -673,22 +673,36 @@ def test_a7_two_additions_after_one_paragraph_keep_their_order():
     ]
     new, out = dr.apply_edits(doc_bytes, edits, [], asked_by="Ana")
     assert [o["status"] for o in out] == ["applied"] * 3, out
-    assert [b["text"] for b in dr.list_blocks(new)] == ["Intro.", "First.", "First, part two.", "Second.", "Third.", "Close."]
+    assert [b["text"] for b in dr.list_blocks(new)] == [
+        "Intro.",
+        "First.",
+        "First, part two.",
+        "Second.",
+        "Third.",
+        "Close.",
+    ]
 
     deck = pptx.Presentation()
-    box = deck.slides.add_slide(deck.slide_layouts[6]).shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(2))
+    box = deck.slides.add_slide(deck.slide_layouts[6]).shapes.add_textbox(
+        Inches(1), Inches(1), Inches(4), Inches(2)
+    )
     box.text_frame.text = "Intro."
     buf = io.BytesIO()
     deck.save(buf)
     ref = next(b["ref"] for b in pr.list_blocks(buf.getvalue()) if b["text"] == "Intro.")
     new, out = pr.apply_edits(buf.getvalue(), [{**e, "ref": ref} for e in edits])
     assert [o["status"] for o in out] == ["applied"] * 3, out
-    assert [b["text"] for b in pr.list_blocks(new)] == ["Intro.", "First.", "First, part two.", "Second.", "Third."]
+    assert [b["text"] for b in pr.list_blocks(new)] == [
+        "Intro.",
+        "First.",
+        "First, part two.",
+        "Second.",
+        "Third.",
+    ]
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252", "utf-16"])
 def test_csv_with_semicolons_between_fields_keeps_its_figures_whole(encoding, tmp_path):
-    # What Excel saves where the decimal mark is a comma.
     data = 'Name;Amount;Rate\r\nMüller;1.250,50;4,5\r\n"Beta; Co";300;\r\n'.encode(encoding)
     path = tmp_path / "eu.csv"
     path.write_bytes(data)
@@ -700,9 +714,12 @@ def test_csv_with_semicolons_between_fields_keeps_its_figures_whole(encoding, tm
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("Name,Notes\nAcme,senior; secured\nBeta,none\n", "Name | Notes\nAcme | senior; secured\nBeta | none"),
+        (
+            "Name,Notes\nAcme,senior; secured\nBeta,none\n",
+            "Name | Notes\nAcme | senior; secured\nBeta | none",
+        ),
         ('Name,"Notes; other"\nAcme,"a; b"\nBeta,"c; d"\n', "Name | Notes; other\nAcme | a; b\nBeta | c; d"),
-        ("US;CA,5\nFR;DE,6\n", "US;CA | 5\nFR;DE | 6"),  # either could be the separator
+        ("US;CA,5\nFR;DE,6\n", "US;CA | 5\nFR;DE | 6"),
         ("Notes\nsenior; secured\nnone\n", "Notes\nsenior; secured\nnone"),
         ("Smith; John\n", "Smith; John"),
         ("Name\tNotes\nAcme\ta; b\n", "Name\tNotes\nAcme\ta; b"),
@@ -750,14 +767,17 @@ def test_a40_footnotes_and_endnotes_are_read_in_order():
         return f'<w:{kind} w:id="{i}"{extra}><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:{kind}>'
 
     foot = (
-        f'<w:footnotes {w}>'
-        f'{note("footnote", -1, "line", " w:type=\"separator\"")}'
-        f'{note("footnote", 2, "Before synergies of $12m.")}'
-        f'{note("footnote", 5, "Net of cash.")}</w:footnotes>'
+        f"<w:footnotes {w}>"
+        f"{note('footnote', -1, 'line', ' w:type="separator"')}"
+        f"{note('footnote', 2, 'Before synergies of $12m.')}"
+        f"{note('footnote', 5, 'Net of cash.')}</w:footnotes>"
     )
-    end = f'<w:endnotes {w}>{note("endnote", 3, "Source: lender call.")}</w:endnotes>'
+    end = f"<w:endnotes {w}>{note('endnote', 3, 'Source: lender call.')}</w:endnotes>"
     out = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(minimal_docx(["Leverage was 4.5x"]))) as src, zipfile.ZipFile(out, "w") as dst:
+    with (
+        zipfile.ZipFile(io.BytesIO(minimal_docx(["Leverage was 4.5x"]))) as src,
+        zipfile.ZipFile(out, "w") as dst,
+    ):
         for n in src.namelist():
             raw = src.read(n)
             if n == "word/document.xml":
@@ -806,19 +826,25 @@ def test_a41_grid_figures_show_every_digit_that_was_read():
 
 
 def test_a34_results_that_excel_works_out_its_own_way_are_not_called_stale():
-    raw = minimal_xlsx({
-        "Sheet1": [
-            [10, "=ROUND(2.5,0)", 4],
-            [20, "=ROUND(-2.5,0)", 6],
-            ["=SUBTOTAL(9,A1:A2)", "=ROUND(1.005,2)", None],
-            [5, None, "=AVERAGE(C1,C2,C3)"],
-            ["=SUBTOTAL(9,A1:A4)", None, "=MAX(C3,D9,-2)"],
-        ]
-    })
+    raw = minimal_xlsx(
+        {
+            "Sheet1": [
+                [10, "=ROUND(2.5,0)", 4],
+                [20, "=ROUND(-2.5,0)", 6],
+                ["=SUBTOTAL(9,A1:A2)", "=ROUND(1.005,2)", None],
+                [5, None, "=AVERAGE(C1,C2,C3)"],
+                ["=SUBTOTAL(9,A1:A4)", None, "=MAX(C3,D9,-2)"],
+            ]
+        }
+    )
     good = {"A3": 30, "A5": 35, "B1": 3, "B2": -3, "B3": 1.01, "C4": 5, "C5": -2}
 
     def stale(res: dict[str, float]) -> set[str]:
-        return {f["cell"] for f in analyze_workbook(_with_cached(raw, res)).findings if f["kind"] == "stale_cached_value"}
+        return {
+            f["cell"]
+            for f in analyze_workbook(_with_cached(raw, res)).findings
+            if f["kind"] == "stale_cached_value"
+        }
 
     assert stale(good) == set()
     assert stale({**good, "A5": 65, "B1": 2, "C4": 3.33}) == {"A5", "B1", "C4"}

@@ -62,21 +62,26 @@ export function MessageMonitorAction({ message }: { message: Message }) {
 
   return (
     <span className="inline-flex items-center gap-1.5 flex-wrap">
-      {!closed && <InMenu>
-        <MenuItem
-          icon={<Radar size={14} />}
-          title="Watch figures or conditions from this answer"
-          onClick={() => {
-            if (!closeEvidencePanel()) return;
-            setOpen(true);
-          }}
-        >
-          Monitor this
-        </MenuItem>
-      </InMenu>}
+      {!closed && (
+        <InMenu>
+          <MenuItem
+            icon={<Radar size={14} />}
+            title="Watch figures or conditions from this answer"
+            onClick={() => {
+              if (!closeEvidencePanel()) return;
+              setOpen(true);
+            }}
+          >
+            Monitor this
+          </MenuItem>
+        </InMenu>
+      )}
 
       {linked.map((m) => (
-        <span key={m.monitor_id} className="inline-flex items-center gap-1.5 px-2 py-[3px] rounded-[7px] border border-[var(--accent-line)] bg-[var(--accent-bg)] text-[var(--accent-ink)] text-xs max-w-full">
+        <span
+          key={m.monitor_id}
+          className="inline-flex items-center gap-1.5 px-2 py-[3px] rounded-[7px] border border-[var(--accent-line)] bg-[var(--accent-bg)] text-[var(--accent-ink)] text-xs max-w-full"
+        >
           <button
             type="button"
             className="border-0 bg-transparent p-0 text-inherit font-semibold cursor-pointer inline-flex items-center gap-1 underline underline-offset-2"

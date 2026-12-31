@@ -24,7 +24,6 @@ class EnabledModelBody(BaseModel):
     id: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/+-]*$")
     name: str = Field(min_length=1, max_length=80, pattern=r"\S")
     note: str = Field(default="", max_length=200)
-    # The model behind a Bedrock ARN that doesn't say it. Core checks it, and the shape of an ARN.
     base_model: str = Field(default="", max_length=200)
 
 
@@ -42,7 +41,8 @@ class PlatformConfigBody(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     model_pools: (
-        dict[Literal["openrouter", "bedrock"], Annotated[list[EnabledModelBody], AfterValidator(_pool_rules)]] | None
+        dict[Literal["openrouter", "bedrock"], Annotated[list[EnabledModelBody], AfterValidator(_pool_rules)]]
+        | None
     ) = None
     max_subagent_turns: int | None = Field(default=None, ge=5, le=80)
     max_concurrent_subagents: int | None = Field(default=None, ge=1, le=10)
@@ -116,8 +116,12 @@ register_proxy_routes(
     [
         ProxySpec("GET", "/api/config/platform", guard="platform_reader"),
         ProxySpec("GET", "/api/config/platform/history", guard="platform_reader", response_model=list[dict]),
-        ProxySpec("POST", "/api/config/platform", body=PlatformConfigBody, exclude_unset=True, user_key="actor"),
-        ProxySpec("GET", "/api/admin/provider-secrets", core_path="/v1/config/provider-secrets", user_key="actor"),
+        ProxySpec(
+            "POST", "/api/config/platform", body=PlatformConfigBody, exclude_unset=True, user_key="actor"
+        ),
+        ProxySpec(
+            "GET", "/api/admin/provider-secrets", core_path="/v1/config/provider-secrets", user_key="actor"
+        ),
         ProxySpec("GET", "/api/connectors", guard="platform_reader", response_model=list[dict]),
         ProxySpec("POST", "/api/connectors", body=dict, user_key="actor"),
         ProxySpec("DELETE", "/api/connectors/{server_id}", user_key="actor"),
@@ -135,18 +139,48 @@ register_proxy_routes(
             response_model=list[dict],
         ),
         ProxySpec("GET", "/api/group-names", guard="any_admin", user_key="viewer", response_model=list[dict]),
-        ProxySpec("POST", "/api/divisions/{division_id}/spaces", status_code=201, body=dict, user_key="actor"),
+        ProxySpec(
+            "POST", "/api/divisions/{division_id}/spaces", status_code=201, body=dict, user_key="actor"
+        ),
         ProxySpec("POST", "/api/spaces/{space_id}/admission/preview", body=dict, user_key="actor"),
         ProxySpec("PATCH", "/api/spaces/{space_id}/admission", body=dict, user_key="actor"),
-        ProxySpec("GET", "/api/approval-policies", guard="any_admin", user_key="viewer", response_model=list[dict]),
-        ProxySpec("GET", "/api/approval-policies/roles", guard="any_admin", user_key="viewer", response_model=list[dict]),
+        ProxySpec(
+            "GET", "/api/approval-policies", guard="any_admin", user_key="viewer", response_model=list[dict]
+        ),
+        ProxySpec(
+            "GET",
+            "/api/approval-policies/roles",
+            guard="any_admin",
+            user_key="viewer",
+            response_model=list[dict],
+        ),
         ProxySpec("POST", "/api/approval-policies", status_code=201, body=dict, user_key="actor"),
         ProxySpec("PATCH", "/api/approval-policies/{policy_id}", body=dict, user_key="actor"),
         ProxySpec("DELETE", "/api/approval-policies/{policy_id}", user_key="actor"),
-        ProxySpec("GET", "/api/tool-approvals", guard="any_admin", user_key="viewer", response_model=list[ToolApprovalEntryOut]),
-        ProxySpec("PUT", "/api/tool-approvals/{tool}", body=dict, user_key="actor", response_model=ToolApprovalMutationOut),
-        ProxySpec("DELETE", "/api/tool-approvals/{tool}", user_key="actor", response_model=ToolApprovalMutationOut),
-        ProxySpec("POST", "/api/tool-approvals/batch", body=dict, user_key="actor", response_model=ToolApprovalBatchOut),
+        ProxySpec(
+            "GET",
+            "/api/tool-approvals",
+            guard="any_admin",
+            user_key="viewer",
+            response_model=list[ToolApprovalEntryOut],
+        ),
+        ProxySpec(
+            "PUT",
+            "/api/tool-approvals/{tool}",
+            body=dict,
+            user_key="actor",
+            response_model=ToolApprovalMutationOut,
+        ),
+        ProxySpec(
+            "DELETE", "/api/tool-approvals/{tool}", user_key="actor", response_model=ToolApprovalMutationOut
+        ),
+        ProxySpec(
+            "POST",
+            "/api/tool-approvals/batch",
+            body=dict,
+            user_key="actor",
+            response_model=ToolApprovalBatchOut,
+        ),
         ProxySpec("POST", "/api/policies/simulate-approval", guard="any_admin", body=dict, user_key="actor"),
         ProxySpec(
             "GET",
@@ -264,7 +298,11 @@ async def trigger_playbook_schedule_now(playbook_id: str, user: str = Depends(cu
         raise HTTPException(409, "playbook schedule is paused")
     latest_list = await svc.core("GET", "/v1/playbooks", params={"viewer": user})
     latest = next(
-        (x for x in latest_list if x.get("division_id") == pb.get("division_id") and x.get("slug") == pb.get("slug")),
+        (
+            x
+            for x in latest_list
+            if x.get("division_id") == pb.get("division_id") and x.get("slug") == pb.get("slug")
+        ),
         None,
     )
     if latest and latest["playbook_id"] != pb["playbook_id"]:

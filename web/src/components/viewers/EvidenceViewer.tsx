@@ -1,4 +1,15 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Quote } from "lucide-react";
 
@@ -10,7 +21,6 @@ import { hasOpenRadixDialog, setEvidencePanelOpen } from "../ui/Modal";
 import type { ArtifactDrawerHandle } from "./ArtifactDrawer";
 import type { DiffRequest } from "./DiffDrawer";
 
-
 const ArtifactDrawer = lazy(() => import("./ArtifactDrawer").then((m) => ({ default: m.ArtifactDrawer })));
 const CitationDrawer = lazy(() => import("./CitationDrawer").then((m) => ({ default: m.CitationDrawer })));
 const DiffDrawer = lazy(() => import("./DiffDrawer").then((m) => ({ default: m.DiffDrawer })));
@@ -18,11 +28,6 @@ const LineageModal = lazy(() => import("./LineageModal").then((m) => ({ default:
 
 const CLOSE_EVIDENCE_EVENT = "conclave:close-evidence";
 
-/**
- * Close any open EvidenceProvider source panel.
- * Unless `force` is true (e.g. caller already confirmed discard), asks before discarding unsaved edits
- * and returns false if the person chose to stay.
- */
 export function closeEvidencePanel(opts?: { force?: boolean }): boolean {
   if (typeof window === "undefined") return true;
   const ev = new CustomEvent<{ force?: boolean }>(CLOSE_EVIDENCE_EVENT, {
@@ -32,14 +37,18 @@ export function closeEvidencePanel(opts?: { force?: boolean }): boolean {
   return window.dispatchEvent(ev);
 }
 
-/** Where the reader is when they open a source: the room decides access, the message or run narrows the search. */
 export type EvidenceContext = { spaceId: string; messageId?: string | null };
 
-type Opened = { evidence: EvidenceRef; context: EvidenceContext; anchor?: ReviewAnchor | null; seq: number; overDialog: boolean };
+type Opened = {
+  evidence: EvidenceRef;
+  context: EvidenceContext;
+  anchor?: ReviewAnchor | null;
+  seq: number;
+  overDialog: boolean;
+};
 
 const OpenEvidence = createContext<(evidence: EvidenceRef, context: EvidenceContext) => void>(() => {});
 
-/** Opens the exact page, cell or record behind a figure, from any page. Access is checked again when it opens. */
 export const useOpenEvidence = () => useContext(OpenEvidence);
 
 function fileOf(e: EvidenceRef): string | null {
@@ -78,7 +87,6 @@ function cellAnchorOf(e: EvidenceRef): ReviewAnchor | null {
   };
 }
 
-/** "Page 12", "Debt!B7", or the record's id: enough to say where a link goes. */
 export function evidenceLabel(e: EvidenceRef): string {
   if (e.cell) return e.sheet ? `${e.sheet}!${e.cell}` : e.cell;
   if (e.sheet) return e.sheet;
@@ -109,22 +117,25 @@ export function EvidenceProvider({
     return () => setEvidencePanelOpen(false);
   }, [opened]);
 
-  const open = useCallback((evidence: EvidenceRef, context: EvidenceContext, anchor?: ReviewAnchor | null) => {
-    const show = () => {
-      setDiffReq(null);
-      setLineageReq(null);
-      setJumpPage(null);
-      setOpened((prev) => ({
-        evidence,
-        context,
-        anchor,
-        seq: ++seqRef.current,
-        overDialog: prev ? prev.overDialog : hasOpenRadixDialog(),
-      }));
-    };
-    if (artifactRef.current) artifactRef.current.ifDiscardable(show);
-    else show();
-  }, []);
+  const open = useCallback(
+    (evidence: EvidenceRef, context: EvidenceContext, anchor?: ReviewAnchor | null) => {
+      const show = () => {
+        setDiffReq(null);
+        setLineageReq(null);
+        setJumpPage(null);
+        setOpened((prev) => ({
+          evidence,
+          context,
+          anchor,
+          seq: ++seqRef.current,
+          overDialog: prev ? prev.overDialog : hasOpenRadixDialog(),
+        }));
+      };
+      if (artifactRef.current) artifactRef.current.ifDiscardable(show);
+      else show();
+    },
+    [],
+  );
 
   const closeImmediate = useCallback(() => {
     setDiffReq(null);
@@ -138,7 +149,6 @@ export function EvidenceProvider({
     else closeImmediate();
   }, [closeImmediate]);
 
-  // Close when navigating to another page/view or when another drawer/dialog opens.
   const prevRouteRef = useRef(routeKey);
   useEffect(() => {
     if (prevRouteRef.current !== routeKey) {
@@ -154,7 +164,6 @@ export function EvidenceProvider({
         closeImmediate();
         return;
       }
-      // Prevented means "not closed yet": it closes later if the person agrees to discard their edits.
       let closed = false;
       artifactRef.current.ifDiscardable(() => {
         closed = true;
@@ -170,11 +179,10 @@ export function EvidenceProvider({
 
   useEffect(() => {
     if (!opened || escapeDisabled) return;
-    // Capture phase: Escape closes this panel (unless a modal above it such as DiffDrawer or ⌘K is open).
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (diffReq || lineageReq) return;
-      if (document.querySelector(".artifact-drawer.is-full")) return; // Escape leaves full screen first
+      if (document.querySelector(".artifact-drawer.is-full")) return;
       if (e.target instanceof Element && e.target.closest(".office-canvas")) return;
       e.preventDefault();
       e.stopPropagation();
@@ -301,7 +309,13 @@ export function EvidenceProvider({
       {opened && (
         <SpaceContext value={panelSpaceContext}>
           {opened.overDialog ? (
-            <Dialog.Root open modal={false} onOpenChange={(next) => { if (!next) close(); }}>
+            <Dialog.Root
+              open
+              modal={false}
+              onOpenChange={(next) => {
+                if (!next) close();
+              }}
+            >
               <Dialog.Portal>
                 <Dialog.Content
                   className="evidence-panel outline-none"
@@ -348,7 +362,6 @@ export function EvidenceProvider({
   );
 }
 
-/** A small button that says where a figure came from and opens it. */
 export function EvidenceLink({
   evidence,
   context,

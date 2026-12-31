@@ -18,7 +18,6 @@ type UseUnreadOptions = {
   reauthOverlay: boolean;
   onAuthExpired: () => void;
   onRoomsChanged: () => void;
-  /** Something may have been asked of this person, or decided. */
   onPendingChanged?: () => void;
   onFeaturesChanged?: (features?: Record<string, boolean>) => void;
   navigate: (route: AppRoute, replace?: boolean) => void;
@@ -47,7 +46,13 @@ export function useUnread({
   const seenAlertsRef = useRef<Set<string>>(new Set());
   const hydratedAlertsRef = useRef(false);
   const unreadSeqRef = useRef({ asked: 0, shown: 0 });
-  const callbacksRef = useRef({ onAuthExpired, onRoomsChanged, onPendingChanged, onFeaturesChanged, navigate });
+  const callbacksRef = useRef({
+    onAuthExpired,
+    onRoomsChanged,
+    onPendingChanged,
+    onFeaturesChanged,
+    navigate,
+  });
   callbacksRef.current = { onAuthExpired, onRoomsChanged, onPendingChanged, onFeaturesChanged, navigate };
 
   const principalId = me?.principal_id ?? "";
@@ -69,45 +74,43 @@ export function useUnread({
       if (principalIdRef.current !== pid || ask < unreadSeqRef.current.shown) return;
       unreadSeqRef.current.shown = ask;
       setSummary(data);
-    } catch {
-      /* ignore transient fetch failure */
-    }
+    } catch {}
   }, [principalId]);
 
-  const checkUrgentToasts = useCallback(async (seedOnly: boolean) => {
-    try {
-      const page = await notificationsApi.list({ unread: true, limit: 8 });
-      const alerts = page.items.filter((n) => n.severity === "alert");
-      if (seedOnly || !hydratedAlertsRef.current) {
-        for (const a of alerts) seenAlertsRef.current.add(a.notification_id);
-        hydratedAlertsRef.current = true;
-        return;
-      }
-      for (const a of alerts) {
-        if (seenAlertsRef.current.has(a.notification_id)) continue;
-        seenAlertsRef.current.add(a.notification_id);
-        toast.warning(a.title, {
-          description: a.body ? a.body.slice(0, 140) : undefined,
-          duration: 8000,
-          action: a.link
-            ? {
-                label: "Open",
-                onClick: () => {
-                  void notificationsApi
-                    .mark({ ids: [a.notification_id], action: "read" })
-                    .then(() => void refreshUnread());
-                  callbacksRef.current.navigate(parseNotificationLink(a.link));
-                },
-              }
-            : undefined,
-        });
-      }
-    } catch {
-      /* ignore */
-    }
-  }, [refreshUnread]);
+  const checkUrgentToasts = useCallback(
+    async (seedOnly: boolean) => {
+      try {
+        const page = await notificationsApi.list({ unread: true, limit: 8 });
+        const alerts = page.items.filter((n) => n.severity === "alert");
+        if (seedOnly || !hydratedAlertsRef.current) {
+          for (const a of alerts) seenAlertsRef.current.add(a.notification_id);
+          hydratedAlertsRef.current = true;
+          return;
+        }
+        for (const a of alerts) {
+          if (seenAlertsRef.current.has(a.notification_id)) continue;
+          seenAlertsRef.current.add(a.notification_id);
+          toast.warning(a.title, {
+            description: a.body ? a.body.slice(0, 140) : undefined,
+            duration: 8000,
+            action: a.link
+              ? {
+                  label: "Open",
+                  onClick: () => {
+                    void notificationsApi
+                      .mark({ ids: [a.notification_id], action: "read" })
+                      .then(() => void refreshUnread());
+                    callbacksRef.current.navigate(parseNotificationLink(a.link));
+                  },
+                }
+              : undefined,
+          });
+        }
+      } catch {}
+    },
+    [refreshUnread],
+  );
 
-  // Connect live per-person stream + seed time zone once per signed-in user
   useEffect(() => {
     if (!principalId || reauthOverlay) {
       liveRef.current?.close();
@@ -126,19 +129,14 @@ export function useUnread({
     seenAlertsRef.current.clear();
     hydratedAlertsRef.current = false;
 
-    // Defer non-critical background setup slightly so initial active-space hydration finishes first.
     const setupTimer = window.setTimeout(() => {
       void checkUrgentToasts(true);
       try {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
         if (tz) {
-          void notificationsApi
-            .saveSettings({ time_zone: tz, only_if_unset: true })
-            .catch(() => undefined);
+          void notificationsApi.saveSettings({ time_zone: tz, only_if_unset: true }).catch(() => undefined);
         }
-      } catch {
-        /* ignore */
-      }
+      } catch {}
     }, 1500);
 
     const handle = liveMe((u) => {
@@ -209,7 +207,6 @@ export function useUnread({
     return map;
   }, [summary.rooms]);
 
-  // Keep page title and browser app badge aligned with live unread counts
   const totalBadge = useMemo(() => {
     let roomCount = 0;
     for (const r of summary.rooms) {
@@ -236,16 +233,13 @@ export function useUnread({
       } else if (typeof nav.clearAppBadge === "function") {
         void nav.clearAppBadge().catch(() => undefined);
       }
-    } catch {
-      /* ignore unsupported badge API */
-    }
+    } catch {}
   }, [principalId, totalBadge, summary.cap]);
 
   const patchRoomLocal = useCallback((updated: RoomUnread) => {
     setSummary((prev) => {
       const rest = prev.rooms.filter((r) => r.space_id !== updated.space_id);
-      const keep =
-        updated.unread > 0 || updated.mentions > 0 || updated.muted || updated.marked_unread;
+      const keep = updated.unread > 0 || updated.mentions > 0 || updated.muted || updated.marked_unread;
       return { ...prev, rooms: keep ? [...rest, updated] : rest };
     });
   }, []);
@@ -257,9 +251,7 @@ export function useUnread({
           ...(messageId ? { message_id: messageId } : {}),
         });
         patchRoomLocal(res);
-      } catch {
-        /* ignore */
-      }
+      } catch {}
     },
     [patchRoomLocal],
   );
@@ -300,9 +292,7 @@ export function useUnread({
           thread_root_id: threadRootId,
         });
         patchRoomLocal(res);
-      } catch {
-        /* ignore */
-      }
+      } catch {}
     },
     [patchRoomLocal],
   );
@@ -313,7 +303,6 @@ export function useUnread({
     approvalNotificationCount: summary.approval_notifications ?? 0,
     cap: summary.cap,
     liveVersion,
-    /** False while changes aren't being told, so that whoever needs them has to ask. */
     liveConnectedRef,
     refreshUnread,
     reconnectLive: () => liveRef.current?.reconnect(),

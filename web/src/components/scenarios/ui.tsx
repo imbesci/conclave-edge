@@ -10,8 +10,10 @@ import { Button } from "../ui/primitives";
 import { EvidenceLink } from "../viewers/EvidenceViewer";
 
 export const SC_PAGE = "sc-page h-full overflow-y-auto bg-[var(--bg)] text-[var(--text)]";
-export const SC_INNER = "max-w-[1280px] mx-auto px-6 pt-5 pb-12 max-sm:px-3 max-sm:pt-3.5 max-sm:pb-9 flex flex-col gap-[18px] max-sm:gap-3.5";
-export const SC_PANEL = "bg-[var(--card)] border border-[var(--line)] rounded-xl shadow-[var(--shadow-card)] p-4 max-sm:p-3 min-w-0";
+export const SC_INNER =
+  "max-w-[1280px] mx-auto px-6 pt-5 pb-12 max-sm:px-3 max-sm:pt-3.5 max-sm:pb-9 flex flex-col gap-[18px] max-sm:gap-3.5";
+export const SC_PANEL =
+  "bg-[var(--card)] border border-[var(--line)] rounded-xl shadow-[var(--shadow-card)] p-4 max-sm:p-3 min-w-0";
 export const SC_PANEL_HEAD = "flex items-center justify-between gap-2 flex-wrap mb-3";
 export const SC_PANEL_TITLE = "m-0 text-sm font-semibold tracking-[-0.01em]";
 export const SC_TEXT_INPUT =
@@ -30,7 +32,8 @@ export const SC_TABS =
   "flex items-center gap-1 border-b border-[var(--line)] pb-2 mb-3 flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:mb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 export const SC_TAB =
   "px-[11px] py-1.5 rounded-[7px] border border-transparent bg-transparent text-[var(--muted-text)] text-[13px] font-medium cursor-pointer max-sm:flex-none max-sm:whitespace-nowrap";
-export const SC_TAB_ON = "bg-[var(--accent-bg)] border-[var(--accent-line)] text-[var(--accent-ink)] font-semibold";
+export const SC_TAB_ON =
+  "bg-[var(--accent-bg)] border-[var(--accent-line)] text-[var(--accent-ink)] font-semibold";
 export const SC_DIR_CARD =
   "bg-[var(--card)] border border-[var(--line)] rounded-xl p-[15px] shadow-[var(--shadow-card)] flex flex-col gap-2.5 min-w-0 transition-[border-color]";
 export const SC_CARD_GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3";
@@ -114,7 +117,9 @@ export function AssumptionTag({
     <span
       className={cn(
         "inline-flex items-center gap-1 px-[7px] py-px rounded-full border bg-[var(--card)] text-[11px]",
-        setByName ? "border-[var(--accent-line)] text-[var(--accent-ink)]" : "border-[var(--line)] text-[var(--muted-text)]",
+        setByName
+          ? "border-[var(--accent-line)] text-[var(--accent-ink)]"
+          : "border-[var(--line)] text-[var(--muted-text)]",
       )}
     >
       {setByName ? `Set by ${setByName}` : "Assumption"}
@@ -176,7 +181,13 @@ export function ScDialog({
 }) {
   const { modal, contentProps } = useDialogLayerProps();
   return (
-    <Dialog.Root open={open} modal={modal} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog.Root
+      open={open}
+      modal={modal}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
       <Dialog.Portal>
         <Dialog.Overlay className="overlay">
           <Dialog.Content

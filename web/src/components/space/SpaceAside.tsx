@@ -14,7 +14,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { startVisibleInterval } from "@/lib/visibility-poll";
 
-
 import { modeLabel } from "@/lib/agent-modes";
 import {
   api,
@@ -48,13 +47,10 @@ function readAsideWidth(): number {
   try {
     const raw = Number(localStorage.getItem(ASIDE_WIDTH_KEY));
     if (Number.isFinite(raw) && raw >= 256 && raw <= 520) return raw;
-  } catch {
-    /* ignore */
-  }
+  } catch {}
   return 304;
 }
 
-/** What the run was asked, which is how people remember it. */
 function runTitle(t: SpaceTaskSummary): string {
   const asked = (t.prompt ?? "").replace(/\s+/g, " ").trim();
   if (asked) return asked;
@@ -62,7 +58,6 @@ function runTitle(t: SpaceTaskSummary): string {
   return mode === "Auto" ? "Agent run" : `${mode} run`;
 }
 
-/** "PDF" from the name when it has an ending, otherwise the kind the server gave it. */
 function fileKind(name: string, kind: string): string {
   const ext = /\.([a-z0-9]{2,5})$/i.exec(name)?.[1];
   return ext ? ext.toUpperCase() : kind;
@@ -75,7 +70,6 @@ type SpaceAsideProps = {
   focusNoteId?: string | null;
   tasks: SpaceTaskSummary[];
   approvals: Approval[];
-  /** Messages with a question that waits for an answer. */
   questions?: Message[];
   onShowMessage?: (messageId: string) => void;
   presence: PresenceViewer[];
@@ -190,13 +184,11 @@ export function SpaceAside({
     tabRefs.current[nextTab]?.focus();
   };
 
-  // Pin note form
   const [pinFormOpen, setPinFormOpen] = useState(false);
   const [pinTitle, setPinTitle] = useState("");
   const [pinBody, setPinBody] = useState("");
   const [pinning, setPinning] = useState(false);
 
-  // File comparison picker
   const [compareMode, setCompareMode] = useState(false);
   const [compareLeft, setCompareLeft] = useState("");
   const [compareRight, setCompareRight] = useState("");
@@ -216,12 +208,8 @@ export function SpaceAside({
     return [...bySeries.values()];
   }, [files]);
 
-  const nonScenarioFiles = useMemo(
-    () => files.filter((f) => !isScenarioArtifact(f)),
-    [files],
-  );
+  const nonScenarioFiles = useMemo(() => files.filter((f) => !isScenarioArtifact(f)), [files]);
 
-  // One row per file. Earlier versions are in the file's own viewer.
   const latestFiles = useMemo(() => {
     const latest = new Map<string, Artifact>();
     for (const f of nonScenarioFiles) {
@@ -232,7 +220,6 @@ export function SpaceAside({
     return [...latest.values()];
   }, [nonScenarioFiles]);
 
-  // Track background text-reading state for uploaded room files (P8).
   const [fileTextStates, setFileTextStates] = useState<Map<string, RoomFileItem>>(() => new Map());
 
   const loadFileStates = useCallback(async () => {
@@ -243,9 +230,7 @@ export function SpaceAside({
     try {
       const page = await gridsApi.listRoomFiles(space.space_id, { limit: 200 });
       setFileTextStates(new Map(page.files.map((item) => [item.artifact_id, item])));
-    } catch {
-      /* ignore transient fetch failures */
-    }
+    } catch {}
   }, [space.space_id, nonScenarioFiles.length]);
 
   useEffect(() => {
@@ -269,9 +254,7 @@ export function SpaceAside({
     setAsideWidth(clamped);
     try {
       localStorage.setItem(ASIDE_WIDTH_KEY, String(clamped));
-    } catch {
-      /* ignore */
-    }
+    } catch {}
   }, []);
 
   const startResize = (e: React.PointerEvent) => {
@@ -295,7 +278,9 @@ export function SpaceAside({
   const waitingWords = [
     pendingApprovals.length > 0 && `${pendingApprovals.length} waiting for approval`,
     questions.length > 0 && `${questions.length} waiting for an answer`,
-  ].filter(Boolean).join(", ");
+  ]
+    .filter(Boolean)
+    .join(", ");
   const onlineIds = new Set(presence.map((p) => p.principal_id));
   const activeTasks = tasks.filter(
     (t) => !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status),
@@ -381,7 +366,6 @@ export function SpaceAside({
     const state = rf?.text_state;
     const ext = fileKind(f.name, f.kind);
     const startHoverPrefetch = () => {
-      // Mousedown focuses the button before click fires; do not abort an already-active prefetch for the same artifact.
       if (prefetchingIdRef.current === f.artifact_id && cancelPrefetchRef.current) return;
       cancelPrefetchRef.current?.(true);
       prefetchingIdRef.current = f.artifact_id;
@@ -392,8 +376,6 @@ export function SpaceAside({
       });
     };
     const cancelHoverPrefetch = (abortInflight = true) => {
-      // Only cancel if this row owns the active prefetch (prevents a previously focused row's blur from aborting
-      // the hovered/clicked row's prefetch during `mousedown -> focusout -> focusin -> click`).
       if (prefetchingIdRef.current !== f.artifact_id) return;
       cancelPrefetchRef.current?.(abortInflight);
       cancelPrefetchRef.current = null;
@@ -409,7 +391,6 @@ export function SpaceAside({
           onFocus={startHoverPrefetch}
           onBlur={() => cancelHoverPrefetch(true)}
           onClick={() => {
-            // Keep any already-started hover download alive so the drawer adopts it instead of re-fetching.
             cancelHoverPrefetch(false);
             onOpenArtifact(f.artifact_id);
           }}
@@ -417,7 +398,11 @@ export function SpaceAside({
           <FileText size={13} className="shrink-0" />
           <div className="sidecard-file-text">
             <div className="sidecard-file-name truncate">{f.title || f.name}</div>
-            {(state === "waiting" || state === "reading" || state === "no_text" || state === "failed" || (f.version ?? 1) > 1) && (
+            {(state === "waiting" ||
+              state === "reading" ||
+              state === "no_text" ||
+              state === "failed" ||
+              (f.version ?? 1) > 1) && (
               <div className="lbl aside-file-meta">
                 {(f.version ?? 1) > 1 && <span>v{f.version}</span>}
                 {state === "waiting" && (
@@ -432,18 +417,12 @@ export function SpaceAside({
                   </Badge>
                 )}
                 {state === "no_text" && (
-                  <Badge
-                    variant="warning"
-                    title={rf?.notice || "No readable text was found in this file"}
-                  >
+                  <Badge variant="warning" title={rf?.notice || "No readable text was found in this file"}>
                     No text found
                   </Badge>
                 )}
                 {state === "failed" && (
-                  <Badge
-                    variant="destructive"
-                    title={rf?.error || "File text could not be read"}
-                  >
+                  <Badge variant="destructive" title={rf?.error || "File text could not be read"}>
                     Couldn&apos;t read
                   </Badge>
                 )}
@@ -579,11 +558,7 @@ export function SpaceAside({
 
   return (
     <aside
-      className={cn(
-        "aside is-sidecard",
-        resizing && "sidebar-resizing",
-        mobileOpen && "mobile-open",
-      )}
+      className={cn("aside is-sidecard", resizing && "sidebar-resizing", mobileOpen && "mobile-open")}
       data-testid="conclave-aside"
       style={{ "--aside-w": `${asideWidth}px`, width: asideWidth } as React.CSSProperties}
       aria-label="Room details"
@@ -621,7 +596,9 @@ export function SpaceAside({
             onKeyDown={(e) => handleTabKeyDown(e, "overview")}
             onClick={() => setTab("overview")}
           >
-            {waitingWords && <span className="aside-tab-dot is-warn" aria-hidden="true" title={waitingWords} />}
+            {waitingWords && (
+              <span className="aside-tab-dot is-warn" aria-hidden="true" title={waitingWords} />
+            )}
             <span>Overview</span>
             {waitingWords && <span className="sr-only">{`, ${waitingWords}`}</span>}
           </button>
@@ -672,7 +649,6 @@ export function SpaceAside({
         >
           {tab === "overview" && (
             <>
-              {/* Pending approvals */}
               {pendingApprovals.length > 0 && (
                 <section className="sidecard-sec" aria-label="Waiting for approval">
                   <div className="sidecard-head">
@@ -693,17 +669,22 @@ export function SpaceAside({
                 </section>
               )}
 
-              {/* Open questions. They are answered in the chat, so that no form is on the page twice. */}
               {questions.length > 0 && (
                 <section className="sidecard-sec" aria-label="Waiting for an answer">
                   <div className="sidecard-head">
-                    <span className="sidecard-title sidecard-title-warn">Waiting for an answer · {questions.length}</span>
+                    <span className="sidecard-title sidecard-title-warn">
+                      Waiting for an answer · {questions.length}
+                    </span>
                   </div>
                   <div className="sidecard-list">
                     {questions.map((q) => (
                       <div key={q.message_id} className="approval-card is-compact" style={{ fontSize: 13 }}>
                         <div style={{ overflowWrap: "anywhere" }}>{String(q.body.spec?.question ?? "")}</div>
-                        <button type="button" className="link-btn" onClick={() => onShowMessage?.(q.message_id)}>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => onShowMessage?.(q.message_id)}
+                        >
                           Show in chat
                         </button>
                       </div>
@@ -712,10 +693,8 @@ export function SpaceAside({
                 </section>
               )}
 
-              {/* Active sources (latest 5 + jump to Files tab for more) */}
               {renderFilesSection(5)}
 
-              {/* Calculators (Scenario models) */}
               {canCalculators && (
                 <section className="sidecard-sec" aria-label="Calculators">
                   <div className="sidecard-head">
@@ -742,10 +721,7 @@ export function SpaceAside({
                           ? (sc.meta.headline as ScenarioHeadline[]).slice(0, 2)
                           : [];
                         return (
-                          <div
-                            key={sc.artifact_id}
-                            className="sidecard-calc-card is-link"
-                          >
+                          <div key={sc.artifact_id} className="sidecard-calc-card is-link">
                             <div className="sidecard-calc-top">
                               <button
                                 type="button"
@@ -793,7 +769,6 @@ export function SpaceAside({
                 </section>
               )}
 
-              {/* Pinned context notes */}
               {canPinnedMemory && (
                 <section className="sidecard-sec" aria-label="Pinned for agents">
                   <div className="sidecard-head">
@@ -889,7 +864,6 @@ export function SpaceAside({
                 </section>
               )}
 
-              {/* People & live presence (shared spaces only) */}
               {space.kind !== "personal" && (
                 <section className="sidecard-sec" aria-label="People">
                   <div className="sidecard-head">
@@ -924,7 +898,6 @@ export function SpaceAside({
                 </section>
               )}
 
-              {/* Connected channel bridges */}
               {canChatBridges && bindings.length > 0 && (
                 <section className="sidecard-sec" aria-label="Linked channels">
                   <div className="sidecard-head">
@@ -986,9 +959,7 @@ export function SpaceAside({
               {allRecentTasks.length > 0 ? (
                 <div className="sidecard-list">
                   {allRecentTasks.map((t) => {
-                    const live = !["done", "completed", "failed", "cancelled", "canceled"].includes(
-                      t.status,
-                    );
+                    const live = !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status);
                     return (
                       <button
                         key={t.task_id}
@@ -998,10 +969,7 @@ export function SpaceAside({
                         onClick={() => onOpenTask(t.task_id)}
                       >
                         <span
-                          className={cn(
-                            "dot",
-                            live ? "running" : t.status === "failed" ? "failed" : "done",
-                          )}
+                          className={cn("dot", live ? "running" : t.status === "failed" ? "failed" : "done")}
                         />
                         <span className="truncate" style={{ flex: 1, textAlign: "left" }}>
                           {runTitle(t)}
@@ -1020,7 +988,6 @@ export function SpaceAside({
           )}
         </div>
 
-        {/* Bottom-docked Answer Checking footer */}
         {!closed && canVerification && (
           <div className="aside-foot">
             <RoomVerificationSetting spaceId={space.space_id} variant="footer" />
@@ -1029,10 +996,7 @@ export function SpaceAside({
       </div>
 
       {canCalculators && scenarioPickerOpen && (
-        <TemplatePickerModal
-          spaceId={space.space_id}
-          onClose={() => setScenarioPickerOpen(false)}
-        />
+        <TemplatePickerModal spaceId={space.space_id} onClose={() => setScenarioPickerOpen(false)} />
       )}
     </aside>
   );

@@ -106,7 +106,7 @@ class ChromeSession:
                 [
                     self._chrome,
                     "--headless=new",
-                    "--enable-unsafe-swiftshader",  # WebGL without a graphics card
+                    "--enable-unsafe-swiftshader",
                     "--no-sandbox",
                     "--disable-gpu",
                     f"--window-size={self._width},{self._height}",
@@ -136,7 +136,9 @@ class ChromeSession:
                     break
                 time.sleep(0.15)
             assert self.ws_url, "Chrome CDP endpoint did not become ready"
-            self._ws_cm = ws_sync.connect(self.ws_url, open_timeout=10, close_timeout=2, max_size=32 * 1024 * 1024)
+            self._ws_cm = ws_sync.connect(
+                self.ws_url, open_timeout=10, close_timeout=2, max_size=32 * 1024 * 1024
+            )
             self._ws = self._ws_cm.__enter__()
             self.cdp("Page.enable")
             self.cdp("Runtime.enable")
@@ -173,7 +175,9 @@ class ChromeSession:
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def cdp(self, method: str, params: dict[str, Any] | None = None, *, timeout: float = 15.0) -> dict[str, Any]:
+    def cdp(
+        self, method: str, params: dict[str, Any] | None = None, *, timeout: float = 15.0
+    ) -> dict[str, Any]:
         assert self._ws is not None, "ChromeSession is not open"
         self._seq += 1
         req_id = self._seq
@@ -186,7 +190,9 @@ class ChromeSession:
             msg = json.loads(self._ws.recv(timeout=rem))
             if msg.get("method") == "Runtime.exceptionThrown":
                 details = (msg.get("params") or {}).get("exceptionDetails") or {}
-                desc = (details.get("exception") or {}).get("description") or details.get("text") or str(details)
+                desc = (
+                    (details.get("exception") or {}).get("description") or details.get("text") or str(details)
+                )
                 self._page_errors.append(desc)
                 continue
             if msg.get("id") == req_id:
@@ -226,7 +232,7 @@ class ChromeSession:
             time.sleep(interval)
         try:
             href = self.eval("window.location.href")
-            body = (self.eval("document.body?.innerText?.slice(0, 400)") or "")
+            body = self.eval("document.body?.innerText?.slice(0, 400)") or ""
         except (OSError, RuntimeError, TimeoutError, ValueError, ws_exc.WebSocketException):
             href, body = "?", ""
         label = desc or predicate_js
@@ -306,9 +312,13 @@ class ChromeSession:
         )
         assert ok, f"Element not found for set_value: {selector}"
 
-    def sign_in_dev(self, user: str, *, url: str | None = None, theme: str = "light", by_storage: bool = False) -> None:
+    def sign_in_dev(
+        self, user: str, *, url: str | None = None, theme: str = "light", by_storage: bool = False
+    ) -> None:
         if by_storage:
-            self.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-sign-in\"]'))", timeout=10.0)
+            self.wait_for(
+                "Boolean(document.querySelector('[data-testid=\"conclave-sign-in\"]'))", timeout=10.0
+            )
             nav = f"window.location.href = {json.dumps(url)};" if url else "window.location.reload();"
             self.eval(
                 f"""(() => {{
@@ -321,7 +331,7 @@ class ChromeSession:
             return
         self.wait_for(
             f"Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === {json.dumps(user)})"
-            " || Boolean(document.querySelector('[data-testid=\"conclave-sign-in\"] input[aria-label=\"Person id\"]'))",
+            ' || Boolean(document.querySelector(\'[data-testid="conclave-sign-in"] input[aria-label="Person id"]\'))',
             timeout=10.0,
         )
         has_chip = self.eval(
@@ -334,7 +344,9 @@ class ChromeSession:
             self.click('[data-testid="conclave-sign-in"] form button[type="submit"]')
 
     def key(self, key: str, *, code: str | None = None, modifiers: int = 0, text: str | None = None) -> None:
-        default_code, vk = _KEY_CODES.get(key, (f"Key{key.upper()}" if len(key) == 1 else key, ord(key.upper()) if len(key) == 1 else 0))
+        default_code, vk = _KEY_CODES.get(
+            key, (f"Key{key.upper()}" if len(key) == 1 else key, ord(key.upper()) if len(key) == 1 else 0)
+        )
         payload: dict[str, Any] = {
             "key": key,
             "code": code or default_code,
@@ -362,7 +374,14 @@ class ChromeSession:
     ) -> None:
         self.cdp(
             "Input.dispatchMouseEvent",
-            {"type": event_type, "x": x, "y": y, "button": button, "buttons": buttons, "clickCount": click_count},
+            {
+                "type": event_type,
+                "x": x,
+                "y": y,
+                "button": button,
+                "buttons": buttons,
+                "clickCount": click_count,
+            },
         )
 
     def drag(self, x0: float, y0: float, x1: float, y1: float, *, steps: int = 6) -> None:
@@ -370,7 +389,14 @@ class ChromeSession:
         self.mouse("mousePressed", x0, y0, button="left", buttons=1, click_count=1)
         for i in range(1, steps + 1):
             frac = i / steps
-            self.mouse("mouseMoved", x0 + (x1 - x0) * frac, y0 + (y1 - y0) * frac, button="left", buttons=1, click_count=0)
+            self.mouse(
+                "mouseMoved",
+                x0 + (x1 - x0) * frac,
+                y0 + (y1 - y0) * frac,
+                button="left",
+                buttons=1,
+                click_count=0,
+            )
         self.mouse("mouseReleased", x1, y1, button="left", buttons=0, click_count=1)
 
     def screenshot(
@@ -388,7 +414,9 @@ class ChromeSession:
             self.set_viewport(width, height, mobile=width <= 500)
             time.sleep(0.15)
         if scroll_y:
-            self.eval(f"document.querySelector('.sc-page, .page-view, .feed')?.scrollTo(0, {int(scroll_y)}); window.scrollTo(0, {int(scroll_y)}); true")
+            self.eval(
+                f"document.querySelector('.sc-page, .page-view, .feed')?.scrollTo(0, {int(scroll_y)}); window.scrollTo(0, {int(scroll_y)}); true"
+            )
             time.sleep(0.1)
         params: dict[str, Any] = {"format": "png"}
         if full_page:
@@ -399,5 +427,8 @@ class ChromeSession:
 
     def overflow_px(self) -> float:
         return float(
-            self.eval("Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)") or 0
+            self.eval(
+                "Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)"
+            )
+            or 0
         )

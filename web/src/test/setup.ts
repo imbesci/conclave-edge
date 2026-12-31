@@ -30,7 +30,11 @@ if (typeof window !== "undefined") {
   Object.defineProperty(window, "localStorage", { value: memLocal, configurable: true, writable: true });
   Object.defineProperty(window, "sessionStorage", { value: memSession, configurable: true, writable: true });
   Object.defineProperty(globalThis, "localStorage", { value: memLocal, configurable: true, writable: true });
-  Object.defineProperty(globalThis, "sessionStorage", { value: memSession, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "sessionStorage", {
+    value: memSession,
+    configurable: true,
+    writable: true,
+  });
 
   if (!window.matchMedia) {
     window.matchMedia = (query: string) =>
@@ -65,8 +69,6 @@ afterEach(() => {
   memSession.clear();
 });
 
-// The app's own dialogs draw in a React root that no test unmounts. What React still has queued there when a file ends
-// would run after `window` is gone, and fail the whole run. Taken here, before a test can put fake timers in their place.
 const { setTimeout: later, setImmediate: next } = globalThis;
 afterAll(async () => {
   for (let i = 0; i < 5; i++) {

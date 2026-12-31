@@ -1,4 +1,12 @@
-import { AlertTriangle, ChevronDown, ChevronUp, Loader2, MessageSquarePlus, RefreshCw, Search } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  MessageSquarePlus,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -21,12 +29,22 @@ type ExtractedTextTabProps = {
 };
 
 const WINDOW_LIMIT = 40;
-const MINI_INPUT = "h-[30px] rounded-md border border-[var(--input)] bg-[var(--card)] text-[var(--text)] px-2 text-[12.5px]";
+const MINI_INPUT =
+  "h-[30px] rounded-md border border-[var(--input)] bg-[var(--card)] text-[var(--text)] px-2 text-[12.5px]";
 
 function shortenFindQuery(raw: string): string | null {
-  const lines = raw.split(/\r?\n|…|\.\.\./).map((s) => s.trim()).filter((s) => s.length >= 6);
+  const lines = raw
+    .split(/\r?\n|…|\.\.\./)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 6);
   const longest = lines.sort((a, b) => b.length - a.length)[0] ?? raw.trim();
-  const clipped = longest.length > 64 ? longest.slice(0, 64).replace(/\s+\S*$/, "").trim() : longest;
+  const clipped =
+    longest.length > 64
+      ? longest
+          .slice(0, 64)
+          .replace(/\s+\S*$/, "")
+          .trim()
+      : longest;
   return clipped.length >= 6 && clipped !== raw.trim() ? clipped : null;
 }
 
@@ -66,12 +84,18 @@ export function ExtractedTextTab({
         if (opts.find && res.matches.length === 0) {
           const shorter = shortenFindQuery(opts.find);
           if (shorter) {
-            const retry = await gridsApi.readFileText(spaceId, artifactId, { find: shorter, limit: WINDOW_LIMIT });
+            const retry = await gridsApi.readFileText(spaceId, artifactId, {
+              find: shorter,
+              limit: WINDOW_LIMIT,
+            });
             if (reqSeqRef.current !== seq) return;
             if (retry.matches.length > 0) res = retry;
           }
           if (res.matches.length === 0 && fallbackOrd != null && fallbackOrd >= 0) {
-            const byOrd = await gridsApi.readFileText(spaceId, artifactId, { from_ord: Math.max(0, fallbackOrd - 1), limit: WINDOW_LIMIT });
+            const byOrd = await gridsApi.readFileText(spaceId, artifactId, {
+              from_ord: Math.max(0, fallbackOrd - 1),
+              limit: WINDOW_LIMIT,
+            });
             if (reqSeqRef.current !== seq) return;
             res = byOrd;
           }
@@ -136,9 +160,14 @@ export function ExtractedTextTab({
           }));
         })
         .catch(() => undefined)
-        .finally(() => { busy = false; });
+        .finally(() => {
+          busy = false;
+        });
     }, 2500);
-    return () => { live = false; stopPoll(); };
+    return () => {
+      live = false;
+      stopPoll();
+    };
   }, [stillReading, spaceId, artifactId, initialWindowOpts, initialOrd, loadWindow]);
 
   const activeHighlight = activeFind || highlight || null;
@@ -147,7 +176,9 @@ export function ExtractedTextTab({
     if (!chunks.length) return undefined;
     if (activeHighlight) {
       const onPage = initialPage && !activeFind ? chunks.filter((c) => c.page === initialPage) : chunks;
-      const hit = onPage.find((c) => findQuote(c.text, activeHighlight)) ?? chunks.find((c) => findQuote(c.text, activeHighlight));
+      const hit =
+        onPage.find((c) => findQuote(c.text, activeHighlight)) ??
+        chunks.find((c) => findQuote(c.text, activeHighlight));
       if (hit) return hit.chunk_id;
       const firstMatchOrd = win?.matches?.[matchIdx]?.ord ?? win?.matches?.[0]?.ord;
       if (firstMatchOrd != null) {
@@ -164,7 +195,9 @@ export function ExtractedTextTab({
     return undefined;
   }, [chunks, activeHighlight, activeFind, initialPage, initialOrd, pageInput, win?.matches, matchIdx]);
 
-  useEffect(() => { if (targetChunkId) targetRef.current?.scrollIntoView({ block: "center" }); }, [targetChunkId]);
+  useEffect(() => {
+    if (targetChunkId) targetRef.current?.scrollIntoView({ block: "center" });
+  }, [targetChunkId]);
 
   const handleJumpPage = (e: React.FormEvent) => {
     e.preventDefault();
@@ -197,18 +230,25 @@ export function ExtractedTextTab({
     movedRef.current = true;
     setLoadingMore(dir);
     try {
-      const opts = dir === "before"
-        ? { before_ord: chunks[0]!.ord, limit: WINDOW_LIMIT }
-        : { from_ord: chunks[chunks.length - 1]!.ord + 1, limit: WINDOW_LIMIT };
+      const opts =
+        dir === "before"
+          ? { before_ord: chunks[0]!.ord, limit: WINDOW_LIMIT }
+          : { from_ord: chunks[chunks.length - 1]!.ord + 1, limit: WINDOW_LIMIT };
       const res = await gridsApi.readFileText(spaceId, artifactId, opts);
       setChunks((prev) => {
         const seen = new Set(prev.map((c) => c.chunk_id));
         const fresh = res.chunks.filter((c) => !seen.has(c.chunk_id));
         return dir === "before" ? [...fresh, ...prev] : [...prev, ...fresh];
       });
-      setWin((prev) => (prev ? { ...prev, ...(dir === "before" ? { has_before: res.has_before } : { has_after: res.has_after }) } : res));
+      setWin((prev) =>
+        prev
+          ? { ...prev, ...(dir === "before" ? { has_before: res.has_before } : { has_after: res.has_after }) }
+          : res,
+      );
     } catch (err) {
-      toast.error((err as Error).message || `Could not load ${dir === "before" ? "earlier" : "more"} sections`);
+      toast.error(
+        (err as Error).message || `Could not load ${dir === "before" ? "earlier" : "more"} sections`,
+      );
     } finally {
       setLoadingMore(null);
     }
@@ -234,7 +274,9 @@ export function ExtractedTextTab({
     <div className="p-3.5 flex flex-col gap-2.5">
       <div className="flex flex-wrap gap-2 items-center p-2.5 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)]">
         <form onSubmit={handleJumpPage} className="inline-flex items-center gap-1.5">
-          <label className="lbl whitespace-nowrap" htmlFor="extracted-page-input">Page</label>
+          <label className="lbl whitespace-nowrap" htmlFor="extracted-page-input">
+            Page
+          </label>
           <input
             id="extracted-page-input"
             type="number"
@@ -245,12 +287,17 @@ export function ExtractedTextTab({
             placeholder={maxPage ? `1–${maxPage}` : "e.g. 12"}
             className={cn(MINI_INPUT, "w-[86px]")}
           />
-          <Button type="submit" size="sm" variant="outline" disabled={!pageInput.trim() || loading}>Go</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={!pageInput.trim() || loading}>
+            Go
+          </Button>
         </form>
 
         <form onSubmit={handleFind} className="inline-flex items-center gap-1.5 flex-[1_1_180px] min-w-0">
           <div className="relative flex-1 min-w-[120px]">
-            <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-[var(--muted-text)] pointer-events-none" />
+            <Search
+              size={12}
+              className="absolute left-2 top-1/2 -translate-y-1/2 text-[var(--muted-text)] pointer-events-none"
+            />
             <input
               value={findInput}
               onChange={(e) => setFindInput(e.target.value)}
@@ -259,7 +306,9 @@ export function ExtractedTextTab({
               className={cn(MINI_INPUT, "w-full pl-[26px]")}
             />
           </div>
-          <Button type="submit" size="sm" variant="outline" disabled={loading}>Find</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={loading}>
+            Find
+          </Button>
         </form>
 
         {win && win.sections > 0 && (
@@ -278,8 +327,12 @@ export function ExtractedTextTab({
           </span>
           {win.matches.length > 1 && (
             <div className="inline-flex gap-1">
-              <Button size="sm" variant="outline" onClick={() => jumpToMatch(matchIdx - 1)}><ChevronUp size={12} /> Prev</Button>
-              <Button size="sm" variant="outline" onClick={() => jumpToMatch(matchIdx + 1)}><ChevronDown size={12} /> Next</Button>
+              <Button size="sm" variant="outline" onClick={() => jumpToMatch(matchIdx - 1)}>
+                <ChevronUp size={12} /> Prev
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => jumpToMatch(matchIdx + 1)}>
+                <ChevronDown size={12} /> Next
+              </Button>
             </div>
           )}
         </div>
@@ -295,7 +348,9 @@ export function ExtractedTextTab({
               ? "Waiting to read text from this file…"
               : `Reading text from this file…${win.pages_read ? ` (${win.pages_read.toLocaleString()} pages read)` : ""}`}
           </span>
-          <Button size="sm" variant="ghost" onClick={() => void loadWindow({})}><RefreshCw size={12} /> Refresh</Button>
+          <Button size="sm" variant="ghost" onClick={() => void loadWindow({})}>
+            <RefreshCw size={12} /> Refresh
+          </Button>
         </div>
       )}
 
@@ -329,14 +384,21 @@ export function ExtractedTextTab({
 
       {win?.has_before && (
         <div className="flex justify-center">
-          <Button size="sm" variant="outline" disabled={loadingMore !== null} onClick={() => void loadEdge("before")}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={loadingMore !== null}
+            onClick={() => void loadEdge("before")}
+          >
             {loadingMore === "before" ? "Loading…" : "Load earlier sections"}
           </Button>
         </div>
       )}
 
       {loading && chunks.length === 0 ? (
-        <div className="lbl flex items-center gap-1.5 py-3"><Loader2 size={13} className="animate-spin" /> Loading extracted text…</div>
+        <div className="lbl flex items-center gap-1.5 py-3">
+          <Loader2 size={13} className="animate-spin" /> Loading extracted text…
+        </div>
       ) : (
         chunks.map((c) => {
           const isTarget = targetChunkId === c.chunk_id;
@@ -344,7 +406,10 @@ export function ExtractedTextTab({
             <div
               key={c.chunk_id}
               ref={isTarget ? targetRef : undefined}
-              className={cn("cite-passage", isTarget && "!border-[var(--brand-accent)] !bg-[var(--accent-bg)]")}
+              className={cn(
+                "cite-passage",
+                isTarget && "!border-[var(--brand-accent)] !bg-[var(--accent-bg)]",
+              )}
             >
               <div className="lbl mb-1 flex items-center justify-between gap-2">
                 <span>
@@ -358,7 +423,11 @@ export function ExtractedTextTab({
                     className="link-btn text-[11.5px] inline-flex items-center gap-1"
                     onClick={() => {
                       const sel = window.getSelection()?.toString()?.trim();
-                      onRequestComment({ kind: "page", page: c.page!, quote: sel ? sel.slice(0, 400) : c.text.slice(0, 180) });
+                      onRequestComment({
+                        kind: "page",
+                        page: c.page!,
+                        quote: sel ? sel.slice(0, 400) : c.text.slice(0, 180),
+                      });
                     }}
                   >
                     <MessageSquarePlus size={11} /> Comment on Page {c.page}
@@ -375,7 +444,12 @@ export function ExtractedTextTab({
 
       {win?.has_after && (
         <div className="flex justify-center">
-          <Button size="sm" variant="outline" disabled={loadingMore !== null} onClick={() => void loadEdge("after")}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={loadingMore !== null}
+            onClick={() => void loadEdge("after")}
+          >
             {loadingMore === "after" ? "Loading…" : "Load more sections"}
           </Button>
         </div>

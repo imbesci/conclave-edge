@@ -2,11 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Artifact } from "./api";
 import type { RunStep } from "./run-steps";
-import {
-  buildRunThinkingSteps,
-  groupedCitationToSource,
-  runStepToThinkingSource,
-} from "./thinking-adapter";
+import { buildRunThinkingSteps, groupedCitationToSource, runStepToThinkingSource } from "./thinking-adapter";
 import { RunThinkingTrace, toolIconFor } from "@/components/space/RunTrace";
 
 const ROOM_FILES: Artifact[] = [
@@ -25,12 +21,49 @@ const ROOM_FILES: Artifact[] = [
 describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)", () => {
   it("parses real harness arg keys, resolves room files, deduplicates repeated reads, and coalesces reads (H3)", () => {
     const steps: RunStep[] = [
-      { id: "1", tool: "store1.search", label: "Search Warehouse", status: "done", args: "query=Northwind leverage" },
-      { id: "2", tool: "room_files.read", label: "Read uploaded room file", status: "done", args: "artifact=art_q4_model · sheet=Summary" },
-      { id: "3", tool: "room_files.read", label: "Read uploaded room file", status: "done", args: "artifact=art_q4_model · sheet=Debt" },
-      { id: "4", tool: "artifacts.read", label: "Read artifact", status: "done", args: "artifact=art_unknown · page=4", detail: "Credit_Memo.pdf · page 4" },
-      { id: "5", tool: "docs.read", label: "Read Research Document", status: "done", args: "doc=doc_12 · title=Q1/Q2 comparison" },
-      { id: "6", tool: "web.fetch", label: "Fetch page", status: "done", args: "url=https://en.wikipedia.org/wiki/Lisbon" },
+      {
+        id: "1",
+        tool: "store1.search",
+        label: "Search Warehouse",
+        status: "done",
+        args: "query=Northwind leverage",
+      },
+      {
+        id: "2",
+        tool: "room_files.read",
+        label: "Read uploaded room file",
+        status: "done",
+        args: "artifact=art_q4_model · sheet=Summary",
+      },
+      {
+        id: "3",
+        tool: "room_files.read",
+        label: "Read uploaded room file",
+        status: "done",
+        args: "artifact=art_q4_model · sheet=Debt",
+      },
+      {
+        id: "4",
+        tool: "artifacts.read",
+        label: "Read artifact",
+        status: "done",
+        args: "artifact=art_unknown · page=4",
+        detail: "Credit_Memo.pdf · page 4",
+      },
+      {
+        id: "5",
+        tool: "docs.read",
+        label: "Read Research Document",
+        status: "done",
+        args: "doc=doc_12 · title=Q1/Q2 comparison",
+      },
+      {
+        id: "6",
+        tool: "web.fetch",
+        label: "Fetch page",
+        status: "done",
+        args: "url=https://en.wikipedia.org/wiki/Lisbon",
+      },
       { id: "7", tool: "sandbox.python", label: "Run Python", status: "running", args: "code=print(1)" },
     ];
 
@@ -41,7 +74,6 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
     expect(searchStep.kind).toBe("search");
     expect(searchStep.label).toBe("Searched");
     expect(searchStep.status).toBe("done");
-    // Repeated reads of art_q4_model collapsed into one chip; title "Q1/Q2 comparison" NOT split on "/" (L5)
     expect(searchStep.sources?.map((s) => [s.provider, s.providerName, s.title])).toEqual([
       ["store1", "Warehouse", "Northwind leverage"],
       ["excel", undefined, "Q4 LBO Model.xlsx (Summary)"],
@@ -57,9 +89,29 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
 
   it("never labels write/send actions as Searched and rejects mixed read/write groups (H4)", () => {
     const steps: RunStep[] = [
-      { id: "1", tool: "slack.post_message", label: "Post update to Slack", status: "done", replaySafe: false, args: "channel=#deals" },
-      { id: "2", tool: "actions.email_send", label: "Email Send", status: "done", replaySafe: false, args: "subject=Deal update" },
-      { id: "3", tool: "jira.create_issue", label: "Create Jira ticket", status: "done", args: "title=Fix covenant" },
+      {
+        id: "1",
+        tool: "slack.post_message",
+        label: "Post update to Slack",
+        status: "done",
+        replaySafe: false,
+        args: "channel=#deals",
+      },
+      {
+        id: "2",
+        tool: "actions.email_send",
+        label: "Email Send",
+        status: "done",
+        replaySafe: false,
+        args: "subject=Deal update",
+      },
+      {
+        id: "3",
+        tool: "jira.create_issue",
+        label: "Create Jira ticket",
+        status: "done",
+        args: "title=Fix covenant",
+      },
     ];
 
     const timeline = buildRunThinkingSteps(steps, { isActive: false });
@@ -70,7 +122,13 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
   it("settles unfinished steps as errors on failed/cancelled runs and maps queued/waiting accurately (M2)", () => {
     const waitingSteps: RunStep[] = [
       { id: "1", tool: "sandbox.python", label: "Queued python", status: "queued" },
-      { id: "2", tool: "actions.email_send", label: "Email Send", status: "waiting", detail: "Waiting for Ana to approve" },
+      {
+        id: "2",
+        tool: "actions.email_send",
+        label: "Email Send",
+        status: "waiting",
+        detail: "Waiting for Ana to approve",
+      },
     ];
     const live = buildRunThinkingSteps(waitingSteps, { isActive: true, runOutcome: "running" });
     expect(live[0]?.status).toBe("pending");
@@ -98,7 +156,14 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
   it("absorbs transient search failures on successful runs, and surfaces partial failure detail without turning the row red on failed runs (M3)", () => {
     const steps: RunStep[] = [
       { id: "1", tool: "store1.search", label: "Warehouse", status: "done", args: "query=EBITDA" },
-      { id: "2", tool: "bloomberg_mcp.quote", label: "Bloomberg", status: "failed", args: "ticker=IG5Y", error: "503 timeout" },
+      {
+        id: "2",
+        tool: "bloomberg_mcp.quote",
+        label: "Bloomberg",
+        status: "failed",
+        args: "ticker=IG5Y",
+        error: "503 timeout",
+      },
     ];
     const doneTimeline = buildRunThinkingSteps(steps, { isActive: false, runOutcome: "done" });
     expect(doneTimeline).toHaveLength(1);
@@ -132,7 +197,10 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
     expect(doneAfterRetry[0]?.status).toBe("done");
     expect(doneAfterRetry[0]?.detail).toBeUndefined();
 
-    const failedRun = buildRunThinkingSteps(singleFailedBeforeRetry, { isActive: false, runOutcome: "failed" });
+    const failedRun = buildRunThinkingSteps(singleFailedBeforeRetry, {
+      isActive: false,
+      runOutcome: "failed",
+    });
     expect(failedRun[0]?.status).toBe("error");
     expect(failedRun[0]?.detail).toBe("NameError: margin");
   });
@@ -178,30 +246,50 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
 
   it("absorbs transient failures in RunThinkingTrace unless the whole run failed, and keeps lead tool inspection with subagents (M9)", () => {
     const steps: RunStep[] = [
-      { id: "r1", tool: "sandbox.python", label: "Lead calc", status: "failed", error: "ZeroDivisionError", taskId: "root" },
-      { id: "d1", tool: "delegate.researcher", label: "Delegate", status: "done", taskId: "root", childTaskId: "sub1", args: "Find comps" },
-      { id: "a1", tool: "docs.read", label: "Read comp", status: "done", taskId: "sub1", parentTaskId: "root", role: "researcher" },
+      {
+        id: "r1",
+        tool: "sandbox.python",
+        label: "Lead calc",
+        status: "failed",
+        error: "ZeroDivisionError",
+        taskId: "root",
+      },
+      {
+        id: "d1",
+        tool: "delegate.researcher",
+        label: "Delegate",
+        status: "done",
+        taskId: "root",
+        childTaskId: "sub1",
+        args: "Find comps",
+      },
+      {
+        id: "a1",
+        tool: "docs.read",
+        label: "Read comp",
+        status: "done",
+        taskId: "sub1",
+        parentTaskId: "root",
+        role: "researcher",
+      },
     ];
-    const { rerender } = render(<RunThinkingTrace steps={steps} rootTaskId="root" isActive={false} runOutcome="done" />);
+    const { rerender } = render(
+      <RunThinkingTrace steps={steps} rootTaskId="root" isActive={false} runOutcome="done" />,
+    );
 
-    // Collapsed header stays clean when the overall run succeeded
     expect(screen.queryByText(/failed/i)).toBeNull();
 
-    // Expand trace -> step is neutral (no red error/traceback) and Inspect lead tool call is still available
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     expect(screen.queryByText(/ZeroDivisionError/)).toBeNull();
     const inspectBtn = screen.getByRole("button", { name: /Inspect 1 lead tool call/i });
     fireEvent.click(inspectBtn);
     expect(screen.getByText("Lead calc")).toBeTruthy();
 
-    // While actively running, transient failures are also absorbed silently in header & timeline
     rerender(<RunThinkingTrace steps={steps} rootTaskId="root" isActive runOutcome="running" />);
     expect(screen.queryByText("· 1 failed")).toBeNull();
-    // Collapse Inspect lead tool call first so only timeline text is checked
     fireEvent.click(screen.getByRole("button", { name: /Hide tool payloads/i }));
     expect(screen.queryByText(/ZeroDivisionError/)).toBeNull();
 
-    // When the run was cancelled, do not show a step failure count badge
     rerender(
       <RunThinkingTrace
         steps={steps}
@@ -213,7 +301,6 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
     );
     expect(screen.queryByText("· 1 failed")).toBeNull();
 
-    // When the overall run failed, surface the failure count and step error detail
     rerender(
       <RunThinkingTrace
         steps={steps}
@@ -226,12 +313,10 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
     expect(screen.getByText("· 1 failed")).toBeTruthy();
     expect(screen.getByText("ZeroDivisionError")).toBeTruthy();
 
-    // M9: unknown prefix gets Cpu icon, not SourceBadge web globe
     const unknownIcon = toolIconFor("custom_internal_tool.run");
     const { container } = render(<>{unknownIcon}</>);
     expect(container.querySelector('[data-source-provider="web"]')).toBeNull();
 
-    // Citation file badge mapping
     const excelSrc = groupedCitationToSource({
       key: "file:art_1",
       server: "room_files",
@@ -257,11 +342,20 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
         childTaskId: "sub1",
         args: "Find comps",
       },
-      { id: "a1", tool: "docs.read", label: "Read comp", status: "done", taskId: "sub1", parentTaskId: "root", role: "researcher" },
+      {
+        id: "a1",
+        tool: "docs.read",
+        label: "Read comp",
+        status: "done",
+        taskId: "sub1",
+        parentTaskId: "root",
+        role: "researcher",
+      },
     ];
 
-    // Active run: open by default, failed subagent renders neutrally without error text
-    const { rerender } = render(<RunThinkingTrace steps={steps} rootTaskId="root" isActive runOutcome="running" />);
+    const { rerender } = render(
+      <RunThinkingTrace steps={steps} rootTaskId="root" isActive runOutcome="running" />,
+    );
     const card = () => screen.getByTestId("conclave-subagent");
     expect(card().getAttribute("data-subagent-status")).toBe("done");
     expect(card().textContent).toContain("Finished");
@@ -269,7 +363,6 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
     fireEvent.click(card().querySelector("button")!);
     expect(screen.queryByText("Subtask hit rate limit")).toBeNull();
 
-    // Successful run: still neutral when expanded, no error text
     rerender(<RunThinkingTrace steps={steps} rootTaskId="root" isActive={false} runOutcome="done" />);
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     expect(card().getAttribute("data-subagent-status")).toBe("done");
@@ -277,7 +370,6 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
     expect(card().textContent).not.toContain("Failed");
     expect(screen.queryByText("Subtask hit rate limit")).toBeNull();
 
-    // Failed run: shows red Failed status and subagent error
     rerender(
       <RunThinkingTrace
         steps={steps}

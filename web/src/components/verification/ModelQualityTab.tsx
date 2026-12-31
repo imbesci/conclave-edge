@@ -1,18 +1,8 @@
-import {
-  AlertTriangle,
-  BarChart3,
-  Loader2,
-  Lock,
-  RefreshCw,
-} from "lucide-react";
+import { AlertTriangle, BarChart3, Loader2, Lock, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { cn } from "@/lib/utils";
-import {
-  verificationApi,
-  type ModelQualityReport,
-  type ModelQualityRow,
-} from "@/lib/verification";
+import { verificationApi, type ModelQualityReport, type ModelQualityRow } from "@/lib/verification";
 import { Badge, Button } from "../ui/primitives";
 
 const KPI_CLS =
@@ -152,8 +142,8 @@ export function ModelQualityTab() {
       </div>
 
       <p className="lbl m-0">
-        Totals only. Groups with fewer than {report?.min_answers ?? 5} answers or {report?.min_people ?? 3} people are left
-        out, so nobody can be singled out.
+        Totals only. Groups with fewer than {report?.min_answers ?? 5} answers or {report?.min_people ?? 3}{" "}
+        people are left out, so nobody can be singled out.
       </p>
 
       {error?.status === 403 ? (
@@ -183,9 +173,8 @@ export function ModelQualityTab() {
           <BarChart3 size={22} className="text-muted-foreground" />
           <strong>No qualifying model groups yet</strong>
           <span className="lbl">
-            Groups appear here once a model and role have at least{" "}
-            {report?.min_answers ?? 5} answers asked by at least {report?.min_people ?? 3} people in
-            the selected window.
+            Groups appear here once a model and role have at least {report?.min_answers ?? 5} answers asked by
+            at least {report?.min_people ?? 3} people in the selected window.
           </span>
         </div>
       ) : (
@@ -206,9 +195,7 @@ export function ModelQualityTab() {
             <div className={KPI_CLS}>
               <span className="lbl">Needed agent lookup</span>
               <span className={KPI_VAL_CLS}>{agentSharePct != null ? `${agentSharePct}%` : "—"}</span>
-              <span className="lbl">
-                {totals.byAgent.toLocaleString()} confirmed by checker agent
-              </span>
+              <span className="lbl">{totals.byAgent.toLocaleString()} confirmed by checker agent</span>
             </div>
             <div className={KPI_CLS}>
               <span className="lbl">Desk approvals / Reports</span>
@@ -261,7 +248,10 @@ export function ModelQualityTab() {
                       <td className="num">
                         {sup != null ? (
                           <div className="inline-flex items-center justify-end gap-2">
-                            <div className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-[var(--line)]" aria-hidden="true">
+                            <div
+                              className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-[var(--line)]"
+                              aria-hidden="true"
+                            >
                               <div
                                 className={cn(
                                   "h-full rounded-full",

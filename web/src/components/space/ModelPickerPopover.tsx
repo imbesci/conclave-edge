@@ -16,9 +16,7 @@ type ModelPickerPopoverProps = {
   catalog?: ModelsCatalog;
   pref: ThreadModelPref;
   onChange: (next: ThreadModelPref) => void;
-  /** Compact mobile layout: combines model and thinking effort into one sleek trigger & popover. */
   compact?: boolean;
-  /** Optional textarea ref so opening/closing the compact popover keeps the mobile keyboard open. */
   returnFocusTo?: React.RefObject<HTMLTextAreaElement | null>;
 };
 
@@ -71,13 +69,9 @@ export function ModelPickerPopover({
   }
 
   const pickModel = (modelId: string | null) => {
-    const nextOption = catalog.models.find(
-      (m) => m.id === (modelId || catalog.default_model),
-    );
+    const nextOption = catalog.models.find((m) => m.id === (modelId || catalog.default_model));
     const keepThinking =
-      nextOption?.reasoning &&
-      pref.thinkingLevel &&
-      nextOption.thinking_levels.includes(pref.thinkingLevel)
+      nextOption?.reasoning && pref.thinkingLevel && nextOption.thinking_levels.includes(pref.thinkingLevel)
         ? pref.thinkingLevel
         : null;
     onChange({
@@ -99,7 +93,6 @@ export function ModelPickerPopover({
 
   return (
     <div className={cn("model-picker-group", compact && "is-compact")}>
-      {/* Model Selector Popover */}
       <Popover.Root
         open={modelOpen}
         onOpenChange={(next) => {
@@ -126,11 +119,12 @@ export function ModelPickerPopover({
               openedByTouchRef.current = false;
             }}
           >
-            <span className="truncate model-trigger-lbl">
-              {effectiveLabel.replace(/^Default · /, "")}
-            </span>
+            <span className="truncate model-trigger-lbl">{effectiveLabel.replace(/^Default · /, "")}</span>
             {compact && thinkingChoices.length > 0 && pref.thinkingLevel && (
-              <span className="model-think-chip" aria-label={`Thinking: ${THINKING_LABELS[pref.thinkingLevel]}`}>
+              <span
+                className="model-think-chip"
+                aria-label={`Thinking: ${THINKING_LABELS[pref.thinkingLevel]}`}
+              >
                 {THINKING_LABELS[pref.thinkingLevel]}
               </span>
             )}
@@ -161,12 +155,8 @@ export function ModelPickerPopover({
             }}
           >
             <div className="model-pop-head">
-              <div style={{ fontWeight: 600, fontSize: 12.5 }}>
-                Thread model ({catalog.provider})
-              </div>
-              <div className="lbl">
-                Persists independently for this conversation
-              </div>
+              <div style={{ fontWeight: 600, fontSize: 12.5 }}>Thread model ({catalog.provider})</div>
+              <div className="lbl">Persists independently for this conversation</div>
             </div>
 
             {compact && thinkingChoices.length > 0 && (
@@ -219,9 +209,7 @@ export function ModelPickerPopover({
               >
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 500 }}>Default</div>
-                  <div className="lbl truncate">
-                    {formatModelShortName(catalog.default_model, catalog)}
-                  </div>
+                  <div className="lbl truncate">{formatModelShortName(catalog.default_model, catalog)}</div>
                 </div>
                 {!pref.modelId && <Check size={14} className="text-blue-500 shrink-0" />}
               </button>
@@ -244,9 +232,7 @@ export function ModelPickerPopover({
                             {m.id === catalog.default_model && (
                               <span className="model-mini-badge">Default</span>
                             )}
-                            {m.reasoning && (
-                              <span className="model-mini-badge">Reasoning</span>
-                            )}
+                            {m.reasoning && <span className="model-mini-badge">Reasoning</span>}
                           </div>
                           {m.note && <div className="lbl truncate">{m.note}</div>}
                         </div>
@@ -256,13 +242,11 @@ export function ModelPickerPopover({
                   })}
                 </div>
               ))}
-
             </div>
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
 
-      {/* Separate Thinking Level Popover (desktop; folded into model popover in compact mode) */}
       {!compact && thinkingChoices.length > 0 && (
         <Popover.Root open={thinkOpen} onOpenChange={setThinkOpen}>
           <Popover.Trigger asChild>
@@ -274,9 +258,7 @@ export function ModelPickerPopover({
               aria-label="Configure thinking level for this thread"
             >
               <Brain size={13} className="shrink-0" />
-              <span>
-                {pref.thinkingLevel ? THINKING_LABELS[pref.thinkingLevel] : "Auto"}
-              </span>
+              <span>{pref.thinkingLevel ? THINKING_LABELS[pref.thinkingLevel] : "Auto"}</span>
               <ChevronDown size={11} className="opacity-65 shrink-0" />
             </button>
           </Popover.Trigger>
@@ -294,31 +276,21 @@ export function ModelPickerPopover({
               <div className="model-pop-list">
                 <button
                   type="button"
-                  className={cn(
-                    "model-pop-item model-opt",
-                    pref.thinkingLevel === null && "is-on",
-                  )}
+                  className={cn("model-pop-item model-opt", pref.thinkingLevel === null && "is-on")}
                   onClick={() => pickThinking(null)}
                 >
                   <span>Auto</span>
-                  {pref.thinkingLevel === null && (
-                    <Check size={14} className="text-blue-500 shrink-0" />
-                  )}
+                  {pref.thinkingLevel === null && <Check size={14} className="text-blue-500 shrink-0" />}
                 </button>
                 {thinkingChoices.map((lvl) => (
                   <button
                     key={lvl}
                     type="button"
-                    className={cn(
-                      "model-pop-item model-opt",
-                      pref.thinkingLevel === lvl && "is-on",
-                    )}
+                    className={cn("model-pop-item model-opt", pref.thinkingLevel === lvl && "is-on")}
                     onClick={() => pickThinking(lvl)}
                   >
                     <span>{THINKING_LABELS[lvl]}</span>
-                    {pref.thinkingLevel === lvl && (
-                      <Check size={14} className="text-blue-500 shrink-0" />
-                    )}
+                    {pref.thinkingLevel === lvl && <Check size={14} className="text-blue-500 shrink-0" />}
                   </button>
                 ))}
               </div>

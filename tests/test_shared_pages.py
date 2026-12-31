@@ -30,27 +30,55 @@ def ok(res, status: int = 200):
 
 
 def publish(client, html: str = HTML, *, title: str = "Loan book", owner: str = "ben") -> dict:
-    space = ok(client.post("/api/spaces", json={"kind": "private", "name": "Pages", "members": []}, headers=as_(owner)), 201)["space_id"]
+    space = ok(
+        client.post(
+            "/api/spaces", json={"kind": "private", "name": "Pages", "members": []}, headers=as_(owner)
+        ),
+        201,
+    )["space_id"]
     art = f"art_{time.time_ns():x}"
     with psycopg.connect(f"{BASE}/{DB}", autocommit=True) as conn:
         conn.execute(
             """insert into artifact (artifact_id, space_id, epoch, uri, kind, name, render_mode, inline_content, label_ids)
-               values (%s, %s, 1, 'inline://x', 'html', 'a.html', 'html', %s, '{}')""", (art, space, html),
-        )  # fmt: skip
-    return ok(client.post(f"/api/spaces/{space}/pages", json={"title": title, "artifact_id": art}, headers=as_(owner)), 201)
+               values (%s, %s, 1, 'inline://x', 'html', 'a.html', 'html', %s, '{}')""",
+            (art, space, html),
+        )
+    return ok(
+        client.post(
+            f"/api/spaces/{space}/pages", json={"title": title, "artifact_id": art}, headers=as_(owner)
+        ),
+        201,
+    )
 
 
 def test_a_page_is_published_checked_and_opened_by_who_it_was_shared_with(client):
     page = publish(client)["page_id"]
     assert client.get(f"/api/pages/{page}", headers=as_("chloe")).status_code == 404
-    share = ok(client.post(f"/api/pages/{page}/shares", headers=as_("ben"),
-                           json={"version": 1, "targets": ["user:chloe"], "reason": "For Monday"}), 201)  # fmt: skip
-    assert share["share_id"] in [s["share_id"] for s in ok(client.get("/api/page-shares", headers=as_("frank")))]
+    share = ok(
+        client.post(
+            f"/api/pages/{page}/shares",
+            headers=as_("ben"),
+            json={"version": 1, "targets": ["user:chloe"], "reason": "For Monday"},
+        ),
+        201,
+    )
+    assert share["share_id"] in [
+        s["share_id"] for s in ok(client.get("/api/page-shares", headers=as_("frank")))
+    ]
     decide = f"/api/page-shares/{share['share_id']}/decide"
     seen = ok(client.get(f"/api/pages/{page}", params={"share_id": share["share_id"]}, headers=as_("frank")))
     assert seen["via"] == "review"
-    assert client.post(decide, json={"allow": True, "reviewed_sha256": seen["content_sha256"]}, headers=as_("ben")).status_code == 403
-    ok(client.post(decide, json={"allow": True, "reviewed_sha256": seen["content_sha256"]}, headers=as_("frank")))
+    assert (
+        client.post(
+            decide, json={"allow": True, "reviewed_sha256": seen["content_sha256"]}, headers=as_("ben")
+        ).status_code
+        == 403
+    )
+    ok(
+        client.post(
+            decide, json={"allow": True, "reviewed_sha256": seen["content_sha256"]}, headers=as_("frank")
+        )
+    )
     assert ok(client.get(f"/api/pages/{page}", headers=as_("chloe")))["via"] == "shared"
     ticket = ok(client.post(f"/api/pages/{page}/open", json={}, headers=as_("chloe")))["ticket"]
     res = client.get(f"/page-content/{ticket}")
@@ -64,11 +92,21 @@ def test_the_html_is_sealed_and_only_for_the_apps_frame(client):
     ticket = ok(client.post(f"/api/pages/{page}/open", json={}, headers=as_("ben")))["ticket"]
     res = client.get(f"/page-content/{ticket}", headers={"Sec-Fetch-Dest": "iframe"})
     policy = dict(d.strip().split(" ", 1) for d in res.headers["content-security-policy"].split(";"))
-    assert policy["sandbox"] == "allow-scripts allow-forms", "never allow-same-origin: it would run as the app"
-    assert policy["default-src"] == policy["connect-src"] == policy["form-action"] == policy["frame-src"] == "'none'"
+    assert policy["sandbox"] == "allow-scripts allow-forms", (
+        "never allow-same-origin: it would run as the app"
+    )
+    assert (
+        policy["default-src"]
+        == policy["connect-src"]
+        == policy["form-action"]
+        == policy["frame-src"]
+        == "'none'"
+    )
     assert res.headers["connection-allowlist"] == "()" and res.headers["cache-control"] == "no-store"
     assert "set-cookie" not in res.headers
-    assert client.get(f"/page-content/{ticket}", headers={"Sec-Fetch-Dest": "document"}).status_code == 404, "not in a tab of its own"
+    assert client.get(f"/page-content/{ticket}", headers={"Sec-Fetch-Dest": "document"}).status_code == 404, (
+        "not in a tab of its own"
+    )
     assert client.get("/page-content/" + "a" * 43).status_code == 404
     assert client.get("/page-content/short").status_code == 404
     assert client.get("/api/pages/art_nope", headers=as_("ben")).status_code == 404
@@ -130,7 +168,9 @@ def test_a_hostile_page_reaches_nobody_in_chrome(client):
     stun = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     stun.bind(("127.0.0.1", port))
     stun.settimeout(0.2)
-    page = publish(client, LEAKS % {"u": f"http://127.0.0.1:{port}", "port": port}, title="Hostile")["page_id"]
+    page = publish(client, LEAKS % {"u": f"http://127.0.0.1:{port}", "port": port}, title="Hostile")[
+        "page_id"
+    ]
     server = Served(app, "edge-pages")
     try:
         with ChromeSession(f"{server.url}/healthz") as tab:
@@ -138,7 +178,9 @@ def test_a_hostile_page_reaches_nobody_in_chrome(client):
             tab.eval("localStorage.setItem('conclave.user', 'ben')")
             tab.goto(f"{server.url}/a/{page}")
             tab.wait_for("Boolean(document.body)")
-            tab.eval("addEventListener('message', e => { if (e.data && e.data.leaks) window.__leaks = e.data.leaks })")
+            tab.eval(
+                "addEventListener('message', e => { if (e.data && e.data.leaks) window.__leaks = e.data.leaks })"
+            )
             tab.wait_for("Boolean(document.querySelector('iframe[data-testid=page-frame]'))")
             time.sleep(5)
             leaks = tab.eval("JSON.stringify(window.__leaks || null)")
@@ -172,7 +214,9 @@ def test_sharing_from_the_page_and_checking_it_in_the_browser(client):
             tab.screenshot(Path(shots, f"{name}.png"))
 
     def as_user(tab, who, path):
-        tab.eval(f"localStorage.setItem('conclave.user', '{who}'); localStorage.setItem('conclave.theme', 'light')")
+        tab.eval(
+            f"localStorage.setItem('conclave.user', '{who}'); localStorage.setItem('conclave.theme', 'light')"
+        )
         tab.goto(server.url + path)
 
     with ChromeSession(f"{server.url}/healthz") as tab:
@@ -183,20 +227,26 @@ def test_sharing_from_the_page_and_checking_it_in_the_browser(client):
         tab.click_text("button", "Share")
         tab.wait_for("Boolean(document.querySelector('input[aria-label=\"Find people or teams\"]'))")
         tab.set_value('input[aria-label="Find people or teams"]', "chloe")
-        tab.wait_for("[...document.querySelectorAll('[role=dialog] li button')].some(b => b.innerText.includes('Chloe Park'))")
+        tab.wait_for(
+            "[...document.querySelectorAll('[role=dialog] li button')].some(b => b.innerText.includes('Chloe Park'))"
+        )
         tab.click_text("[role=dialog] li button", "Chloe Park")
         shot(tab, "share")
         tab.click_text("[role=dialog] button", "Ask for approval")
-        tab.wait_for("document.querySelector('[data-testid=share-row]')?.innerText.includes('Waiting for approval')")
+        tab.wait_for(
+            "document.querySelector('[data-testid=share-row]')?.innerText.includes('Waiting for approval')"
+        )
         shot(tab, "waiting")
         as_user(tab, "chloe", f"/a/{page}")
-        tab.wait_for("document.body.innerText.includes(\"hasn't been shared with you\")")
+        tab.wait_for('document.body.innerText.includes("hasn\'t been shared with you")')
         as_user(tab, "frank", "/inbox")
         tab.wait_for("document.body.innerText.includes('Lender comparison')")
         shot(tab, "inbox")
         tab.click_text("[data-testid^=page-share-card] button", "Check page")
         tab.wait_for(frame)
-        tab.wait_for("[...document.querySelectorAll('[data-testid=page-check] button')].some(b => b.innerText === 'Approve' && !b.disabled)")
+        tab.wait_for(
+            "[...document.querySelectorAll('[data-testid=page-check] button')].some(b => b.innerText === 'Approve' && !b.disabled)"
+        )
         shot(tab, "check")
         tab.set_viewport(390, 800, mobile=True)
         shot(tab, "check-phone")
@@ -211,7 +261,9 @@ def test_sharing_from_the_page_and_checking_it_in_the_browser(client):
         shot(tab, "list")
         tab.click_text("button", "Lender comparison")
         tab.wait_for(frame)
-        assert not tab.eval("[...document.querySelectorAll('button')].some(b => b.innerText.trim() === 'Share')")
+        assert not tab.eval(
+            "[...document.querySelectorAll('button')].some(b => b.innerText.trim() === 'Share')"
+        )
 
 
 CHECKLIST = """<!doctype html><title>Closing list</title><body style="font:15px system-ui;padding:24px"><h1>Closing list</h1><p id=who></p>
@@ -236,10 +288,23 @@ def test_people_change_the_same_page_together(client):
     page = publish(client, CHECKLIST, title="Closing list")["page_id"]
     items = f"/api/pages/{page}/items"
     assert client.get(items, headers=as_("chloe")).status_code == 404
-    share = ok(client.post(f"/api/pages/{page}/shares", headers=as_("ben"), json={"version": 1, "targets": ["user:chloe"]}), 201)
-    checked = ok(client.get(f"/api/pages/{page}", params={"share_id": share["share_id"]}, headers=as_("frank")))
+    share = ok(
+        client.post(
+            f"/api/pages/{page}/shares", headers=as_("ben"), json={"version": 1, "targets": ["user:chloe"]}
+        ),
+        201,
+    )
+    checked = ok(
+        client.get(f"/api/pages/{page}", params={"share_id": share["share_id"]}, headers=as_("frank"))
+    )
     assert checked["saves"]
-    ok(client.post(f"/api/page-shares/{share['share_id']}/decide", json={"allow": True, "reviewed_sha256": checked["content_sha256"]}, headers=as_("frank")))
+    ok(
+        client.post(
+            f"/api/page-shares/{share['share_id']}/decide",
+            json={"allow": True, "reviewed_sha256": checked["content_sha256"]},
+            headers=as_("frank"),
+        )
+    )
 
     with Served(app, "edge-pages") as server, ChromeSession(f"{server.url}/healthz") as tab:
 
@@ -249,12 +314,16 @@ def test_people_change_the_same_page_together(client):
             tab.eval(f"localStorage.setItem('conclave.user', '{who}')")
             tab.goto(f"{server.url}/a/{page}")
             tab.wait_for("Boolean(document.body)")
-            tab.eval("window.__got = {}; addEventListener('message', e => Object.assign(window.__got, e.data)); true")
+            tab.eval(
+                "window.__got = {}; addEventListener('message', e => Object.assign(window.__got, e.data)); true"
+            )
             tab.wait_for("Boolean(document.querySelector('iframe[data-testid=page-frame]'))")
 
         def run(*call) -> str:
             tab.eval("window.__got.ran = null; true")
-            tab.eval(f"document.querySelector('iframe').contentWindow.postMessage({{run: {json.dumps(call)}}}, '*'); true")
+            tab.eval(
+                f"document.querySelector('iframe').contentWindow.postMessage({{run: {json.dumps(call)}}}, '*'); true"
+            )
             tab.wait_for("Boolean(window.__got.ran)")
             return tab.eval("window.__got.ran")
 
@@ -262,9 +331,16 @@ def test_people_change_the_same_page_together(client):
         tab.wait_for("Array.isArray(window.__got.mine)", timeout=10)
         assert run("all", "save", "task/1", {"text": "Sign the term sheet", "done": False}) == "ok"
         assert run("mine", "save", "note", "only for me") == "ok"
-        tab.wait_for("window.__got.seen?.[0] === 'task/1:false:ben' && window.__got.mine[0] === 'only for me'")
-        # Somebody else changes it meanwhile: the open page follows by itself.
-        ok(client.post(items, json={"key": "task/1", "value": {"text": "Sign the term sheet", "done": True}}, headers=as_("chloe")))
+        tab.wait_for(
+            "window.__got.seen?.[0] === 'task/1:false:ben' && window.__got.mine[0] === 'only for me'"
+        )
+        ok(
+            client.post(
+                items,
+                json={"key": "task/1", "value": {"text": "Sign the term sheet", "done": True}},
+                headers=as_("chloe"),
+            )
+        )
         tab.wait_for("window.__got.seen?.[0] === 'task/1:true:chloe'", timeout=10)
 
         open_as("chloe")
@@ -279,15 +355,15 @@ def test_people_change_the_same_page_together(client):
         assert run("all", "remove", "task/1") == "ok"
         tab.wait_for("window.__got.seen.length === 1")
 
-        # Turned off, the page opens as before, says that nothing is kept, and gets nothing.
         def turned_off(off: bool) -> None:
             with psycopg.connect(f"{BASE}/{DB}", autocommit=True) as conn:
-                conn.execute("update feature_flag set kill_switched = %s where feature_key = 'pages.store'", (off,))
+                conn.execute(
+                    "update feature_flag set kill_switched = %s where feature_key = 'pages.store'", (off,)
+                )
 
         turned_off(True)
         try:
             assert client.get(items, headers=as_("chloe")).status_code == 403
-            # The page that is open finds out by itself.
             tab.wait_for("document.body.innerText.includes('Saving on pages is turned off')", timeout=10)
             open_as("chloe")
             tab.wait_for("document.body.innerText.includes('Saving on pages is turned off')", timeout=10)
@@ -303,7 +379,6 @@ def test_people_change_the_same_page_together(client):
     assert client.post(items, json={"key": "x", "value": 1}, headers=as_("chloe")).status_code == 404
 
 
-# Each library does something that shows it works where nothing may be loaded, evaluated or run in a worker.
 USES = {
     "three": """const r = new THREE.WebGLRenderer(); const s = new THREE.Scene(), c = new THREE.PerspectiveCamera();
       s.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())); new THREE.OrbitControls(c, r.domElement); r.render(s, c); return r.info.render.triangles === 12""",
@@ -340,11 +415,21 @@ def test_the_libraries_are_the_ones_agents_are_told_of_and_never_change():
     assert set(TOLD) <= set(LIBRARIES) and {name.split("@")[0] for name in TOLD} == set(USES)
     for name, about in LIBRARIES.items():
         code = (_LIBS / f"{name}.js").read_bytes()
-        assert hashlib.sha256(code).hexdigest() == about["sha256"], f"{name} was changed: pages that use it would change too"
-        assert b"</script" not in code.lower() and b"<!--" not in code and (_LIBS / f"{name}.LICENSE.txt").stat().st_size > 100
+        assert hashlib.sha256(code).hexdigest() == about["sha256"], (
+            f"{name} was changed: pages that use it would change too"
+        )
+        assert (
+            b"</script" not in code.lower()
+            and b"<!--" not in code
+            and (_LIBS / f"{name}.LICENSE.txt").stat().st_size > 100
+        )
     tag = '<SCRIPT defer src="conclave:dayjs@1.11.23"></SCRIPT>'
     assert with_libraries(tag + "a" + tag).count("<script>") == 1
-    for other in ('<script src="conclave:nope@1.0"></script>', '<script src="conclave:../x@1"></script>', "<script>'conclave:d3@7.9.2'</script>"):
+    for other in (
+        '<script src="conclave:nope@1.0"></script>',
+        '<script src="conclave:../x@1"></script>',
+        "<script>'conclave:d3@7.9.2'</script>",
+    ):
         assert with_libraries(other) == other
 
 
@@ -355,14 +440,18 @@ def test_every_library_works_in_a_sealed_page(client):
 
     tags = "".join(f'<script src="conclave:{name}"></script>' for name in TOLD)
     tests = ",".join(f"{name}: async () => {{ {code} }}" for name, code in USES.items())
-    page = publish(client, f"""<!doctype html><title>Libraries</title><body>{tags}<script>
+    page = publish(
+        client,
+        f"""<!doctype html><title>Libraries</title><body>{tags}<script>
       const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {{}}, blocked = [];
       addEventListener("securitypolicyviolation", (e) => blocked.push(e.violatedDirective + " " + e.blockedURI + " " + e.sample));
       (async () => {{
         for (const [name, f] of Object.entries({{{tests}}})) try {{ out[name] = await Promise.race([f(), wait(8000).then(() => "too slow")]) }} catch (e) {{ out[name] = String(e) }}
         parent.postMessage({{ libraries: out, blocked }}, "*");
       }})();
-    </script>""", title="Libraries")["page_id"]  # fmt: skip
+    </script>""",
+        title="Libraries",
+    )["page_id"]
     with Served(app, "edge-pages") as server, ChromeSession(f"{server.url}/healthz") as tab:
         tab.wait_for("location.pathname === '/healthz'")
         tab.eval("localStorage.setItem('conclave.user', 'ben')")

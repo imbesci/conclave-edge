@@ -31,7 +31,6 @@ def test_expired_wall_crossing_and_deactivated_account_blocked_through_edge(stac
         json={"kind": "private", "name": f"EdgeWC {t}", "created_by": "ana", "members": ["ana"]},
     ).json()["space_id"]
 
-    # Approve wall-crossing for Dana (private barrier) into Ana's public-barrier room
     wc_id = core.post(
         f"{session}/v1/wall-crossings",
         json={
@@ -82,7 +81,6 @@ def test_expired_wall_crossing_and_deactivated_account_blocked_through_edge(stac
     assert client.get(f"/api/spaces/{room}/files", headers=_as("dana")).status_code == 404
     assert client.get(f"/api/spaces/{room}/artifacts", headers=_as("dana")).status_code == 404
 
-    # Deactivated account is immediately refused on /api/me, /api/people, /api/models, templates, and room routes
     deact = f"deact_u_{t}"
     core.post(
         f"{session}/v1/principals",
@@ -139,14 +137,21 @@ def test_prejoin_thread_reply_hidden_via_single_message_endpoint(stack, client):
         f"{session}/v1/spaces/{room}/messages",
         json={"author": "ana", "kind": "chat", "body": {"text": f"Epoch 1 root {t}"}},
     ).json()["message_id"]
-    core.post(f"{session}/v1/spaces/{room}/members", json={"principal_id": "ben", "added_by": "ana"}).raise_for_status()
+    core.post(
+        f"{session}/v1/spaces/{room}/members", json={"principal_id": "ben", "added_by": "ana"}
+    ).raise_for_status()
     secret_reply = f"EDGE_PREJOIN_THREAD_SECRET_{t}"
     m2 = core.post(
         f"{session}/v1/spaces/{room}/messages",
         json={"author": "ana", "kind": "chat", "body": {"text": secret_reply}, "thread_root_id": m1},
     ).json()["message_id"]
 
-    assert client.get(f"/api/spaces/{room}/messages", params={"thread_root_id": m1}, headers=_as("ben")).status_code == 404
+    assert (
+        client.get(
+            f"/api/spaces/{room}/messages", params={"thread_root_id": m1}, headers=_as("ben")
+        ).status_code
+        == 404
+    )
     r = client.get(f"/api/spaces/{room}/messages/{m2}", headers=_as("ben"))
     assert r.status_code in (403, 404), (
         f"GET /api/spaces/{{room}}/messages/{{m2}} leaked pre-join thread reply to late joiner Ben: "
@@ -239,7 +244,6 @@ def test_send_to_people_attachments_do_not_leak_restricted_or_prejoin_metadata(s
     session = stack["session"]
     policy = stack["policy"]
 
-    # Create an isolated division space (ana has deal-falcon, ben does NOT) without mutating shared div-credit
     div_space = core.post(
         f"{session}/v1/spaces",
         json={
@@ -254,7 +258,6 @@ def test_send_to_people_attachments_do_not_leak_restricted_or_prejoin_metadata(s
         f"{policy}/v1/labels:intern", json={"all_of": ["credit", "deal-falcon"], "any_of": []}
     ).json()["label_id"]
 
-    # (a) Restricted-label artifact in division space
     secret_name = f"CONFIDENTIAL_FALCON_TERM_SHEET_{t}.txt"
     art_sec = core.post(
         f"{session}/v1/spaces/{div_space}/uploads",
@@ -272,7 +275,10 @@ def test_send_to_people_attachments_do_not_leak_restricted_or_prejoin_metadata(s
         conn.execute("update artifact set label_ids = %s where artifact_id = %s", ([lbl_falcon], art_sec))
         conn.commit()
 
-    assert client.get(f"/api/spaces/{div_space}/artifacts/{art_sec}", headers=_as("ben")).status_code in (403, 404)
+    assert client.get(f"/api/spaces/{div_space}/artifacts/{art_sec}", headers=_as("ben")).status_code in (
+        403,
+        404,
+    )
 
     r_send = client.post(
         f"/api/spaces/{div_space}/send",
@@ -286,7 +292,6 @@ def test_send_to_people_attachments_do_not_leak_restricted_or_prejoin_metadata(s
     assert secret_name not in json.dumps(ben_msgs)
     assert secret_name in json.dumps(ana_msgs)
 
-    # (b) Pre-join artifact in a private room
     room = core.post(
         f"{session}/v1/spaces",
         json={"kind": "private", "name": f"PrivAttach {t}", "created_by": "ana", "members": ["ana"]},
@@ -303,10 +308,11 @@ def test_send_to_people_attachments_do_not_leak_restricted_or_prejoin_metadata(s
             "chunks": [{"ord": 0, "text": "Pre-join valuation"}],
         },
     ).json()["artifact_id"]
-    core.post(f"{session}/v1/spaces/{room}/members", json={"principal_id": "ben", "added_by": "ana"}).raise_for_status()
+    core.post(
+        f"{session}/v1/spaces/{room}/members", json={"principal_id": "ben", "added_by": "ana"}
+    ).raise_for_status()
     assert client.get(f"/api/spaces/{room}/artifacts/{art_pj}", headers=_as("ben")).status_code in (403, 404)
 
-    # Pre-send /address warns Ana that Ben won't see the message, while Ben probing gets 404.
     addr_ana = client.post(
         f"/api/spaces/{room}/address",
         headers=_as("ana"),

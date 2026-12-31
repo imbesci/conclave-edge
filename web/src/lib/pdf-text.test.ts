@@ -8,12 +8,16 @@ const read = (items: string[], ranges: { item: number; start: number; end: numbe
 describe("finding a quote on a PDF page", () => {
   it("ignores how the page splits its text, its spaces and its punctuation marks", () => {
     const page = ["Harbor Utilities ", "\u2014", " 2027 Grid", "Capex & Credit Review", "Other"];
-    expect(read(page, findQuoteRanges(page, "utilities - 2027 grid capex"))).toBe("Utilities|\u2014|2027 Grid|Capex");
+    expect(read(page, findQuoteRanges(page, "utilities - 2027 grid capex"))).toBe(
+      "Utilities|\u2014|2027 Grid|Capex",
+    );
   });
 
   it("finds a table row whose cells come in another order", () => {
     const page = ["Metric", "Total Debt", "$4,460", "$4,210", "$4,720", "Net Debt", "$3,995"];
-    expect(read(page, findQuoteRanges(page, "Total Debt $4,210 $4,460 $4,720"))).toBe("Total Debt|$4,460|$4,210|$4,720");
+    expect(read(page, findQuoteRanges(page, "Total Debt $4,210 $4,460 $4,720"))).toBe(
+      "Total Debt|$4,460|$4,210|$4,720",
+    );
   });
 
   it("finds nothing rather than something else", () => {

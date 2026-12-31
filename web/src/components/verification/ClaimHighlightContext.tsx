@@ -13,11 +13,7 @@ import {
   type ClaimSpan,
   type FlaggedClaim,
 } from "@/lib/verification";
-import {
-  useProofActions,
-  useProofActive,
-  type OutdatedSourceNotice,
-} from "./ProofContext";
+import { useProofActions, useProofActive, type OutdatedSourceNotice } from "./ProofContext";
 
 type ScopeValue = {
   message: Message;
@@ -43,7 +39,6 @@ const VerificationScopeContext = createContext<ScopeValue | null>(null);
 
 export const useMessageVerificationScope = () => useContext(VerificationScopeContext);
 
-/** Shares an agent answer's verification state between the rendered answer text (for click-anywhere proof marks) and the controls below it. */
 export function MessageVerificationScope({
   message,
   citations,
@@ -70,9 +65,7 @@ export function MessageVerificationScope({
   const [panelOpen, setPanelOpen] = useState(false);
   const [focusedClaim, setFocusedClaim] = useState<number | null>(null);
 
-  const isInspecting = Boolean(
-    activeProof && activeProof.message.message_id === message.message_id,
-  );
+  const isInspecting = Boolean(activeProof && activeProof.message.message_id === message.message_id);
   const activeClaim = isInspecting ? (activeProof?.focusedClaim ?? null) : focusedClaim;
 
   const focusClaim = useCallback(
@@ -104,12 +97,8 @@ export function MessageVerificationScope({
     if (!canVerification || !state) return [];
     if (state.status !== "done" && state.status !== "checking") return [];
     if (state.spans && state.spans.length > 0) {
-      // While checking, only highlight already-settled passing spans (avoid premature failure marks while checker runs).
-      return state.status === "checking"
-        ? state.spans.filter((s) => s.passes && !s.waiting)
-        : state.spans;
+      return state.status === "checking" ? state.spans.filter((s) => s.passes && !s.waiting) : state.spans;
     }
-    // Backwards-compatible fallback when only `flagged` is populated (e.g. legacy payloads / unit tests).
     if (state.status === "done" && state.flagged?.length) {
       return state.flagged.map((f) => ({
         n: f.n,
@@ -164,21 +153,21 @@ export function MessageVerificationScope({
     ],
   );
 
-  return (
-    <VerificationScopeContext.Provider value={value}>
-      {children}
-    </VerificationScopeContext.Provider>
-  );
+  return <VerificationScopeContext.Provider value={value}>{children}</VerificationScopeContext.Provider>;
 }
 
-// ---------------------------------------------------------------- marks in the answer's text
-
-/** A flagged claim in the answer: visually distinct by risk (contradiction vs nuance vs unchecked). */
-export function ClaimMark({ n, isFirst = true, children }: { n: number; isFirst?: boolean; children: ReactNode }) {
+export function ClaimMark({
+  n,
+  isFirst = true,
+  children,
+}: {
+  n: number;
+  isFirst?: boolean;
+  children: ReactNode;
+}) {
   const scope = useContext(VerificationScopeContext);
   const claim =
-    scope?.flagged.find((c) => c.n === n) ??
-    scope?.spans.find((c) => c.n === n && !c.passes && !c.waiting);
+    scope?.flagged.find((c) => c.n === n) ?? scope?.spans.find((c) => c.n === n && !c.passes && !c.waiting);
   if (!scope || !claim) return <>{children}</>;
   const active = scope.activeClaim === n;
   const open = () => scope.focusClaim(n);
@@ -219,8 +208,15 @@ export function ClaimMark({ n, isFirst = true, children }: { n: number; isFirst?
   );
 }
 
-/** A verified or calculated claim in the answer: quiet at rest, clickable to jump straight to source proof & math trail. */
-export function VerifiedClaimSpan({ n, isFirst = true, children }: { n: number; isFirst?: boolean; children: ReactNode }) {
+export function VerifiedClaimSpan({
+  n,
+  isFirst = true,
+  children,
+}: {
+  n: number;
+  isFirst?: boolean;
+  children: ReactNode;
+}) {
   const scope = useContext(VerificationScopeContext);
   const span = scope?.spans.find((c) => c.n === n && c.passes && !c.waiting);
   if (!scope || !span) return <>{children}</>;
@@ -232,11 +228,7 @@ export function VerifiedClaimSpan({ n, isFirst = true, children }: { n: number; 
       : "Verified against source — click to inspect";
   return (
     <span
-      className={cn(
-        "verif-claim-pass",
-        scope.isInspecting && "is-inspecting",
-        active && "is-active-claim",
-      )}
+      className={cn("verif-claim-pass", scope.isInspecting && "is-inspecting", active && "is-active-claim")}
       data-claim-n={n}
       data-verdict={span.verdict}
       role={isFirst ? "button" : undefined}
@@ -264,7 +256,6 @@ export function VerifiedClaimSpan({ n, isFirst = true, children }: { n: number; 
   );
 }
 
-/** Where the checked claims are in ``content``, or nothing when this isn't the text that was checked (its reasoning, say). */
 export function useClaimRanges(content: string): ClaimRange[] {
   const scope = useContext(VerificationScopeContext);
   const spans = scope && scope.text === content ? scope.spans : null;

@@ -4,16 +4,17 @@ import { createRoot } from "react-dom/client";
 import "./preview.css";
 import { ChatRunSwimlane } from "@/components/space/ChatRunSwimlane";
 import { Button } from "@/components/ui/primitives";
-import { api, type Approval, type Artifact, type RunState, type SpaceTaskSummary, type StreamActivity, type StreamDraft, type StreamSubagent, type TaskStep } from "@/lib/api";
-
-/* ============================================================================
-   The header button and popover of a chat's run, as the room and the thread show it.
-
-   ?scenario=single|fanout|quick|approval   which run
-   ?at=66                                    seconds into the run
-   ?done=1                                   the run is over (at `at` seconds)
-   ?theme=dark|light   ?thread=1   ?open=0   ?two=1 (a second run goes on)
-   ============================================================================ */
+import {
+  api,
+  type Approval,
+  type Artifact,
+  type RunState,
+  type SpaceTaskSummary,
+  type StreamActivity,
+  type StreamDraft,
+  type StreamSubagent,
+  type TaskStep,
+} from "@/lib/api";
 
 const params = new URLSearchParams(window.location.search);
 const scenario = params.get("scenario") ?? "single";
@@ -23,9 +24,14 @@ const ROOT = "t_root";
 
 type Row = [start: number, end: number | null, tool: string, agent?: string, more?: Partial<StreamActivity>];
 
-/** One agent, 32 quick steps in bursts with thinking in between, then a long script: the timings of a real run. */
 const SINGLE: Row[] = [
-  ...Array.from({ length: 6 }, (_, i): Row => [17.58 + i * 0.001, 17.66, "room_files.read", "own", { args_preview: `artifact=art_pdf${i}` }]),
+  ...Array.from({ length: 6 }, (_, i): Row => [
+    17.58 + i * 0.001,
+    17.66,
+    "room_files.read",
+    "own",
+    { args_preview: `artifact=art_pdf${i}` },
+  ]),
   [25.77, 25.8, "room_files.read", "own", { args_preview: "artifact=art_pdf6" }],
   [25.79, 26.33, "sandbox.office_inspect", "own", { args_preview: "artifact=art_xlsx1" }],
   [25.79, 26.14, "sandbox.office_inspect", "own", { args_preview: "artifact=art_xlsx2" }],
@@ -37,7 +43,13 @@ const SINGLE: Row[] = [
   [37.77, 37.94, "store1.query"],
   ...Array.from({ length: 5 }, (_, i): Row => [37.79 + i * 0.001, 37.93, "store1.search"]),
   [44.87, 44.95, "store1.query"],
-  ...Array.from({ length: 4 }, (_, i): Row => [44.89 + i * 0.001, 45.31, "sandbox.load_data", "own", { args_preview: `path=data/desk_${i}.csv` }]),
+  ...Array.from({ length: 4 }, (_, i): Row => [
+    44.89 + i * 0.001,
+    45.31,
+    "sandbox.load_data",
+    "own",
+    { args_preview: `path=data/desk_${i}.csv` },
+  ]),
   ...Array.from({ length: 4 }, (_, i): Row => [50.58 + i * 0.002, 50.74, "store1.query"]),
   [55.37, 55.47, "store1.query"],
   [55.38, 55.48, "store1.query"],
@@ -45,7 +57,6 @@ const SINGLE: Row[] = [
   [199.08, 201.08, "sandbox.python", "own", { args_preview: "code: import json, os" }],
 ];
 
-/** The same run goes on: three subtasks at once, each thinking for long stretches between quick steps. */
 const SUBTASKS: [id: string, title: string][] = [
   ["A", "Build portfolio workbook"],
   ["B", "Build executive summary deck"],
@@ -53,7 +64,13 @@ const SUBTASKS: [id: string, title: string][] = [
 ];
 const FANOUT: Row[] = [
   ...SINGLE,
-  ...SUBTASKS.map(([id, title], i): Row => [283.08 + i * 0.02, 1150 + i * 22, "delegate.subagent", "own", { child_task_id: id, title, label: title, args_preview: `${title} from the whole book` }]),
+  ...SUBTASKS.map(([id, title], i): Row => [
+    283.08 + i * 0.02,
+    1150 + i * 22,
+    "delegate.subagent",
+    "own",
+    { child_task_id: id, title, label: title, args_preview: `${title} from the whole book` },
+  ]),
   [292.5, 293.13, "sandbox.seed_from_parent", "A"],
   [299.26, 299.67, "sandbox.seed_from_parent", "C"],
   [301.82, 302.03, "sandbox.seed_from_parent", "B"],
@@ -77,10 +94,8 @@ const FANOUT: Row[] = [
   [1140.56, 1140.95, "sandbox.office_inspect", "B", { args_preview: "path=out/executive_summary.pptx" }],
 ];
 
-/** A question answered in ten seconds, after one look into the warehouse. */
 const QUICK: Row[] = [[3.2, 4.1, "store1.query"]];
 
-/** An agent that asks before it sends. */
 const APPROVAL: Row[] = [
   [6.1, 7.4, "docs.search"],
   [14.8, 16.2, "sandbox.python"],
@@ -88,8 +103,16 @@ const APPROVAL: Row[] = [
 ];
 
 const RUNS: Record<string, { rows: Row[]; at: number; prompt: string }> = {
-  single: { rows: SINGLE.slice(0, 32), at: 66, prompt: "Here is my whole book, create a powerpoint slide, an excel workbook and a PDF report" },
-  fanout: { rows: FANOUT, at: 312, prompt: "Here is my whole book, create a powerpoint slide, an excel workbook and a PDF report" },
+  single: {
+    rows: SINGLE.slice(0, 32),
+    at: 66,
+    prompt: "Here is my whole book, create a powerpoint slide, an excel workbook and a PDF report",
+  },
+  fanout: {
+    rows: FANOUT,
+    at: 312,
+    prompt: "Here is my whole book, create a powerpoint slide, an excel workbook and a PDF report",
+  },
   quick: { rows: QUICK, at: 8, prompt: "What is our net exposure to Northwind?" },
   approval: { rows: APPROVAL, at: 47, prompt: "Summarize the covenant changes and send them to the desk" },
 };
@@ -104,9 +127,14 @@ const heard = run.rows.filter(([start]) => start <= at);
 const activities: StreamActivity[] = heard.map(([start, end, tool, agent = "own", more], i) => {
   const over = end !== null && (end <= at || isDone);
   return {
-    step_id: `s${i}`, tool, label: tool, role: agent === "own" ? "lead" : "subagent",
-    agent_task_id: taskOf(agent), parent_task_id: agent === "own" ? null : ROOT,
-    started_at: iso(start), queued_at: iso(start),
+    step_id: `s${i}`,
+    tool,
+    label: tool,
+    role: agent === "own" ? "lead" : "subagent",
+    agent_task_id: taskOf(agent),
+    parent_task_id: agent === "own" ? null : ROOT,
+    started_at: iso(start),
+    queued_at: iso(start),
     ...more,
     ...(more?.child_task_id ? { child_task_id: taskOf(more.child_task_id) } : {}),
     status: over ? (more?.status === "failed" ? "failed" : "done") : (more?.status ?? "running"),
@@ -114,18 +142,36 @@ const activities: StreamActivity[] = heard.map(([start, end, tool, agent = "own"
   };
 });
 const saved: TaskStep[] = activities.map((a) => ({
-  stepId: a.step_id, rootTaskId: ROOT, taskId: a.agent_task_id!, role: a.role, tool: a.tool, label: a.label, replaySafe: true,
-  status: a.status as TaskStep["status"], argsPreview: a.args_preview, error: a.error, childTaskId: a.child_task_id ?? undefined,
-  title: a.title, createdAt: a.started_at, startedAt: a.started_at, endedAt: a.ended_at,
+  stepId: a.step_id,
+  rootTaskId: ROOT,
+  taskId: a.agent_task_id!,
+  role: a.role,
+  tool: a.tool,
+  label: a.label,
+  replaySafe: true,
+  status: a.status as TaskStep["status"],
+  argsPreview: a.args_preview,
+  error: a.error,
+  childTaskId: a.child_task_id ?? undefined,
+  title: a.title,
+  createdAt: a.started_at,
+  startedAt: a.started_at,
+  endedAt: a.ended_at,
 }));
 const subagents: StreamSubagent[] = activities
   .filter((a) => a.child_task_id)
   .map((a) => ({
-    task_id: a.child_task_id!, parent_task_id: ROOT, role: "subagent", status: a.status, title: a.title,
+    task_id: a.child_task_id!,
+    parent_task_id: ROOT,
+    role: "subagent",
+    status: a.status,
+    title: a.title,
     step_count: activities.filter((s) => s.agent_task_id === a.child_task_id).length,
-    spawned_from_step_id: a.step_id, queued_at: a.started_at, started_at: a.started_at, ended_at: a.ended_at,
+    spawned_from_step_id: a.step_id,
+    queued_at: a.started_at,
+    started_at: a.started_at,
+    ended_at: a.ended_at,
   }));
-/** The live answer lists only the latest steps of each agent, as the server does. */
 const latest = (list: StreamActivity[]) => {
   const kept = new Map<string, StreamActivity[]>();
   for (const a of list) kept.set(a.agent_task_id!, [...(kept.get(a.agent_task_id!) ?? []), a].slice(-40));
@@ -134,38 +180,107 @@ const latest = (list: StreamActivity[]) => {
 
 const status = isDone ? "done" : "running";
 const tasks: SpaceTaskSummary[] = [
-  { task_id: ROOT, status, requested_by: "me", prompt: run.prompt, created_at: iso(0), ended_at: isDone ? iso(at) : null },
+  {
+    task_id: ROOT,
+    status,
+    requested_by: "me",
+    prompt: run.prompt,
+    created_at: iso(0),
+    ended_at: isDone ? iso(at) : null,
+  },
   ...(params.get("two") === "1"
-    ? [{ task_id: "t_other", status: "running", requested_by: "ben", prompt: "Draft the IC memo for Kestrel", created_at: iso(at - 14) }]
+    ? [
+        {
+          task_id: "t_other",
+          status: "running",
+          requested_by: "ben",
+          prompt: "Draft the IC memo for Kestrel",
+          created_at: iso(at - 14),
+        },
+      ]
     : []),
 ];
 const streams: StreamDraft[] = isDone
   ? []
   : [
       {
-        task_id: ROOT, role: "lead", text: "", thinking: "", steers: [], seq: 1, started_at: iso(0),
+        task_id: ROOT,
+        role: "lead",
+        text: "",
+        thinking: "",
+        steers: [],
+        seq: 1,
+        started_at: iso(0),
         phase: subagents.some((s) => s.status === "running") ? "activity" : "thinking",
-        activities: latest(activities), subagents, updatedAt: Date.now(),
+        activities: latest(activities),
+        subagents,
+        updatedAt: Date.now(),
       },
       ...(params.get("two") === "1"
-        ? [{ task_id: "t_other", role: "lead", text: "", thinking: "", steers: [], seq: 1, phase: "thinking", started_at: iso(at - 14), activities: [], updatedAt: Date.now() }]
+        ? [
+            {
+              task_id: "t_other",
+              role: "lead",
+              text: "",
+              thinking: "",
+              steers: [],
+              seq: 1,
+              phase: "thinking",
+              started_at: iso(at - 14),
+              activities: [],
+              updatedAt: Date.now(),
+            },
+          ]
         : []),
     ];
 const approvals: Approval[] =
   scenario === "approval" && !isDone
-    ? [{ approval_id: "a1", task_id: ROOT, approver: "me", tool: "actions.send", status: "pending", summary: {} }]
+    ? [
+        {
+          approval_id: "a1",
+          task_id: ROOT,
+          approver: "me",
+          tool: "actions.send",
+          status: "pending",
+          summary: {},
+        },
+      ]
     : [];
 const files: Artifact[] = [
-  ...Array.from({ length: 9 }, (_, i): Artifact => ({ artifact_id: `art_pdf${i}`, name: `filing_${i}.pdf`, kind: "pdf", size_bytes: 1, created_at: iso(0), task_id: null })),
-  { artifact_id: "art_xlsx1", name: "portfolio.xlsx", kind: "xlsx", size_bytes: 1, created_at: iso(0), task_id: null },
-  { artifact_id: "art_xlsx2", name: "covenants.xlsx", kind: "xlsx", size_bytes: 1, created_at: iso(0), task_id: null },
+  ...Array.from({ length: 9 }, (_, i): Artifact => ({
+    artifact_id: `art_pdf${i}`,
+    name: `filing_${i}.pdf`,
+    kind: "pdf",
+    size_bytes: 1,
+    created_at: iso(0),
+    task_id: null,
+  })),
+  {
+    artifact_id: "art_xlsx1",
+    name: "portfolio.xlsx",
+    kind: "xlsx",
+    size_bytes: 1,
+    created_at: iso(0),
+    task_id: null,
+  },
+  {
+    artifact_id: "art_xlsx2",
+    name: "covenants.xlsx",
+    kind: "xlsx",
+    size_bytes: 1,
+    created_at: iso(0),
+    task_id: null,
+  },
 ];
 
-// The page has no server: the saved run is what the live answer says, and all of it.
 Object.assign(api, {
   run: async (id: string): Promise<RunState> => ({
-    task_id: id, status: id === ROOT ? status : "running", requested_by: "me", role: "lead",
-    created_at: id === ROOT ? iso(0) : iso(at - 14), ended_at: id === ROOT && isDone ? iso(at) : null,
+    task_id: id,
+    status: id === ROOT ? status : "running",
+    requested_by: "me",
+    role: "lead",
+    created_at: id === ROOT ? iso(0) : iso(at - 14),
+    ended_at: id === ROOT && isDone ? iso(at) : null,
     usage: { latency_ms: at * 1000 },
     workflow: { phase: status, activations: 1, pendingApprovals: 0, steps: id === ROOT ? saved : [] },
   }),
@@ -175,28 +290,85 @@ function Page() {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
     if (params.get("open") === "0") return;
-    const timer = window.setTimeout(() => document.querySelector<HTMLElement>('[data-testid="conclave-swimlane-trigger"]')?.click(), 250);
+    const timer = window.setTimeout(
+      () => document.querySelector<HTMLElement>('[data-testid="conclave-swimlane-trigger"]')?.click(),
+      250,
+    );
     return () => window.clearTimeout(timer);
   }, []);
   const trigger = (
     <ChatRunSwimlane
-      me="me" inThread={inThread} tasks={inThread ? undefined : tasks} taskStatuses={{ [ROOT]: status }}
-      messages={[{ message_id: "m1", epoch: 1, author: "me", kind: "task", body: { prompt: run.prompt }, task_id: ROOT, created_at: iso(0) }]}
-      streams={streams} approvals={approvals} files={files}
-      onOpenTask={() => {}} onLineage={() => {}} onCancelTask={() => {}}
+      me="me"
+      inThread={inThread}
+      tasks={inThread ? undefined : tasks}
+      taskStatuses={{ [ROOT]: status }}
+      messages={[
+        {
+          message_id: "m1",
+          epoch: 1,
+          author: "me",
+          kind: "task",
+          body: { prompt: run.prompt },
+          task_id: ROOT,
+          created_at: iso(0),
+        },
+      ]}
+      streams={streams}
+      approvals={approvals}
+      files={files}
+      onOpenTask={() => {}}
+      onLineage={() => {}}
+      onCancelTask={() => {}}
     />
   );
   const feed = (
-    <div style={{ flex: 1, minHeight: 0, padding: "18px 28px", display: "flex", flexDirection: "column", gap: 14, color: "var(--muted-text)", fontSize: 14 }}>
-      {["Here is my whole book, create a powerpoint slide, an excel workbook and a PDF report.", "Reading the uploaded files and the warehouse…", "", ""].map((line, i) => (
-        <div key={i} style={{ maxWidth: 620, minHeight: 44, padding: "12px 14px", borderRadius: 12, background: "var(--surface-subtle)" }}>{line}</div>
+    <div
+      style={{
+        flex: 1,
+        minHeight: 0,
+        padding: "18px 28px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 14,
+        color: "var(--muted-text)",
+        fontSize: 14,
+      }}
+    >
+      {[
+        "Here is my whole book, create a powerpoint slide, an excel workbook and a PDF report.",
+        "Reading the uploaded files and the warehouse…",
+        "",
+        "",
+      ].map((line, i) => (
+        <div
+          key={i}
+          style={{
+            maxWidth: 620,
+            minHeight: 44,
+            padding: "12px 14px",
+            borderRadius: 12,
+            background: "var(--surface-subtle)",
+          }}
+        >
+          {line}
+        </div>
       ))}
     </div>
   );
   if (inThread) {
     return (
       <div style={{ height: "100vh", display: "flex", justifyContent: "flex-end", background: "var(--bg)" }}>
-        <aside className="aside thread-drawer" style={{ width: "min(440px, 100vw)", flex: "none", maxWidth: "100vw", padding: 0, display: "flex", flexDirection: "column" }}>
+        <aside
+          className="aside thread-drawer"
+          style={{
+            width: "min(440px, 100vw)",
+            flex: "none",
+            maxWidth: "100vw",
+            padding: 0,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
           <div className="drawer-head">
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <MessageSquare size={14} className="text-blue-500 shrink-0" />
@@ -205,8 +377,12 @@ function Page() {
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
               {trigger}
-              <Button size="icon" variant="ghost" aria-label="Copy thread link"><Link2 size={13} /></Button>
-              <Button size="icon" variant="ghost" aria-label="Close thread"><X size={14} /></Button>
+              <Button size="icon" variant="ghost" aria-label="Copy thread link">
+                <Link2 size={13} />
+              </Button>
+              <Button size="icon" variant="ghost" aria-label="Close thread">
+                <X size={14} />
+              </Button>
             </div>
           </div>
           {feed}
@@ -222,13 +398,32 @@ function Page() {
         </div>
         <div className="space-head-acts">
           {trigger}
-          <button type="button" className="head-icon-btn" aria-label="Room options"><MoreHorizontal size={16} /></button>
-          <Button size="icon" className="aside-toggle-btn" variant="secondary" aria-label="Toggle room details"><PanelRight size={15} /></Button>
+          <button type="button" className="head-icon-btn" aria-label="Room options">
+            <MoreHorizontal size={16} />
+          </button>
+          <Button
+            size="icon"
+            className="aside-toggle-btn"
+            variant="secondary"
+            aria-label="Toggle room details"
+          >
+            <PanelRight size={15} />
+          </Button>
         </div>
       </header>
       {feed}
       <div className="composer-wrap">
-        <div style={{ height: 96, borderRadius: 18, border: "1px solid var(--line)", background: "var(--card)", padding: 16, color: "var(--muted-text)", fontSize: 14 }}>
+        <div
+          style={{
+            height: 96,
+            borderRadius: 18,
+            border: "1px solid var(--line)",
+            background: "var(--card)",
+            padding: 16,
+            color: "var(--muted-text)",
+            fontSize: 14,
+          }}
+        >
           Steer the live agent…
         </div>
       </div>

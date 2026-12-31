@@ -20,7 +20,6 @@ def test_scenarios_ui_in_headless_chrome(stack):
     require_chrome()
 
     core, sess = stack["core"], stack["session"]
-    # Seed a room + an agent-authored scenario with a real citation + chat message with scenario card
     room = core.post(
         f"{sess}/v1/spaces",
         json={"kind": "private", "name": "Northwind Credit Desk", "created_by": "ana", "members": ["ben"]},
@@ -63,7 +62,12 @@ def test_scenarios_ui_in_headless_chrome(stack):
     sc_id = sc["scenario_id"]
     core.post(
         f"{sess}/v1/tasks/{tid}/deliver",
-        json={"body": {"text": "Built an interactive rate shock calculator for Northwind.", "artifacts": [sc_id]}},
+        json={
+            "body": {
+                "text": "Built an interactive rate shock calculator for Northwind.",
+                "artifacts": [sc_id],
+            }
+        },
     ).raise_for_status()
 
     shot_dir_env = os.environ.get("SCENARIO_SCREENSHOT_DIR")
@@ -75,65 +79,62 @@ def test_scenarios_ui_in_headless_chrome(stack):
     ):
         chrome.sign_in_dev("ana", url=f"{edge_srv.url}/spaces/{space_id}", theme="light", by_storage=True)
 
-        # 1. Room shows Scenario Chat Card with headline outputs + Open calculator button, AND Calculators in aside
-        chrome.wait_for('Boolean(document.querySelector(\'[data-testid="scenario-chat-card"]\'))', timeout=12.0)
-        card_text = chrome.eval('document.querySelector(\'[data-testid="scenario-chat-card"]\').innerText')
+        chrome.wait_for(
+            "Boolean(document.querySelector('[data-testid=\"scenario-chat-card\"]'))", timeout=12.0
+        )
+        card_text = chrome.eval("document.querySelector('[data-testid=\"scenario-chat-card\"]').innerText")
         assert "Northwind Rate Shock" in card_text and "Open calculator" in card_text
         chrome.screenshot(shot_dir / "room-card-light.png" if shot_dir else None, width=1280, height=900)
 
-        # 2. Click "Open calculator" -> navigates to /scenarios/:id
         chrome.click_text('[data-testid="scenario-chat-card"] button', "Open calculator")
-        chrome.wait_for('Boolean(document.querySelector(\'[data-testid="scenario-view"]\'))', timeout=12.0)
+        chrome.wait_for("Boolean(document.querySelector('[data-testid=\"scenario-view\"]'))", timeout=12.0)
         assert chrome.eval("window.location.pathname").startswith("/scenarios/")
 
-        # Capture desktop light screenshots (top + lower chart/sensitivity/working area)
         if shot_dir:
             chrome.screenshot(shot_dir / "scenario-desktop-light.png", width=1280, height=900)
             chrome.screenshot(shot_dir / "scenario-desktop-lower.png", width=1280, height=900, scroll_y=720)
 
-        # 3. Drag/update rate_shock slider -> interest_cover KPI changes INSTANTLY
         before_cover = chrome.eval(
-            'document.querySelector(\'[data-testid="scenario-output-interest_cover"]\').innerText'
+            "document.querySelector('[data-testid=\"scenario-output-interest_cover\"]').innerText"
         )
         chrome.set_value("#sc-in-rate_shock", "300")
         chrome.eval("document.querySelector('#sc-in-rate_shock')?.blur(); true")
         chrome.wait_for(
-            f'document.querySelector(\'[data-testid="scenario-output-interest_cover"]\')?.innerText !== {json.dumps(before_cover)}',
+            f"document.querySelector('[data-testid=\"scenario-output-interest_cover\"]')?.innerText !== {json.dumps(before_cover)}",
             timeout=5.0,
             desc="interest_cover KPI update",
         )
         after_cover = chrome.eval(
-            'document.querySelector(\'[data-testid="scenario-output-interest_cover"]\').innerText'
+            "document.querySelector('[data-testid=\"scenario-output-interest_cover\"]').innerText"
         )
         assert before_cover != after_cover, (before_cover, after_cover)
-        # Personal unsaved banner appears
-        page_text = chrome.eval('document.querySelector(\'[data-testid="scenario-view"]\').innerText')
+        page_text = chrome.eval("document.querySelector('[data-testid=\"scenario-view\"]').innerText")
         assert "private to your screen until you save" in page_text
 
-        # Check plain-word working and sources tabs
-        assert "EBITDA" in chrome.eval('document.querySelector(\'[data-testid="scenario-working"]\').innerText')
+        assert "EBITDA" in chrome.eval(
+            "document.querySelector('[data-testid=\"scenario-working\"]').innerText"
+        )
         chrome.click_text('[role="tab"]', "Sources")
-        chrome.wait_for('Boolean(document.querySelector(\'[data-testid="scenario-sources"]\'))', timeout=12.0)
-        src_text = chrome.eval('document.querySelector(\'[data-testid="scenario-sources"]\').innerText')
+        chrome.wait_for("Boolean(document.querySelector('[data-testid=\"scenario-sources\"]'))", timeout=12.0)
+        src_text = chrome.eval("document.querySelector('[data-testid=\"scenario-sources\"]').innerText")
         assert "exp-northwind" in src_text and "Assumption" in src_text
 
-        # 4. Save named case -> creates v2
         chrome.click_text("button", "Save case", exact=True)
         chrome.wait_for("Boolean(document.querySelector('#sc-case-name'))", timeout=12.0)
         chrome.set_value("#sc-case-name", "Committee +300 bps")
         chrome.click_text('[role="dialog"] button', "Save v2")
         chrome.wait_for(
-            'document.querySelector(\'[data-testid="scenario-view"]\')?.innerText.includes(\'Committee +300 bps\')',
+            "document.querySelector('[data-testid=\"scenario-view\"]')?.innerText.includes('Committee +300 bps')",
             timeout=12.0,
         )
 
-        # 5. Dark mode desktop screenshot
         chrome.eval(
             "document.documentElement.classList.add('dark'); localStorage.setItem('conclave.theme', 'dark'); true"
         )
-        chrome.screenshot(shot_dir / "scenario-desktop-dark.png" if shot_dir else None, width=1280, height=900)
+        chrome.screenshot(
+            shot_dir / "scenario-desktop-dark.png" if shot_dir else None, width=1280, height=900
+        )
 
-        # 6. Mobile 390px layout check: no horizontal document overflow!
         chrome.eval(
             "document.documentElement.classList.remove('dark'); localStorage.setItem('conclave.theme', 'light'); true"
         )
@@ -144,18 +145,17 @@ def test_scenarios_ui_in_headless_chrome(stack):
         assert overflow <= 2, f"Horizontal overflow at 390px: {overflow}px"
         chrome.set_viewport(1280, 900, mobile=False)
 
-        # 7. Calculators directory (/scenarios) shows 4 templates under Shared & official and our calculator under Room calculators
         chrome.goto(f"{edge_srv.url}/scenarios")
         chrome.wait_for(
-            'document.querySelector(\'[data-testid="scenarios-directory"]\')?.dataset.loading === \'false\'',
+            "document.querySelector('[data-testid=\"scenarios-directory\"]')?.dataset.loading === 'false'",
             timeout=12.0,
         )
         chrome.click_text('[data-testid="scenarios-directory"] [role="tab"]', "Shared & official")
         chrome.wait_for(
-            'document.querySelector(\'[data-testid="scenarios-directory"]\')?.innerText.includes(\'Rate shock on interest cover\')',
+            "document.querySelector('[data-testid=\"scenarios-directory\"]')?.innerText.includes('Rate shock on interest cover')",
             timeout=12.0,
         )
-        shared_text = chrome.eval('document.querySelector(\'[data-testid="scenarios-directory"]\').innerText')
+        shared_text = chrome.eval("document.querySelector('[data-testid=\"scenarios-directory\"]').innerText")
         assert "Rate shock on interest cover" in shared_text
         assert "Exit multiple and IRR for a buyout" in shared_text
         assert "Covenant headroom" in shared_text
@@ -163,14 +163,13 @@ def test_scenarios_ui_in_headless_chrome(stack):
 
         chrome.click_text('[data-testid="scenarios-directory"] [role="tab"]', "Room calculators")
         chrome.wait_for(
-            'document.querySelector(\'[data-testid="scenarios-directory"]\')?.innerText.includes(\'Northwind Rate Shock\')',
+            "document.querySelector('[data-testid=\"scenarios-directory\"]')?.innerText.includes('Northwind Rate Shock')",
             timeout=12.0,
         )
-        rooms_text = chrome.eval('document.querySelector(\'[data-testid="scenarios-directory"]\').innerText')
+        rooms_text = chrome.eval("document.querySelector('[data-testid=\"scenarios-directory\"]').innerText")
         assert "Northwind Rate Shock" in rooms_text
         chrome.screenshot(shot_dir / "scenarios-dir-light.png" if shot_dir else None, width=1280, height=900)
 
-        # 8. Permission-lost state: sign in as Chloe (non-member) and visit scenario directly -> clean plain-English error
         chrome.eval(
             f"localStorage.setItem('conclave.user', 'chloe');"
             f"window.location.href = {json.dumps(f'{edge_srv.url}/scenarios/{sc_id}')}; true"
@@ -191,7 +190,6 @@ def test_export_download_fallback_ui_for_calculator_and_grid_desktop_and_phone(s
 
     core, sess = stack["core"], stack["session"]
 
-    # 1. Private room with a calculator AND a review grid created before Chloe joins at epoch 2
     priv = core.post(
         f"{sess}/v1/spaces",
         json={"kind": "private", "name": "Late Joiner Export Desk", "created_by": "ana", "members": ["ben"]},
@@ -221,9 +219,10 @@ def test_export_download_fallback_ui_for_calculator_and_grid_desktop_and_phone(s
         },
     ).json()["grid_id"]
     core.post(f"{sess}/v1/grids/{grd_priv}/stop", json={"actor": "ana"}).raise_for_status()
-    core.post(f"{sess}/v1/spaces/{priv}/members", json={"principal_id": "chloe", "added_by": "ana"}).raise_for_status()
+    core.post(
+        f"{sess}/v1/spaces/{priv}/members", json={"principal_id": "chloe", "added_by": "ana"}
+    ).raise_for_status()
 
-    # 2. Archived personal room with a calculator AND a review grid
     core.post(
         f"{sess}/v1/spaces",
         json={"kind": "personal", "name": "Ana Active Workspace", "created_by": "ana"},
@@ -266,8 +265,10 @@ def test_export_download_fallback_ui_for_calculator_and_grid_desktop_and_phone(s
         Served(edge_app, "edge-export-fallback-chrome") as edge_srv,
         ChromeSession(f"{edge_srv.url}/", width=1280, height=900) as chrome,
     ):
-        chrome.wait_for('Boolean(document.querySelector(\'[data-testid="conclave-sign-in"]\'))', timeout=12.0)
-        chrome.eval("localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave.theme', 'light'); true")
+        chrome.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-sign-in\"]'))", timeout=12.0)
+        chrome.eval(
+            "localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave.theme', 'light'); true"
+        )
 
         checks = [
             (
@@ -310,7 +311,6 @@ def test_export_download_fallback_ui_for_calculator_and_grid_desktop_and_phone(s
             chrome.wait_for(f"Boolean(document.querySelector({json.dumps(ready_sel)}))", timeout=12.0)
             chrome.wait_for(f"Boolean(document.querySelector({json.dumps(notice_sel)}))", timeout=12.0)
 
-            # 1. Pre-click plain sentence is visible BEFORE clicking and button says "Download Excel"
             notice_text = chrome.eval(f"document.querySelector({json.dumps(notice_sel)}).innerText")
             btn_text = chrome.eval(f"document.querySelector({json.dumps(btn_sel)}).innerText")
             assert expected_reason in notice_text, (label, notice_text)
@@ -322,15 +322,15 @@ def test_export_download_fallback_ui_for_calculator_and_grid_desktop_and_phone(s
 
             chrome.screenshot(shot_dir / f"{label}-desktop.png" if shot_dir else None, width=1280, height=900)
 
-            # 2. Clicking Download Excel triggers download and displays toast with filename + plain reason
             chrome.click(btn_sel)
             chrome.wait_for(
                 f"document.body.innerText.includes('Downloaded ') && document.body.innerText.includes({json.dumps(expected_reason)})",
                 timeout=12.0,
             )
-            chrome.screenshot(shot_dir / f"{label}-toast-desktop.png" if shot_dir else None, width=1280, height=900)
+            chrome.screenshot(
+                shot_dir / f"{label}-toast-desktop.png" if shot_dir else None, width=1280, height=900
+            )
 
-            # 3. Check 390x844 phone width layout -> zero horizontal overflow!
             chrome.set_viewport(390, 844, mobile=True, scale=2)
             time.sleep(0.25)
             overflow = chrome.overflow_px()

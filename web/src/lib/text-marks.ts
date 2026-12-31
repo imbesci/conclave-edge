@@ -1,5 +1,3 @@
-/** Marks in rendered markdown: unsupported claims, at the place the check found them in the source text, and passages that
- * somebody quoted. They are part of what React renders, so they never get lost when the page is drawn again. */
 import type { ExtraProps } from "react-markdown";
 
 import { findQuote } from "./quote";
@@ -12,20 +10,16 @@ type Root = { type: "root"; children: any[] };
 
 export type ClaimRange = { from: number; to: number; n: number; passing?: boolean };
 
-/** The claims' places in ``text``. Both core (_utf16) and JavaScript index by UTF-16 code units. */
 export function claimRanges(text: string, items: Array<FlaggedClaim | ClaimSpan>): ClaimRange[] {
   const normalized: ClaimRange[] = [];
   for (const c of items) {
     if ("waiting" in c && c.waiting) continue;
     const passing =
-      "passes" in c
-        ? Boolean(c.passes)
-        : c.verdict === "supported" || c.verdict === "calculated";
+      "passes" in c ? Boolean(c.passes) : c.verdict === "supported" || c.verdict === "calculated";
     const from = Math.max(0, Math.min(c.start, text.length));
     const to = Math.max(0, Math.min(c.end, text.length));
     if (to > from) normalized.push({ from, to, n: c.n, passing });
   }
-  // Place flagged (non-passing) ranges before passing ones so a passing span can never drop an overlapping flagged mark.
   const ordered = [
     ...normalized.filter((r) => !r.passing).sort((a, b) => a.from - b.from || a.n - b.n),
     ...normalized.filter((r) => r.passing).sort((a, b) => a.from - b.from || a.n - b.n),
@@ -38,7 +32,6 @@ export function claimRanges(text: string, items: Array<FlaggedClaim | ClaimSpan>
   return kept;
 }
 
-/** For each character of the shown text, its place in the source: they differ at escapes ("\\*"), entities and trimmed spaces. */
 function places(source: string, shown: string, start: number): number[] {
   if (source === shown) return Array.from({ length: shown.length }, (_, i) => start + i);
   const out: number[] = [];
@@ -63,7 +56,7 @@ function split(node: Text, source: string, ranges: ClaimRange[], seenFirst: Set<
   const at = places(source.slice(start, end), node.value, start);
   const owner = at.map((p) => near.find((r) => p >= r.from && p < r.to));
   const out: ElementContent[] = [];
-  for (let i = 0; i < node.value.length; ) {
+  for (let i = 0; i < node.value.length;) {
     let j = i;
     while (j < node.value.length && owner[j]?.n === owner[i]?.n) j++;
     const text: Text = { type: "text", value: node.value.slice(i, j) };
@@ -115,7 +108,6 @@ export type QuoteMark = { id: string; quote: string; title?: string; active?: bo
 
 const INLINE = new Set(["a", "b", "code", "del", "em", "i", "mark", "s", "span", "strong", "sub", "sup"]);
 
-/** Marks each quote once, also where it runs through bold words, links or several paragraphs. */
 export function rehypeQuoteMarks({ marks }: { marks: QuoteMark[] }) {
   return (tree: Root) => {
     if (!marks.length) return;
@@ -127,7 +119,7 @@ export function rehypeQuoteMarks({ marks }: { marks: QuoteMark[] }) {
           nodes.push({ node: child, at: shown.length });
           shown += child.value;
         } else if (child.type === "element") {
-          if (child.tagName === "pre") continue; // code blocks draw their own text
+          if (child.tagName === "pre") continue;
           const block = !INLINE.has(child.tagName);
           if (block || child.tagName === "br") shown += "\n";
           if (child.tagName === "code") shown += hastText(child);
@@ -140,7 +132,8 @@ export function rehypeQuoteMarks({ marks }: { marks: QuoteMark[] }) {
     const spans: { from: number; to: number; mark: QuoteMark }[] = [];
     for (const mark of marks) {
       const hit = findQuote(shown, mark.quote);
-      if (hit && !spans.some((s) => hit[0] < s.to && s.from < hit[1])) spans.push({ from: hit[0], to: hit[1], mark });
+      if (hit && !spans.some((s) => hit[0] < s.to && s.from < hit[1]))
+        spans.push({ from: hit[0], to: hit[1], mark });
     }
     if (!spans.length) return;
     spans.sort((a, b) => a.from - b.from);

@@ -120,8 +120,12 @@ describe("feature flags UI gating", () => {
   it("gates embedded widgets with FeatureGate and maps routes accurately", () => {
     const { rerender } = render(
       <FeaturesProvider features={{ verification: false, desk_signoff: true }}>
-        <FeatureGate flag="verification"><span>Verify button</span></FeatureGate>
-        <FeatureGate flag="desk_signoff"><span>Desk approve</span></FeatureGate>
+        <FeatureGate flag="verification">
+          <span>Verify button</span>
+        </FeatureGate>
+        <FeatureGate flag="desk_signoff">
+          <span>Desk approve</span>
+        </FeatureGate>
       </FeaturesProvider>,
     );
     expect(screen.queryByText("Verify button")).toBeNull();
@@ -129,8 +133,12 @@ describe("feature flags UI gating", () => {
 
     rerender(
       <FeaturesProvider features={{ verification: true, desk_signoff: true }}>
-        <FeatureGate flag="verification"><span>Verify button</span></FeatureGate>
-        <FeatureGate flag="desk_signoff"><span>Desk approve</span></FeatureGate>
+        <FeatureGate flag="verification">
+          <span>Verify button</span>
+        </FeatureGate>
+        <FeatureGate flag="desk_signoff">
+          <span>Desk approve</span>
+        </FeatureGate>
       </FeaturesProvider>,
     );
     expect(screen.getByText("Verify button")).toBeTruthy();

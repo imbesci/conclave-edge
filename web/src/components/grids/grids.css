@@ -1,5 +1,6 @@
-/* Minimal pseudo-element & resize rules for GridReview that Tailwind utilities cannot express concisely. */
-.grid-review.is-dragging .grid-review-doc { pointer-events: none; }
+.grid-review.is-dragging .grid-review-doc {
+  pointer-events: none;
+}
 .grid-review-divider {
   background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
 }
@@ -16,6 +17,13 @@
   overflow: hidden;
   background: var(--line);
 }
-.grid-review-progress progress::-webkit-progress-bar { background: var(--line); }
-.grid-review-progress progress::-webkit-progress-value { background: var(--ok); transition: width 0.2s ease; }
-.grid-review-progress progress::-moz-progress-bar { background: var(--ok); }
+.grid-review-progress progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.grid-review-progress progress::-webkit-progress-value {
+  background: var(--ok);
+  transition: width 0.2s ease;
+}
+.grid-review-progress progress::-moz-progress-bar {
+  background: var(--ok);
+}

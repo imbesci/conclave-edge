@@ -88,13 +88,11 @@ describe("SearchView & CommandPalette stability across App renders (A67)", () =>
     await screen.findByText(/Credit Memo art_1/i);
     expect(searchSpy).toHaveBeenCalledTimes(1);
 
-    // Load more results
     const loadMoreBtn = await screen.findByRole("button", { name: /Load more/i });
     fireEvent.click(loadMoreBtn);
     await screen.findByText(/Credit Memo art_2/i);
     expect(searchSpy).toHaveBeenCalledTimes(2);
 
-    // Fire several live unread updates that re-render App
     for (let i = 1; i <= 3; i++) {
       await act(async () => {
         liveCb?.({ type: "changed", unread: { rooms: [], notifications: i, cap: 100 } });
@@ -109,9 +107,7 @@ describe("SearchView & CommandPalette stability across App renders (A67)", () =>
   it("does not re-run CommandPalette search when App re-renders on unread events", async () => {
     window.history.replaceState(null, "", "/inbox");
 
-    const searchSpy = vi
-      .spyOn(searchApi, "search")
-      .mockResolvedValue(makeSearchResponse(["art_9"], null));
+    const searchSpy = vi.spyOn(searchApi, "search").mockResolvedValue(makeSearchResponse(["art_9"], null));
 
     render(<App />);
 
@@ -123,7 +119,6 @@ describe("SearchView & CommandPalette stability across App renders (A67)", () =>
 
     await waitFor(() => expect(searchSpy).toHaveBeenCalledTimes(1));
 
-    // Fire several live unread updates that re-render App
     for (let i = 1; i <= 3; i++) {
       await act(async () => {
         liveCb?.({ type: "changed", unread: { rooms: [], notifications: i, cap: 100 } });

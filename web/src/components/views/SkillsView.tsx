@@ -1,10 +1,4 @@
-import {
-  Plus,
-  Search,
-  Trash2,
-  Wand2,
-  X,
-} from "lucide-react";
+import { Plus, Search, Trash2, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -31,7 +25,6 @@ type SkillsViewProps = {
   me: Person;
   spaces: Space[];
   focusSkillId?: string;
-  /** Go to the space with the skill ready in the message box. */
   onUseSkill: (skill: Skill, spaceId: string) => void;
 };
 
@@ -59,30 +52,22 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
   const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "division" | "personal">("all");
   const [kindFilter, setKindFilter] = useState<"all" | "skill" | "template">("all");
 
-  // Create / Edit modal
   const [editModal, setEditModal] = useState<{ editing?: Skill } | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
 
-  // Choosing where to use a skill
   const [useModal, setUseModal] = useState<Skill | null>(null);
   const [useSpaceId, setUseSpaceId] = useState("");
 
   const isPlatform = can(me, "skills.manage");
   const adminDivisions = divisionsWith(me, "skills.manage");
 
-  const memberSpaces = useMemo(
-    () => spaces.filter((s) => s.member && !s.archived_at),
-    [spaces],
-  );
+  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
 
   const load = async () => {
     const ep = getCacheEpoch();
     try {
-      const [list, divs] = await Promise.all([
-        api.skills(undefined, true),
-        api.divisions().catch(() => []),
-      ]);
+      const [list, divs] = await Promise.all([api.skills(undefined, true), api.divisions().catch(() => [])]);
       setSkills(list);
       setDivisions(divs);
       setCachedSkills(list, ep);
@@ -98,9 +83,7 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
   useEffect(() => {
     if (!focusSkillId || !skills.some((s) => s.skill_id === focusSkillId)) return;
     setHighlightedSkillId(focusSkillId);
-    const el = gridRef.current?.querySelector<HTMLElement>(
-      `[data-skill-id="${CSS.escape(focusSkillId)}"]`,
-    );
+    const el = gridRef.current?.querySelector<HTMLElement>(`[data-skill-id="${CSS.escape(focusSkillId)}"]`);
     el?.scrollIntoView({ block: "center" });
     const timer = window.setTimeout(() => setHighlightedSkillId(null), 3500);
     return () => window.clearTimeout(timer);
@@ -152,7 +135,12 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
     setSaving(true);
     try {
       const payload = {
-        slug: form.slug.trim() || form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        slug:
+          form.slug.trim() ||
+          form.name
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-"),
         name: form.name.trim(),
         description: form.description.trim(),
         kind: form.kind,
@@ -184,7 +172,8 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
   };
 
   const deleteSkill = async (sk: Skill) => {
-    if (!(await confirmDialog({ title: `Delete skill /${sk.slug}?`, confirm: "Delete", danger: true }))) return;
+    if (!(await confirmDialog({ title: `Delete skill /${sk.slug}?`, confirm: "Delete", danger: true })))
+      return;
     try {
       await api.deleteSkill(sk.skill_id);
       toast.success(`Deleted /${sk.slug}`);
@@ -194,12 +183,13 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
     }
   };
 
-  /** The spaces where the server lets this person use the skill. */
   const spacesFor = (sk: Skill) =>
     memberSpaces.filter(
       (s) =>
         sk.scope === "global" ||
-        (sk.scope === "personal" ? s.kind === "personal" : s.kind === "division" && s.division_id === sk.division_id),
+        (sk.scope === "personal"
+          ? s.kind === "personal"
+          : s.kind === "division" && s.division_id === sk.division_id),
     );
 
   const openUse = (sk: Skill) => {
@@ -217,10 +207,7 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
   const addParam = () => {
     setForm((f) => ({
       ...f,
-      parameters: [
-        ...f.parameters,
-        { name: "", label: "", type: "text", required: false, placeholder: "" },
-      ],
+      parameters: [...f.parameters, { name: "", label: "", type: "text", required: false, placeholder: "" }],
     }));
   };
 
@@ -234,114 +221,113 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
         </Button>
       }
     >
-        <div className="page-filters">
-          <div className="page-search">
-            <Search size={14} />
-            <input
-              aria-label="Search skills"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search skills"
-            />
-          </div>
-          <div className="at-end">
-            <select
-              aria-label="Filter by scope"
-              value={scopeFilter}
-              onChange={(e) => setScopeFilter(e.target.value as any)}
-              className="version-select"
-            >
-              <option value="all">Everyone&apos;s</option>
-              <option value="global">Company</option>
-              <option value="division">Division</option>
-              <option value="personal">Mine</option>
-            </select>
-            <select
-              aria-label="Filter by kind"
-              value={kindFilter}
-              onChange={(e) => setKindFilter(e.target.value as any)}
-              className="version-select"
-            >
-              <option value="all">All kinds</option>
-              <option value="skill">Skills</option>
-              <option value="template">Templates</option>
-            </select>
-          </div>
+      <div className="page-filters">
+        <div className="page-search">
+          <Search size={14} />
+          <input
+            aria-label="Search skills"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search skills"
+          />
         </div>
+        <div className="at-end">
+          <select
+            aria-label="Filter by scope"
+            value={scopeFilter}
+            onChange={(e) => setScopeFilter(e.target.value as any)}
+            className="version-select"
+          >
+            <option value="all">Everyone&apos;s</option>
+            <option value="global">Company</option>
+            <option value="division">Division</option>
+            <option value="personal">Mine</option>
+          </select>
+          <select
+            aria-label="Filter by kind"
+            value={kindFilter}
+            onChange={(e) => setKindFilter(e.target.value as any)}
+            className="version-select"
+          >
+            <option value="all">All kinds</option>
+            <option value="skill">Skills</option>
+            <option value="template">Templates</option>
+          </select>
+        </div>
+      </div>
 
-        {loading && !skills.length && <div className="lbl">Loading skills…</div>}
+      {loading && !skills.length && <div className="lbl">Loading skills…</div>}
 
-        {!loading && filtered.length === 0 && (
-          <div className="page-empty">
-            <Wand2 size={22} />
-            <h2>{skills.length ? "No matching skills" : "No skills yet"}</h2>
-            <p>A skill is a request you save once and use again with a slash in any chat.</p>
-          </div>
-        )}
+      {!loading && filtered.length === 0 && (
+        <div className="page-empty">
+          <Wand2 size={22} />
+          <h2>{skills.length ? "No matching skills" : "No skills yet"}</h2>
+          <p>A skill is a request you save once and use again with a slash in any chat.</p>
+        </div>
+      )}
 
-        <div ref={gridRef} className="cards-grid">
-          {filtered.map((sk) => (
-            <div
-              key={sk.skill_id}
-              data-skill-id={sk.skill_id}
-              data-highlighted={highlightedSkillId === sk.skill_id ? "true" : undefined}
-              className={highlightedSkillId === sk.skill_id ? "skill-card is-search-focus" : "skill-card"}
-            >
-              <div className="skill-card-title">{sk.name}</div>
-              <div className="skill-card-meta">
-                <code>/{sk.slug}</code>
-                {[
-                  sk.scope !== "global" && sk.scope,
-                  sk.preferred_role !== "lead" && modeLabel(sk.preferred_role),
-                  !sk.enabled && "Off",
-                ]
-                  .filter(Boolean)
-                  .map((t) => (
-                    <span key={String(t)}>{t}</span>
-                  ))}
-              </div>
-              {sk.agent_made_for && (
-                <p className="skill-card-asks">
-                  Written by an agent for {sk.agent_made_for}.{!sk.enabled && " Read it before you turn it on."}
-                </p>
-              )}
-              {sk.description && <p className="skill-card-desc">{sk.description}</p>}
-              {sk.parameters.length > 0 && (
-                <p className="skill-card-asks">
-                  Asks for {sk.parameters.map((p) => (p.required ? p.name : `${p.name} (optional)`)).join(", ")}
-                </p>
-              )}
-
-              <div className="skill-card-foot">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!sk.enabled || spacesFor(sk).length === 0}
-                  title={sk.enabled && spacesFor(sk).length === 0 ? "You have no open space where this skill can be used" : undefined}
-                  onClick={() => openUse(sk)}
-                >
-                  Use
-                </Button>
-                {sk.can_manage && (
-                  <div style={{ display: "flex", gap: 4 }}>
-                    <Button size="sm" variant="ghost" onClick={() => openEdit(sk)}>
-                      {sk.agent_made_for && !sk.enabled ? "Review" : "Edit"}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void deleteSkill(sk)}
-                    >
-                      <Trash2 size={12} />
-                    </Button>
-                  </div>
-                )}
-              </div>
+      <div ref={gridRef} className="cards-grid">
+        {filtered.map((sk) => (
+          <div
+            key={sk.skill_id}
+            data-skill-id={sk.skill_id}
+            data-highlighted={highlightedSkillId === sk.skill_id ? "true" : undefined}
+            className={highlightedSkillId === sk.skill_id ? "skill-card is-search-focus" : "skill-card"}
+          >
+            <div className="skill-card-title">{sk.name}</div>
+            <div className="skill-card-meta">
+              <code>/{sk.slug}</code>
+              {[
+                sk.scope !== "global" && sk.scope,
+                sk.preferred_role !== "lead" && modeLabel(sk.preferred_role),
+                !sk.enabled && "Off",
+              ]
+                .filter(Boolean)
+                .map((t) => (
+                  <span key={String(t)}>{t}</span>
+                ))}
             </div>
-          ))}
-        </div>
+            {sk.agent_made_for && (
+              <p className="skill-card-asks">
+                Written by an agent for {sk.agent_made_for}.{!sk.enabled && " Read it before you turn it on."}
+              </p>
+            )}
+            {sk.description && <p className="skill-card-desc">{sk.description}</p>}
+            {sk.parameters.length > 0 && (
+              <p className="skill-card-asks">
+                Asks for {sk.parameters.map((p) => (p.required ? p.name : `${p.name} (optional)`)).join(", ")}
+              </p>
+            )}
 
-      {/* Create / Edit modal */}
+            <div className="skill-card-foot">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!sk.enabled || spacesFor(sk).length === 0}
+                title={
+                  sk.enabled && spacesFor(sk).length === 0
+                    ? "You have no open space where this skill can be used"
+                    : undefined
+                }
+                onClick={() => openUse(sk)}
+              >
+                Use
+              </Button>
+              {sk.can_manage && (
+                <div style={{ display: "flex", gap: 4 }}>
+                  <Button size="sm" variant="ghost" onClick={() => openEdit(sk)}>
+                    {sk.agent_made_for && !sk.enabled ? "Review" : "Edit"}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => void deleteSkill(sk)}>
+                    <Trash2 size={12} />
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
       {editModal && (
         <div
           className="overlay"
@@ -410,9 +396,7 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
                     onChange={(e) => setForm((f) => ({ ...f, scope: e.target.value as any }))}
                   >
                     <option value="personal">Personal</option>
-                    {(isPlatform || adminDivisions.length > 0) && (
-                      <option value="division">Division</option>
-                    )}
+                    {(isPlatform || adminDivisions.length > 0) && <option value="division">Division</option>}
                     {isPlatform && <option value="global">Global</option>}
                   </select>
                 </label>
@@ -464,7 +448,6 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
                 />
               </label>
 
-              {/* Parameters builder */}
               <div>
                 <div
                   style={{

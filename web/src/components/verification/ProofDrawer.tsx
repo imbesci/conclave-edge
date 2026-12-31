@@ -53,9 +53,7 @@ function readProofWidth(): number {
   try {
     const raw = Number(localStorage.getItem(PROOF_WIDTH_KEY));
     if (Number.isFinite(raw) && raw >= 320 && raw <= 620) return raw;
-  } catch {
-    /* ignore */
-  }
+  } catch {}
   return 396;
 }
 
@@ -127,12 +125,7 @@ type ProofDrawerProps = {
   ) => void;
 };
 
-export function ProofDrawer({
-  target,
-  onClose,
-  onSelectClaim,
-  onOpenArtifact,
-}: ProofDrawerProps) {
+export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: ProofDrawerProps) {
   const { spaceId, closed } = useSpace();
   const canVerification = useFeature("verification");
   const canDeskSignoff = useFeature("desk_signoff");
@@ -178,9 +171,7 @@ export function ProofDrawer({
     setWidth(clamped);
     try {
       localStorage.setItem(PROOF_WIDTH_KEY, String(clamped));
-    } catch {
-      /* ignore */
-    }
+    } catch {}
   }, []);
 
   const startResize = (e: React.PointerEvent) => {
@@ -283,7 +274,11 @@ export function ProofDrawer({
               size={15}
               className={cn(
                 "shrink-0",
-                allPassed ? "text-emerald-500" : flaggedClaims.length > 0 ? "text-amber-500" : "text-muted-foreground",
+                allPassed
+                  ? "text-emerald-500"
+                  : flaggedClaims.length > 0
+                    ? "text-amber-500"
+                    : "text-muted-foreground",
               )}
             />
             <div className="flex min-w-0 flex-col gap-px">
@@ -304,367 +299,427 @@ export function ProofDrawer({
               )}
             </div>
           </div>
-          <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label="Close proof panel" onClick={onClose}>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-7 w-7 shrink-0"
+            aria-label="Close proof panel"
+            onClick={onClose}
+          >
             <X size={14} />
           </Button>
         </div>
 
         <div className="aside-scroll verif-panel proof-panel" tabIndex={0}>
-            <>
-              {outdatedFiles && outdatedFiles.length > 0 && (
-                <div
-                  className="flex items-start gap-2 rounded-[10px] border border-[var(--warn-line)] bg-[var(--warn-bg)] px-[11px] py-[9px] text-[12px] leading-[1.45] text-[var(--warn-ink)]"
-                  role="status"
-                >
-                  <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-                  <div className="flex min-w-0 flex-col items-start gap-1.5">
-                    {outdatedFiles.map((drift) => (
-                      <div key={drift.artifactId} className="flex flex-col items-start gap-0.5">
-                        <span>
-                          {drift.uploadedAfterAnswer ? "Newer version uploaded since this answer: " : "Newer version available: "}
-                          <strong>
-                            {drift.name} v{drift.latestVersion}
-                          </strong>{" "}
-                          (answer cited v{drift.citedVersion})
-                        </span>
-                        <button
-                          type="button"
-                          className="link-btn inline-flex min-h-6 items-center"
-                          onClick={() => onOpenArtifact(drift.latestArtifactId)}
-                        >
-                          Open v{drift.latestVersion} →
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {isWorking && (
-                <ThinkingState
-                  status="thinking"
-                  title="Verifying answer"
-                  showTimer={false}
-                  variant="panel"
-                  collapsible={false}
-                  steps={[
-                    {
-                      id: "verif-claims",
-                      kind: citedGroups.length > 0 ? "search" : "default",
-                      label:
-                        state.total > 0 && pendingCount > 0
-                          ? `${state.passed} of ${state.total} verified · checking ${pendingCount} more…`
-                          : "Checking figures and quotes against sources…",
-                      announcement:
-                        state.total > 0 && pendingCount > 0
-                          ? `${state.passed} of ${state.total} verified · checking ${pendingCount} more…`
-                          : "Checking figures and quotes against sources",
-                      status: "active",
-                      sources: citedGroups.length > 0 ? citedGroups.map(groupedCitationToSource) : undefined,
-                    },
-                  ]}
-                >
-                  {state.total > 0 && (
-                    <div className="h-1 overflow-hidden rounded-full bg-[var(--line)]">
-                      <div
-                        className="h-full rounded-full bg-[var(--brand-accent)] transition-[width] duration-[260ms]"
-                        style={{
-                          width: `${Math.max(8, Math.round(((state.total - pendingCount) / state.total) * 100))}%`,
-                        }}
-                      />
-                    </div>
-                  )}
-                </ThinkingState>
-              )}
-
-              {(state?.status === "failed" || state?.status === "stale") && (
-                <div
-                  className={cn(
-                    "flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-[11px] py-[9px] text-[12px]",
-                    state.status === "failed"
-                      ? "border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]"
-                      : "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]",
-                  )}
-                  role="status"
-                >
-                  <div className="inline-flex items-center gap-1.5">
-                    {state.status === "failed" ? <AlertCircle size={13} /> : <AlertTriangle size={13} />}
-                    <span>{state.status === "failed" ? state.error || "Couldn't finish checking" : "Answer changed since last check"}</span>
-                  </div>
-                  {state.can_check && (
-                    <Button size="sm" variant="outline" disabled={actions.startingCheck} onClick={() => void actions.handleCheckNow()}>
-                      <RotateCcw size={11} />
-                      {state.status === "failed" ? "Try again" : "Check again"}
-                    </Button>
-                  )}
-                </div>
-              )}
-
-              {!state ? (
-                <div className="lbl flex items-center gap-1.5">
-                  <MatrixLoader size={12} active /> <ShimmerText active>Loading verification…</ShimmerText>
-                </div>
-              ) : state.status === "none" ? (
-                <div className={EMPTY_CARD_CLS}>
-                  <ShieldCheck size={18} className="text-muted-foreground" />
-                  <strong>{state.can_check ? "Not verified yet" : closed ? "Archived room" : "No check recorded"}</strong>
-                  <p className="lbl">
-                    {state.can_check
-                      ? "Check every figure, date, and quote in this answer against the exact passages and spreadsheets read for it."
-                      : closed
-                        ? "This room is archived, so new answer checks can't be run."
-                        : "No verification record is available for this reply."}
-                  </p>
-                  {state.can_check && (
-                    <Button size="sm" variant="accent" disabled={actions.startingCheck} onClick={() => void actions.handleCheckNow()}>
-                      <ShieldCheck size={13} />
-                      {actions.startingCheck ? "Starting check…" : "Verify this answer"}
-                    </Button>
-                  )}
-                </div>
-              ) : state.status === "done" && state.total === 0 ? (
-                <div className={EMPTY_CARD_CLS}>
-                  <CheckCircle2 size={18} className="text-emerald-500" />
-                  <strong>Checked — no checkable claims</strong>
-                  <p className="lbl">
-                    This reply didn&apos;t contain specific figures, dates, or quotes requiring source verification.
-                  </p>
-                </div>
-              ) : null}
-
-              {loadingClaims && claims.length === 0 && (
-                <div className="lbl flex items-center gap-1.5">
-                  <MatrixLoader size={12} active /> <ShimmerText active>Loading claim proof…</ShimmerText>
-                </div>
-              )}
-
-              {flaggedClaims.length > 0 && (
-                <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--warn-line)] bg-[color-mix(in_srgb,var(--warn-bg)_70%,transparent)] py-[5px] pr-2 pl-2.5 text-[12px] font-[560] text-[var(--warn-ink)]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <AlertTriangle size={12} className="text-amber-500 shrink-0" />
-                    <span>
-                      {flaggedIdx >= 0
-                        ? `Issue ${flaggedIdx + 1} of ${flaggedClaims.length}`
-                        : `${flaggedClaims.length} need${flaggedClaims.length === 1 ? "s" : ""} a look`}
-                    </span>
-                  </span>
-                  {flaggedClaims.length > 1 && (
-                    <div className="inline-flex items-center gap-0.5">
-                      <button type="button" className="icon-tiny" title="Previous issue" aria-label="Previous issue" onClick={() => stepIssue(-1)}>
-                        <ChevronLeft size={14} />
-                      </button>
-                      <button type="button" className="icon-tiny" title="Next issue" aria-label="Next issue" onClick={() => stepIssue(1)}>
-                        <ChevronRight size={14} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {activeClaim && (
-                <div
-                  className={cn("flex flex-col gap-[11px] rounded-xl border p-3", spotlightTone)}
-                  data-testid="conclave-proof-spotlight"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant={activeClaim.waiting ? "outline" : verdictVariant(activeClaim.verdict)}>
-                        {activeClaim.waiting ? "Checking…" : VERDICT_LABELS[activeClaim.verdict]}
-                      </Badge>
-                      {methodBadge(activeClaim) && (
-                        <span className="text-[11px] font-medium text-[var(--muted-text)]">
-                          {methodBadge(activeClaim)}
-                        </span>
-                      )}
-                    </div>
-                    {!closed && !activeClaim.waiting && (
+          <>
+            {outdatedFiles && outdatedFiles.length > 0 && (
+              <div
+                className="flex items-start gap-2 rounded-[10px] border border-[var(--warn-line)] bg-[var(--warn-bg)] px-[11px] py-[9px] text-[12px] leading-[1.45] text-[var(--warn-ink)]"
+                role="status"
+              >
+                <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                <div className="flex min-w-0 flex-col items-start gap-1.5">
+                  {outdatedFiles.map((drift) => (
+                    <div key={drift.artifactId} className="flex flex-col items-start gap-0.5">
+                      <span>
+                        {drift.uploadedAfterAnswer
+                          ? "Newer version uploaded since this answer: "
+                          : "Newer version available: "}
+                        <strong>
+                          {drift.name} v{drift.latestVersion}
+                        </strong>{" "}
+                        (answer cited v{drift.citedVersion})
+                      </span>
                       <button
                         type="button"
-                        className="verif-quiet-btn"
-                        title="Report bad citation"
-                        onClick={() => {
-                          actions.setReportingClaim(actions.reportingClaim === activeClaim.n ? null : activeClaim.n);
-                          actions.setReportReason("");
-                        }}
+                        className="link-btn inline-flex min-h-6 items-center"
+                        onClick={() => onOpenArtifact(drift.latestArtifactId)}
                       >
-                        <Flag size={11} />
-                        Report
+                        Open v{drift.latestVersion} →
                       </button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-col gap-[5px]">
-                    <div className={BLOCK_LBL_CLS}>
-                      In this answer{activeClaim.context ? ` · ${activeClaim.context}` : ""}
                     </div>
-                    <div className="text-[13px] font-medium leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">
-                      {cleanClaimText(activeClaim.text)}
-                    </div>
-                  </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
-                  {activeClaim.note && (
-                    <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] px-2.5 py-[7px] text-[12.5px] leading-[1.5] text-[var(--soft)]">
-                      {activeClaim.note}
-                    </div>
-                  )}
-
-                  {activeClaim.calculations && activeClaim.calculations.length > 0 && (
-                    <div className="flex flex-col gap-[5px]">
-                      <div className={cn(BLOCK_LBL_CLS, "inline-flex items-center gap-1")}>
-                        <Calculator size={11} />
-                        Math check
-                      </div>
-                      <ClaimCalculations
-                        calculations={activeClaim.calculations}
-                        spaceId={spaceId}
-                        messageId={message.message_id}
-                        detailed
-                      />
-                    </div>
-                  )}
-
-                  {activeClaim.evidence && activeClaim.evidence.length > 0 ? (
-                    <div className="flex flex-col gap-[5px]">
-                      <div className={BLOCK_LBL_CLS}>What the source says</div>
-                      <div className="flex flex-col gap-[7px]">
-                        {activeClaim.evidence.map((ev, idx) => (
-                          <div
-                            key={`${ev.server}:${ev.object_ref}:${idx}`}
-                            className="flex flex-col gap-[7px] rounded-[10px] border border-[var(--line)] border-l-2 border-l-[var(--brand-accent)] bg-[var(--card)] px-[11px] py-[9px]"
-                          >
-                            {ev.quote && (
-                              <blockquote className="m-0 text-[12.5px] leading-[1.52] text-[var(--text)] [overflow-wrap:anywhere]">
-                                “{ev.quote}”
-                              </blockquote>
-                            )}
-                            <div className="flex items-center justify-end">
-                              <EvidenceLink evidence={ev} context={{ spaceId, messageId: message.message_id }} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : !activeClaim.waiting && activeClaim.calculations.length === 0 ? (
-                    <div className="flex items-center gap-[7px] rounded-lg border border-dashed border-[var(--line-strong)] bg-[var(--card)] px-2 py-1.5 text-[12px] text-[var(--muted-text)]">
-                      <HelpCircle size={12} className="shrink-0" />
-                      <span>No matching source passage was found for this statement.</span>
-                    </div>
-                  ) : null}
-
-                  <ClaimReportsList reports={reports} claimN={activeClaim.n} />
-
-                  {actions.reportingClaim === activeClaim.n && (
-                    <ReportCitationForm
-                      claimN={activeClaim.n}
-                      reason={actions.reportReason}
-                      submitting={actions.submittingReport}
-                      onReasonChange={actions.setReportReason}
-                      onCancel={() => actions.setReportingClaim(null)}
-                      onSubmit={(e) => void actions.handleReportSubmit(e, activeClaim)}
+            {isWorking && (
+              <ThinkingState
+                status="thinking"
+                title="Verifying answer"
+                showTimer={false}
+                variant="panel"
+                collapsible={false}
+                steps={[
+                  {
+                    id: "verif-claims",
+                    kind: citedGroups.length > 0 ? "search" : "default",
+                    label:
+                      state.total > 0 && pendingCount > 0
+                        ? `${state.passed} of ${state.total} verified · checking ${pendingCount} more…`
+                        : "Checking figures and quotes against sources…",
+                    announcement:
+                      state.total > 0 && pendingCount > 0
+                        ? `${state.passed} of ${state.total} verified · checking ${pendingCount} more…`
+                        : "Checking figures and quotes against sources",
+                    status: "active",
+                    sources: citedGroups.length > 0 ? citedGroups.map(groupedCitationToSource) : undefined,
+                  },
+                ]}
+              >
+                {state.total > 0 && (
+                  <div className="h-1 overflow-hidden rounded-full bg-[var(--line)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--brand-accent)] transition-[width] duration-[260ms]"
+                      style={{
+                        width: `${Math.max(8, Math.round(((state.total - pendingCount) / state.total) * 100))}%`,
+                      }}
                     />
-                  )}
+                  </div>
+                )}
+              </ThinkingState>
+            )}
+
+            {(state?.status === "failed" || state?.status === "stale") && (
+              <div
+                className={cn(
+                  "flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-[11px] py-[9px] text-[12px]",
+                  state.status === "failed"
+                    ? "border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]"
+                    : "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]",
+                )}
+                role="status"
+              >
+                <div className="inline-flex items-center gap-1.5">
+                  {state.status === "failed" ? <AlertCircle size={13} /> : <AlertTriangle size={13} />}
+                  <span>
+                    {state.status === "failed"
+                      ? state.error || "Couldn't finish checking"
+                      : "Answer changed since last check"}
+                  </span>
                 </div>
-              )}
+                {state.can_check && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={actions.startingCheck}
+                    onClick={() => void actions.handleCheckNow()}
+                  >
+                    <RotateCcw size={11} />
+                    {state.status === "failed" ? "Try again" : "Check again"}
+                  </Button>
+                )}
+              </div>
+            )}
 
-              {flaggedClaims.length > 0 && (
-                <section className="sidecard-sec" aria-label="Needs a look">
-                  <div className="sidecard-head">
-                    <span className="sidecard-title sidecard-title-warn">Needs a look · {flaggedClaims.length}</span>
-                  </div>
-                  <div className="sidecard-list">
-                    {flaggedClaims.map((c) => (
-                      <ClaimListRow
-                        key={c.n}
-                        claim={c}
-                        selected={activeClaim?.n === c.n}
-                        tone={c.verdict === "unsupported" ? "unsupported" : c.verdict === "partial" ? "flagged" : "unchecked"}
-                        meta={`${VERDICT_LABELS[c.verdict]}${c.context ? ` · ${c.context}` : ""}`}
-                        onSelect={() => selectClaim(c.n)}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )}
+            {!state ? (
+              <div className="lbl flex items-center gap-1.5">
+                <MatrixLoader size={12} active /> <ShimmerText active>Loading verification…</ShimmerText>
+              </div>
+            ) : state.status === "none" ? (
+              <div className={EMPTY_CARD_CLS}>
+                <ShieldCheck size={18} className="text-muted-foreground" />
+                <strong>
+                  {state.can_check ? "Not verified yet" : closed ? "Archived room" : "No check recorded"}
+                </strong>
+                <p className="lbl">
+                  {state.can_check
+                    ? "Check every figure, date, and quote in this answer against the exact passages and spreadsheets read for it."
+                    : closed
+                      ? "This room is archived, so new answer checks can't be run."
+                      : "No verification record is available for this reply."}
+                </p>
+                {state.can_check && (
+                  <Button
+                    size="sm"
+                    variant="accent"
+                    disabled={actions.startingCheck}
+                    onClick={() => void actions.handleCheckNow()}
+                  >
+                    <ShieldCheck size={13} />
+                    {actions.startingCheck ? "Starting check…" : "Verify this answer"}
+                  </Button>
+                )}
+              </div>
+            ) : state.status === "done" && state.total === 0 ? (
+              <div className={EMPTY_CARD_CLS}>
+                <CheckCircle2 size={18} className="text-emerald-500" />
+                <strong>Checked — no checkable claims</strong>
+                <p className="lbl">
+                  This reply didn&apos;t contain specific figures, dates, or quotes requiring source
+                  verification.
+                </p>
+              </div>
+            ) : null}
 
-              {waitingClaims.length > 0 && (
-                <section className="sidecard-sec" aria-label="Still checking">
-                  <div className="sidecard-head">
-                    <span className="sidecard-title inline-flex items-center gap-1.5">
-                      <MatrixLoader size={11} active />
-                      Still checking · {waitingClaims.length}
-                    </span>
-                  </div>
-                  <div className="sidecard-list">
-                    {waitingClaims.map((c) => (
-                      <ClaimListRow
-                        key={c.n}
-                        claim={c}
-                        selected={activeClaim?.n === c.n}
-                        tone="waiting"
-                        meta="Checking against sources…"
-                        onSelect={() => selectClaim(c.n)}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )}
+            {loadingClaims && claims.length === 0 && (
+              <div className="lbl flex items-center gap-1.5">
+                <MatrixLoader size={12} active /> <ShimmerText active>Loading claim proof…</ShimmerText>
+              </div>
+            )}
 
-              {passingClaims.length > 0 && (
-                <section className="sidecard-sec" aria-label="Verified claims">
-                  <div className="sidecard-head">
-                    {flaggedClaims.length > 0 ? (
-                      <button
-                        type="button"
-                        className={cn(COLLAPSE_LBL_CLS, "cursor-pointer hover:text-[var(--text)]")}
-                        aria-expanded={showVerified}
-                        onClick={() => setShowVerified((v) => !v)}
-                      >
-                        <CheckCircle2 size={12} className="text-emerald-500 shrink-0" />
-                        <span>Verified · {passingClaims.length}</span>
-                        {showVerified ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                      </button>
-                    ) : (
-                      <span className={COLLAPSE_LBL_CLS}>
-                        <CheckCircle2 size={12} className="text-emerald-500 shrink-0" />
-                        <span>Verified · {passingClaims.length}</span>
+            {flaggedClaims.length > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--warn-line)] bg-[color-mix(in_srgb,var(--warn-bg)_70%,transparent)] py-[5px] pr-2 pl-2.5 text-[12px] font-[560] text-[var(--warn-ink)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <AlertTriangle size={12} className="text-amber-500 shrink-0" />
+                  <span>
+                    {flaggedIdx >= 0
+                      ? `Issue ${flaggedIdx + 1} of ${flaggedClaims.length}`
+                      : `${flaggedClaims.length} need${flaggedClaims.length === 1 ? "s" : ""} a look`}
+                  </span>
+                </span>
+                {flaggedClaims.length > 1 && (
+                  <div className="inline-flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      className="icon-tiny"
+                      title="Previous issue"
+                      aria-label="Previous issue"
+                      onClick={() => stepIssue(-1)}
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-tiny"
+                      title="Next issue"
+                      aria-label="Next issue"
+                      onClick={() => stepIssue(1)}
+                    >
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeClaim && (
+              <div
+                className={cn("flex flex-col gap-[11px] rounded-xl border p-3", spotlightTone)}
+                data-testid="conclave-proof-spotlight"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant={activeClaim.waiting ? "outline" : verdictVariant(activeClaim.verdict)}>
+                      {activeClaim.waiting ? "Checking…" : VERDICT_LABELS[activeClaim.verdict]}
+                    </Badge>
+                    {methodBadge(activeClaim) && (
+                      <span className="text-[11px] font-medium text-[var(--muted-text)]">
+                        {methodBadge(activeClaim)}
                       </span>
                     )}
-                    {state?.can_check && !isWorking && (
-                      <button type="button" className="verif-quiet-btn" disabled={actions.startingCheck} onClick={() => void actions.handleCheckNow()}>
-                        <RotateCcw size={11} />
-                        Re-check
-                      </button>
-                    )}
                   </div>
-                  {(flaggedClaims.length === 0 || showVerified) && (
-                    <div className="sidecard-list">
-                      {passingClaims.map((c) => (
-                        <ClaimListRow
-                          key={c.n}
-                          claim={c}
-                          selected={activeClaim?.n === c.n}
-                          tone="pass"
-                          meta={`${c.verdict === "calculated" || c.calculations.length > 0 ? "Calculated" : "Direct match"}${c.context ? ` · ${c.context}` : ""}`}
-                          onSelect={() => selectClaim(c.n)}
-                        />
+                  {!closed && !activeClaim.waiting && (
+                    <button
+                      type="button"
+                      className="verif-quiet-btn"
+                      title="Report bad citation"
+                      onClick={() => {
+                        actions.setReportingClaim(
+                          actions.reportingClaim === activeClaim.n ? null : activeClaim.n,
+                        );
+                        actions.setReportReason("");
+                      }}
+                    >
+                      <Flag size={11} />
+                      Report
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-[5px]">
+                  <div className={BLOCK_LBL_CLS}>
+                    In this answer{activeClaim.context ? ` · ${activeClaim.context}` : ""}
+                  </div>
+                  <div className="text-[13px] font-medium leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">
+                    {cleanClaimText(activeClaim.text)}
+                  </div>
+                </div>
+
+                {activeClaim.note && (
+                  <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] px-2.5 py-[7px] text-[12.5px] leading-[1.5] text-[var(--soft)]">
+                    {activeClaim.note}
+                  </div>
+                )}
+
+                {activeClaim.calculations && activeClaim.calculations.length > 0 && (
+                  <div className="flex flex-col gap-[5px]">
+                    <div className={cn(BLOCK_LBL_CLS, "inline-flex items-center gap-1")}>
+                      <Calculator size={11} />
+                      Math check
+                    </div>
+                    <ClaimCalculations
+                      calculations={activeClaim.calculations}
+                      spaceId={spaceId}
+                      messageId={message.message_id}
+                      detailed
+                    />
+                  </div>
+                )}
+
+                {activeClaim.evidence && activeClaim.evidence.length > 0 ? (
+                  <div className="flex flex-col gap-[5px]">
+                    <div className={BLOCK_LBL_CLS}>What the source says</div>
+                    <div className="flex flex-col gap-[7px]">
+                      {activeClaim.evidence.map((ev, idx) => (
+                        <div
+                          key={`${ev.server}:${ev.object_ref}:${idx}`}
+                          className="flex flex-col gap-[7px] rounded-[10px] border border-[var(--line)] border-l-2 border-l-[var(--brand-accent)] bg-[var(--card)] px-[11px] py-[9px]"
+                        >
+                          {ev.quote && (
+                            <blockquote className="m-0 text-[12.5px] leading-[1.52] text-[var(--text)] [overflow-wrap:anywhere]">
+                              “{ev.quote}”
+                            </blockquote>
+                          )}
+                          <div className="flex items-center justify-end">
+                            <EvidenceLink
+                              evidence={ev}
+                              context={{ spaceId, messageId: message.message_id }}
+                            />
+                          </div>
+                        </div>
                       ))}
                     </div>
-                  )}
-                </section>
-              )}
+                  </div>
+                ) : !activeClaim.waiting && activeClaim.calculations.length === 0 ? (
+                  <div className="flex items-center gap-[7px] rounded-lg border border-dashed border-[var(--line-strong)] bg-[var(--card)] px-2 py-1.5 text-[12px] text-[var(--muted-text)]">
+                    <HelpCircle size={12} className="shrink-0" />
+                    <span>No matching source passage was found for this statement.</span>
+                  </div>
+                ) : null}
 
-              {state?.finished_at && passingClaims.length === 0 && (
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <span className="lbl">Checked {dateTime(state.finished_at)}</span>
-                  {state.can_check && (
-                    <button type="button" className="verif-quiet-btn" disabled={actions.startingCheck} onClick={() => void actions.handleCheckNow()}>
+                <ClaimReportsList reports={reports} claimN={activeClaim.n} />
+
+                {actions.reportingClaim === activeClaim.n && (
+                  <ReportCitationForm
+                    claimN={activeClaim.n}
+                    reason={actions.reportReason}
+                    submitting={actions.submittingReport}
+                    onReasonChange={actions.setReportReason}
+                    onCancel={() => actions.setReportingClaim(null)}
+                    onSubmit={(e) => void actions.handleReportSubmit(e, activeClaim)}
+                  />
+                )}
+              </div>
+            )}
+
+            {flaggedClaims.length > 0 && (
+              <section className="sidecard-sec" aria-label="Needs a look">
+                <div className="sidecard-head">
+                  <span className="sidecard-title sidecard-title-warn">
+                    Needs a look · {flaggedClaims.length}
+                  </span>
+                </div>
+                <div className="sidecard-list">
+                  {flaggedClaims.map((c) => (
+                    <ClaimListRow
+                      key={c.n}
+                      claim={c}
+                      selected={activeClaim?.n === c.n}
+                      tone={
+                        c.verdict === "unsupported"
+                          ? "unsupported"
+                          : c.verdict === "partial"
+                            ? "flagged"
+                            : "unchecked"
+                      }
+                      meta={`${VERDICT_LABELS[c.verdict]}${c.context ? ` · ${c.context}` : ""}`}
+                      onSelect={() => selectClaim(c.n)}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {waitingClaims.length > 0 && (
+              <section className="sidecard-sec" aria-label="Still checking">
+                <div className="sidecard-head">
+                  <span className="sidecard-title inline-flex items-center gap-1.5">
+                    <MatrixLoader size={11} active />
+                    Still checking · {waitingClaims.length}
+                  </span>
+                </div>
+                <div className="sidecard-list">
+                  {waitingClaims.map((c) => (
+                    <ClaimListRow
+                      key={c.n}
+                      claim={c}
+                      selected={activeClaim?.n === c.n}
+                      tone="waiting"
+                      meta="Checking against sources…"
+                      onSelect={() => selectClaim(c.n)}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {passingClaims.length > 0 && (
+              <section className="sidecard-sec" aria-label="Verified claims">
+                <div className="sidecard-head">
+                  {flaggedClaims.length > 0 ? (
+                    <button
+                      type="button"
+                      className={cn(COLLAPSE_LBL_CLS, "cursor-pointer hover:text-[var(--text)]")}
+                      aria-expanded={showVerified}
+                      onClick={() => setShowVerified((v) => !v)}
+                    >
+                      <CheckCircle2 size={12} className="text-emerald-500 shrink-0" />
+                      <span>Verified · {passingClaims.length}</span>
+                      {showVerified ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    </button>
+                  ) : (
+                    <span className={COLLAPSE_LBL_CLS}>
+                      <CheckCircle2 size={12} className="text-emerald-500 shrink-0" />
+                      <span>Verified · {passingClaims.length}</span>
+                    </span>
+                  )}
+                  {state?.can_check && !isWorking && (
+                    <button
+                      type="button"
+                      className="verif-quiet-btn"
+                      disabled={actions.startingCheck}
+                      onClick={() => void actions.handleCheckNow()}
+                    >
                       <RotateCcw size={11} />
                       Re-check
                     </button>
                   )}
                 </div>
-              )}
-            </>
+                {(flaggedClaims.length === 0 || showVerified) && (
+                  <div className="sidecard-list">
+                    {passingClaims.map((c) => (
+                      <ClaimListRow
+                        key={c.n}
+                        claim={c}
+                        selected={activeClaim?.n === c.n}
+                        tone="pass"
+                        meta={`${c.verdict === "calculated" || c.calculations.length > 0 ? "Calculated" : "Direct match"}${c.context ? ` · ${c.context}` : ""}`}
+                        onSelect={() => selectClaim(c.n)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {state?.finished_at && passingClaims.length === 0 && (
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="lbl">Checked {dateTime(state.finished_at)}</span>
+                {state.can_check && (
+                  <button
+                    type="button"
+                    className="verif-quiet-btn"
+                    disabled={actions.startingCheck}
+                    onClick={() => void actions.handleCheckNow()}
+                  >
+                    <RotateCcw size={11} />
+                    Re-check
+                  </button>
+                )}
+              </div>
+            )}
+          </>
         </div>
 
         {(approvals.length > 0 || canSignOff) && (

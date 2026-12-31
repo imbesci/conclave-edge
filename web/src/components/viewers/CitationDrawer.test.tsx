@@ -35,9 +35,10 @@ describe("the statement a source number stands behind", () => {
     expect(tdCtx).toContain("2026E Revenue");
     expect(tdCtx).toContain("$4.2B");
 
-    // A column of its own for sources: the rest of the row is what the source supports
     host.innerHTML = `<table><thead><tr><th>Metric</th><th>Value</th><th>Source</th></tr></thead><tbody><tr><td>Net leverage</td><td>4.1x</td><td><button class="md-ref">1</button></td></tr></tbody></table>`;
-    expect(extractCiteContextFromButton(host.querySelector<HTMLElement>("button.md-ref")!)).toContain("Net leverage · 4.1x");
+    expect(extractCiteContextFromButton(host.querySelector<HTMLElement>("button.md-ref")!)).toContain(
+      "Net leverage · 4.1x",
+    );
   });
 });
 
@@ -46,26 +47,52 @@ describe("the source panel", () => {
 
   it("marks the cited sentence, steps through the other passages, and opens the file at the same place", async () => {
     const spy = vi.spyOn(api, "citation").mockImplementation(async ({ object_ref }) => ({
-      server: "room_files", object_ref, kind: "passage", title: "northwind_call.pdf", verified_live: true,
-      space_id: "sp", task_id: "t", root_task_id: "t",
-      read_at: "2026-12-25T13:01:00Z", space_name: "Credit review", epoch: 1, related_artifacts: [],
-      evidence: object_ref.endsWith("#1") ? { text: TRANSCRIPT, page: 2 } : { text: "Safe harbor statement.", page: 1 },
+      server: "room_files",
+      object_ref,
+      kind: "passage",
+      title: "northwind_call.pdf",
+      verified_live: true,
+      space_id: "sp",
+      task_id: "t",
+      root_task_id: "t",
+      read_at: "2026-12-25T13:01:00Z",
+      space_name: "Credit review",
+      epoch: 1,
+      related_artifacts: [],
+      evidence: object_ref.endsWith("#1")
+        ? { text: TRANSCRIPT, page: 2 }
+        : { text: "Safe harbor statement.", page: 1 },
     }));
     const s0 = { server: "room_files", object_ref: "art_1#0", title: "northwind_call.pdf" };
     const s1 = { server: "room_files", object_ref: "art_1#1", title: "northwind_call.pdf" };
     const onOpenArtifact = vi.fn();
     const { container } = render(
       <CitationDrawer
-        target={{ source: s1, allSources: [s0, s1], label: "northwind_call.pdf", artifactId: "art_1", claimContext: "Q1 2027 contract renewals are pricing up 3.5–4.5%." }}
+        target={{
+          source: s1,
+          allSources: [s0, s1],
+          label: "northwind_call.pdf",
+          artifactId: "art_1",
+          claimContext: "Q1 2027 contract renewals are pricing up 3.5–4.5%.",
+        }}
         onClose={() => {}}
         onOpenArtifact={onOpenArtifact}
       />,
     );
-    await waitFor(() => expect(container.querySelector("mark")?.textContent).toContain("Q1 2027 contract renewals"));
+    await waitFor(() =>
+      expect(container.querySelector("mark")?.textContent).toContain("Q1 2027 contract renewals"),
+    );
     expect(spy).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Passage 2 of 2/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open file" }));
-    expect(onOpenArtifact).toHaveBeenCalledWith("art_1", expect.objectContaining({ page: 2, ord: 1, highlight: expect.stringContaining("Q1 2027 contract renewals") }));
+    expect(onOpenArtifact).toHaveBeenCalledWith(
+      "art_1",
+      expect.objectContaining({
+        page: 2,
+        ord: 1,
+        highlight: expect.stringContaining("Q1 2027 contract renewals"),
+      }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Previous passage" }));
     await screen.findByText("Safe harbor statement.");
@@ -106,12 +133,12 @@ describe("CitationDrawer warehouse totals", () => {
       { key: "leverage_share", label: "Leverage share", unit: "ratio" },
       { key: "max_share", label: "Max share" },
     ];
-    expect(await show({ columns, rows: [{ drawn_share: 23.5, exp_share: 0.25, leverage_share: 4.1, max_share: 7 }] })).toEqual([
-      "23.5%",
-      "25%",
-      "4.1",
-      "7",
-    ]);
+    expect(
+      await show({
+        columns,
+        rows: [{ drawn_share: 23.5, exp_share: 0.25, leverage_share: 4.1, max_share: 7 }],
+      }),
+    ).toEqual(["23.5%", "25%", "4.1", "7"]);
   });
 
   it("tells older results' shares and % changes by the query, and leaves the rest as they are", async () => {

@@ -18,7 +18,9 @@ beforeEach(() => {
   signInAs("ana");
   window.history.replaceState(null, "", "/inbox");
   vi.spyOn(api, "authConfig").mockResolvedValue({ mode: "dev" });
-  vi.spyOn(api, "me").mockImplementation(async () => ({ principal_id: signedInAs()!, display_name: signedInAs()!, roles: [] }) as never);
+  vi.spyOn(api, "me").mockImplementation(
+    async () => ({ principal_id: signedInAs()!, display_name: signedInAs()!, roles: [] }) as never,
+  );
   vi.spyOn(api, "spaces").mockResolvedValue([room("Project Falcon")]);
   vi.spyOn(api, "models").mockResolvedValue({ models: [], default_model: "" } as never);
   vi.spyOn(api, "approvals").mockResolvedValue([]);
@@ -28,7 +30,11 @@ beforeEach(() => {
   vi.spyOn(widgetsApi, "toCheck").mockResolvedValue([]);
   vi.spyOn(api, "inbox").mockResolvedValue({ approvals: [], alerts: [], finished: [], mentions: [] });
   vi.spyOn(notifications, "liveMe").mockReturnValue({ close: vi.fn(), reconnect: vi.fn() });
-  vi.spyOn(notifications.notificationsApi, "unread").mockResolvedValue({ rooms: [], notifications: 0, cap: 100 });
+  vi.spyOn(notifications.notificationsApi, "unread").mockResolvedValue({
+    rooms: [],
+    notifications: 0,
+    cap: 100,
+  });
   vi.spyOn(notifications, "disableBrowserPush").mockResolvedValue(undefined as never);
 });
 afterEach(() => {
@@ -65,13 +71,13 @@ it("shows nothing of the previous person after sign-out, not even from a request
 
   let late: (s: Space[]) => void = () => undefined;
   vi.spyOn(api, "spaces").mockReturnValue(new Promise((done) => (late = done)));
-  await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /archived/i })[0]!)); // asks for the rooms again
+  await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /archived/i })[0]!));
   fireEvent.click(screen.getByTestId("account-menu-btn"));
   await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: /sign out/i })));
   await screen.findByTestId("conclave-sign-in");
   await act(async () => late([room("Project Falcon")]));
 
-  vi.spyOn(api, "spaces").mockReturnValue(new Promise(() => undefined)); // the next person's own list is slow
+  vi.spyOn(api, "spaces").mockReturnValue(new Promise(() => undefined));
   await act(async () => void fireEvent.click(screen.getByRole("button", { name: "ben" })));
   await waitFor(() => expect(screen.queryByTestId("conclave-sign-in")).toBeNull());
   expect(screen.queryByText("Project Falcon")).toBeNull();
@@ -90,14 +96,17 @@ it("forgets a room's monitors with the other caches", async () => {
 
 it("polls only while the page can be seen, and hears of new approvals from the live stream", async () => {
   let live: Parameters<typeof notifications.liveMe>[0] = () => undefined;
-  vi.spyOn(notifications, "liveMe").mockImplementation((on) => ((live = on), { close: vi.fn(), reconnect: vi.fn() }));
+  vi.spyOn(notifications, "liveMe").mockImplementation(
+    (on) => ((live = on), { close: vi.fn(), reconnect: vi.fn() }),
+  );
   const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     render(<App />);
     await screen.findByText("Project Falcon");
     await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
-    const asked = () => [vi.mocked(api.spaces).mock.calls.length, vi.mocked(api.approvals).mock.calls.length] as const;
+    const asked = () =>
+      [vi.mocked(api.spaces).mock.calls.length, vi.mocked(api.approvals).mock.calls.length] as const;
     const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
     let [rooms, approvals] = asked();
@@ -107,14 +116,20 @@ it("polls only while the page can be seen, and hears of new approvals from the l
     expect(asked()).toEqual([rooms + 13, approvals + 1]);
 
     [rooms, approvals] = asked();
-    await act(async () => { live({ what: ["notifications"] }); live({ what: ["pending"] }); });
+    await act(async () => {
+      live({ what: ["notifications"] });
+      live({ what: ["pending"] });
+    });
     await wait(4_500);
     expect(asked()[1]).toBe(approvals + 1);
 
-    // While the live connection stands, it tells what changes: one reload for a burst, and asking only now and then.
     await act(async () => live({ connected: true }));
     [rooms, approvals] = asked();
-    await act(async () => { live({ what: ["rooms"] }); live({ what: ["rooms"] }); live({ what: ["all"] }); });
+    await act(async () => {
+      live({ what: ["rooms"] });
+      live({ what: ["rooms"] });
+      live({ what: ["all"] });
+    });
     await wait(4_500);
     expect(asked()).toEqual([rooms + 1, approvals + 1]);
     await wait(50_000);

@@ -4,9 +4,12 @@ import { toast } from "sonner";
 
 import { refreshAnswerVerification, verificationApi } from "@/lib/verification";
 import { Button } from "../ui/primitives";
-import { VERIF_INLINE_ACTIONS_CLS, VERIF_INLINE_FORM_CLS, VERIF_INLINE_INPUT_CLS } from "./verification-shared";
+import {
+  VERIF_INLINE_ACTIONS_CLS,
+  VERIF_INLINE_FORM_CLS,
+  VERIF_INLINE_INPUT_CLS,
+} from "./verification-shared";
 
-/** Compact button & inline form to report a bad citation from the CitationDrawer. */
 export function ReportCitationAction({
   messageId,
   server,
@@ -50,11 +53,7 @@ export function ReportCitationAction({
 
   if (!open) {
     return (
-      <button
-        type="button"
-        className="verif-quiet-btn"
-        onClick={() => setOpen(true)}
-      >
+      <button type="button" className="verif-quiet-btn" onClick={() => setOpen(true)}>
         <Flag size={12} />
         Report a wrong source
       </button>

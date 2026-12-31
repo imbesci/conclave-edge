@@ -11,11 +11,17 @@ import {
   type SelectedDiagramElement,
 } from "@/lib/diagrams";
 
-// Captured test hooks for mocked Excalidraw & liveDiagram
 let mockScene: ExcalidrawElementLike[] = [];
-let mockAppState: Record<string, unknown> = { viewBackgroundColor: "#ffffff", gridSize: null, selectedElementIds: {} };
+let mockAppState: Record<string, unknown> = {
+  viewBackgroundColor: "#ffffff",
+  gridSize: null,
+  selectedElementIds: {},
+};
 let mockOnChange: ((els: readonly unknown[], appState?: Record<string, unknown>) => void) | null = null;
-const mockExportToBlob = vi.fn(async (opts: { mimeType?: string; appState?: Record<string, unknown> }) => new Blob(["img"], { type: opts.mimeType || "image/png" }));
+const mockExportToBlob = vi.fn(
+  async (opts: { mimeType?: string; appState?: Record<string, unknown> }) =>
+    new Blob(["img"], { type: opts.mimeType || "image/png" }),
+);
 let mockScrollToContent = vi.fn();
 let mockLiveOnEvent: ((msg: DiagramLiveMessage) => void) | null = null;
 let mockLiveConnectCount = 0;
@@ -23,7 +29,6 @@ let mockSentBatches: Array<{ elements: ExcalidrawElementLike[]; batchId?: string
 let mockLiveCloseCount = 0;
 let mockSyncVersionCalls: string[] = [];
 let mockSendShouldSucceed = true;
-// Excalidraw first fetches its language file, then hands over its API with an empty scene, and only then loads the drawing.
 let mockHoldCanvas = false;
 let mockHandOverApi: (() => void) | null = null;
 let mockLoadDrawing: (() => void) | null = null;
@@ -90,20 +95,30 @@ vi.mock("@excalidraw/excalidraw", () => {
     },
     exportToSvg: vi.fn(),
     exportToBlob: (opts: { mimeType?: string }) => mockExportToBlob(opts),
-    MainMenu: Object.assign(({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children), {
-      DefaultItems: {
-        ClearCanvas: () => null,
-        Export: () => null,
-        SaveAsImage: () => null,
-        ChangeCanvasBackground: () => null,
+    MainMenu: Object.assign(
+      ({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children),
+      {
+        DefaultItems: {
+          ClearCanvas: () => null,
+          Export: () => null,
+          SaveAsImage: () => null,
+          ChangeCanvasBackground: () => null,
+        },
       },
-    }),
-    WelcomeScreen: Object.assign(({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children), {
-      Hints: { ToolbarHint: () => null },
-      Center: Object.assign(({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children), {
-        Heading: ({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children),
-      }),
-    }),
+    ),
+    WelcomeScreen: Object.assign(
+      ({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children),
+      {
+        Hints: { ToolbarHint: () => null },
+        Center: Object.assign(
+          ({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children),
+          {
+            Heading: ({ children }: { children?: React.ReactNode }) =>
+              React.createElement("div", null, children),
+          },
+        ),
+      },
+    ),
     Excalidraw: ({
       excalidrawAPI,
       initialData,
@@ -118,23 +133,23 @@ vi.mock("@excalidraw/excalidraw", () => {
       React.useEffect(() => {
         if (calledRef.current) return;
         calledRef.current = true;
-        // Simulate Excalidraw normalizing initial elements on mount (M7).
         const load = () => {
           mockScene = (initialData?.elements ?? []).map((e, i) => ({
             ...e,
             index: e.index ?? `a${i}`,
           }));
         };
-        const handOver = () => excalidrawAPI?.({
-          getSceneElementsIncludingDeleted: () => mockScene,
-          getSceneElements: () => mockScene.filter((e) => !e.isDeleted),
-          getAppState: () => mockAppState,
-          getFiles: () => ({}),
-          updateScene: ({ elements }: { elements?: ExcalidrawElementLike[] }) => {
-            if (elements) mockScene = elements.map((e) => ({ ...e }));
-          },
-          scrollToContent: mockScrollToContent,
-        });
+        const handOver = () =>
+          excalidrawAPI?.({
+            getSceneElementsIncludingDeleted: () => mockScene,
+            getSceneElements: () => mockScene.filter((e) => !e.isDeleted),
+            getAppState: () => mockAppState,
+            getFiles: () => ({}),
+            updateScene: ({ elements }: { elements?: ExcalidrawElementLike[] }) => {
+              if (elements) mockScene = elements.map((e) => ({ ...e }));
+            },
+            scrollToContent: mockScrollToContent,
+          });
         if (!mockHoldCanvas) {
           load();
           handOver();
@@ -157,7 +172,12 @@ vi.mock("@excalidraw/excalidraw", () => {
 
 import { DiagramCanvas, type DiagramCanvasHandle } from "./DiagramCanvas";
 
-const el = (id: string, version = 1, versionNonce = 10, extra: Record<string, unknown> = {}): ExcalidrawElementLike => ({
+const el = (
+  id: string,
+  version = 1,
+  versionNonce = 10,
+  extra: Record<string, unknown> = {},
+): ExcalidrawElementLike => ({
   id,
   type: "rectangle",
   x: 10,
@@ -237,7 +257,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
       mockLiveOnEvent?.({ type: "hello", client_id: "self_c1" });
     });
 
-    // Self-save v2 keeps WS alive (no reconnect) and suppresses self toast!
     act(() => {
       ref.current?.notifySavedVersion("art_v2", [el("a", 1, 5)]);
     });
@@ -265,7 +284,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
     });
     expect(onRemoteVersion).not.toHaveBeenCalled();
 
-    // Schedule a pending edit and unmount BEFORE debounce fires -> H4: flushed synchronously!
     act(() => {
       mockScene = [el("a", 1, 5), el("b_unmount", 1, 9)];
       mockOnChange?.(mockScene);
@@ -292,12 +310,10 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
     });
     mockScrollToContent.mockClear();
 
-    // User draws a brand-new local element `local_unacked` (not acked yet)
     act(() => {
       mockScene = [el("keep", 1, 5), el("agent_will_remove", 1, 6), el("local_unacked", 1, 7)];
     });
 
-    // Agent removes `agent_will_remove` and saves v2!
     act(() => {
       mockLiveOnEvent?.({
         type: "diagram_version",
@@ -309,7 +325,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
       });
     });
 
-    // N2: `agent_will_remove` MUST be gone (never resurrected!), `local_unacked` preserved & resent, viewport NOT yanked!
     const ids = mockScene.map((e) => e.id);
     expect(ids).toContain("keep");
     expect(ids).toContain("agent_added");
@@ -318,7 +333,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
     expect(mockScrollToContent).not.toHaveBeenCalled();
     expect(mockSentBatches.at(-1)?.elements.map((e) => e.id)).toEqual(["local_unacked"]);
 
-    // N1 / N2: Restore (`replace: true`) replaces scene completely and resends NOTHING!
     mockSentBatches = [];
     act(() => {
       mockLiveOnEvent?.({
@@ -348,7 +362,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
       />,
     );
 
-    // N6: After save, Excalidraw still holds a deleted element `old_deleted` -> must NEVER be transmitted!
     act(() => {
       ref.current?.notifySavedVersion("art_v2", [el("a", 1, 5)]);
       mockScene = [el("a", 1, 5), el("old_deleted", 2, 3, { isDeleted: true })];
@@ -357,7 +370,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
     });
     expect(mockSentBatches).toHaveLength(0);
 
-    // N3: Sender creates element with huge version -> server acks with clamped `sync_elements` -> local scene converges!
     act(() => {
       mockScene = [el("a", 1, 5), el("clamped_el", 999999, 1)];
       mockOnChange?.(mockScene);
@@ -375,7 +387,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
     });
     expect(mockScene.find((e) => e.id === "clamped_el")?.version).toBe(10000);
 
-    // N7: Non-retryable nack (DLP) toasts once and does NOT resend the same blocked signature on unrelated edits!
     mockSentBatches = [];
     act(() => {
       mockScene = [el("a", 1, 5), el("clamped_el", 10000, 1), el("dlp_el", 1, 2, { text: "AKIA..." })];
@@ -390,7 +401,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
 
     mockSentBatches = [];
     act(() => {
-      // Editing another element `a` should NOT resend `dlp_el`!
       mockScene = [el("a", 2, 6), el("clamped_el", 10000, 1), el("dlp_el", 1, 2, { text: "AKIA..." })];
       mockOnChange?.(mockScene);
       vi.advanceTimersByTime(200);
@@ -398,7 +408,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
     expect(mockSentBatches).toHaveLength(1);
     expect(mockSentBatches[0]?.elements.map((e) => e.id)).toEqual(["a"]);
 
-    // M11: Offline edit dropped while socket closed is resent upon reconnect `diagram_snapshot`!
     mockSentBatches = [];
     mockSendShouldSucceed = false;
     act(() => {
@@ -435,7 +444,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
       />,
     );
 
-    // 1. User deletes `del_me` locally (in-flight, unacked) and receives a newer element `post_ver_el` at seq=6
     act(() => {
       mockLiveOnEvent?.({
         type: "diagram_elements",
@@ -443,14 +451,9 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
         seq: 6,
         elements: [el("post_ver_el", 1, 9)],
       });
-      mockScene = [
-        el("keep", 1, 5),
-        el("del_me", 2, 7, { isDeleted: true }),
-        el("post_ver_el", 1, 9),
-      ];
+      mockScene = [el("keep", 1, 5), el("del_me", 2, 7, { isDeleted: true }), el("post_ver_el", 1, 9)];
     });
 
-    // 2. Out-of-order `diagram_version` at seq=5 arrives (predates seq=6 and still has live `del_me` v1)
     mockSentBatches = [];
     act(() => {
       mockLiveOnEvent?.({
@@ -464,7 +467,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
       });
     });
 
-    // `del_me` stays deleted (tombstone preserved & resent!) AND `post_ver_el` (seq 6 > verSeq 5) survives without re-sending!
     expect(mockScene.find((e) => e.id === "del_me")?.isDeleted).toBe(true);
     expect(mockScene.find((e) => e.id === "post_ver_el")?.isDeleted).toBe(false);
     expect(mockSentBatches.at(-1)?.elements.map((e) => e.id)).toEqual(["del_me"]);
@@ -508,7 +510,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
     mockSentBatches = [];
 
     act(() => {
-      // Selecting both the rectangle and its bound text should deduplicate into a single labeled rectangle + arrow.
       mockOnChange?.(mockScene, { selectedElementIds: { box_1: true, txt_1: true, arr_1: true } });
       vi.advanceTimersByTime(200);
     });
@@ -522,10 +523,8 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
       { id: "arr_1", type: "arrow", label: "funds" },
     ]);
 
-    // Helper sanity check for empty selection
     expect(summarizeSelectedElements(mockScene, {})).toEqual([]);
 
-    // Native PNG & JPEG export — including transparent canvas background coerced to #ffffff for JPEG (Low #6)
     mockExportToBlob.mockClear();
     mockAppState = { viewBackgroundColor: "transparent", gridSize: null, selectedElementIds: {} };
     const png = await ref.current!.exportPngBlob();
@@ -540,7 +539,6 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
       }),
     );
 
-    // M4: Unmounting canvas clears parent selection so stale counts don't survive tab switches
     selSpy.mockClear();
     unmount();
     expect(selSpy).toHaveBeenCalledWith([]);
@@ -548,24 +546,43 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
 
   describe("live messages that arrive before the canvas has loaded the drawing", () => {
     const snapshot = (seq: number, elements: ExcalidrawElementLike[], dirty = true): DiagramLiveMessage => ({
-      type: "diagram_snapshot", series_id: "ser_6", artifact_id: "art_v1", version: 1, seq, live: true, dirty, elements, collaborators: [],
+      type: "diagram_snapshot",
+      series_id: "ser_6",
+      artifact_id: "art_v1",
+      version: 1,
+      seq,
+      live: true,
+      dirty,
+      elements,
+      collaborators: [],
     });
     const open = (seriesId = "ser_6") => {
       const ref = createRef<DiagramCanvasHandle>();
       const canvas = (id: string) => (
-        <DiagramCanvas ref={ref} diagramId="art_v1" seriesId={id} initialDocument={docWith([el("a", 1, 5), el("gone", 1, 6)])} />
+        <DiagramCanvas
+          ref={ref}
+          diagramId="art_v1"
+          seriesId={id}
+          initialDocument={docWith([el("a", 1, 5), el("gone", 1, 6)])}
+        />
       );
       const view = render(canvas(seriesId));
       return { ref, reopen: (id: string) => view.rerender(canvas(id)) };
     };
     const say = (msg: DiagramLiveMessage) => act(() => mockLiveOnEvent?.(msg));
     const handOverApi = () => act(() => mockHandOverApi!());
-    const loadDrawing = () => act(() => {
-      mockLoadDrawing!();
-      vi.advanceTimersByTime(300);
-    });
+    const loadDrawing = () =>
+      act(() => {
+        mockLoadDrawing!();
+        vi.advanceTimersByTime(300);
+      });
     const shown = (ref: { current: DiagramCanvasHandle | null }) =>
-      Object.fromEntries(ref.current!.getElements().filter((e) => !e.isDeleted).map((e) => [e.id, e.version]));
+      Object.fromEntries(
+        ref
+          .current!.getElements()
+          .filter((e) => !e.isDeleted)
+          .map((e) => [e.id, e.version]),
+      );
 
     beforeEach(() => {
       mockHoldCanvas = true;
@@ -576,11 +593,15 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
       say(snapshot(4, [el("a", 2, 7), el("theirs", 1, 8)]));
       say({ type: "diagram_elements", series_id: "ser_6", seq: 5, elements: [el("theirs", 2, 9)] });
       handOverApi();
-      say({ type: "diagram_elements", series_id: "ser_6", seq: 6, elements: [el("theirs", 3, 9), el("more", 1, 1)] });
+      say({
+        type: "diagram_elements",
+        series_id: "ser_6",
+        seq: 6,
+        elements: [el("theirs", 3, 9), el("more", 1, 1)],
+      });
       loadDrawing();
       expect(shown(ref)).toEqual({ a: 2, theirs: 3, more: 1 });
       expect(ref.current!.isDirty()).toBe(true);
-      // Nothing here is this reader's own work, so nothing goes back: that would undo a collaborator's removal.
       expect(mockSentBatches).toHaveLength(0);
     });
 

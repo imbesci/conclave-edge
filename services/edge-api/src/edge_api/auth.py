@@ -68,6 +68,7 @@ async def close_auth_http_clients() -> None:
     if client is not None and not client.is_closed:
         await client.aclose()
 
+
 log = logging.getLogger("conclave.edge.auth")
 _KID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _REGION_RE = re.compile(r"^[a-z]{2}-[a-z]+-\d+$")
@@ -79,7 +80,7 @@ _MAX_TOKEN_BYTES = 32_768
 _MAX_OVERAGE_PAGES = 10
 _MAX_OVERAGE_GROUPS = 2_000
 _MAX_CACHE_ENTRIES = 2_048
-_MAX_GROUP_CACHE_TTL = 1_200  # strict 20-minute ceiling
+_MAX_GROUP_CACHE_TTL = 1_200
 _CHECK_MEMBER_BATCH = 20
 _FOLLOWER_POLL_STEPS = 20
 _FOLLOWER_POLL_INTERVAL = 0.15
@@ -104,7 +105,9 @@ def _env_csv(name: str, default: str = "", *, lower: bool = False) -> list[str]:
     return [x.strip() for x in raw.split(",") if x.strip()]
 
 
-def _prune_bounded_cache(cache: dict[str, Any], max_entries: int, now: float, expiry_of: Callable[[Any], float]) -> None:
+def _prune_bounded_cache(
+    cache: dict[str, Any], max_entries: int, now: float, expiry_of: Callable[[Any], float]
+) -> None:
     if len(cache) < max_entries:
         return
     for k in [k for k, v in list(cache.items()) if now >= expiry_of(v)]:
@@ -124,8 +127,7 @@ def _parse_json_str_map(env_name: str, *, allowed_values: set[str] | None = None
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"{env_name} must be valid JSON: {exc}") from exc
     if not isinstance(parsed, dict) or not all(
-        isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip()
-        for k, v in parsed.items()
+        isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip() for k, v in parsed.items()
     ):
         raise RuntimeError(f"{env_name} must be a JSON object mapping non-empty strings to strings")
     out = {k.strip(): v.strip() for k, v in parsed.items()}
@@ -185,7 +187,9 @@ def _is_app_only_graph_token(graph_token: str) -> bool:
         return False
     if str(claims.get("idtyp") or "").strip().lower() == "app":
         return True
-    return bool(claims.get("roles") and not claims.get("scp") and not claims.get("upn") and not claims.get("oid"))
+    return bool(
+        claims.get("roles") and not claims.get("scp") and not claims.get("upn") and not claims.get("oid")
+    )
 
 
 def _parse_role_spec(spec: str) -> dict[str, str] | None:
@@ -277,7 +281,6 @@ class Auth:
         self.email_domains = _env_csv("CONCLAVE_EMAIL_DOMAIN", lower=True)
         self.email_domain = self.email_domains[0] if self.email_domains else ""
 
-        # Entra ID configuration
         self.entra_tenant_id = _env_str("CONCLAVE_ENTRA_TENANT_ID")
         self.entra_audiences = _env_csv("CONCLAVE_ENTRA_AUDIENCE") or _env_csv("CONCLAVE_ENTRA_CLIENT_ID")
         allow_http = os.environ.get("CONCLAVE_ENTRA_ALLOW_INSECURE_HTTP") == "1"
@@ -294,16 +297,25 @@ class Auth:
         self.entra_graph_url = _env_str(
             "CONCLAVE_ENTRA_GRAPH_URL", "https://graph.microsoft.com/v1.0/me/getMemberGroups"
         )
-        self.entra_graph_me_url = _env_str("CONCLAVE_ENTRA_GRAPH_ME_URL") or _derive_graph_me_url(self.entra_graph_url)
+        self.entra_graph_me_url = _env_str("CONCLAVE_ENTRA_GRAPH_ME_URL") or _derive_graph_me_url(
+            self.entra_graph_url
+        )
         self.entra_graph_mode = _env_str("CONCLAVE_ENTRA_GRAPH_MODE", "auto") or "auto"
-        if self.entra_graph_mode not in ("auto", "getMemberGroups", "checkMemberGroups", "transitiveMemberOf"):
+        if self.entra_graph_mode not in (
+            "auto",
+            "getMemberGroups",
+            "checkMemberGroups",
+            "transitiveMemberOf",
+        ):
             raise RuntimeError(f"unsupported CONCLAVE_ENTRA_GRAPH_MODE: {self.entra_graph_mode!r}")
         self.entra_graph_security_only = _env_str("CONCLAVE_ENTRA_GRAPH_SECURITY_ONLY", "0") == "1"
         self.entra_graph_client_id = _env_str("CONCLAVE_ENTRA_GRAPH_CLIENT_ID")
         self.entra_graph_client_secret = _env_str("CONCLAVE_ENTRA_GRAPH_CLIENT_SECRET")
         self.entra_graph_token_url = _env_str("CONCLAVE_ENTRA_GRAPH_TOKEN_URL")
 
-        self.entra_entry_groups: tuple[str, ...] = tuple(dict.fromkeys(_env_csv("CONCLAVE_ENTRA_ENTRY_GROUPS")))
+        self.entra_entry_groups: tuple[str, ...] = tuple(
+            dict.fromkeys(_env_csv("CONCLAVE_ENTRA_ENTRY_GROUPS"))
+        )
         if self.entra_entry_groups and self.mode != "entra":
             raise RuntimeError("CONCLAVE_ENTRA_ENTRY_GROUPS requires CONCLAVE_EDGE_AUTH=entra")
 
@@ -320,13 +332,14 @@ class Auth:
         raw_role_map = _parse_json_str_map("CONCLAVE_ENTRA_ROLE_MAP")
         for k, v in raw_role_map.items():
             if _parse_role_spec(v) is None:
-                raise RuntimeError(f"CONCLAVE_ENTRA_ROLE_MAP entry {k!r} -> {v!r} is not a valid Conclave role")
+                raise RuntimeError(
+                    f"CONCLAVE_ENTRA_ROLE_MAP entry {k!r} -> {v!r} is not a valid Conclave role"
+                )
         self.entra_role_map = {**_DEFAULT_ROLE_MAP, **raw_role_map}
         sync_roles_env = _env_str("CONCLAVE_ENTRA_SYNC_ROLES")
         self.entra_sync_roles = (sync_roles_env == "1") if sync_roles_env != "" else bool(raw_role_map)
         self.entra_allow_unknown_groups = os.environ.get("CONCLAVE_ENTRA_ALLOW_UNKNOWN_GROUPS") == "1"
 
-        # 2-tier caching TTLs (hard ceiling capped at 20 minutes = 1200s):
         raw_sync_ttl = _env_str("CONCLAVE_ENTRA_SYNC_CACHE_TTL")
         self.entra_sync_cache_ttl = max(0.0, min(300.0, float(raw_sync_ttl or "60")))
         raw_group_ttl = _env_str("CONCLAVE_ENTRA_GROUP_CACHE_TTL")
@@ -345,11 +358,12 @@ class Auth:
         self.entra_negative_cache_ttl = max(
             0.0, min(300.0, float(raw_neg_ttl) if raw_neg_ttl != "" else default_neg)
         )
-        self.entra_graph_lease_seconds = max(5, min(120, int(_env_str("CONCLAVE_ENTRA_GRAPH_LEASE_SECONDS", "30"))))
+        self.entra_graph_lease_seconds = max(
+            5, min(120, int(_env_str("CONCLAVE_ENTRA_GRAPH_LEASE_SECONDS", "30")))
+        )
         self.entra_jwks_ttl = max(60.0, min(3600.0, float(_env_str("CONCLAVE_ENTRA_JWKS_TTL", "900"))))
         self.entra_clock_skew = max(0, min(120, int(_env_str("CONCLAVE_ENTRA_CLOCK_SKEW_SECONDS", "30"))))
 
-        # Runtime caches, eviction generations, live WS callbacks & single-flight state
         self._jwks_lock = asyncio.Lock()
         self._jwks_keys: dict[str, Any] = {}
         self._jwks_fingerprint: tuple[tuple[str, str], ...] | None = None
@@ -391,7 +405,9 @@ class Auth:
 
     def _validate_startup(self, *, allow_http: bool) -> None:
         if self.mode == "dev" and os.environ.get("CONCLAVE_EDGE_DEV_AUTH_OK") != "1":
-            raise RuntimeError("dev sign-in is for local use only; set CONCLAVE_EDGE_DEV_AUTH_OK=1 to allow it")
+            raise RuntimeError(
+                "dev sign-in is for local use only; set CONCLAVE_EDGE_DEV_AUTH_OK=1 to allow it"
+            )
         if self.mode == "alb":
             if not _REGION_RE.fullmatch(self.region):
                 raise RuntimeError(f"invalid AWS_REGION: {self.region!r}")
@@ -400,7 +416,9 @@ class Auth:
                     "CONCLAVE_ALB_ARN must be set in alb auth mode (or temporarily set oidc.allowAnyAlbBootstrap=true during first deploy)"
                 )
             if not self.email_domains:
-                raise RuntimeError("CONCLAVE_EMAIL_DOMAIN must be set in alb auth mode (e.g. 'firm.example.com')")
+                raise RuntimeError(
+                    "CONCLAVE_EMAIL_DOMAIN must be set in alb auth mode (e.g. 'firm.example.com')"
+                )
             if not self.alb_arn and self.allow_any_alb:
                 log.warning(
                     "CONCLAVE_ALB_ARN_ALLOW_ANY=1 is enabled; pin CONCLAVE_ALB_ARN to the Ingress ALB ARN immediately after first deploy"
@@ -411,13 +429,21 @@ class Auth:
                     "CONCLAVE_PRINCIPAL_CLAIM cannot be 'email' in entra auth mode (mutable claim); use 'preferred_username' or 'upn'"
                 )
             if not self.entra_tenant_id or not _TENANT_RE.fullmatch(self.entra_tenant_id):
-                raise RuntimeError("CONCLAVE_ENTRA_TENANT_ID must be set to a valid Entra tenant ID in entra auth mode")
+                raise RuntimeError(
+                    "CONCLAVE_ENTRA_TENANT_ID must be set to a valid Entra tenant ID in entra auth mode"
+                )
             if not self.entra_audiences:
-                raise RuntimeError("CONCLAVE_ENTRA_AUDIENCE (or CONCLAVE_ENTRA_CLIENT_ID) must be set in entra auth mode")
+                raise RuntimeError(
+                    "CONCLAVE_ENTRA_AUDIENCE (or CONCLAVE_ENTRA_CLIENT_ID) must be set in entra auth mode"
+                )
             if not self.email_domains:
-                raise RuntimeError("CONCLAVE_EMAIL_DOMAIN must be set in entra auth mode (e.g. 'firm.example.com')")
+                raise RuntimeError(
+                    "CONCLAVE_EMAIL_DOMAIN must be set in entra auth mode (e.g. 'firm.example.com')"
+                )
             if not self.entra_jwks_url:
-                self.entra_jwks_url = f"https://login.microsoftonline.com/{self.entra_tenant_id}/discovery/v2.0/keys"
+                self.entra_jwks_url = (
+                    f"https://login.microsoftonline.com/{self.entra_tenant_id}/discovery/v2.0/keys"
+                )
             if bool(self.entra_graph_client_id) != bool(self.entra_graph_client_secret):
                 raise RuntimeError(
                     "CONCLAVE_ENTRA_GRAPH_CLIENT_ID and CONCLAVE_ENTRA_GRAPH_CLIENT_SECRET must both be set"
@@ -434,14 +460,19 @@ class Auth:
             ):
                 if url:
                     _validate_url(url, env_name, allow_insecure=allow_http)
-            if self.entra_graph_mode != "auto" and self.entra_graph_mode.lower() not in urlparse(self.entra_graph_url).path.lower():
+            if (
+                self.entra_graph_mode != "auto"
+                and self.entra_graph_mode.lower() not in urlparse(self.entra_graph_url).path.lower()
+            ):
                 raise RuntimeError(
                     f"CONCLAVE_ENTRA_GRAPH_MODE={self.entra_graph_mode!r} does not match CONCLAVE_ENTRA_GRAPH_URL={self.entra_graph_url!r}"
                 )
             if self._resolved_graph_mode() == "checkMemberGroups":
                 bad_targets = [g for g in self._known_target_group_ids() if not _UUID_RE.fullmatch(g)]
                 if bad_targets:
-                    raise RuntimeError(f"checkMemberGroups requires UUID group IDs; invalid targets: {bad_targets[:5]}")
+                    raise RuntimeError(
+                        f"checkMemberGroups requires UUID group IDs; invalid targets: {bad_targets[:5]}"
+                    )
             if not self.entra_issuers:
                 self.entra_issuers = [
                     f"https://login.microsoftonline.com/{self.entra_tenant_id}/v2.0",
@@ -467,7 +498,11 @@ class Auth:
         """Register an active WebSocket callback so SCIM/entry-group evictions close it immediately (H-1)."""
         self._next_live_id += 1
         sid = self._next_live_id
-        self._live_sessions[sid] = (principal_id, external_oid.strip().lower() if external_oid else None, on_evict)
+        self._live_sessions[sid] = (
+            principal_id,
+            external_oid.strip().lower() if external_oid else None,
+            on_evict,
+        )
         return lambda: self._live_sessions.pop(sid, None)
 
     def _notify_live_sessions(self, *, oid_key: str | None = None, principal_id: str | None = None) -> None:
@@ -633,7 +668,11 @@ class Auth:
 
     def _put_failure(self, oid_key: str, status_code: int, detail: str) -> None:
         """Cache short-lived per-oid failures to prevent Graph quota burn and serial retry storms (M-1)."""
-        ttl = 3.0 if status_code == 503 else (min(15.0, self.entra_negative_cache_ttl) if status_code in (401, 403) else 0.0)
+        ttl = (
+            3.0
+            if status_code == 503
+            else (min(15.0, self.entra_negative_cache_ttl) if status_code in (401, 403) else 0.0)
+        )
         if ttl <= 0:
             return
         now = time.monotonic()
@@ -711,7 +750,9 @@ class Auth:
             return app_tok, True
         return "", False
 
-    def extract_entra_token(self, headers, query, *, is_websocket: bool = False) -> tuple[str | None, str | None]:
+    def extract_entra_token(
+        self, headers, query, *, is_websocket: bool = False
+    ) -> tuple[str | None, str | None]:
         """Extract Entra JWT from configured headers (or WebSocket Sec-WebSocket-Protocol; NEVER URL query)."""
         for h in self.entra_token_headers:
             val = (headers.get(h) or "").strip()
@@ -810,7 +851,9 @@ class Auth:
         self._stats["graph_errors"] += 1
         raise HTTPException(503, f"Microsoft Graph unavailable during {context}")
 
-    def _parse_graph_value_list(self, resp: httpx.Response, *, context: str, payload_label: str) -> tuple[list[Any], dict[str, Any]]:
+    def _parse_graph_value_list(
+        self, resp: httpx.Response, *, context: str, payload_label: str
+    ) -> tuple[list[Any], dict[str, Any]]:
         if resp.status_code != 200:
             self._handle_graph_error_response(resp, context=context)
         body = resp.json()
@@ -829,9 +872,13 @@ class Auth:
                 if isinstance(g_claims, dict):
                     g_tid, g_oid = g_claims.get("tid"), g_claims.get("oid")
                     if g_tid is not None and str(g_tid).strip() != self.entra_tenant_id:
-                        raise HTTPException(403, "Microsoft Graph token tenant does not match signed-in tenant")
+                        raise HTTPException(
+                            403, "Microsoft Graph token tenant does not match signed-in tenant"
+                        )
                     if g_oid is not None and str(g_oid).strip().lower() != external_oid.lower():
-                        raise HTTPException(403, "Microsoft Graph token subject does not match signed-in user")
+                        raise HTTPException(
+                            403, "Microsoft Graph token subject does not match signed-in user"
+                        )
             except HTTPException:
                 raise
             except jwt.PyJWTError:
@@ -845,7 +892,9 @@ class Auth:
         target_url = _graph_user_url(self.entra_graph_url, external_oid) if app_only else self.entra_graph_url
         base_parsed = urlparse(target_url)
         me_parsed = urlparse(self.entra_graph_me_url)
-        if not app_only and (me_parsed.scheme != base_parsed.scheme or me_parsed.netloc != base_parsed.netloc):
+        if not app_only and (
+            me_parsed.scheme != base_parsed.scheme or me_parsed.netloc != base_parsed.netloc
+        ):
             raise HTTPException(403, "Entra ID Graph /me URL origin mismatch")
 
         tok_hash = hashlib.sha256(graph_token.encode("utf-8")).hexdigest()[:24]
@@ -864,7 +913,9 @@ class Auth:
                     me_body = me_resp.json()
                     graph_oid = str(me_body.get("id") or "").strip() if isinstance(me_body, dict) else ""
                     if not graph_oid or graph_oid.lower() != external_oid.lower():
-                        raise HTTPException(403, "Microsoft Graph token does not belong to the signed-in user")
+                        raise HTTPException(
+                            403, "Microsoft Graph token does not belong to the signed-in user"
+                        )
                     if len(self._graph_me_verified) >= _MAX_CACHE_ENTRIES:
                         self._graph_me_verified.clear()
                     self._graph_me_verified[me_cache_key] = now + 300.0
@@ -873,9 +924,13 @@ class Auth:
 
                 if mode == "getMemberGroups":
                     r = await c.post(
-                        target_url, headers=json_hdrs, json={"securityEnabledOnly": self.entra_graph_security_only}
+                        target_url,
+                        headers=json_hdrs,
+                        json={"securityEnabledOnly": self.entra_graph_security_only},
                     )
-                    items, _ = self._parse_graph_value_list(r, context="Entra ID getMemberGroups", payload_label="getMemberGroups")
+                    items, _ = self._parse_graph_value_list(
+                        r, context="Entra ID getMemberGroups", payload_label="getMemberGroups"
+                    )
                     for gid in items:
                         if isinstance(gid, str) and gid.strip():
                             out.append(gid.strip())
@@ -884,8 +939,14 @@ class Auth:
                 elif mode == "checkMemberGroups":
                     targets = self._known_target_group_ids()
                     for idx in range(0, len(targets), _CHECK_MEMBER_BATCH):
-                        r = await c.post(target_url, headers=json_hdrs, json={"groupIds": targets[idx : idx + _CHECK_MEMBER_BATCH]})
-                        items, _ = self._parse_graph_value_list(r, context="Entra ID checkMemberGroups", payload_label="checkMemberGroups")
+                        r = await c.post(
+                            target_url,
+                            headers=json_hdrs,
+                            json={"groupIds": targets[idx : idx + _CHECK_MEMBER_BATCH]},
+                        )
+                        items, _ = self._parse_graph_value_list(
+                            r, context="Entra ID checkMemberGroups", payload_label="checkMemberGroups"
+                        )
                         out.extend(gid.strip() for gid in items if isinstance(gid, str) and gid.strip())
                 else:
                     pages = 0
@@ -898,9 +959,13 @@ class Auth:
                             raise HTTPException(403, "Entra ID group membership exceeds pagination limit")
                         cur_parsed = urlparse(next_url)
                         if cur_parsed.scheme != base_parsed.scheme or cur_parsed.netloc != base_parsed.netloc:
-                            raise HTTPException(403, "Entra ID Graph pagination redirected outside trusted origin")
+                            raise HTTPException(
+                                403, "Entra ID Graph pagination redirected outside trusted origin"
+                            )
                         r = await c.get(next_url, headers=auth_hdrs)
-                        items, body = self._parse_graph_value_list(r, context="Entra ID group overage", payload_label="group overage")
+                        items, body = self._parse_graph_value_list(
+                            r, context="Entra ID group overage", payload_label="group overage"
+                        )
                         for item in items:
                             if not isinstance(item, dict):
                                 continue
@@ -941,7 +1006,9 @@ class Auth:
         sync_barrier = bool(self.entra_barrier_groups)
         barrier: str | None = None
         if entry_allowed and sync_barrier:
-            matched_barriers = {self.entra_barrier_groups[g] for g in combined if g in self.entra_barrier_groups}
+            matched_barriers = {
+                self.entra_barrier_groups[g] for g in combined if g in self.entra_barrier_groups
+            }
             if len(matched_barriers) > 1:
                 raise HTTPException(403, "conflicting information-barrier group claims")
             if not matched_barriers:
@@ -958,7 +1025,9 @@ class Auth:
         cached_jwt = self._jwt_cache.get(tok_hash)
         if cached_jwt is not None:
             exp_mono, verified_hit = cached_jwt
-            if now_mono < exp_mono and time.time() < float(verified_hit.token_exp) + float(self.entra_clock_skew):
+            if now_mono < exp_mono and time.time() < float(verified_hit.token_exp) + float(
+                self.entra_clock_skew
+            ):
                 self._jwt_cache.move_to_end(tok_hash)
                 self._stats["jwt_cache_hits"] += 1
                 return verified_hit
@@ -1003,7 +1072,9 @@ class Auth:
         if not ext_oid or len(ext_oid) > 120:
             raise HTTPException(401, "missing Entra object id (oid) in sign-in")
 
-        raw_who_str = str(claims.get(self.claim) or claims.get("preferred_username") or claims.get("upn") or "").strip()
+        raw_who_str = str(
+            claims.get(self.claim) or claims.get("preferred_username") or claims.get("upn") or ""
+        ).strip()
         if not raw_who_str:
             raise HTTPException(403, "human user identity claim missing from sign-in token")
         principal_id, norm_upn = self._principal_of(raw_who_str)
@@ -1011,7 +1082,9 @@ class Auth:
         token_iat, token_exp = int(claims["iat"]), int(claims["exp"])
 
         claim_names = claims.get("_claim_names")
-        has_overage = (isinstance(claim_names, dict) and "groups" in claim_names) or claims.get("hasgroups") is True
+        has_overage = (isinstance(claim_names, dict) and "groups" in claim_names) or claims.get(
+            "hasgroups"
+        ) is True
         if self.entra_group_source == "graph":
             use_graph = True
         elif self.entra_group_source == "jwt":
@@ -1037,7 +1110,9 @@ class Auth:
         roles_out: list[tuple[str, str]] = []
         if self.entra_sync_roles:
             raw_roles = claims.get("roles")
-            if raw_roles is not None and (not isinstance(raw_roles, list) or not all(isinstance(r, str) for r in raw_roles)):
+            if raw_roles is not None and (
+                not isinstance(raw_roles, list) or not all(isinstance(r, str) for r in raw_roles)
+            ):
                 raise HTTPException(401, "invalid roles claim in sign-in")
             seen_roles: set[tuple[str, str]] = set()
             for r in raw_roles or []:
@@ -1098,13 +1173,16 @@ class Auth:
             graph_tok, is_app = await self._resolve_graph_token(headers)
             if not graph_tok:
                 raise HTTPException(
-                    403, f"Entra ID group lookup requires a Microsoft Graph access token in {self.entra_graph_token_header}"
+                    403,
+                    f"Entra ID group lookup requires a Microsoft Graph access token in {self.entra_graph_token_header}",
                 )
             raw_groups = await self._fetch_overage_groups(v.external_oid, graph_tok, app_only=is_app)
         else:
             raw_groups = list(v.inline_groups or ())
 
-        mapped_groups, barrier, sync_barrier, entry_ok = self._map_and_validate_groups(raw_groups, from_graph=v.use_graph)
+        mapped_groups, barrier, sync_barrier, entry_ok = self._map_and_validate_groups(
+            raw_groups, from_graph=v.use_graph
+        )
         if not entry_ok:
             self._stats["entry_denied"] += 1
             raise HTTPException(403, _ENTRY_DENIED_MSG)
@@ -1127,7 +1205,9 @@ class Auth:
             group_source="graph" if v.use_graph else "jwt",
         )
 
-    async def _call_core_auth(self, core_call, path: str, payload: dict[str, Any], unavailable_msg: str) -> dict[str, Any]:
+    async def _call_core_auth(
+        self, core_call, path: str, payload: dict[str, Any], unavailable_msg: str
+    ) -> dict[str, Any]:
         from .clients import Upstream
 
         try:
@@ -1242,7 +1322,9 @@ class Auth:
             committed = False
             try:
                 raw_groups = await self._fetch_overage_groups(v.external_oid, graph_token, app_only=app_only)
-                mapped_groups, barrier, sync_barrier, entry_ok = self._map_and_validate_groups(raw_groups, from_graph=True)
+                mapped_groups, barrier, sync_barrier, entry_ok = self._map_and_validate_groups(
+                    raw_groups, from_graph=True
+                )
                 now = time.monotonic()
                 if not entry_ok:
                     self._stats["entry_denied"] += 1
@@ -1261,7 +1343,14 @@ class Auth:
                     committed = True
                     self.evict_oid(external_oid=v.external_oid, principal_id=existing_pid, close_sockets=True)
                     self._cache_l1_negative(
-                        oid_key, v, raw_groups, source="graph", now=now, l1_ttl=neg_ttl, l2_ttl=neg_ttl, mapped_groups=mapped_groups
+                        oid_key,
+                        v,
+                        raw_groups,
+                        source="graph",
+                        now=now,
+                        l1_ttl=neg_ttl,
+                        l2_ttl=neg_ttl,
+                        mapped_groups=mapped_groups,
                     )
                     return
 
@@ -1291,12 +1380,19 @@ class Auth:
                     gens=gens,
                 )
             except HTTPException as exc:
-                log.warning("background Entra group refresh failed for %s (%s): %s", v.external_oid, exc.status_code, exc.detail)
+                log.warning(
+                    "background Entra group refresh failed for %s (%s): %s",
+                    v.external_oid,
+                    exc.status_code,
+                    exc.detail,
+                )
             except Exception:
                 log.warning("background Entra group refresh error for %s", v.external_oid, exc_info=True)
             finally:
                 if not committed:
-                    await self._core_store_l2(core_call, external_oid=v.external_oid, release_lease=True, lease_token=lease_token)
+                    await self._core_store_l2(
+                        core_call, external_oid=v.external_oid, release_lease=True, lease_token=lease_token
+                    )
 
         task = asyncio.create_task(_run())
         self._bg_tasks.add(task)
@@ -1309,7 +1405,9 @@ class Auth:
             return False
         return v.token_iat >= cached.max_seen_iat or v.token_iat in cached.accepted_iats
 
-    def _merged_iats(self, prior: _L1Entry | None, token_iat: int, l2_last_iat: int = 0) -> tuple[int, frozenset[int]]:
+    def _merged_iats(
+        self, prior: _L1Entry | None, token_iat: int, l2_last_iat: int = 0
+    ) -> tuple[int, frozenset[int]]:
         iats = set(prior.accepted_iats) if prior else set()
         iats.add(token_iat)
         if len(iats) > _MAX_ACCEPTED_IATS:
@@ -1355,13 +1453,17 @@ class Auth:
                 if self.entra_group_cache_ttl > 0:
                     token_age = time.time() - float(v.token_iat)
                     if token_age > float(self.entra_group_cache_ttl) + float(self.entra_clock_skew):
-                        raise HTTPException(401, "sign-in token groups exceed maximum cache age; please re-authenticate")
+                        raise HTTPException(
+                            401, "sign-in token groups exceed maximum cache age; please re-authenticate"
+                        )
                     rem_jwt_age = max(0.0, float(self.entra_group_cache_ttl) - max(0.0, token_age))
                 else:
                     rem_jwt_age = self.entra_sync_cache_ttl
 
                 raw_groups = list(v.inline_groups or ())
-                mapped_groups, barrier, sync_barrier, entry_ok = self._map_and_validate_groups(raw_groups, from_graph=False)
+                mapped_groups, barrier, sync_barrier, entry_ok = self._map_and_validate_groups(
+                    raw_groups, from_graph=False
+                )
                 if not entry_ok:
                     self._stats["entry_denied"] += 1
                     self._cache_l1_negative(
@@ -1387,7 +1489,11 @@ class Auth:
                     group_source="jwt",
                     cache_ttl=0,
                 )
-                l1_ttl = min(self.entra_sync_cache_ttl, rem_jwt_age) if self.entra_group_cache_ttl > 0 else self.entra_sync_cache_ttl
+                l1_ttl = (
+                    min(self.entra_sync_cache_ttl, rem_jwt_age)
+                    if self.entra_group_cache_ttl > 0
+                    else self.entra_sync_cache_ttl
+                )
                 self._cache_l1_positive(
                     oid_key,
                     v,
@@ -1435,11 +1541,17 @@ class Auth:
 
                 if status in ("fresh", "stale_ok"):
                     ttl_rem = max(0.0, float(l2.get("ttl_remaining") or 0.0))
-                    bg_lease_token = str(l2.get("lease_token") or "") if (status == "stale_ok" and l2.get("should_refresh")) else ""
+                    bg_lease_token = (
+                        str(l2.get("lease_token") or "")
+                        if (status == "stale_ok" and l2.get("should_refresh"))
+                        else ""
+                    )
                     bg_spawned = False
                     try:
                         raw_groups = list(l2.get("raw_groups") or [])
-                        mapped_groups, barrier, sync_barrier, entry_ok = self._map_and_validate_groups(raw_groups, from_graph=True)
+                        mapped_groups, barrier, sync_barrier, entry_ok = self._map_and_validate_groups(
+                            raw_groups, from_graph=True
+                        )
                         if not entry_ok:
                             self._stats["entry_denied"] += 1
                             raise HTTPException(403, _ENTRY_DENIED_MSG)
@@ -1470,7 +1582,9 @@ class Auth:
                         else:
                             self._stats["l2_stale_hits"] += 1
                             if bg_lease_token:
-                                bg_tok, bg_app_only = await self._resolve_graph_token(headers, is_websocket=is_websocket)
+                                bg_tok, bg_app_only = await self._resolve_graph_token(
+                                    headers, is_websocket=is_websocket
+                                )
                                 if bg_tok:
                                     self._spawn_bg_refresh(
                                         core_call,
@@ -1501,7 +1615,10 @@ class Auth:
                     finally:
                         if bg_lease_token and not bg_spawned:
                             await self._core_store_l2(
-                                core_call, external_oid=v.external_oid, release_lease=True, lease_token=bg_lease_token
+                                core_call,
+                                external_oid=v.external_oid,
+                                release_lease=True,
+                                lease_token=bg_lease_token,
                             )
 
                 lease_token = str(l2.get("lease_token") or "") if l2.get("should_refresh") else ""
@@ -1516,7 +1633,9 @@ class Auth:
                     )
 
                 raw_groups = await self._fetch_overage_groups(v.external_oid, graph_tok, app_only=is_app)
-                mapped_groups, barrier, sync_barrier, entry_ok = self._map_and_validate_groups(raw_groups, from_graph=True)
+                mapped_groups, barrier, sync_barrier, entry_ok = self._map_and_validate_groups(
+                    raw_groups, from_graph=True
+                )
                 now = time.monotonic()
                 if not entry_ok:
                     self._stats["entry_denied"] += 1
@@ -1591,7 +1710,9 @@ class Auth:
         if session.token_exp is not None and time.time() >= session.token_exp + self.entra_clock_skew:
             raise HTTPException(401, "sign-in expired")
         if self.mode == "entra" and session.verified is not None:
-            await self._resolve_entra_cached(session.verified, session.headers or {}, core_call, is_websocket=True)
+            await self._resolve_entra_cached(
+                session.verified, session.headers or {}, core_call, is_websocket=True
+            )
 
     async def sync_entra_identity(self, ident: EntraIdentity, core_call) -> str:
         """Direct sync helper kept for backwards compatibility."""
@@ -1645,7 +1766,9 @@ class Auth:
             alb_token = headers.get("x-amzn-oidc-data")
             if not alb_token:
                 raise HTTPException(401, "sign in")
-            return WsAuthSession(principal_id=await self._verify_alb(alb_token), subprotocol=None, token_exp=None)
+            return WsAuthSession(
+                principal_id=await self._verify_alb(alb_token), subprotocol=None, token_exp=None
+            )
         token, subproto = self.extract_entra_token(headers, query, is_websocket=is_websocket)
         if not token:
             raise HTTPException(401, "sign in")

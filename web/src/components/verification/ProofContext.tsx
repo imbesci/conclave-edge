@@ -31,13 +31,10 @@ export type ProofInspectorApi = ProofActionsApi & {
 
 const UNSET = Symbol("ProofContextUnset");
 
-/** Stable actions context: identity does not change when selection/tab changes, preventing feed-wide re-renders. */
 export const ProofActionsContext = createContext<ProofActionsApi | null | typeof UNSET>(UNSET);
 
-/** Active drawer state context: consumed only by components that need live active-claim / active-message styling. */
 export const ProofActiveContext = createContext<ProofTarget | null | typeof UNSET>(UNSET);
 
-/** Combined context preserved for tests and thread-drawer null override (`<ProofInspectorContext value={null}>`). */
 export const ProofInspectorContext = createContext<ProofInspectorApi | null | typeof UNSET>(UNSET);
 
 export function useProofActions(): ProofActionsApi | null {
@@ -65,11 +62,6 @@ export function useProofInspector(): ProofInspectorApi | null {
   return null;
 }
 
-/**
- * Compute version drift for an answer: checks ONLY cited sources (never background reads),
- * skips series where the latest version is already cited in the same answer (e.g., v1-vs-v2 comparison),
- * and records whether the newer version was uploaded after the answer timestamp.
- */
 export function computeOutdatedSources(
   citations: CitationIndex,
   files: Artifact[],

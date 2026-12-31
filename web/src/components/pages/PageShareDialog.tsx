@@ -3,7 +3,14 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
-import { audienceWords, pageLink, pagesApi, type PageInfo, type PageShare, type ShareTarget } from "@/lib/pages";
+import {
+  audienceWords,
+  pageLink,
+  pagesApi,
+  type PageInfo,
+  type PageShare,
+  type ShareTarget,
+} from "@/lib/pages";
 import { dateTime } from "@/lib/utils";
 import { AudiencePicker, ShareRow } from "../share/AudiencePicker";
 import { Modal } from "../ui/Modal";
@@ -11,7 +18,6 @@ import { Button, Input } from "../ui/primitives";
 
 const loadTeams = () => pagesApi.teams();
 
-/** The owner's side of a page: who can open it, and asking for others to be let in. */
 export function PageShareDialog({
   open,
   onOpenChange,
@@ -47,7 +53,12 @@ export function PageShareDialog({
 
   const ask = async () => {
     const targets = picked.map((t) => t.target);
-    if (await run(() => pagesApi.share(page.page_id, { version, targets, reason: reason.trim() }), "Sent for approval")) {
+    if (
+      await run(
+        () => pagesApi.share(page.page_id, { version, targets, reason: reason.trim() }),
+        "Sent for approval",
+      )
+    ) {
       setPicked([]);
       setReason("");
     }
@@ -62,7 +73,8 @@ export function PageShareDialog({
       confirm: live ? "Stop sharing" : "Withdraw",
       danger: live,
     });
-    if (yes) await run(() => pagesApi.endShare(share.share_id), live ? "No longer shared" : "Request withdrawn");
+    if (yes)
+      await run(() => pagesApi.endShare(share.share_id), live ? "No longer shared" : "Request withdrawn");
   };
 
   const takeDown = async () => {
@@ -102,7 +114,12 @@ export function PageShareDialog({
       footer={
         <>
           {page.archived ? (
-            <Button disabled={busy} onClick={() => void run(() => pagesApi.change(page.page_id, { archived: false }), "Page is back")}>
+            <Button
+              disabled={busy}
+              onClick={() =>
+                void run(() => pagesApi.change(page.page_id, { archived: false }), "Page is back")
+              }
+            >
               Put back
             </Button>
           ) : (
@@ -128,7 +145,10 @@ export function PageShareDialog({
             value={page.audience}
             disabled={busy || page.archived}
             onChange={(e) =>
-              void run(() => pagesApi.change(page.page_id, { audience: e.target.value as PageInfo["audience"] }), "Changed who can open it")
+              void run(
+                () => pagesApi.change(page.page_id, { audience: e.target.value as PageInfo["audience"] }),
+                "Changed who can open it",
+              )
             }
           >
             <option value="session">People in {page.space_name}</option>

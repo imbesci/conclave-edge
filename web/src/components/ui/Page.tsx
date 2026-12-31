@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils";
 
 export type TabItem<T extends string = string> = { id: T; label: string; count?: number };
 
-/** The tabs of a page: words on a line, the open one underlined. */
 export function Tabs<T extends string>({
   items,
   value,
@@ -39,7 +38,6 @@ export function Tabs<T extends string>({
   );
 }
 
-/** Pages that belong together: one title, one set of tabs. */
 const HUBS = {
   inbox: {
     title: "Inbox",
@@ -58,38 +56,50 @@ const HUBS = {
       { id: "skills", label: "Skills", route: { view: "skills" }, flag: "skills" },
     ],
   },
-} satisfies Record<string, { title: string; tabs: { id: string; label: string; route: AppRoute; flag?: string }[] }>;
+} satisfies Record<
+  string,
+  { title: string; tabs: { id: string; label: string; route: AppRoute; flag?: string }[] }
+>;
 
 export type HubTab = "inbox" | "notifications" | "digest" | "brief" | "workflows" | "monitors" | "skills";
 
 type PageProps = {
-  /** Usually words. A page whose name can be changed in place passes the box to type it in. */
   title?: ReactNode;
-  /** Where a detail page came from, shown above its title. */
   back?: { label: string; onClick: () => void };
-  /** One quiet line under the title: state, owner, dates. */
   meta?: ReactNode;
-  /** The tab this page is, when it shares its title and tabs with others. */
   hub?: HubTab;
-  /** One short sentence. Leave it out when the title says it. */
   description?: ReactNode;
   actions?: ReactNode;
   tabs?: ReactNode;
-  /** "text" keeps forms and reading at a comfortable width; the title stays where it is on every page. */
   width?: "text" | "full";
   testId?: string;
   busy?: boolean;
   children: ReactNode;
 };
 
-/** Every page of the app: the same title, the same place for actions and tabs, the same edges. */
-export function Page({ title, back, meta, hub, description, actions, tabs, width = "full", testId, busy, children }: PageProps) {
+export function Page({
+  title,
+  back,
+  meta,
+  hub,
+  description,
+  actions,
+  tabs,
+  width = "full",
+  testId,
+  busy,
+  children,
+}: PageProps) {
   const navigate = useContext(NavigateContext);
   const features = useFeatures();
   const group = hub ? Object.values(HUBS).find((h) => h.tabs.some((t) => t.id === hub)) : undefined;
   const visibleHubTabs = group ? group.tabs.filter((t) => !t.flag || features[t.flag] !== false) : [];
   return (
-    <div className="page-view" data-testid={testId} data-loading={busy === undefined ? undefined : String(busy)}>
+    <div
+      className="page-view"
+      data-testid={testId}
+      data-loading={busy === undefined ? undefined : String(busy)}
+    >
       <div className={cn("page-inner", width === "text" && "is-text")}>
         <header className="page-head">
           {back && (
