@@ -6,8 +6,6 @@ from urllib.parse import urlparse
 from fastapi.responses import JSONResponse
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-
-
 _CROSS_SITE_RE = re.compile(r"^/api/(?:bridges/[^/]+/webhook|events/ingest/[^/]+|notifications/unsubscribe)$")
 
 

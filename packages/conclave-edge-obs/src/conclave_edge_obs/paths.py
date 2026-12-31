@@ -6,14 +6,8 @@ from urllib.parse import urlsplit
 from conclave_edge_obs.safe_keys import _WEBHOOK_PATH_RE
 
 _UUID_SEG_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-
-
 _PREFIXED_ID_SEG_RE = re.compile(r"^[a-z]{1,6}_[A-Za-z0-9_\-]{6,}$")
-
-
 _NUMERIC_SEG_RE = re.compile(r"^\d+$")
-
-
 _HEX_OR_OPAQUE_ID_RE = re.compile(r"^[A-Fa-f0-9]{16,}$|^[A-Za-z0-9_\-]{24,}$")
 
 

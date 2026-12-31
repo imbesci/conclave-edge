@@ -60,8 +60,6 @@ def _spa_headers(host: str) -> dict[str, str]:
 
 
 _VITE_HASHED_BUNDLE_RE = re.compile(r"^assets/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]{1,8}$")
-
-
 _VERSION_QUERY_RE = re.compile(r"^[a-f0-9]{8,32}$")
 
 
@@ -85,8 +83,6 @@ _STATIC_CACHEABLE_EXTS = frozenset(
 
 
 _BUILD_ID_CACHE: tuple[Path, float, int | None, str | None] | None = None
-
-
 _BUILD_ID_CACHE_TTL = 30.0
 
 

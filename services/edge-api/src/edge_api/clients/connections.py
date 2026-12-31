@@ -13,11 +13,7 @@ import httpx
 from conclave_edge_obs import inject_trace_headers
 
 _TOKEN_CACHE: tuple[str, float, int, int, str] | None = None
-
-
 _TOKEN_CACHE_TTL = 5.0
-
-
 _S3_CLIENT_CACHE: tuple[Any, Any] | None = None
 
 

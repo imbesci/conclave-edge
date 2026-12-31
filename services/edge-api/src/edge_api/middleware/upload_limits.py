@@ -12,14 +12,8 @@ _UPLOAD_PATH_RE = re.compile(
 
 
 _SLIDE_PACK_UPLOAD_RE = re.compile(r"^/api/slide-packs(?:/[^/]+)?$")
-
-
 _MAX_UPLOAD_HTTP_BYTES = MAX_UPLOAD_BYTES + 262_144
-
-
 _MAX_ZIP_HTTP_BYTES = MAX_ZIP_UPLOAD_BYTES + 262_144
-
-
 _MAX_SLIDE_PACK_HTTP_BYTES = 25 * 1024 * 1024
 
 

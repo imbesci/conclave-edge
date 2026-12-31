@@ -6,8 +6,6 @@ from tests.helpers import as_user, create_room, minimal_docx, minimal_pptx
 from tests.rooms.basics.helpers import _DOCX_NS, _upload, _xml_docx
 
 _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-
-
 _PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
 

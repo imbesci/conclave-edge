@@ -11,20 +11,10 @@ from edge_api.auth.current import current_user
 from edge_api.office.pptx_catalog.limits import MAX_TEMPLATE_BYTES
 
 _USER = Depends(current_user)
-
-
 _PACK_ID_RE = re.compile(r"^spk_[a-z0-9]{6,40}$")
-
-
 _MAX_LOGO_BYTES = 5_000_000
-
-
 _MAX_FONT_BYTES = 4_000_000
-
-
 _MAX_FONTS = 4
-
-
 _MAX_PACK_TOTAL_BYTES = MAX_TEMPLATE_BYTES
 
 

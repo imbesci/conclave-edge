@@ -31,20 +31,10 @@ from edge_api.file_sources.shared_folders import _folders_first
 from edge_api.uploads.limits import MAX_UPLOAD_BYTES
 
 LOGIN = os.environ.get("CONCLAVE_MICROSOFT_LOGIN_URL", "https://login.microsoftonline.com").rstrip("/")
-
-
 GRAPH = os.environ.get("CONCLAVE_MICROSOFT_GRAPH_URL", "https://graph.microsoft.com/v1.0").rstrip("/")
-
-
 SCOPES = "offline_access User.Read Files.Read.All Sites.Read.All"
-
-
 _DRIVE_RE = re.compile(r"^drive:([A-Za-z0-9!_.\-]{1,200}):(root|[A-Za-z0-9!_.\-]{1,200})$")
-
-
 _SITE_RE = re.compile(r"^site:([A-Za-z0-9.\-]{1,253}(?:,[0-9a-fA-F-]{36}){2})$")
-
-
 _ITEM_FIELDS = "id,name,size,file,folder,remoteItem,lastModifiedDateTime,parentReference"
 
 

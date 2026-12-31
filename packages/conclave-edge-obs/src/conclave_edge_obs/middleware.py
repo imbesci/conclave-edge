@@ -16,11 +16,7 @@ from conclave_edge_obs.spans import record_scrubbed_exception
 from conclave_edge_obs.trace_headers import _inbound_links, current_trace_id, traceparent_for_span
 
 _http_log = logging.getLogger("conclave.http")
-
-
 _DEFAULT_EXCLUDED_SPAN_PARTS = ("/healthz", "/readyz")
-
-
 _DEFAULT_QUIET_LOG_PATHS = frozenset({"/healthz", "/readyz"})
 
 

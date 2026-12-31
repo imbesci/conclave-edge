@@ -22,23 +22,11 @@ from edge_api.office.xlsx_formulas import cell_name, shifted, split_cell
 from edge_api.office.xlsx_review.numbers import _from_serial
 
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-
-
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-
-
 _SPACE = "{http://www.w3.org/XML/1998/namespace}space"
-
-
 WORKBOOK = "xl/workbook.xml"
-
-
 STYLES = "xl/styles.xml"
-
-
 MAX_BLOCKS = 5_000
-
-
 NEAR_ROWS = 15
 
 

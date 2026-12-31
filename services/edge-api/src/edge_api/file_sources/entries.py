@@ -7,8 +7,6 @@ from fastapi import HTTPException
 from edge_api.uploads.limits import ALLOWED_EXTENSIONS, MAX_UPLOAD_BYTES
 
 PAGE = 200
-
-
 FOLDER_LIMIT = 2000
 
 

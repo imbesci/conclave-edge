@@ -19,6 +19,4 @@ from __future__ import annotations
 import threading
 
 _LIVE_POOL_PIDS: set[int] = set()
-
-
 _LIVE_POOL_PIDS_LOCK = threading.Lock()

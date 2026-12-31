@@ -12,11 +12,7 @@ from fastapi import HTTPException
 from chat_adapter.teams.service_urls import _normalize_service_url, service_url_ok
 
 _DEFAULT_OPENID_URL = "https://login.botframework.com/v1/.well-known/openidconfiguration"
-
-
 _ALLOWED_ALGS = ("RS256", "RS384", "RS512")
-
-
 _CLOCK_LEEWAY_SECONDS = 300
 
 

@@ -12,8 +12,6 @@ import re
 from typing import Any
 
 log = logging.getLogger("conclave.chat.teams")
-
-
 _AT_TAG_RE = re.compile(r"<at\b[^>]*>(.*?)</at>", re.IGNORECASE | re.DOTALL)
 
 

@@ -8,8 +8,6 @@ from fastapi import HTTPException
 from edge_api.auth.http_client import _auth_http_client
 
 _alb_keys: dict[tuple[str, str], str] = {}
-
-
 _alb_misses: dict[tuple[str, str], float] = {}
 
 

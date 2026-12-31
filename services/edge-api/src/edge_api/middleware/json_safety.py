@@ -8,8 +8,6 @@ from urllib.parse import unquote
 from fastapi.responses import JSONResponse
 
 MAX_JSON_DEPTH = 32
-
-
 MAX_JSON_BODY_BYTES = 8 * 1024 * 1024
 
 

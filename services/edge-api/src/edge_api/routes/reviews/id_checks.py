@@ -8,26 +8,12 @@ from fastapi import HTTPException
 from edge_api.deps import _ART_ID_RE, _CMT_ID_RE
 
 _RVW_ID_RE = re.compile(r"^rvw_[a-z0-9]+$")
-
-
 _MSG_ID_RE = re.compile(r"^msg_[a-z0-9]+$")
-
-
 _TEXT_MODES = frozenset({"markdown", "html", "svg", "mermaid", "chart", "text", "csv", "json"})
-
-
 _OFFICE_MODES = frozenset({"docx", "xlsx", "pptx"})
-
-
 _ART_CHK = {"artifact_id": (_ART_ID_RE, 400, "invalid artifact id")}
-
-
 _ART_CMT_CHK = {**_ART_CHK, "comment_id": (_CMT_ID_RE, 400, "invalid artifact or comment id")}
-
-
 _RVW_CHK = {"review_id": (_RVW_ID_RE, 400, "invalid review id")}
-
-
 _MSG_CHK = {"message_id": (_MSG_ID_RE, 400, "invalid message id")}
 
 

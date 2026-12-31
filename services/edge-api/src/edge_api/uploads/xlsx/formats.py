@@ -9,50 +9,20 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from edge_api.uploads.xml_stream import _iter_zip_xml
 
 _XLSX_FMT_NUMBER = 0
-
-
 _XLSX_FMT_DATE = 1
-
-
 _XLSX_FMT_DATETIME = 2
-
-
 _XLSX_FMT_TIME = 3
-
-
 _XLSX_FMT_DURATION = 4
-
-
 _XLSX_FMT_PERCENT = 5
-
-
 _XLSX_DEFAULT_FMT = (_XLSX_FMT_NUMBER, 0, 0)
-
-
 _XLSX_DATE_FMT_IDS = frozenset({14, 15, 16, 17, 27, 28, 29, 30, 31, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58})
-
-
 _XLSX_TIME_FMT_IDS = frozenset({18, 19, 20, 21, 32, 33, 34, 35, 45, 47})
-
-
 _XLSX_FMT_LITERAL_RE = re.compile(r'"[^"]*"|\\.|_.|\*.')
-
-
 _XLSX_FMT_DURATION_RE = re.compile(r"\[[hms]+\]", re.IGNORECASE)
-
-
 _XLSX_FMT_BRACKET_RE = re.compile(r"\[[^\]]*\]")
-
-
 _XLSX_FMT_DEC_RE = re.compile(r"\.([0#?]+)")
-
-
 _EXCEL_1900_ORD = date(1899, 12, 30).toordinal()
-
-
 _EXCEL_1904_ORD = date(1904, 1, 1).toordinal()
-
-
 _DEC_QUANTS = tuple(Decimal(1) if d == 0 else Decimal("0." + "0" * (d - 1) + "1") for d in range(11))
 
 

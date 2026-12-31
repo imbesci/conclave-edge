@@ -6,11 +6,7 @@ from tests.helpers import as_user, create_room
 from tests.rooms.basics.helpers import _DOCX_NS, _XLSX_MIME, _intern_label, _upload, _xml_docx, _zip_bytes
 
 _SS_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-
-
 _PPT_P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
-
-
 _PPT_A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
 

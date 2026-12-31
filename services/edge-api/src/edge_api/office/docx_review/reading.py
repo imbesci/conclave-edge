@@ -16,20 +16,10 @@ from lxml import etree
 from edge_api.office.office_xml import CannotEdit, Package
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-
-
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
-
-
 _RID = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-
-
 MAIN = "word/document.xml"
-
-
 COMMENTS = "word/comments.xml"
-
-
 AGENT = "Conclave agent"
 
 
@@ -55,11 +45,7 @@ _CONTAINERS = {
 
 
 _SPACE = {_w("tab"): "\t", _w("br"): "\n", _w("cr"): "\n", _w("noBreakHyphen"): "-"}
-
-
 _TEXTUAL = {_w("t"), _w("softHyphen"), _w("lastRenderedPageBreak"), *_SPACE}
-
-
 _RUN_CHANGES = {_w("ins"): "insert", _w("del"): "delete", _w("moveTo"): "insert", _w("moveFrom"): "delete"}
 
 
@@ -79,8 +65,6 @@ _FORMAT_CHANGES = {
 
 
 _CELL_CHANGES = {_w("cellIns"): "insert", _w("cellDel"): "delete"}
-
-
 _ONLY_IN_WORD = (_w("cellMerge"), _w("numberingChange"))
 
 

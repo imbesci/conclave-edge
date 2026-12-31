@@ -15,8 +15,6 @@ from pydantic import BaseModel, Field
 from edge_api.clients.services import Services, Upstream
 
 log = logging.getLogger("conclave.edge.deps")
-
-
 svc = Services()
 
 
@@ -35,11 +33,7 @@ def request_space_cache():
 
 
 ArtifactId = Annotated[str, Field(pattern=r"^art_[a-z0-9]+$")]
-
-
 ThinkingLevel = Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"]
-
-
 MAX_ATTACHED_ARTIFACTS = 50
 
 
@@ -60,17 +54,9 @@ class DecisionIn(BaseModel):
 
 
 _MEM_ID_RE = re.compile(r"^mem_[a-z0-9]+$")
-
-
 _SKILL_ID_RE = re.compile(r"^skl_[a-z0-9_]+$")
-
-
 _ART_ID_RE = re.compile(r"^art_[a-z0-9]+$")
-
-
 _CMT_ID_RE = re.compile(r"^cmt_[a-z0-9]+$")
-
-
 _SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{2,80}$")
 
 

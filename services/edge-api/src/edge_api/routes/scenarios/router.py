@@ -11,20 +11,10 @@ from edge_api.deps import _ART_ID_RE
 from edge_api.routes.features import effective_features_for
 
 router = APIRouter()
-
-
 _CALC_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{3,80}$")
-
-
 _PROMO_ID_RE = re.compile(r"^cpr_[a-zA-Z0-9_-]{4,64}$")
-
-
 _SCEN_CHK = {"scenario_id": (_ART_ID_RE, 404, "calculator not found")}
-
-
 _CALC_CHK = {"calc_id": (_CALC_ID_RE, 404, "calculator not found")}
-
-
 _PROMO_CHK = {"request_id": (_PROMO_ID_RE, 404, "promotion request not found")}
 
 

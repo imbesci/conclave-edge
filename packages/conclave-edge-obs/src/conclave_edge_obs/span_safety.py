@@ -10,11 +10,7 @@ from conclave_edge_obs.paths import normalize_path, sanitize_url
 from conclave_edge_obs.scrubbing import scrub_text, scrub_value
 
 _URL_ATTR_KEYS = frozenset({"http.url", "url.full"})
-
-
 _PATH_ATTR_KEYS = frozenset({"url.path", "http.target"})
-
-
 _ALLOWED_GEN_AI_KEYS = frozenset({"gen_ai.tool.name"})
 
 
@@ -24,8 +20,6 @@ _DROP_SPAN_ATTR_KEYS = frozenset(
 
 
 _DROP_EVENT_ATTR_KEYS = frozenset({"exception.message", "exception.stacktrace"})
-
-
 _SAFE_STATUS_DESC_RE = re.compile(r"^(?:HTTP \d{3}|[A-Za-z_][A-Za-z0-9_.]*)$")
 
 

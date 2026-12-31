@@ -24,8 +24,6 @@ from session_svc.calculators.model.document import Model
 from session_svc.calculators.workbook.layout.workbook import workbook
 
 HERE = Path(__file__).parents[2]
-
-
 CASES_FILE = Path(session_svc.__file__).parents[4] / "tests" / "scenario_cases.json"
 
 

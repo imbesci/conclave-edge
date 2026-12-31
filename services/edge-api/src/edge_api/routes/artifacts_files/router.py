@@ -7,6 +7,4 @@ from fastapi import APIRouter
 from edge_api.deps import _ART_ID_RE
 
 router = APIRouter()
-
-
 _ART_404 = {"artifact_id": (_ART_ID_RE, 404, "no such file")}

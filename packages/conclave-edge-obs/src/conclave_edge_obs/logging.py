@@ -44,11 +44,7 @@ _STD_LOG_RECORD_ATTRS: frozenset[str] = frozenset(
 
 
 _SERVICE_NAME = "conclave-edge"
-
-
 _FACTORY_INSTALLED = False
-
-
 _PREV_RECORD_FACTORY = logging.getLogRecordFactory()
 
 

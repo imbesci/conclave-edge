@@ -9,8 +9,6 @@ import httpx
 from tests.conftest import TOKEN
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "office"
-
-
 CORE_HEADERS = {"Authorization": f"Bearer {TOKEN}", "X-Conclave-Service": "agents"}
 
 

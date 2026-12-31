@@ -13,11 +13,7 @@ from edge_api.uploads.patterns import _ASCII, _UTF16_MARKS
 from edge_api.uploads.sections import _SectionSink
 
 MAX_CSV_ROWS = 50_000
-
-
 MAX_CSV_COLS = 64
-
-
 CSV_SAMPLE_CHARS = 65_536
 
 

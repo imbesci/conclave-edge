@@ -5,20 +5,10 @@ from collections import OrderedDict
 from typing import Any
 
 _REVIEW_PARSE_CACHE_MAX = 256
-
-
 _REVIEW_PARSE_CACHE_MAX_BYTES = 32 * 1024 * 1024
-
-
 _REVIEW_PARSE_CACHE_MAX_ENTRY_BYTES = 2 * 1024 * 1024
-
-
 _REVIEW_PARSE_CACHE_TTL_SECONDS = 15 * 60.0
-
-
 _REVIEW_PARSE_CACHE: OrderedDict[tuple[Any, ...], tuple[float, int, Any]] = OrderedDict()
-
-
 _REVIEW_PARSE_CACHE_BYTES = 0
 
 

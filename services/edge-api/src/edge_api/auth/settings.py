@@ -11,53 +11,21 @@ from urllib.parse import quote, urlparse
 import jwt
 
 log = logging.getLogger("conclave.edge.auth")
-
-
 _KID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
-
-
 _REGION_RE = re.compile(r"^[a-z]{2}-[a-z]+-\d+$")
-
-
 _TENANT_RE = re.compile(r"^[A-Za-z0-9.-]{3,80}$")
-
-
 _DIV_SCOPE_RE = re.compile(r"^[a-z0-9][a-z0-9_]{1,48}$")
-
-
 _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-
-
 _ENTRA_ALGS = ("RS256", "RS384", "RS512")
-
-
 _MAX_TOKEN_BYTES = 32_768
-
-
 _MAX_OVERAGE_PAGES = 10
-
-
 _MAX_OVERAGE_GROUPS = 2_000
-
-
 _MAX_CACHE_ENTRIES = 2_048
-
-
 _MAX_GROUP_CACHE_TTL = 1_200
-
-
 _CHECK_MEMBER_BATCH = 20
-
-
 _FOLLOWER_POLL_STEPS = 20
-
-
 _FOLLOWER_POLL_INTERVAL = 0.15
-
-
 _MAX_ACCEPTED_IATS = 8
-
-
 _ENTRY_DENIED_MSG = "missing required site access group"
 
 

@@ -18,8 +18,6 @@ from edge_api.uploads.sections import _SectionSink
 from edge_api.uploads.xlsx.reading import _stream_xlsx
 
 _PARSE_UPLOAD_SEM = threading.Semaphore(2)
-
-
 _BACKGROUND_SEM = threading.Semaphore(2)
 
 

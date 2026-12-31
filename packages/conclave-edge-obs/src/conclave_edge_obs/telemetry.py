@@ -23,23 +23,11 @@ from conclave_edge_obs.providers import ConclaveEdgeTracerProvider, XRayCompatib
 from conclave_edge_obs.spans import _ConclaveEdgeTraceparentPropagator
 
 _INIT_LOCK = threading.Lock()
-
-
 _PROVIDER: TracerProvider | None = None
-
-
 _OTLP_ATTACHED = False
-
-
 _HTTPX_INSTRUMENTED = False
-
-
 _BOTOCORE_INSTRUMENTED = False
-
-
 _ATEXIT_REGISTERED = False
-
-
 _log = logging.getLogger("conclave.edge.telemetry")
 
 

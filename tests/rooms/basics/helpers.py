@@ -8,8 +8,6 @@ import zipfile
 from tests.helpers import as_user
 
 _DOCX_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-
-
 _XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 

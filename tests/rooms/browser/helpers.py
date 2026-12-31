@@ -32,8 +32,6 @@ PG_BASE = os.environ.get(
 
 
 TEST_DB = "conclave_ui_workflows_test"
-
-
 TEST_DB_URL = f"{PG_BASE}/{TEST_DB}"
 
 

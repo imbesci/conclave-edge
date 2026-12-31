@@ -8,8 +8,6 @@ from edge_api.auth.identity import WsAuthSession
 from edge_api.auth.service import Auth
 
 _auth: Auth | None = None
-
-
 _core_call_fn: Any = None
 
 
