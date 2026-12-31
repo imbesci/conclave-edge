@@ -4,6 +4,8 @@ The edge of Conclave: the web app people use, and the API their browsers call. T
 membership; everything else is core's (scope, per-viewer message filtering, flow checks, approvals) or the agents'
 (running tasks).
 
+Writing code here? Follow [AGENTS.md](AGENTS.md).
+
 ## The app
 
 - **My workspace**: your own space; agents use everything you can access.
