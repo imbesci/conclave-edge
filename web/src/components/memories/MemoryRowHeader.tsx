@@ -4,66 +4,24 @@ type MemoryRowHeaderProps = { m: GovernedMemory; derived: boolean; clippedBody: 
 
 export function MemoryRowHeader({ m, derived, clippedBody }: MemoryRowHeaderProps) {
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "flex-start",
-        gap: 12,
-      }}
-    >
-      <div style={{ minWidth: 0, flex: 1 }}>
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 flex-1">
         {derived ? (
-          <div
-            style={{
-              fontSize: 13.5,
-              fontWeight: 550,
-              lineHeight: 1.48,
-              color: "var(--text)",
-              overflowWrap: "anywhere",
-            }}
-          >
+          <div className="text-[14px] font-medium leading-[1.45] text-foreground [overflow-wrap:anywhere]">
             {clippedBody}
           </div>
         ) : (
           <>
-            <div
-              style={{
-                fontSize: 14,
-                fontWeight: 600,
-                lineHeight: 1.38,
-                color: "var(--text)",
-                overflowWrap: "anywhere",
-              }}
-            >
+            <div className="text-[14px] font-semibold leading-[1.38] text-foreground [overflow-wrap:anywhere]">
               {m.title}
             </div>
-            <div
-              style={{
-                marginTop: 4,
-                fontSize: 12.5,
-                lineHeight: 1.5,
-                color: "var(--muted-text)",
-                overflowWrap: "anywhere",
-              }}
-            >
+            <div className="mt-0.5 text-[12.5px] leading-[1.48] text-muted-foreground [overflow-wrap:anywhere]">
               {clippedBody}
             </div>
           </>
         )}
       </div>
-      <span
-        className="lbl"
-        style={{
-          whiteSpace: "nowrap",
-          fontVariantNumeric: "tabular-nums",
-          padding: "2px 7px",
-          borderRadius: 999,
-          background: "var(--surface-subtle)",
-          border: "1px solid var(--line)",
-          flexShrink: 0,
-        }}
-      >
+      <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
         Used {m.hit_count}×
       </span>
     </div>

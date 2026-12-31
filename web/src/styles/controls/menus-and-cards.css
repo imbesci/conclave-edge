@@ -120,9 +120,8 @@
     background: var(--line-strong);
   }
   .dot.running {
-    background: var(--brand-accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-accent) 22%, transparent);
-    animation: pulse 1.3s ease-in-out infinite;
+    background: var(--foreground);
+    opacity: 0.8;
   }
   .dot.done {
     background: var(--ok);

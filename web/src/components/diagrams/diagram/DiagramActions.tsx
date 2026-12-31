@@ -1,4 +1,3 @@
-import { Menu, MenuItem } from "@/components/ui/Menu";
 import { Button } from "@/components/ui/Button";
 import type { SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
 import type { DiagramDetail } from "@/lib/diagrams/diagram-types";
@@ -6,6 +5,12 @@ import { ChevronDown, Download, Maximize2, MessageSquare, RotateCcw, Save, Spark
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type { DiagramCanvasHandle } from "../canvas/diagram-canvas-types";
 import { useDiagramAgent } from "./useDiagramAgent";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/DropdownMenu";
 
 type DiagramActionsProps = {
   dirty: boolean;
@@ -41,15 +46,16 @@ export function DiagramActions({
   const { agentOpen, setAgentOpen, handleExport } = diagramAgent;
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 max-[740px]:w-full max-[740px]:flex-nowrap max-[740px]:gap-1.5 max-[740px]:overflow-x-auto max-[740px]:pb-px max-[740px]:[scrollbar-width:none] max-[740px]:[&::-webkit-scrollbar]:hidden max-[740px]:[&>*]:shrink-0">
+    <>
       <Button
         size="sm"
         variant="ghost"
         onClick={() => canvasRef.current?.zoomToFit()}
         title="Fit diagram to view"
+        aria-label="Fit diagram to view"
       >
         <Maximize2 size={13} />
-        Fit
+        <span className="ws-hide-md max-[640px]:hidden">Fit</span>
       </Button>
       <Button
         size="sm"
@@ -58,43 +64,43 @@ export function DiagramActions({
         disabled={!canEditLive}
       >
         <Sparkles size={13} />
-        {selectedElements.length > 0
-          ? `Edit with agent (${selectedElements.length} selected)`
-          : "Edit with agent"}
+        <span className="ws-hide-sm">
+          {selectedElements.length > 0 ? `Ask agent (${selectedElements.length})` : "Ask agent"}
+        </span>
       </Button>
       <Button
         size="sm"
-        variant={commentsOpen ? "accent" : "outline"}
+        variant={commentsOpen ? "secondary" : "outline"}
         onClick={() => setCommentsOpen((o) => !o)}
+        aria-label="Comments"
       >
         <MessageSquare size={13} />
-        Comments{openCommentsCount ? ` (${openCommentsCount})` : ""}
+        <span className="ws-hide-md max-[640px]:hidden">Comments</span>
+        {openCommentsCount ? ` (${openCommentsCount})` : ""}
       </Button>
-      <Menu
-        label="Download diagram"
-        align="end"
-        triggerClassName="btn small"
-        trigger={
-          <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="outline" aria-label="Download diagram">
             <Download size={13} />
-            Download
+            <span className="ws-hide-md max-[640px]:hidden">Export</span>
             <ChevronDown size={12} />
-          </>
-        }
-      >
-        <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("png")}>
-          Download PNG (.png)
-        </MenuItem>
-        <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("jpeg")}>
-          Download JPEG (.jpg)
-        </MenuItem>
-        <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("svg")}>
-          Download SVG (.svg)
-        </MenuItem>
-        <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("json")}>
-          Download raw (.excalidraw)
-        </MenuItem>
-      </Menu>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => void handleExport("png")}>
+            <Download size={14} /> Download PNG (.png)
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void handleExport("jpeg")}>
+            <Download size={14} /> Download JPEG (.jpg)
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void handleExport("svg")}>
+            <Download size={14} /> Download SVG (.svg)
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void handleExport("json")}>
+            <Download size={14} /> Download raw (.excalidraw)
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {isOldVersion ? (
         <Button
           size="sm"
@@ -117,6 +123,6 @@ export function DiagramActions({
           {dirty ? `Save v${detail.version + 1}` : "Save version"}
         </Button>
       )}
-    </div>
+    </>
   );
 }

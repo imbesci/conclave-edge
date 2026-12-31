@@ -16,6 +16,7 @@ export function StepGroupView({ group: g, open }: { group: StepGroup; open: Open
   }
   return (
     <ToolCallGroup
+      variant="minimal"
       label={g.title}
       runningLabel={`${g.title}…`}
       failedCount={g.failed}

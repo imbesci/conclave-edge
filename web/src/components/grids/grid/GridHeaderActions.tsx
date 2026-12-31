@@ -31,7 +31,7 @@ export function AddQuestionButton({
     <Button
       size="sm"
       variant="outline"
-      className="max-[680px]:hidden"
+      className="ws-hide-sm max-[680px]:hidden"
       onClick={() => {
         setNewColDraft(emptyQuestion());
         setAddColOpen(true);
@@ -61,7 +61,7 @@ export function AddFilesButton({
     <Button
       size="sm"
       variant="outline"
-      className="max-[680px]:hidden"
+      className="ws-hide-md max-[680px]:hidden"
       disabled={exporting}
       title={
         exportSaveReason ||
@@ -116,7 +116,7 @@ export function GridHeaderActions({
   const { handleStop, exporting, handleExport } = gridActions;
 
   return (
-    <div className="flex items-center gap-1.5 flex-wrap max-[680px]:flex-nowrap max-[680px]:shrink-0">
+    <>
       {progress.open > 0 && (
         <Button size="sm" variant="outline" onClick={() => void handleStop()}>
           <Square size={11} /> Stop
@@ -126,7 +126,7 @@ export function GridHeaderActions({
         <Button
           size="sm"
           variant="outline"
-          className="max-[680px]:hidden"
+          className="ws-hide-sm max-[680px]:hidden"
           onClick={() => {
             setPickedArtifacts([]);
             setAddFilesOpen(true);
@@ -172,6 +172,6 @@ export function GridHeaderActions({
           Check answers
         </Button>
       )}
-    </div>
+    </>
   );
 }

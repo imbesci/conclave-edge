@@ -1,17 +1,22 @@
-import { KeyRound, Moon, Shield, Sparkles, Sun } from "lucide-react";
+import { KeyRound, Moon, Shield, Sun, ArrowRight } from "lucide-react";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { setBearerToken, setGraphToken, signInAs } from "@/lib/api";
 import { useTheme } from "@/lib/interface/theme";
 import { Button } from "../ui/Button";
+import { Avatar } from "@/components/ui/Avatar";
+import { Badge } from "@/components/ui/Badge";
+import { Banner } from "@/components/ui/Banner";
+import { ConclaveMark } from "@/components/ui/ConclaveMark";
+import { Input } from "@/components/ui/Input";
 
 const DEV_USERS = [
-  { id: "ana", label: "Ana", role: "Equity / Admin" },
-  { id: "ben", label: "Ben", role: "Credit" },
-  { id: "chloe", label: "Chloe", role: "Compliance" },
-  { id: "dana", label: "Dana", role: "Research" },
-  { id: "elena", label: "Elena", role: "IBD" },
-  { id: "frank", label: "Frank", role: "Risk" },
+  { id: "ana", label: "Ana Reyes", role: "Credit / Admin" },
+  { id: "ben", label: "Ben Okafor", role: "Credit" },
+  { id: "chloe", label: "Chloe Park", role: "Division Admin" },
+  { id: "dana", label: "Dana Wu", role: "Research" },
+  { id: "elena", label: "Elena Novak", role: "Compliance" },
+  { id: "frank", label: "Frank Lin", role: "Platform Admin" },
 ];
 
 type SignInProps = {
@@ -29,53 +34,49 @@ type PersonaSignInProps = {
 
 function PersonaSignIn({ pickDev, customUser, setCustomUser }: PersonaSignInProps) {
   return (
-    <>
-      <p className="lbl" style={{ marginTop: 0, marginBottom: 10 }}>
-        Local dev authentication — pick a persona to explore Conclave with their live entitlements and
-        barriers:
-      </p>
-      <div className="signin-grid">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col divide-y divide-border border-y border-border">
         {DEV_USERS.map((u) => (
           <button
             key={u.id}
             type="button"
-            className="chip signin-user-btn"
-            title={`${u.label} (${u.role})`}
+            className="signin-user-btn group flex items-center gap-3 bg-transparent px-1 py-2.5 text-left transition-colors duration-150 hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
             onClick={() => pickDev(u.id)}
           >
-            {u.id}
+            <Avatar pid={u.id} name={u.label} className="size-7 text-[10.5px]" />
+            <span className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
+              <span className="truncate text-[13.5px] font-medium tracking-[-0.01em] text-foreground">
+                {u.label}
+              </span>
+              <span className="flex shrink-0 items-center gap-2 text-[11.5px] text-muted-foreground">
+                <span>{u.role}</span>
+                <span className="font-mono text-[10.5px] opacity-75">/{u.id}</span>
+              </span>
+            </span>
           </button>
         ))}
       </div>
+
       <form
         onSubmit={(e) => {
           e.preventDefault();
           pickDev(customUser);
         }}
-        style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}
+        className="flex items-center gap-2 pt-1"
       >
-        <input
+        <Input
           value={customUser}
           onChange={(e) => setCustomUser(e.target.value)}
-          placeholder="Or enter a custom principal ID…"
+          placeholder="Principal ID (e.g. kevin)"
           aria-label="Person id"
-          style={{
-            flex: "1 1 180px",
-            minWidth: 0,
-            height: 36,
-            borderRadius: 8,
-            border: "1px solid var(--input)",
-            background: "var(--card)",
-            color: "var(--text)",
-            padding: "0 10px",
-            fontSize: 13,
-          }}
+          className="h-9 flex-1 font-mono text-[12.5px]"
         />
-        <Button type="submit" variant="default" disabled={!customUser.trim()}>
-          Continue
+        <Button type="submit" variant="accent" size="lg" disabled={!customUser.trim()}>
+          Enter
+          <ArrowRight size={14} />
         </Button>
       </form>
-    </>
+    </div>
   );
 }
 
@@ -89,48 +90,35 @@ type TokenSignInFormProps = {
 
 function TokenSignInForm({ token, setToken, graphTok, setGraphTok, submitToken }: TokenSignInFormProps) {
   return (
-    <form onSubmit={submitToken} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 500 }}>
-        <KeyRound size={15} />
+    <form onSubmit={submitToken} className="flex flex-col gap-3">
+      <div className="flex items-center gap-2 text-[14px] font-semibold text-foreground">
+        <KeyRound size={16} />
         Sign in with Microsoft Entra ID
+        <Badge variant="outline" className="ml-auto font-mono">
+          Session only
+        </Badge>
       </div>
-      <p className="lbl" style={{ margin: 0 }}>
-        Paste an Entra ID Bearer access token (stored only in this browser tab&apos;s sessionStorage).
+      <p className="m-0 text-[13px] leading-relaxed text-muted-foreground">
+        Paste an Entra ID Bearer access token (kept only in this browser tab&apos;s sessionStorage).
       </p>
-      <input
+      <Input
         type="password"
         autoFocus
         value={token}
         onChange={(e) => setToken(e.target.value)}
         placeholder="Paste Entra ID Bearer token…"
         aria-label="Entra ID Bearer token"
-        style={{
-          height: 38,
-          borderRadius: 8,
-          border: "1px solid var(--input)",
-          background: "var(--card)",
-          color: "var(--text)",
-          padding: "0 12px",
-          fontSize: 13,
-        }}
+        className="h-9"
       />
-      <input
+      <Input
         type="password"
         value={graphTok}
         onChange={(e) => setGraphTok(e.target.value)}
         placeholder="Optional Microsoft Graph access token…"
         aria-label="Microsoft Graph access token"
-        style={{
-          height: 38,
-          borderRadius: 8,
-          border: "1px solid var(--input)",
-          background: "var(--card)",
-          color: "var(--text)",
-          padding: "0 12px",
-          fontSize: 13,
-        }}
+        className="h-9"
       />
-      <Button type="submit" variant="accent" disabled={!token.trim()}>
+      <Button type="submit" variant="accent" size="lg" disabled={!token.trim()}>
         Sign in with token
       </Button>
     </form>
@@ -160,40 +148,41 @@ export function SignIn({ authMode, error, isReauth = false, onSignedIn }: SignIn
   };
   const [customUser, setCustomUser] = useState("");
   return (
-    <div className="signin" data-testid="conclave-sign-in">
-      <div className="signin-card">
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 14,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className="brand-mark">
-              <Sparkles size={15} />
+    <div
+      className="geist-dot-canvas flex min-h-[100dvh] w-full items-center justify-center px-4 py-10"
+      data-testid="conclave-sign-in"
+    >
+      <div className="w-full max-w-[488px] rounded-[10px] border border-border bg-card p-7 shadow-[var(--shadow-float)]">
+        <div className="mb-6 flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-border bg-secondary text-foreground">
+              <ConclaveMark size={19} />
             </span>
             <div>
-              <strong style={{ fontSize: 16 }}>Conclave</strong>
-              <div className="lbl">Governed Agentic Workspace</div>
+              <div className="flex items-center gap-2">
+                <h1 className="m-0 text-[19px] font-semibold tracking-[-0.03em] text-foreground">Conclave</h1>
+                <Badge variant="outline" className="font-mono text-[10.5px]">
+                  Tactile OS
+                </Badge>
+              </div>
+              <p className="m-0 mt-0.5 text-[12.5px] text-muted-foreground">Agentic Command Desk</p>
             </div>
           </div>
-          <Button size="icon" variant="ghost" aria-label="Toggle color theme" onClick={toggle}>
-            {isDark ? <Sun size={15} /> : <Moon size={15} />}
+          <Button size="icon" variant="outline" aria-label="Toggle color theme" onClick={toggle}>
+            {isDark ? <Sun size={14} /> : <Moon size={14} />}
           </Button>
         </div>
 
         {isReauth && (
-          <div className="safe-note" style={{ marginBottom: 12 }}>
+          <Banner tone="info" className="mb-4">
             Your session expired. Sign back in to continue without losing unsaved work.
-          </div>
+          </Banner>
         )}
 
         {error && (
-          <div className="alert-box" role="alert" style={{ marginBottom: 12 }}>
+          <Banner tone="danger" role="alert" className="mb-4">
             {error}
-          </div>
+          </Banner>
         )}
 
         {authMode === "dev" && (
@@ -201,16 +190,15 @@ export function SignIn({ authMode, error, isReauth = false, onSignedIn }: SignIn
         )}
 
         {authMode === "alb" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 500 }}>
-              <Shield size={15} />
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2 text-[14px] font-semibold text-foreground">
+              <Shield size={16} />
               Single Sign-On required
             </div>
-            <p className="lbl" style={{ margin: 0 }}>
-              Authentication is managed by the AWS Application Load Balancer. Refresh or retry once your SSO
-              session is active.
+            <p className="m-0 text-[13px] leading-relaxed text-muted-foreground">
+              Authentication is managed by your enterprise SSO gateway. Retry once your session is active.
             </p>
-            <Button variant="accent" onClick={onSignedIn}>
+            <Button variant="accent" size="lg" onClick={onSignedIn}>
               Retry SSO session
             </Button>
           </div>

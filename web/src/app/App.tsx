@@ -1,3 +1,4 @@
+import { TooltipProvider } from "../components/ui/Tooltip";
 import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toaster } from "sonner";
@@ -34,9 +35,9 @@ import { AppMain } from "./AppMain";
 function readNavWidth(): number {
   try {
     const raw = Number(localStorage.getItem(NAV_WIDTH_KEY));
-    if (Number.isFinite(raw) && raw >= 236 && raw <= 420) return raw;
+    if (Number.isFinite(raw) && raw >= 288 && raw <= 420) return raw;
   } catch {}
-  return 272;
+  return 316;
 }
 
 export function App() {
@@ -61,7 +62,7 @@ export function App() {
   boardEnabledRef.current = userFeatures.board !== false;
   const [navWidth, setNavWidth] = useState<number>(readNavWidth);
   const navLayout = useNavLayout(navWidth);
-  const { effectiveNavWidth, mobileNavOpen, cmdOpen, setCmdOpen, openMobileNav, closeMobileNav } = navLayout;
+  const { effectiveNavWidth, mobileNavOpen, cmdOpen, setCmdOpen, closeMobileNav } = navLayout;
   const activeSpaceId = route.view === "space" ? route.spaceId : null;
   const [lastSpaceId, setLastSpaceId] = useState<string | null>(activeSpaceId);
   useEffect(() => {
@@ -254,114 +255,120 @@ export function App() {
     );
   }
   return (
-    <FeaturesProvider features={userFeatures}>
-      <UserPreferencesContext value={userPrefsValue}>
-        <NavigateContext value={navigate}>
-          <EvidenceProvider
-            key={me.principal_id}
-            me={me.principal_id}
-            routeKey={routePath(route)}
-            escapeDisabled={cmdOpen}
-          >
-            <div className="app">
-              {route.view !== "space" && route.view !== "page" && (
-                <MobileTopBar
+    <TooltipProvider delayDuration={200}>
+      <FeaturesProvider features={userFeatures}>
+        <UserPreferencesContext value={userPrefsValue}>
+          <NavigateContext value={navigate}>
+            <EvidenceProvider
+              key={me.principal_id}
+              me={me.principal_id}
+              routeKey={routePath(route)}
+              escapeDisabled={cmdOpen}
+            >
+              <div className="app">
+                {route.view !== "space" && route.view !== "page" && (
+                  <MobileTopBar
+                    route={route}
+                    navLayout={navLayout}
+                    navigate={navigate}
+                    unread={unread}
+                    hasUnreadRooms={hasUnreadRooms}
+                  />
+                )}
+
+                {mobileNavOpen && (
+                  <div className="mobile-nav-scrim" aria-hidden="true" onClick={closeMobileNav} />
+                )}
+
+                {route.view !== "page" && (
+                  <AppNavigation
+                    isDark={isDark}
+                    toggleTheme={toggleTheme}
+                    route={route}
+                    navLayout={navLayout}
+                    activeSpaceId={activeSpaceId}
+                    lastSpaceId={lastSpaceId}
+                    spaces={spaces}
+                    me={me}
+                    hasAdminRole={hasAdminRole}
+                    canPlat={canPlat}
+                    mayManageKeys={mayManageKeys}
+                    navRef={navRef}
+                    navigate={navigate}
+                    pendingApprovals={pendingApprovals}
+                    setShowArchived={setShowArchived}
+                    handleOpenPreferences={handleOpenPreferences}
+                    unread={unread}
+                    authMode={authMode}
+                    workspaceActions={workspaceActions}
+                    navResizing={navResizing}
+                    shellActions={shellActions}
+                    cancelHoverPrefetch={cancelHoverPrefetch}
+                  />
+                )}
+
+                <AppMain
+                  route={route}
+                  activeSpace={activeSpace}
                   navLayout={navLayout}
-                  navigate={navigate}
-                  unread={unread}
-                  hasUnreadRooms={hasUnreadRooms}
-                />
-              )}
-
-              {mobileNavOpen && (
-                <div className="mobile-nav-scrim" aria-hidden="true" onClick={closeMobileNav} />
-              )}
-
-              {route.view !== "page" && (
-                <AppNavigation
                   isDark={isDark}
                   toggleTheme={toggleTheme}
-                  route={route}
-                  navLayout={navLayout}
-                  activeSpaceId={activeSpaceId}
-                  lastSpaceId={lastSpaceId}
+                  pendingApprovals={pendingApprovals}
                   spaces={spaces}
                   me={me}
+                  spaceContext={spaceContext}
+                  lastSpaceIdRef={lastSpaceIdRef}
                   hasAdminRole={hasAdminRole}
-                  canPlat={canPlat}
-                  mayManageKeys={mayManageKeys}
-                  navRef={navRef}
                   navigate={navigate}
-                  pendingApprovals={pendingApprovals}
-                  setShowArchived={setShowArchived}
-                  handleOpenPreferences={handleOpenPreferences}
-                  unread={unread}
-                  authMode={authMode}
+                  showArchived={showArchived}
+                  spaceList={spaceList}
+                  refreshSpaces={refreshSpaces}
+                  handleOpenTask={handleOpenTask}
+                  shellState={shellState}
+                  spaceViewRef={spaceViewRef}
+                  signInCount={signInCount}
+                  handleNotificationsChanged={handleNotificationsChanged}
                   workspaceActions={workspaceActions}
-                  navResizing={navResizing}
-                  shellActions={shellActions}
-                  cancelHoverPrefetch={cancelHoverPrefetch}
                 />
-              )}
 
-              <AppMain
-                route={route}
-                mobileNavOpen={mobileNavOpen}
-                openMobileNav={openMobileNav}
-                spaces={spaces}
-                me={me}
-                spaceContext={spaceContext}
-                lastSpaceIdRef={lastSpaceIdRef}
-                hasAdminRole={hasAdminRole}
-                navigate={navigate}
-                showArchived={showArchived}
-                spaceList={spaceList}
-                refreshSpaces={refreshSpaces}
-                handleOpenTask={handleOpenTask}
-                shellState={shellState}
-                spaceViewRef={spaceViewRef}
-                signInCount={signInCount}
-                handleNotificationsChanged={handleNotificationsChanged}
-                workspaceActions={workspaceActions}
-              />
+                <CommandPalette
+                  open={cmdOpen}
+                  onOpenChange={setCmdOpen}
+                  spaces={spaces}
+                  recentSpaceIds={recentSpaceIds}
+                  currentSpace={activeSpace}
+                  hasAdminRole={hasAdminRole}
+                  pendingApprovals={pendingApprovals}
+                  onNavigate={navigate}
+                  onSelectSpace={handleSelectSpace}
+                  onNewPersonal={() => void handleNewPersonalSession()}
+                  onNewRoom={handleOpenNewRoom}
+                  onOpenInbox={handleOpenInbox}
+                  onOpenSkills={handleOpenSkills}
+                  onOpenCompliance={handleOpenCompliance}
+                  onOpenAdmin={handleOpenAdmin}
+                  onOpenSearchPage={handleOpenSearchPage}
+                  onAskAgent={handleAskAgent}
+                  onAuthExpired={handleAuthExpired}
+                />
 
-              <CommandPalette
-                open={cmdOpen}
-                onOpenChange={setCmdOpen}
-                spaces={spaces}
-                recentSpaceIds={recentSpaceIds}
-                currentSpace={activeSpace}
-                hasAdminRole={hasAdminRole}
-                pendingApprovals={pendingApprovals}
-                onNavigate={navigate}
-                onSelectSpace={handleSelectSpace}
-                onNewPersonal={() => void handleNewPersonalSession()}
-                onNewRoom={handleOpenNewRoom}
-                onOpenInbox={handleOpenInbox}
-                onOpenSkills={handleOpenSkills}
-                onOpenCompliance={handleOpenCompliance}
-                onOpenAdmin={handleOpenAdmin}
-                onOpenSearchPage={handleOpenSearchPage}
-                onAskAgent={handleAskAgent}
-                onAuthExpired={handleAuthExpired}
-              />
+                {reauthOverlay && <ShortcutsDialog sessionBootstrap={sessionBootstrap} />}
 
-              {reauthOverlay && <ShortcutsDialog sessionBootstrap={sessionBootstrap} />}
-
-              <Toaster
-                theme={isDark ? "dark" : "light"}
-                position="top-right"
-                richColors
-                closeButton
-                duration={2500}
-                toastOptions={{
-                  classNames: { toast: "conclave-toast", closeButton: "conclave-toast-close" },
-                }}
-              />
-            </div>
-          </EvidenceProvider>
-        </NavigateContext>
-      </UserPreferencesContext>
-    </FeaturesProvider>
+                <Toaster
+                  theme={isDark ? "dark" : "light"}
+                  position="top-right"
+                  richColors
+                  closeButton
+                  duration={2500}
+                  toastOptions={{
+                    classNames: { toast: "conclave-toast", closeButton: "conclave-toast-close" },
+                  }}
+                />
+              </div>
+            </EvidenceProvider>
+          </NavigateContext>
+        </UserPreferencesContext>
+      </FeaturesProvider>
+    </TooltipProvider>
   );
 }

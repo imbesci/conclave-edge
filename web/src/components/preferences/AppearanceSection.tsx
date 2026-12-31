@@ -1,5 +1,5 @@
 import type { ThemePreference, DensityPreference, UserPreferences, UserPreferencesPatch } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
 export const THEME_OPTIONS: {
   id: ThemePreference;
@@ -37,41 +37,26 @@ export function AppearanceSection({
           <div className="set-text">
             <strong>Theme</strong>
           </div>
-          <div className="seg" role="radiogroup" aria-label="Theme">
-            {THEME_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={themePref === opt.id}
-                className={cn(themePref === opt.id && "on")}
-                onClick={() => handleThemePick(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            role="radiogroup"
+            label="Theme"
+            value={themePref}
+            onChange={handleThemePick}
+            items={THEME_OPTIONS}
+          />
         </div>
         <div className="set-row">
           <div className="set-text">
             <strong>Density</strong>
-            <span>Compact fits more in the sidebar and in chats</span>
           </div>
-          <div className="seg" role="radiogroup" aria-label="Interface density">
-            {DENSITY_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={preferences.density === opt.id}
-                className={cn(preferences.density === opt.id && "on")}
-                disabled={!loaded || savingKey === "density"}
-                onClick={() => void persist("density", { density: opt.id })}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            role="radiogroup"
+            label="Interface density"
+            value={preferences.density}
+            disabled={!loaded || savingKey === "density"}
+            onChange={(id) => void persist("density", { density: id })}
+            items={DENSITY_OPTIONS}
+          />
         </div>
       </div>
     </section>

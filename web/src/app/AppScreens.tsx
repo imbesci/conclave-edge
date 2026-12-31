@@ -1,9 +1,9 @@
+import { ListSkeleton } from "@/components/ui/Skeleton";
 import { useShellState } from "./hooks/useShellState";
 import { useWorkspaceActions } from "./hooks/useWorkspaceActions";
 import type { Person, Space } from "@/lib/api";
 import type { AdminTab, AppRoute } from "@/lib/navigation/route-types";
 import { SpaceContext } from "@/lib/rooms/space-context";
-import { Loader2 } from "lucide-react";
 import { lazy, Suspense, type RefObject } from "react";
 
 export const AdminView = lazy(() =>
@@ -161,10 +161,16 @@ export function AppScreens({
     <Suspense
       fallback={
         <div className="page-view">
-          <div className="page-inner">
-            <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Loader2 size={14} className="animate-spin" /> Loading view…
-            </div>
+          <div
+            className={
+              route.view === "inbox" || route.view === "notifications" || route.view === "digest"
+                ? "page-inner is-hub"
+                : route.view === "preferences"
+                  ? "page-inner is-text"
+                  : "page-inner"
+            }
+          >
+            <ListSkeleton rows={4} />
           </div>
         </div>
       }

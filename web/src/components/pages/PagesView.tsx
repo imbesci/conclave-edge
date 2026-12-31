@@ -7,6 +7,8 @@ import { dateTime } from "@/lib/format/times";
 import { Page, Tabs } from "../ui/Page";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { CardGridSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type Tab = "mine" | "others";
 
@@ -48,7 +50,8 @@ export function PagesView({ navigate }: { navigate: (route: AppRoute, replace?: 
           ]}
         />
       }
-      actions={
+    >
+      <div className="page-filters">
         <div className="page-search">
           <Search size={14} />
           <input
@@ -58,8 +61,7 @@ export function PagesView({ navigate }: { navigate: (route: AppRoute, replace?: 
             aria-label="Search pages"
           />
         </div>
-      }
-    >
+      </div>
       {problem && (
         <div className="alert-box flex items-center justify-between gap-3" role="alert">
           {problem}
@@ -68,15 +70,17 @@ export function PagesView({ navigate }: { navigate: (route: AppRoute, replace?: 
           </Button>
         </div>
       )}
-      {!pages && !problem && <div className="lbl">Loading pages…</div>}
+      {!pages && !problem && <CardGridSkeleton count={3} />}
       {pages && shown.length === 0 && (
-        <div className="page-empty">
-          <AppWindow size={22} />
-          <h2>{q ? "No pages match" : tab === "mine" ? "No pages yet" : "Nothing shared with you yet"}</h2>
-          {!q && tab === "mine" && (
-            <p>Ask in any chat for a page, such as “Build a page that compares our three lenders”.</p>
-          )}
-        </div>
+        <EmptyState
+          icon={<AppWindow size={20} />}
+          title={q ? "No pages match" : tab === "mine" ? "No pages yet" : "Nothing shared with you yet"}
+          description={
+            !q && tab === "mine"
+              ? "Ask in any chat for a page, such as “Build a page that compares our three lenders”."
+              : undefined
+          }
+        />
       )}
       {shown.length > 0 && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(270px,100%),1fr))] gap-3.5">

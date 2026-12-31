@@ -48,7 +48,7 @@ export function GridOptionsMenu({
     >
       {grid.can_ask && (
         <MenuItem
-          className="hidden max-[680px]:flex"
+          className="ws-show-sm hidden max-[680px]:flex"
           icon={<FilePlus size={14} />}
           onClick={() => {
             setPickedArtifacts([]);
@@ -60,7 +60,7 @@ export function GridOptionsMenu({
       )}
       {grid.can_ask && (
         <MenuItem
-          className="hidden max-[680px]:flex"
+          className="ws-show-sm hidden max-[680px]:flex"
           icon={<Plus size={14} />}
           onClick={() => {
             setNewColDraft(emptyQuestion());
@@ -75,7 +75,7 @@ export function GridOptionsMenu({
         </MenuItem>
       )}
       <MenuItem
-        className="hidden max-[680px]:flex"
+        className="ws-show-md hidden max-[680px]:flex"
         icon={<Download size={14} />}
         disabled={exporting}
         onClick={() => void handleExport()}

@@ -2,10 +2,12 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { Space } from "@/lib/api";
 import type { LibraryCalculatorSummary } from "@/lib/calculators/library-types";
-import { BadgeCheck, Bot, Copy, Loader2 } from "lucide-react";
+import { BadgeCheck, Bot, Copy, ShieldCheck } from "lucide-react";
 import { HeadlineMetrics } from "../shared/HeadlineMetrics";
 import { SC_CARD_GRID, SC_DIR_CARD } from "../shared/scenario-styles";
 import { useCalculatorSharing } from "./useCalculatorSharing";
+import { CardGridSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type SharedCalculatorsSectionProps = {
   canUserAuthor: boolean;
@@ -30,14 +32,13 @@ export function SharedCalculatorsSection({
   return (
     <section className="page-sec" aria-label="Shared and official calculators">
       {loadingLib ? (
-        <div className="lbl flex items-center gap-2">
-          <Loader2 size={14} className="animate-spin" /> Loading shared calculators…
-        </div>
+        <CardGridSkeleton count={4} />
       ) : filteredShared.length === 0 ? (
-        <div className="page-empty">
-          <h2>No shared calculators found</h2>
-          <p>Approved divisional, group, and firm-wide calculators appear here.</p>
-        </div>
+        <EmptyState
+          icon={<ShieldCheck size={20} />}
+          title="No shared calculators found"
+          description="Approved divisional, group, and firm-wide calculators appear here."
+        />
       ) : (
         <div className={SC_CARD_GRID}>
           {filteredShared.map((calc) => (
@@ -127,7 +128,7 @@ export function SharedCalculatorsSection({
                   disabled={openingId === calc.calc_id || memberSpaces.length === 0}
                   onClick={() => void instantiateCalc(calc)}
                 >
-                  {openingId === calc.calc_id ? "Opening…" : "Open in room"}
+                  {openingId === calc.calc_id ? "Opening…" : "Open in space"}
                 </Button>
                 {canUserAuthor && (
                   <Button size="sm" variant="outline" onClick={() => void forkToPersonal(calc)}>

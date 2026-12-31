@@ -1,3 +1,4 @@
+import { mobilePageTitle } from "./mobile-page-title";
 import { useUnread } from "@/components/notifications/unread/useUnread";
 import { Button } from "@/components/ui/Button";
 import { formatBadgeCount } from "@/lib/notifications/notifications-api";
@@ -6,12 +7,13 @@ import { Bell, Command as CommandIcon, Menu } from "lucide-react";
 import { useNavLayout } from "./hooks/useNavLayout";
 
 type MobileTopBarProps = {
+  route: AppRoute;
   navLayout: ReturnType<typeof useNavLayout>;
   navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
   unread: ReturnType<typeof useUnread>;
   hasUnreadRooms: boolean;
 };
-export function MobileTopBar({ navLayout, navigate, unread, hasUnreadRooms }: MobileTopBarProps) {
+export function MobileTopBar({ route, navLayout, navigate, unread, hasUnreadRooms }: MobileTopBarProps) {
   const { mobileNavOpen, setCmdOpen, openMobileNav } = navLayout;
 
   return (
@@ -31,8 +33,10 @@ export function MobileTopBar({ navLayout, navigate, unread, hasUnreadRooms }: Mo
           </>
         )}
       </Button>
-      <strong style={{ fontSize: 14 }}>Conclave</strong>
-      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+      <strong className="truncate text-[14px] font-semibold tracking-[-0.015em]">
+        {mobilePageTitle(route)}
+      </strong>
+      <div className="flex items-center gap-1">
         <Button
           size="icon"
           variant="ghost"

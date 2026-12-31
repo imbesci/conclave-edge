@@ -1,3 +1,4 @@
+import { ConclaveMark } from "../ui/ConclaveMark";
 import {
   AppWindow,
   Brain,
@@ -6,7 +7,6 @@ import {
   Inbox,
   Search,
   Shapes,
-  Sparkles,
   Table2,
   Workflow,
   X,
@@ -131,7 +131,7 @@ export function Sidebar(p: SidebarProps) {
               onClick={() => p.onNavigate(homeRoute)}
             >
               <span className="brand-mark sm">
-                <Sparkles size={13} />
+                <ConclaveMark size={14} />
               </span>
               <strong>Conclave</strong>
             </button>

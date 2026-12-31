@@ -14,7 +14,7 @@ export function QuestionSetCard({
   onDelete: (s: QuestionSet) => void;
 }) {
   return (
-    <div className="flex flex-col gap-1.5 px-3.5 py-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)]">
+    <div className="flex flex-col gap-1.5 px-4 py-3.5 rounded-xl border border-border bg-card shadow-[var(--shadow-card)]">
       <div className="flex justify-between gap-2 items-start">
         <div className="min-w-0 flex-1">
           <strong className="text-sm [overflow-wrap:anywhere]">{s.name}</strong>

@@ -1,4 +1,4 @@
-import { Loader2, Plus, Radar } from "lucide-react";
+import { Plus, Radar } from "lucide-react";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -16,6 +16,8 @@ import { MonitorDetailPage } from "./MonitorDetailPage";
 import { useMonitorList } from "./hooks/useMonitorList";
 import { MonitorFilters } from "./MonitorFilters";
 import { MonitorRows } from "./MonitorRows";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ListSkeleton } from "@/components/ui/Skeleton";
 
 export function MonitorsView(
   props: FeatureViewProps & { monitorId?: string; onNotificationsChanged?: () => void },
@@ -141,9 +143,7 @@ function MonitorListPage({
       <MonitorFilters memberSpaces={memberSpaces} monitorList={monitorList} />
 
       {loading ? (
-        <div className="lbl flex items-center gap-2 py-6">
-          <Loader2 size={15} className="animate-spin" /> Loading monitors…
-        </div>
+        <ListSkeleton rows={4} />
       ) : error ? (
         <div className="alert-box flex items-center justify-between gap-2.5" role="alert">
           <span>{error}</span>
@@ -152,20 +152,22 @@ function MonitorListPage({
           </Button>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="page-empty">
-          <Radar size={22} />
-          <h2>{monitors.length === 0 ? "No monitors yet" : "No monitors match these filters"}</h2>
-          <p>
-            {monitors.length === 0
-              ? "Watch a covenant, leverage ratio, credit rating, or issuer watchlist across any of your spaces. You can also ask in a chat or click Monitor this on any answer."
-              : "Try clearing the search or switching tabs."}
-          </p>
-          {monitors.length === 0 && memberSpaces.length > 0 && (
-            <Button variant="accent" onClick={() => openModal()}>
-              <Plus size={14} /> Set up your first monitor
-            </Button>
-          )}
-        </div>
+        <EmptyState
+          icon={<Radar size={20} />}
+          title={monitors.length === 0 ? "No monitors yet" : "No monitors match these filters"}
+          description={
+            monitors.length === 0
+              ? "Watch a covenant, leverage ratio, credit rating, or issuer watchlist across any space."
+              : "Try clearing the search or switching tabs."
+          }
+          action={
+            monitors.length === 0 && memberSpaces.length > 0 ? (
+              <Button variant="accent" onClick={() => openModal()}>
+                <Plus size={14} /> New monitor
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <MonitorRows
           me={me}

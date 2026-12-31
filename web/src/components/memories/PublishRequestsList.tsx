@@ -6,6 +6,7 @@ import { dateTime } from "@/lib/format/times";
 import { AlertTriangle, Shield } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { PublishRequestActions } from "./PublishRequestActions";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export type PublishRequestsListProps = {
   me: Person;
@@ -17,29 +18,20 @@ export function PublishRequestsList({ me, requests, loadAll, publishRequests }: 
   const { attestedReqs, setAttestedReqs, handleDecideRequest } = publishRequests;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className={requests.length > 0 ? "tactile-hairline-list" : "flex flex-col gap-2.5"}>
       {requests.length === 0 ? (
-        <div className="page-empty">
-          <Shield size={20} />
-          <h2>No pending memory requests</h2>
-          <p>Agent removal proposals, room directive confirmations, and division publications appear here.</p>
-        </div>
+        <EmptyState
+          icon={<Shield size={20} />}
+          title="No pending memory requests"
+          description="Agent removal proposals, space directive confirmations, and division publications appear here."
+        />
       ) : (
         requests.map((req) => {
           const derived = isTitleDerivedFromBody(req.snapshot_title || "", req.snapshot_body || "");
           return (
             <div
               key={req.request_id}
-              style={{
-                border: "1px solid var(--line)",
-                borderRadius: 12,
-                padding: "14px 16px",
-                background: "var(--card)",
-                boxShadow: "var(--shadow-card)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-              }}
+              className="flex flex-col gap-2.5 border-b border-border px-1.5 py-4 transition-colors hover:bg-[var(--hover)]"
             >
               <div
                 style={{

@@ -26,6 +26,9 @@ import { InboxFilters } from "./InboxFilters";
 import { InboxLoadProblem } from "./InboxLoadProblem";
 import { ApprovalsSection } from "./ApprovalsSection";
 import { Row } from "./Row";
+import { Banner } from "@/components/ui/Banner";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ListSkeleton } from "@/components/ui/Skeleton";
 
 type InboxViewProps = {
   focusApprovalId?: string;
@@ -143,22 +146,9 @@ type InboxTruncatedNoteProps = {
 
 function InboxTruncatedNote({ settledNotice, setSettledNotice }: InboxTruncatedNoteProps) {
   return (
-    <div
-      className="safe-note"
-      role="status"
-      style={{
-        marginBottom: 14,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 10,
-      }}
-    >
-      <span>{settledNotice}</span>
-      <Button size="sm" variant="ghost" onClick={() => setSettledNotice(null)}>
-        Dismiss
-      </Button>
-    </div>
+    <Banner tone="success" onDismiss={() => setSettledNotice(null)}>
+      {settledNotice}
+    </Banner>
   );
 }
 
@@ -244,16 +234,16 @@ export function InboxView({
         <InboxTruncatedNote settledNotice={settledNotice} setSettledNotice={setSettledNotice} />
       )}
 
-      {loading && !data && <div className="lbl">Loading inbox…</div>}
+      {loading && !data && <ListSkeleton rows={4} />}
 
       {loadFailed && <InboxLoadProblem data={data} load={load} />}
 
       {!loading && data && totalCount === 0 && (
-        <div className="page-empty">
-          <Inbox size={22} />
-          <h2>All caught up</h2>
-          <p>Approvals, questions, alerts, and mentions show up here.</p>
-        </div>
+        <EmptyState
+          icon={<Inbox size={20} />}
+          title="All caught up"
+          description="Approvals, agent questions, workflow alerts, and mentions waiting on you show up here."
+        />
       )}
 
       {showApprovals && approvalTotal > 0 && (

@@ -8,14 +8,17 @@ export function StepCard({
   step,
   open,
   onOpenChange,
+  variant = "minimal",
 }: {
   step: RunStep;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  variant?: "card" | "minimal";
 }) {
   const status = toToolCallStatus(step);
   return (
     <ToolCallCard
+      variant={variant}
       name={step.label || humanToolName(step.tool)}
       icon={toolIconFor(step.tool)}
       status={status}

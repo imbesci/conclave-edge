@@ -27,17 +27,17 @@ export function ScenarioResultsPanel({ liveResults, doc }: ScenarioResultsPanelP
           if (!res) return null;
           return (
             <div key={out.name} className={SC_KPI} data-testid={`scenario-output-${out.name}`}>
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-xs font-[550] text-[var(--muted-text)] [overflow-wrap:anywhere]">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11.5px] font-[550] leading-snug text-[var(--muted-text)] [overflow-wrap:anywhere]">
                   {res.label}
                 </span>
                 {res.tone === "good" && (
-                  <span className="text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-[var(--ok-line)] bg-[var(--card)] text-[var(--ok-ink)] whitespace-nowrap">
+                  <span className="shrink-0 text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-[var(--ok-line)] bg-[var(--ok-bg)] text-[var(--ok-ink)] whitespace-nowrap">
                     Target met
                   </span>
                 )}
                 {res.tone === "bad" && (
-                  <span className="text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-[var(--alert-line)] bg-[var(--card)] text-[var(--alert-ink)] whitespace-nowrap">
+                  <span className="shrink-0 text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)] whitespace-nowrap">
                     Attention
                   </span>
                 )}

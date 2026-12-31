@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/Button";
 import { CalculatorPromotionReviewModal } from "../promotion/CalculatorPromotionReviewModal";
 import { PromoteCalculatorModal } from "../promotion/PromoteCalculatorModal";
 import { TemplatePickerModal } from "./TemplatePickerModal";
-import { ScBanner } from "../shared/ScBanner";
 import type { AppRoute } from "@/lib/navigation/route-types";
 import type { DirTab } from "./scenarios-types";
 import { useCalculatorLibrary } from "./useCalculatorLibrary";
@@ -21,6 +20,8 @@ import { PersonalCalculatorsSection } from "./PersonalCalculatorsSection";
 import { SharedCalculatorsSection } from "./SharedCalculatorsSection";
 import { RoomCalculatorsSection } from "./RoomCalculatorsSection";
 import { PromotionsSection } from "./PromotionsSection";
+import { Banner } from "@/components/ui/Banner";
+import { Tabs } from "@/components/ui/Page";
 
 type LibraryActionsProps = {
   navigate: (route: AppRoute, replace?: boolean) => void;
@@ -32,7 +33,7 @@ function LibraryActions({ navigate, canUserAuthor, setPickerOpen }: LibraryActio
   return (
     <div className="flex gap-2 flex-wrap">
       <Button variant="outline" onClick={() => setPickerOpen(true)}>
-        <ExternalLink size={13} /> Open template in room
+        <ExternalLink size={13} /> Open template in space
       </Button>
       {canUserAuthor && (
         <Button
@@ -108,7 +109,7 @@ export function ScenariosView({
       show: canUserAuthor || personalCalcs.length > 0,
     },
     { id: "shared", label: "Shared & official", count: sharedCalcs.length, show: true },
-    { id: "rooms", label: "Room calculators", count: items.length, show: true },
+    { id: "rooms", label: "Space calculators", count: items.length, show: true },
     { id: "promotions", label: "Approvals", count: pendingPromotionsCount, show: true },
   ];
   const [reviewPromoId, setReviewPromoId] = useState<string | null>(null);
@@ -121,14 +122,22 @@ export function ScenariosView({
       actions={
         <LibraryActions navigate={navigate} canUserAuthor={canUserAuthor} setPickerOpen={setPickerOpen} />
       }
+      tabs={
+        <Tabs
+          label="Calculator library sections"
+          value={tab}
+          onChange={setTab}
+          items={tabs.filter((t) => t.show)}
+        />
+      }
     >
       {!effectiveAgentsOn && (
-        <ScBanner className="mb-3.5">
+        <Banner tone="info">
           <span>
             <strong>Calculators are disabled by platform policy.</strong> Once an admin enables{" "}
             <code>calculators</code>, calculators will be available here and to agents.
           </span>
-        </ScBanner>
+        </Banner>
       )}
 
       <LibraryFilters
@@ -145,9 +154,9 @@ export function ScenariosView({
       />
 
       {error && (
-        <div className="alert-box mb-3.5" role="alert">
+        <Banner tone="danger" role="alert">
           {error}
-        </div>
+        </Banner>
       )}
 
       {tab === "personal" && (

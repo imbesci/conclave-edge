@@ -112,9 +112,8 @@ export function PreferencesView({ me, modelsCatalog, onOpenNotifications }: Pref
       actions={
         savedFlag && (
           <span
-            className="lbl"
+            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--ok-ink)]"
             role="status"
-            style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
           >
             <Check size={13} /> Saved
           </span>

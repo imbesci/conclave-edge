@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { useContext, type ReactNode } from "react";
+import { useContext, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 import { useFeatures } from "@/lib/account/feature-flags";
 import { NavigateContext } from "@/lib/navigation/navigate-context";
@@ -19,21 +19,44 @@ export function Tabs<T extends string>({
   onChange: (id: T) => void;
   label: string;
 }) {
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    if (items.length === 0) return;
+    const nextIdx =
+      e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (idx + step + items.length) % items.length;
+    const next = items[nextIdx];
+    if (!next) return;
+    refs.current[next.id]?.focus();
+    onChange(next.id);
+  };
+
   return (
     <div className="page-tabs" role="tablist" aria-label={label}>
-      {items.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          role="tab"
-          aria-selected={t.id === value}
-          className={cn("page-tab", t.id === value && "on")}
-          onClick={() => onChange(t.id)}
-        >
-          {t.label}
-          {Boolean(t.count) && <span className="page-tab-count">{t.count!.toLocaleString()}</span>}
-        </button>
-      ))}
+      {items.map((t, idx) => {
+        const active = t.id === value;
+        return (
+          <button
+            key={t.id}
+            ref={(el) => {
+              refs.current[t.id] = el;
+            }}
+            type="button"
+            role="tab"
+            tabIndex={active ? 0 : -1}
+            aria-selected={active}
+            className={cn("page-tab", active && "on")}
+            onKeyDown={(e) => onKeyDown(e, idx)}
+            onClick={() => onChange(t.id)}
+          >
+            {t.label}
+            {Boolean(t.count) && <span className="page-tab-count">{t.count!.toLocaleString()}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -71,7 +94,7 @@ type PageProps = {
   description?: ReactNode;
   actions?: ReactNode;
   tabs?: ReactNode;
-  width?: "text" | "full";
+  width?: "text" | "hub" | "full";
   testId?: string;
   busy?: boolean;
   children: ReactNode;
@@ -85,7 +108,7 @@ export function Page({
   description,
   actions,
   tabs,
-  width = "full",
+  width,
   testId,
   busy,
   children,
@@ -94,13 +117,21 @@ export function Page({
   const features = useFeatures();
   const group = hub ? Object.values(HUBS).find((h) => h.tabs.some((t) => t.id === hub)) : undefined;
   const visibleHubTabs = group ? group.tabs.filter((t) => !t.flag || features[t.flag] !== false) : [];
+  const isInboxHub = hub === "inbox" || hub === "notifications" || hub === "digest" || hub === "brief";
+  const resolvedWidth = width ?? (isInboxHub ? "hub" : "full");
   return (
     <div
       className="page-view"
       data-testid={testId}
       data-loading={busy === undefined ? undefined : String(busy)}
     >
-      <div className={cn("page-inner", width === "text" && "is-text")}>
+      <div
+        className={cn(
+          "page-inner",
+          resolvedWidth === "text" && "is-text",
+          resolvedWidth === "hub" && "is-hub",
+        )}
+      >
         <header className="page-head">
           {back && (
             <button type="button" className="page-back" onClick={back.onClick}>
@@ -125,7 +156,7 @@ export function Page({
             tabs
           )}
         </header>
-        <div className={cn("page-body", width === "text" && "is-text")}>{children}</div>
+        <div className={cn("page-body", resolvedWidth === "text" && "is-text")}>{children}</div>
       </div>
     </div>
   );

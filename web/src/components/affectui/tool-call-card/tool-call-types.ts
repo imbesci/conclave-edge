@@ -18,5 +18,6 @@ export type ToolCallCardProps = {
   openOnError?: boolean;
   onRetry?: () => void;
   maxCodeHeight?: number;
+  variant?: "card" | "minimal";
   className?: string;
 };

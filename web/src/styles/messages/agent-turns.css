@@ -2,7 +2,7 @@
   .ai-turn {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--density-turn-gap);
     padding: 0;
     width: 100%;
     margin-inline: auto;

@@ -88,9 +88,7 @@ export function CalculatorsSection({
           })}
         </div>
       ) : (
-        <div className="sidecard-empty">
-          {closed ? "No calculators linked." : "Add a calculator model with +."}
-        </div>
+        <div className="sidecard-empty">No linked calculators.</div>
       )}
     </section>
   );

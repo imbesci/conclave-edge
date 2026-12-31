@@ -4,8 +4,11 @@ import type { Dispatch, SetStateAction } from "react";
 import { useNotificationList } from "./useNotificationList";
 import { NotificationRows } from "./NotificationRows";
 import { Button } from "@/components/ui/Button";
-import { cn } from "@/lib/utils";
 import { Bell, Loader2, RefreshCw } from "lucide-react";
+import { Banner } from "@/components/ui/Banner";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ListSkeleton } from "@/components/ui/Skeleton";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
 export const CATEGORY_FILTERS = [
   { id: "", label: "All types" },
@@ -41,24 +44,21 @@ export function NotificationListSection({
   const { nextCursor, loading, loadingMore, error, loadList, handleOpen } = notificationList;
 
   return (
-    <div>
+    <div className="flex flex-col gap-3.5">
       <div className="page-filters">
-        <div className="seg" role="group" aria-label="Read status filter">
-          {[false, true].map((only) => (
-            <button
-              key={String(only)}
-              type="button"
-              className={cn(unreadOnly === only && "on")}
-              aria-pressed={unreadOnly === only}
-              onClick={() => setUnreadOnly(only)}
-            >
-              {only ? "Unread" : "All"}
-              {only && unreadCount > 0 && (
-                <span className="seg-count">{formatBadgeCount(unreadCount, cap)}</span>
-              )}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Read status filter"
+          value={unreadOnly ? "unread" : "all"}
+          onChange={(v) => setUnreadOnly(v === "unread")}
+          items={[
+            { id: "all", label: "All" },
+            {
+              id: "unread",
+              label: "Unread",
+              count: unreadCount > 0 ? formatBadgeCount(unreadCount, cap) : undefined,
+            },
+          ]}
+        />
         <div className="at-end">
           <select
             className="version-select"
@@ -86,29 +86,31 @@ export function NotificationListSection({
       </div>
 
       {error && (
-        <div className="alert-box mb-3 flex items-center justify-between gap-2.5" role="alert">
-          <span>{error}</span>
-          <Button size="sm" variant="outline" onClick={() => void loadList()}>
-            Retry
-          </Button>
-        </div>
+        <Banner
+          tone="danger"
+          role="alert"
+          action={
+            <Button size="sm" variant="outline" onClick={() => void loadList()}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Banner>
       )}
 
       {loading && items.length === 0 ? (
-        <div className="empty-card" aria-live="polite">
-          <Loader2 size={18} className="animate-spin" />
-          <span className="lbl">Loading notifications…</span>
-        </div>
+        <ListSkeleton rows={5} />
       ) : !error && items.length === 0 ? (
-        <div className="empty-card">
-          <Bell size={22} className="text-muted-foreground" />
-          <strong>{unreadOnly ? "No unread notifications" : "No notifications yet"}</strong>
-          <span className="lbl">
-            {unreadOnly
+        <EmptyState
+          icon={<Bell size={20} />}
+          title={unreadOnly ? "No unread notifications" : "No notifications yet"}
+          description={
+            unreadOnly
               ? "You have caught up on everything here."
-              : "Mentions, approvals, alerts, and finished work will show up here."}
-          </span>
-        </div>
+              : "Mentions, approvals, alerts, and finished work will show up here."
+          }
+        />
       ) : (
         <NotificationRows items={items} handleOpen={handleOpen} mutateOne={mutateOne} />
       )}

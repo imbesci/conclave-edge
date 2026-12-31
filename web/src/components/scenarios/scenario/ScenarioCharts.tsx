@@ -18,7 +18,7 @@ import { Engine } from "@/lib/calculators/engine/engine";
 import type { Run, Values, Format } from "@/lib/calculators/engine/engine-types";
 import type { ScenarioChartDoc, ScenarioDocument, ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 
-const PALETTE = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#e11d48", "#0891b2"];
+const PALETTE = ["#0284c7", "#059669", "#d97706", "#0f766e", "#e11d48", "#475569"];
 
 const SCALE: Record<string, number> = { percent: 100, bps: 10_000 };
 

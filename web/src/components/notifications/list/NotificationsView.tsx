@@ -86,9 +86,8 @@ export function NotificationsView({
   return (
     <Page
       {...(activeTab === "settings"
-        ? { title: "Notification settings" }
+        ? { title: "Notification settings", width: "text" as const }
         : { hub: activeTab === "brief" ? ("brief" as const) : ("notifications" as const) })}
-      width="text"
       testId="conclave-notifications"
       actions={
         activeTab === "settings" ? (

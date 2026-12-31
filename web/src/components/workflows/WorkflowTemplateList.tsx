@@ -1,6 +1,7 @@
 import type { WorkflowAgent } from "@/lib/api";
 import { Sparkles } from "lucide-react";
 import { Button } from "../ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type WorkflowTemplateListProps = {
   openEditWorkflow: (wf: WorkflowAgent) => void;
@@ -15,33 +16,24 @@ export function WorkflowTemplateList({
   handleInstantiate,
 }: WorkflowTemplateListProps) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div className={templates.length > 0 ? "tactile-hairline-list" : "flex flex-col gap-3"}>
       {templates.length === 0 ? (
-        <div className="page-empty">
-          <Sparkles size={22} />
-          <h2>No templates yet</h2>
-          <p>Admins can publish a workflow as a template, for anyone to turn on for themselves.</p>
-        </div>
+        <EmptyState
+          icon={<Sparkles size={20} />}
+          title="No templates yet"
+          description="Admins can publish a workflow as a template for anyone to turn on."
+        />
       ) : (
         templates.map((tpl) => (
-          <div
-            key={tpl.workflow_id}
-            className="policy-card relative flex flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--line-strong)]"
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 12,
-                flexWrap: "wrap",
-              }}
-            >
-              <div>
-                <strong style={{ fontSize: 15 }}>{tpl.name}</strong>
-                {tpl.description && <div className="lbl">{tpl.description}</div>}
+          <div key={tpl.workflow_id} className="policy-card tactile-flow-row">
+            <div className="tactile-flow-top">
+              <div className="min-w-0 flex-1">
+                <strong className="text-[14.5px] font-medium tracking-[-0.015em] text-foreground">
+                  {tpl.name}
+                </strong>
+                {tpl.description && <div className="lbl mt-0.5">{tpl.description}</div>}
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div className="tactile-flow-actions">
                 {tpl.can_manage && (
                   <Button
                     size="sm"

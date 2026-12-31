@@ -19,40 +19,34 @@ export function GridCards({ me, navigate, handleDeleteGrid, filteredGrids }: Gri
       {filteredGrids.map((g) => {
         const pct = g.files > 0 ? Math.round((g.files_done / g.files) * 100) : 100;
         return (
-          <div
+          <article
             key={g.grid_id}
-            role="button"
-            tabIndex={0}
-            className="grid-card flex flex-col gap-2.5 px-4 py-[15px] rounded-[10px] border border-[var(--line)] bg-[var(--card)] shadow-[var(--shadow-card)] text-left cursor-pointer transition-[border-color,box-shadow] min-w-0 hover:border-[var(--line-strong)] focus-visible:outline-2 focus-visible:outline-[var(--ring)] focus-visible:outline-offset-2"
-            onClick={() => navigate({ view: "grid", gridId: g.grid_id })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                navigate({ view: "grid", gridId: g.grid_id });
-              }
-            }}
+            className="grid-card is-link flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-card p-4 text-left shadow-[var(--shadow-card)] transition-[border-color,box-shadow] hover:border-[var(--line-strong)]"
           >
             <div className="flex items-start justify-between gap-2.5 min-w-0">
               <div className="min-w-0 flex-1">
-                <div
-                  className="text-[15px] font-semibold text-[var(--text)] truncate min-w-0"
+                <button
+                  type="button"
+                  className="link-cover block w-full truncate text-[15px] font-semibold text-foreground"
                   title={g.title}
+                  onClick={() => navigate({ view: "grid", gridId: g.grid_id })}
                 >
                   {g.title}
-                </div>
-                <div className="mt-[3px] flex items-center gap-2 flex-wrap text-xs text-[var(--muted-text)]">
+                </button>
+                <div className="mt-1 flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
                   <span className="truncate" title={g.space_name}>
                     {g.space_name}
                   </span>
-                  <span>{dateTime(g.updated_at)}</span>
+                  <span>· {dateTime(g.updated_at)}</span>
                 </div>
               </div>
               {g.created_by === me.principal_id && (
                 <Button
                   size="icon"
                   variant="ghost"
+                  className="above shrink-0"
                   aria-label={`Delete ${g.title}`}
-                  title="Delete review grid"
+                  title="Delete data room"
                   onClick={(e) => void handleDeleteGrid(e, g)}
                 >
                   <Trash2 size={13} />
@@ -60,7 +54,7 @@ export function GridCards({ me, navigate, handleDeleteGrid, filteredGrids }: Gri
               )}
             </div>
             <ProgressBar pct={pct} done={g.open === 0 && g.files > 0} />
-            <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted-text)] flex-wrap">
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground flex-wrap">
               <span>
                 {g.files === 0
                   ? "No files yet"
@@ -77,7 +71,7 @@ export function GridCards({ me, navigate, handleDeleteGrid, filteredGrids }: Gri
                 )}
               </div>
             </div>
-          </div>
+          </article>
         );
       })}
     </div>

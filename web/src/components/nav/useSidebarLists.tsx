@@ -49,7 +49,7 @@ export function useSidebarLists({
         forceOpen={open.archived}
         all={expandedAll.chats}
         onToggleAll={() => setExpandedAll((prev) => ({ ...prev, chats: !prev.chats }))}
-        add={{ label: "New personal session", onClick: p.onNewChat }}
+        add={{ label: "New chat", onClick: p.onNewChat }}
         empty="No chats yet"
         footer={
           <>

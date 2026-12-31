@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { Button } from "../ui/Button";
 import { useVisibleMemories } from "./hooks/useVisibleMemories";
 import type { MemoriesTab } from "./memories-types";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
 type MemoryFiltersProps = {
   query: string;
@@ -16,7 +17,7 @@ export function MemoryFilters({ query, setQuery, tab, visibleMemoriesState }: Me
 
   return (
     <div className="page-filters">
-      <div className="page-search" style={{ flex: "0 1 360px", maxWidth: 420 }}>
+      <div className="page-search flex-[0_1_360px] max-w-[420px]">
         <Search size={14} />
         <input
           value={query}
@@ -30,52 +31,17 @@ export function MemoryFilters({ query, setQuery, tab, visibleMemoriesState }: Me
         </Button>
       )}
       {tab === "personal" && personalMemories.length > 0 && (
-        <div
-          role="group"
-          aria-label="Filter personal or session scope"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 2,
-            padding: 2,
-            borderRadius: 8,
-            background: "var(--seg)",
-            border: "1px solid var(--line)",
-          }}
-        >
-          {(
-            [
-              { id: "all", label: `All (${personalMemories.length})` },
-              { id: "personal", label: `Personal (${personalOnlyCount})` },
-              { id: "session", label: `This chat (${sessionOnlyCount})` },
-            ] as const
-          ).map((opt) => {
-            const active = scopeFilter === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setScopeFilter(opt.id)}
-                style={{
-                  height: 26,
-                  padding: "0 10px",
-                  border: 0,
-                  borderRadius: 6,
-                  fontSize: 12,
-                  fontWeight: active ? 600 : 500,
-                  background: active ? "var(--seg-on)" : "transparent",
-                  color: active ? "var(--text)" : "var(--muted-text)",
-                  boxShadow: active ? "var(--shadow-card)" : "none",
-                  cursor: "pointer",
-                  transition: "background-color 120ms ease, color 120ms ease",
-                }}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedControl
+          label="Filter personal or chat scope"
+          value={scopeFilter}
+          onChange={setScopeFilter}
+          size="sm"
+          items={[
+            { id: "all", label: "All", count: personalMemories.length },
+            { id: "personal", label: "Personal", count: personalOnlyCount },
+            { id: "session", label: "This chat", count: sessionOnlyCount },
+          ]}
+        />
       )}
     </div>
   );

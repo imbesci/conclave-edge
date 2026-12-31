@@ -26,10 +26,15 @@
     border-radius: 999px;
     background: var(--primary);
     color: var(--primary-foreground);
+    box-shadow: none;
+  }
+  .composer.is-pill .send-btn.is-icon:hover:not(:disabled) {
+    filter: brightness(1.08);
   }
   .composer.is-pill .send-btn.is-icon:disabled {
     background: var(--surface-subtle);
     color: var(--muted-text);
+    box-shadow: none;
     opacity: 0.72;
   }
   .composer.is-pill .send-btn.is-icon.is-stop {

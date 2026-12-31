@@ -1,0 +1,41 @@
+@media (max-width: 960px) {
+  .tactile-topbar {
+    display: none;
+  }
+  .space-head {
+    height: auto;
+    min-height: calc(46px + env(safe-area-inset-top));
+    padding: max(4px, env(safe-area-inset-top)) 8px 4px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .mobile-menu-dot {
+    background: var(--foreground);
+  }
+  .ri-badge.mobile-bell-badge {
+    background: var(--tactile-coral);
+    color: #ffffff;
+  }
+  .aside.is-sidecard.mobile-open {
+    background: var(--card);
+    border-left: 1px solid var(--line);
+  }
+  .tactile-affect-bars,
+  .tactile-affect-label {
+    display: none;
+  }
+  .nav.tactile-nav .whisper-drawer {
+    margin: 0;
+    border-radius: 0;
+    border: 0;
+  }
+}
+@media (max-width: 640px) {
+  .tactile-starter-row {
+    grid-template-columns: 1fr 16px;
+    gap: 6px;
+  }
+  .tactile-starter-role {
+    grid-column: 1 / -1;
+  }
+}

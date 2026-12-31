@@ -4,7 +4,6 @@ import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
 import { SourceChip } from "../affectui/source-badge/SourceChip";
-import { ThinkingState } from "@/components/affectui/thinking-state/thinking-state";
 import { MatrixLoader } from "../affectui/thinking-state/MatrixLoader";
 import { api, type TaskDetails } from "@/lib/api";
 import { groupedCitationToSource } from "@/lib/runs/thinking/citation-sources";
@@ -23,6 +22,7 @@ import { TaskStatusBadge } from "./TaskStatusBadge";
 import { TaskUsage } from "./TaskUsage";
 import { TaskStepsSection } from "./TaskStepsSection";
 import { TaskMemoriesSection } from "./TaskMemoriesSection";
+import { ListSkeleton } from "@/components/ui/Skeleton";
 
 type TaskDetailViewProps = {
   taskId: string;
@@ -258,20 +258,7 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
         </>
       }
     >
-      {loading && !details && (
-        <div style={{ padding: "8px 0" }}>
-          <ThinkingState
-            status="thinking"
-            title="Loading run"
-            showTimer={false}
-            variant="panel"
-            collapsible={false}
-            steps={[
-              { id: "telemetry", label: "Loading agent telemetry and execution trace…", status: "active" },
-            ]}
-          />
-        </div>
-      )}
+      {loading && !details && <ListSkeleton rows={4} />}
       {error && <div className="alert-box">{error}</div>}
 
       {details && (

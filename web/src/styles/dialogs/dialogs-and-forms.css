@@ -2,12 +2,17 @@
   .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(9, 9, 11, 0.42);
+    background: rgba(20, 20, 19, 0.42);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 20px;
     z-index: 85;
+  }
+  .dark .overlay {
+    background: rgba(0, 0, 0, 0.72);
   }
   .evidence-modal-layer .overlay {
     z-index: 100;

@@ -1,0 +1,105 @@
+.nav.tactile-nav {
+  background: transparent;
+  border-right: 0;
+}
+.nav.tactile-nav.is-rail {
+  min-width: 76px;
+  width: 76px;
+  flex: 0 0 76px;
+  justify-content: center;
+  align-items: center;
+}
+.nav.tactile-nav .whisper-rail {
+  width: 48px;
+  height: auto;
+  max-height: calc(100dvh - 36px);
+  margin: auto 0 auto 14px;
+  padding: 10px 0;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--popover) 94%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-float);
+  gap: 5px;
+}
+.dark .nav.tactile-nav .whisper-rail {
+  background: rgba(15, 15, 19, 0.92);
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.nav.tactile-nav.is-rail .whisper-rail {
+  margin: auto;
+}
+.nav.tactile-nav .whisper-brand {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: transparent !important;
+  color: var(--foreground) !important;
+  box-shadow: none !important;
+  margin-bottom: 2px;
+}
+.nav.tactile-nav .whisper-brand:hover {
+  background: var(--secondary) !important;
+}
+.nav.tactile-nav .whisper-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 0;
+}
+.nav.tactile-nav .whisper-btn.on {
+  background: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+  box-shadow: none !important;
+}
+.nav.tactile-nav .whisper-sep {
+  width: 20px;
+  margin: 3px 0;
+}
+.nav.tactile-nav .nav-rail-badge {
+  top: -1px;
+  right: -2px;
+  background: var(--tactile-coral) !important;
+  color: #ffffff !important;
+  font-family: var(--font-mono);
+  box-shadow: 0 0 0 2px var(--popover);
+}
+.nav.tactile-nav .nav-rail-dot {
+  top: 2px;
+  right: 2px;
+  background: var(--foreground);
+  box-shadow: 0 0 0 2px var(--popover);
+}
+.nav.tactile-nav .whisper-btn.on .nav-rail-dot {
+  top: -1px;
+  right: -1px;
+  box-shadow: 0 0 0 2px var(--popover);
+}
+.nav.tactile-nav .whisper-rail .me {
+  padding-top: 6px;
+}
+.nav.tactile-nav .whisper-drawer {
+  margin: 10px 6px 10px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  padding: 12px 10px 10px;
+}
+.nav.tactile-nav .whisper-drawer-head {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+  padding-bottom: 10px;
+}
+.nav.tactile-nav .ri.on {
+  background: var(--secondary) !important;
+  color: var(--foreground) !important;
+}
+.nav.tactile-nav .ri-badge {
+  background: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+  font-family: var(--font-mono);
+}

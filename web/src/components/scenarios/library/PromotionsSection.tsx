@@ -5,6 +5,7 @@ import type { CalculatorPromotion } from "@/lib/calculators/library-types";
 import { dateTime } from "@/lib/format/times";
 import { ShieldCheck } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type PromotionsSectionProps = {
   me: Person;
@@ -21,13 +22,11 @@ export function PromotionsSection({
   return (
     <section className="page-sec" aria-label="Calculator promotion approvals">
       {promotions.length === 0 ? (
-        <div className="page-empty">
-          <h2>No promotion requests</h2>
-          <p>
-            When you share a personal calculator for divisional or firm-wide approval, its progress shows up
-            here.
-          </p>
-        </div>
+        <EmptyState
+          icon={<ShieldCheck size={20} />}
+          title="No promotion requests"
+          description="When you share a personal calculator for divisional or firm-wide approval, its progress shows up here."
+        />
       ) : (
         <div className="flex flex-col gap-2.5">
           {promotions.map((pr) => (

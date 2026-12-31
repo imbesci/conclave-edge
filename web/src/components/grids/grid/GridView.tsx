@@ -1,7 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 
-import { ThinkingState } from "@/components/affectui/thinking-state/thinking-state";
 import type { FeatureViewProps } from "@/lib/account/features";
 import { valueFilter } from "@/lib/grids/grid-filter";
 import { needsCheck } from "@/lib/grids/grid-review";
@@ -17,7 +16,7 @@ import type { QuickFilter, SortState } from "./grid-types";
 import { buildSelectedCellSig } from "./grid-helpers";
 import { useFilteredRows } from "./hooks/useFilteredRows";
 import { useColumnMenu } from "./hooks/useColumnMenu";
-import { GridAccessLost, GridShell } from "./GridShell";
+import { GridAccessLost } from "./GridShell";
 import { useGridData } from "./hooks/useGridData";
 import { useGridActions } from "./hooks/useGridActions";
 import { useGridEdits } from "./hooks/useGridEdits";
@@ -30,6 +29,7 @@ import { AddFilesDialog } from "./AddFilesDialog";
 import { AddQuestionDialog } from "./AddQuestionDialog";
 import { SaveQuestionSetDialog } from "./SaveQuestionSetDialog";
 import { GridToolbarRow } from "./GridToolbarRow";
+import { TableSkeleton } from "@/components/ui/Skeleton";
 
 type EditQuestionDialogProps = {
   editCol: { columnId: string; draft: GridQuestion } | null;
@@ -156,17 +156,7 @@ export function GridView({
     return <GridAccessLost navigate={navigate} />;
   }
   if (loading) {
-    return (
-      <GridShell>
-        <ThinkingState
-          status="thinking"
-          title="Loading review grid"
-          showTimer={false}
-          collapsible={false}
-          steps={[{ id: "grid-load", label: "Loading files and extracted answers…", status: "active" }]}
-        />
-      </GridShell>
-    );
+    return <TableSkeleton rows={6} cols={5} />;
   }
   if (error || !grid) {
     return GridLoadProblem(navigate, error, loadFull);

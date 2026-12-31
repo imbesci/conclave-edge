@@ -15,6 +15,7 @@ export type ToolCallGroupProps = {
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  variant?: "card" | "minimal";
   className?: string;
 };
 export function ToolCallGroup({
@@ -26,6 +27,7 @@ export function ToolCallGroup({
   defaultOpen = false,
   open: openProp,
   onOpenChange,
+  variant = "card",
   className,
 }: ToolCallGroupProps) {
   const [openState, setOpenState] = useState(defaultOpen);
@@ -53,9 +55,18 @@ export function ToolCallGroup({
     : (label ?? `Used ${items.length} tool${items.length === 1 ? "" : "s"}`);
   const announce = failed ? `${title}, ${errors} failed` : "";
 
+  const minimal = variant === "minimal";
+
   return (
     <div
-      className={cn("ui-tool-group rounded-lg border border-border bg-card/60", className)}
+      className={cn(
+        "ui-tool-group",
+        minimal
+          ? "min-w-0 max-w-full overflow-visible border-0 bg-transparent shadow-none"
+          : "rounded-lg border border-border bg-card/60",
+        className,
+      )}
+      data-variant={variant}
       data-open={open || undefined}
       data-status={failed ? "error" : undefined}
     >
@@ -66,7 +77,12 @@ export function ToolCallGroup({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="ui-tool-group__head flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12.5px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+        className={cn(
+          "ui-tool-group__head group flex cursor-pointer items-center justify-between text-left transition-colors",
+          minimal
+            ? "-ml-[7px] min-h-[28px] w-auto max-w-full min-w-0 gap-[7px] rounded-md px-[7px] py-[3px] text-[13px] font-[450] text-[var(--soft)] hover:bg-[var(--hover)] hover:text-foreground"
+            : "w-full gap-2 px-3 py-2 text-[12.5px] font-medium text-muted-foreground hover:text-foreground",
+        )}
       >
         <span className="inline-flex items-center gap-2 min-w-0 truncate">
           {running ? (
@@ -76,7 +92,7 @@ export function ToolCallGroup({
           ) : (
             <Wrench size={13} className="ui-tool__ok shrink-0 text-muted-foreground" />
           )}
-          <span className="ui-tool-group__label truncate">{title}</span>
+          <span className={cn("ui-tool-group__label truncate", minimal && "font-[450]")}>{title}</span>
           {failed && (
             <span className="shrink-0 text-[11.5px] text-destructive tabular-nums">· {errors} failed</span>
           )}
@@ -87,12 +103,24 @@ export function ToolCallGroup({
           )}
         </span>
         <ChevronDown
-          size={13}
-          className={cn("ui-tool__chevron shrink-0 transition-transform", open && "rotate-180")}
+          size={minimal ? 12 : 13}
+          className={cn(
+            "ui-tool__chevron shrink-0 transition-transform",
+            minimal && "opacity-40 group-hover:opacity-90",
+            minimal && open && "opacity-90",
+            open && "rotate-180",
+          )}
         />
       </button>
       {open && (
-        <div className="ui-tool-group__list flex flex-col gap-1.5 border-t border-border/60 p-2">
+        <div
+          className={cn(
+            "ui-tool-group__list flex flex-col",
+            minimal
+              ? "my-0.5 mb-1.5 ml-1.5 gap-px border-l border-border py-0.5 pl-3.5"
+              : "gap-1.5 border-t border-border/60 p-2",
+          )}
+        >
           {children}
         </div>
       )}

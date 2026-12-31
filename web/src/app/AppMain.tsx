@@ -1,3 +1,5 @@
+import { useNavLayout } from "./hooks/useNavLayout";
+import { TopOmniBar } from "@/components/nav/TopOmniBar";
 import type { SpaceViewHandle } from "@/components/space/room/room-types";
 import type { Space, Person } from "@/lib/api";
 import type { AppRoute } from "@/lib/navigation/route-types";
@@ -10,8 +12,11 @@ import { SpaceScreen } from "./SpaceScreen";
 
 type AppMainProps = {
   route: AppRoute;
-  mobileNavOpen: boolean;
-  openMobileNav: () => void;
+  activeSpace: Space | null;
+  navLayout: ReturnType<typeof useNavLayout>;
+  isDark: boolean;
+  toggleTheme: () => void;
+  pendingApprovals: number;
   spaces: Space[];
   me: Person;
   spaceContext: { spaceId: string; me: string };
@@ -30,8 +35,11 @@ type AppMainProps = {
 };
 export function AppMain({
   route,
-  mobileNavOpen,
-  openMobileNav,
+  activeSpace,
+  navLayout,
+  isDark,
+  toggleTheme,
+  pendingApprovals,
   spaces,
   me,
   spaceContext,
@@ -50,46 +58,68 @@ export function AppMain({
 }: AppMainProps) {
   const { handleAuthExpired, handleSelectSpace } = spaceList;
 
-  const { handleInboxApprovalsChanged } = workspaceActions;
+  const { handleInboxApprovalsChanged, handleNewPersonalSession } = workspaceActions;
+  const { navCollapsed, setNavCollapsed, mobileNavOpen, setCmdOpen, openMobileNav } = navLayout;
+  const { userPrefsValue, modelsCatalog, unread } = shellState;
 
   return (
-    <main className="main-stage" inert={mobileNavOpen || undefined}>
-      {route.view === "space" ? (
-        <SpaceScreen
+    <div className="app-stage-col" inert={mobileNavOpen || undefined}>
+      {route.view !== "page" && (
+        <TopOmniBar
           route={route}
-          openMobileNav={openMobileNav}
-          spaces={spaces}
-          me={me}
-          spaceContext={spaceContext}
-          navigate={navigate}
-          showArchived={showArchived}
-          refreshSpaces={refreshSpaces}
-          spaceList={spaceList}
-          handleOpenTask={handleOpenTask}
-          shellState={shellState}
-          spaceViewRef={spaceViewRef}
-          handleInboxApprovalsChanged={handleInboxApprovalsChanged}
-        />
-      ) : (
-        <AppScreens
-          route={route}
-          spaces={spaces}
-          me={me}
-          spaceContext={spaceContext}
-          lastSpaceIdRef={lastSpaceIdRef}
-          hasAdminRole={hasAdminRole}
-          navigate={navigate}
-          showArchived={showArchived}
-          refreshSpaces={refreshSpaces}
-          handleAuthExpired={handleAuthExpired}
-          handleSelectSpace={handleSelectSpace}
-          handleOpenTask={handleOpenTask}
-          shellState={shellState}
-          signInCount={signInCount}
-          handleNotificationsChanged={handleNotificationsChanged}
-          workspaceActions={workspaceActions}
+          activeSpace={activeSpace}
+          drawerOpen={!navCollapsed}
+          defaultModel={userPrefsValue.preferences.default_model}
+          modelsCatalog={modelsCatalog}
+          isDark={isDark}
+          pendingCount={
+            pendingApprovals + Math.max(0, unread.notificationCount - unread.approvalNotificationCount)
+          }
+          onToggleDrawer={() => setNavCollapsed((c) => !c)}
+          onSearch={() => setCmdOpen(true)}
+          onNewChat={() => void handleNewPersonalSession()}
+          onToggleTheme={toggleTheme}
+          onOpenInbox={() => navigate({ view: "inbox" })}
         />
       )}
-    </main>
+      <main className="main-stage">
+        {route.view === "space" ? (
+          <SpaceScreen
+            route={route}
+            openMobileNav={openMobileNav}
+            spaces={spaces}
+            me={me}
+            spaceContext={spaceContext}
+            navigate={navigate}
+            showArchived={showArchived}
+            refreshSpaces={refreshSpaces}
+            spaceList={spaceList}
+            handleOpenTask={handleOpenTask}
+            shellState={shellState}
+            spaceViewRef={spaceViewRef}
+            handleInboxApprovalsChanged={handleInboxApprovalsChanged}
+          />
+        ) : (
+          <AppScreens
+            route={route}
+            spaces={spaces}
+            me={me}
+            spaceContext={spaceContext}
+            lastSpaceIdRef={lastSpaceIdRef}
+            hasAdminRole={hasAdminRole}
+            navigate={navigate}
+            showArchived={showArchived}
+            refreshSpaces={refreshSpaces}
+            handleAuthExpired={handleAuthExpired}
+            handleSelectSpace={handleSelectSpace}
+            handleOpenTask={handleOpenTask}
+            shellState={shellState}
+            signInCount={signInCount}
+            handleNotificationsChanged={handleNotificationsChanged}
+            workspaceActions={workspaceActions}
+          />
+        )}
+      </main>
+    </div>
   );
 }

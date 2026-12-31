@@ -21,13 +21,13 @@ export function DigestItems({ digestItems, runSuggestedAction, scoreTone }: Dige
   const { items, busyId, setItemStatus } = digestItems;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div className="flex flex-col gap-3">
       {items.map((item) => {
         const safeHref = safeExternalUrl(item.source_url);
         return (
           <article
             key={item.item_id}
-            className="policy-card relative flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--line-strong)]"
+            className="policy-card relative flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)] transition-colors hover:border-[var(--line-strong)]"
           >
             <div
               style={{

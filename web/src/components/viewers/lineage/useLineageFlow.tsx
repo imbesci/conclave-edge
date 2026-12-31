@@ -25,14 +25,14 @@ export const KIND_ICON: Record<string, ReactNode> = {
   message: <MessageSquare size={11} />,
 };
 export const KIND_ACCENT: Record<string, string> = {
-  space: "#6366f1",
+  space: "#0284c7",
   source: "#059669",
-  task: "#2563eb",
+  task: "#0f766e",
   sandbox_session: "#0d9488",
   sandbox: "#64748b",
   artifact: "#0891b2",
   approval: "#d97706",
-  release: "#7c3aed",
+  release: "#e11d48",
   message: "#18181b",
 };
 export function useLineageFlow(

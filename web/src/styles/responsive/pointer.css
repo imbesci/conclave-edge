@@ -48,6 +48,7 @@
     }
     .nav .session-item.is-active .session-hover-acts {
       opacity: 1;
+      visibility: visible;
       pointer-events: auto;
     }
     .nav .session-item.is-active:has(.session-hover-acts) .ri {

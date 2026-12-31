@@ -3,9 +3,11 @@ import { Newspaper, RefreshCw } from "lucide-react";
 import { api, type DigestItem, type Person } from "@/lib/api";
 import { Button } from "../ui/Button";
 import { Page } from "../ui/Page";
-import type { DigestTab } from "./digest-types";
 import { DigestItems } from "./DigestItems";
 import { useDigestItems } from "./useDigestItems";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ListSkeleton } from "@/components/ui/Skeleton";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
 type DigestViewProps = {
   me: Person;
@@ -26,7 +28,6 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
   return (
     <Page
       hub="digest"
-      width="text"
       testId="digest-view"
       actions={
         <>
@@ -47,19 +48,17 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
       }
     >
       <div className="page-filters">
-        <div className="seg" role="group" aria-label="Which items">
-          {(["active", "saved", "dismissed", "all"] as DigestTab[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={tab === t ? "on" : undefined}
-              aria-pressed={tab === t}
-              onClick={() => setTab(t)}
-            >
-              {t === "active" ? "New" : t === "saved" ? "Saved" : t === "dismissed" ? "Dismissed" : "All"}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Which items"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: "active", label: "New" },
+            { id: "saved", label: "Saved" },
+            { id: "dismissed", label: "Dismissed" },
+            { id: "all", label: "All" },
+          ]}
+        />
         {tab === "active" && (
           <label className="at-end digest-dial" title="Items scored below this are left out">
             <span>At least {sensitivity}% relevant</span>
@@ -77,43 +76,40 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
         )}
       </div>
       {tab === "active" && items.length > 0 && suppressed > 0 && (
-        <button
-          type="button"
-          className="link-btn"
-          style={{ alignSelf: "flex-start" }}
-          onClick={() => handleSensitivityChange(0)}
-        >
+        <button type="button" className="link-btn self-start" onClick={() => handleSensitivityChange(0)}>
           {suppressed} less relevant left out. Show all
         </button>
       )}
 
       {loading && items.length === 0 ? (
-        <div className="lbl">Loading digest…</div>
+        <ListSkeleton rows={4} />
       ) : items.length === 0 ? (
-        <div className="page-empty">
-          <Newspaper size={22} />
-          <h2>
-            {tab === "active"
+        <EmptyState
+          icon={<Newspaper size={20} />}
+          title={
+            tab === "active"
               ? suppressed > 0
                 ? "Nothing this relevant right now"
                 : "Nothing in your digest yet"
-              : `No ${tab === "all" ? "" : `${tab} `}items`}
-          </h2>
-          <p>
-            {suppressed > 0
+              : `No ${tab === "all" ? "" : `${tab} `}items`
+          }
+          description={
+            suppressed > 0
               ? `${suppressed} less relevant ${suppressed === 1 ? "item is" : "items are"} left out.`
-              : "A workflow can watch the news, competitors or your deals, and put what matters here."}
-          </p>
-          {suppressed > 0 ? (
-            <Button variant="outline" onClick={() => handleSensitivityChange(0)}>
-              Show all
-            </Button>
-          ) : (
-            <Button variant="accent" onClick={onOpenWorkflows}>
-              Set up a workflow
-            </Button>
-          )}
-        </div>
+              : "A workflow can watch the news, competitors, or your deals, and put what matters here."
+          }
+          action={
+            suppressed > 0 ? (
+              <Button variant="outline" onClick={() => handleSensitivityChange(0)}>
+                Show all
+              </Button>
+            ) : (
+              <Button variant="accent" onClick={onOpenWorkflows}>
+                Set up a workflow
+              </Button>
+            )
+          }
+        />
       ) : (
         <DigestItems
           digestItems={digestItems}

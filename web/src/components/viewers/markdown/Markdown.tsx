@@ -1,6 +1,6 @@
 import { FileText } from "lucide-react";
 import { createContext, useContext, useMemo, useRef } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { hastText, rehypeClaimMarks, rehypeQuoteMarks, type QuoteMark } from "@/lib/citations/text-marks";
@@ -16,6 +16,7 @@ import {
 } from "../../verification/highlight/ClaimHighlightContext";
 import { CodeBlock } from "./CodeBlock";
 import { extractCiteContextFromButton } from "./extract-cite-context-from-button";
+import { Streamdown } from "streamdown";
 
 const NUMERIC_RE = /^\s*[-+$€£(]?[\d,]+(?:\.\d+)?[%xMbBkK)]*\s*$/;
 
@@ -222,13 +223,18 @@ export function Markdown({
   return (
     <RefsContext.Provider value={refs}>
       <div className={cn("md-root", streaming && "md-streaming")}>
-        <ReactMarkdown
+        <Streamdown
+          mode={streaming ? "streaming" : "static"}
+          isAnimating={streaming}
+          parseIncompleteMarkdown={streaming}
+          linkSafety={{ enabled: false }}
+          controls={false}
           remarkPlugins={REMARK_PLUGINS}
           rehypePlugins={rehypePlugins}
           components={MD_COMPONENTS}
         >
           {content || ""}
-        </ReactMarkdown>
+        </Streamdown>
         {streaming && <span className="stream-caret" aria-hidden="true" />}
       </div>
     </RefsContext.Provider>

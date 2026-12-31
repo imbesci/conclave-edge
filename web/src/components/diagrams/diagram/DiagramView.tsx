@@ -206,7 +206,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
   }
   const latestVersionObj = detail.versions[0];
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--bg)]" data-testid="diagram-workspace">
+    <div className="flex h-full min-h-0 flex-col bg-background" data-testid="diagram-workspace">
       <DiagramHeader
         me={me}
         navigate={navigate}

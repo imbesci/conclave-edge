@@ -12,7 +12,7 @@
   .feed {
     flex: 1;
     min-height: 0;
-    padding: 18px 32px 16px;
+    padding: 18px 32px 48px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -32,7 +32,7 @@
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: var(--density-feed-gap);
   }
   .feed-stage:has(> .turn-rail) > .feed {
     padding-inline-end: 42px;
@@ -136,7 +136,7 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  @container feed-stage (max-width: 580px) {
+  @container feed-stage (max-width: 680px) {
     .turn-rail {
       display: none;
     }

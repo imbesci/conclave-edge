@@ -18,6 +18,7 @@ const room = (name: string) => ({ space_id: name, name, kind: "private", member:
 beforeEach(() => {
   vi.restoreAllMocks();
   clearClientCaches();
+  localStorage.setItem("conclave.navCollapsed", "0");
   signInAs("ana");
   window.history.replaceState(null, "", "/inbox");
   vi.spyOn(api, "authConfig").mockResolvedValue({ mode: "dev" });
@@ -42,6 +43,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   signInAs(null);
+  localStorage.removeItem("conclave.navCollapsed");
   window.history.replaceState(null, "", "/");
 });
 
@@ -75,13 +77,15 @@ it("shows nothing of the previous person after sign-out, not even from a request
   let late: (s: Space[]) => void = () => undefined;
   vi.spyOn(api, "spaces").mockReturnValue(new Promise((done) => (late = done)));
   await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /archived/i })[0]!));
-  fireEvent.click(screen.getByTestId("account-menu-btn"));
-  await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: /sign out/i })));
+  const accountBtn = screen.getByTestId("account-menu-btn");
+  fireEvent.pointerDown(accountBtn, { button: 0, ctrlKey: false });
+  fireEvent.click(accountBtn);
+  await act(async () => void fireEvent.click(await screen.findByRole("menuitem", { name: /sign out/i })));
   await screen.findByTestId("conclave-sign-in");
   await act(async () => late([room("Project Falcon")]));
 
   vi.spyOn(api, "spaces").mockReturnValue(new Promise(() => undefined));
-  await act(async () => void fireEvent.click(screen.getByRole("button", { name: "ben" })));
+  await act(async () => void fireEvent.click(screen.getByRole("button", { name: /\bben\b/i })));
   await waitFor(() => expect(screen.queryByTestId("conclave-sign-in")).toBeNull());
   expect(screen.queryByText("Project Falcon")).toBeNull();
   expect(screen.queryByDisplayValue("Falcon")).toBeNull();

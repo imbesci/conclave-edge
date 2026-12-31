@@ -170,6 +170,19 @@ export default defineConfig({
       "/page-content": { target: "http://localhost:8080" },
     },
   },
+  preview: {
+    host: "127.0.0.1",
+    port: 8090,
+    allowedHosts: true,
+    proxy: {
+      "/api": {
+        target: "http://localhost:8080",
+        changeOrigin: false,
+        ws: true,
+      },
+      "/page-content": { target: "http://localhost:8080", changeOrigin: false },
+    },
+  },
   build: {
     outDir: "dist/browser",
     emptyOutDir: true,

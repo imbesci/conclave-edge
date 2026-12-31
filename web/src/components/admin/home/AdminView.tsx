@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { can, divisionsFrom, seesPlatform } from "@/lib/account/access";
 import { type AdminCacheEntry, type Person, type Space } from "@/lib/api";
 import type { AdminTab } from "@/lib/navigation/route-types";
-import { cn } from "@/lib/utils";
 import { Page, Tabs } from "../../ui/Page";
 import { Button } from "@/components/ui/Button";
 import { ModelQualityTab } from "../../verification/quality/ModelQualityTab";
@@ -25,6 +24,7 @@ import { AdminRunsTab } from "../runs/AdminRunsTab";
 import { AdminSlidePacksTab } from "../slide-packs/AdminSlidePacksTab";
 import { AdminSpendTab } from "../spend/AdminSpendTab";
 import { useAdminData } from "./useAdminData";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
 type AdminViewProps = {
   me: Person;
@@ -211,20 +211,14 @@ export function AdminView({
         />
       )}
 
-      {group && group.tabs.length > 1 && (
-        <div className="seg admin-parts mb-4 self-start" role="group" aria-label={group.label}>
-          {group.tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={cn(t.id === tab && "on")}
-              aria-pressed={t.id === tab}
-              onClick={() => setTab(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+      {group && group.tabs.length > 1 && tab && (
+        <SegmentedControl
+          label={group.label}
+          value={tab}
+          onChange={setTab}
+          items={group.tabs}
+          className="admin-parts mb-1 self-start"
+        />
       )}
 
       {opens("roles") && (

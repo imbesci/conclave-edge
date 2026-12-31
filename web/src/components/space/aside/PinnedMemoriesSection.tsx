@@ -110,11 +110,9 @@ export function PinnedMemoriesSection({
             </div>
           ))}
         </div>
-      ) : !pinFormOpen ? (
-        <div className="sidecard-empty">
-          {closed ? "No pinned notes." : "Pin key assumptions or rules for agents."}
-        </div>
-      ) : null}
+      ) : (
+        !pinFormOpen && <div className="sidecard-empty">No pinned notes yet.</div>
+      )}
     </section>
   );
 }

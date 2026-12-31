@@ -82,17 +82,47 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <button
-          type="button"
-          className="head-icon-btn run-timeline-btn"
-          data-testid="conclave-swimlane-trigger"
-          data-run-state={cue}
-          aria-label={told ? `${name}, ${told}` : name}
-          title={name}
-        >
-          <ChartNoAxesGantt size={inThread ? 15 : 16} aria-hidden="true" />
-          {cue !== "idle" && <span className="run-timeline-dot" data-state={cue} aria-hidden="true" />}
-        </button>
+        {inThread ? (
+          <button
+            type="button"
+            className="head-icon-btn run-timeline-btn"
+            data-testid="conclave-swimlane-trigger"
+            data-run-state={cue}
+            aria-label={told ? `${name}, ${told}` : name}
+            title={name}
+          >
+            <ChartNoAxesGantt size={15} aria-hidden="true" />
+            {cue !== "idle" && <span className="run-timeline-dot" data-state={cue} aria-hidden="true" />}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="tactile-affect-pill run-timeline-btn"
+            data-testid="conclave-swimlane-trigger"
+            data-run-state={cue}
+            aria-label={told ? `${name}, ${told}` : name}
+            title={name}
+          >
+            <span
+              className={cn("tactile-affect-dot", cue !== "idle" && "run-timeline-dot")}
+              data-state={cue}
+              aria-hidden="true"
+            />
+            <span className="tactile-affect-label">AffectUI</span>
+            <span className="tactile-affect-bars" aria-hidden="true">
+              <span className="tactile-affect-seg seg-think" />
+              <span className="tactile-affect-seg seg-tools" />
+              <span className="tactile-affect-seg seg-done" />
+            </span>
+            <span className="tactile-affect-state">
+              {cue === "running"
+                ? "Running"
+                : cue === "waiting"
+                  ? "Action"
+                  : `${runs.length} run${runs.length === 1 ? "" : "s"}`}
+            </span>
+          </button>
+        )}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content

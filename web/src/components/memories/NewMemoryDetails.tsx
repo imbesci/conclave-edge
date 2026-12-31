@@ -21,19 +21,11 @@ export function NewMemoryDetails({
   const { newSubjectKey, setNewSubjectKey, newKeywords, setNewKeywords } = newMemoryForm;
 
   return (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-        gap: 10,
-      }}
-    >
-      <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <span className="lbl" style={{ fontWeight: 500 }}>
-          Kind
-        </span>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2.5">
+      <label className="flex flex-col gap-1">
+        <span className="lbl font-medium">Kind</span>
         <select
-          className="version-select"
+          className="version-select !max-w-none w-full"
           value={newKind}
           onChange={(e) => setNewKind(e.target.value as MemoryKind)}
         >
@@ -45,12 +37,10 @@ export function NewMemoryDetails({
           <option value="reference">Reference</option>
         </select>
       </label>
-      <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <span className="lbl" style={{ fontWeight: 500 }}>
-          Authority
-        </span>
+      <label className="flex flex-col gap-1">
+        <span className="lbl font-medium">Authority</span>
         <select
-          className="version-select"
+          className="version-select !max-w-none w-full"
           value={newAuthority}
           onChange={(e) => setNewAuthority(e.target.value as MemoryAuthority)}
         >
@@ -58,20 +48,16 @@ export function NewMemoryDetails({
           <option value="data">Data (reference only)</option>
         </select>
       </label>
-      <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <span className="lbl" style={{ fontWeight: 500 }}>
-          Subject key
-        </span>
+      <label className="flex flex-col gap-1">
+        <span className="lbl font-medium">Subject key</span>
         <Input
           value={newSubjectKey}
           onChange={(e) => setNewSubjectKey(e.target.value)}
           placeholder="e.g. output.currency"
         />
       </label>
-      <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <span className="lbl" style={{ fontWeight: 500 }}>
-          Keywords
-        </span>
+      <label className="flex flex-col gap-1">
+        <span className="lbl font-medium">Keywords</span>
         <Input
           value={newKeywords}
           onChange={(e) => setNewKeywords(e.target.value)}

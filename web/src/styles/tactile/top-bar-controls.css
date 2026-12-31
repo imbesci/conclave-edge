@@ -1,0 +1,79 @@
+.dark .tactile-omni-trigger {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.tactile-omni-trigger:hover {
+  border-color: color-mix(in srgb, var(--foreground) 34%, transparent);
+  color: var(--foreground);
+}
+.tactile-omni-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tactile-omni-kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--soft);
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  line-height: 1.4;
+  flex: none;
+}
+
+.tactile-topbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.tactile-model-readout {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-text);
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+}
+.tactile-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--tactile-coral-line);
+  background: var(--tactile-coral-soft);
+  color: var(--alert-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tactile-top-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+.tactile-top-icon:hover {
+  background: var(--secondary);
+  border-color: var(--border);
+  color: var(--foreground);
+}

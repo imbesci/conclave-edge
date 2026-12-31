@@ -1,0 +1,56 @@
+.aside.is-sidecard {
+  padding: 0;
+  border-left: 1px solid var(--border);
+  background: #f3f2ee;
+}
+.dark .aside.is-sidecard {
+  background: #050507;
+}
+.aside-card-shell {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.aside-tabs {
+  margin: 0;
+  padding: 0 18px;
+  gap: 18px;
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+}
+.aside-tab {
+  flex: none;
+  height: 44px;
+  padding: 0;
+  border-radius: 0;
+  border-bottom: 1.5px solid transparent;
+  margin-bottom: -1px;
+  font-size: 12.5px;
+  box-shadow: none !important;
+}
+.aside-tab.is-on {
+  background: transparent;
+  color: var(--foreground);
+  border-bottom-color: var(--foreground);
+}
+.aside-foot {
+  background: transparent;
+  border-top: 1px solid var(--border);
+}
+.sidecard-file-row,
+.sidecard-calc-card,
+.sidecard-run-row {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  padding-inline: 2px;
+}
+.sidecard-file-row:hover,
+.sidecard-calc-card:hover,
+.sidecard-run-row:hover {
+  background: var(--hover);
+  border-color: var(--border);
+}

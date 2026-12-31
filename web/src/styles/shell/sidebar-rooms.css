@@ -104,7 +104,7 @@
       color 110ms ease;
   }
   .nav .ri {
-    min-height: 31px;
+    min-height: var(--density-nav-row);
     gap: 8px;
     padding: 0 9px;
     border-radius: 8px;

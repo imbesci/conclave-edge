@@ -4,9 +4,11 @@ import type { ScenarioSummary } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import { plainAuthor } from "@/lib/format/preview";
 import { dateTime } from "@/lib/format/times";
-import { Loader2, Trash2 } from "lucide-react";
+import { Trash2, ExternalLink } from "lucide-react";
 import { HeadlineMetrics } from "../shared/HeadlineMetrics";
 import { SC_CARD_GRID, SC_DIR_CARD } from "../shared/scenario-styles";
+import { CardGridSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type RoomCalculatorsSectionProps = {
   navigate: (route: AppRoute, replace?: boolean) => void;
@@ -25,20 +27,19 @@ export function RoomCalculatorsSection({
   removeRoomScenario,
 }: RoomCalculatorsSectionProps) {
   return (
-    <section className="page-sec" aria-label="Room calculators">
+    <section className="page-sec" aria-label="Space calculators">
       {loadingItems ? (
-        <div className="lbl flex items-center gap-2 py-3">
-          <Loader2 size={14} className="animate-spin" /> Loading room calculators…
-        </div>
+        <CardGridSkeleton count={3} />
       ) : filteredRooms.length === 0 ? (
-        <div className="page-empty">
-          <h2>{items.length === 0 ? "No room calculators yet" : "No calculators match your filter"}</h2>
-          <p>
-            {items.length === 0
-              ? "Open a calculator from the library into a room, or build a custom one."
-              : "Try clearing the search box or switching rooms."}
-          </p>
-        </div>
+        <EmptyState
+          icon={<ExternalLink size={20} />}
+          title={items.length === 0 ? "No space calculators yet" : "No calculators match your filter"}
+          description={
+            items.length === 0
+              ? "Open a calculator from the library into a space, or build a custom one."
+              : "Try clearing the search box or switching spaces."
+          }
+        />
       ) : (
         <div className={SC_CARD_GRID}>
           {filteredRooms.map((sc) => (

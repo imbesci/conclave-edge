@@ -36,7 +36,7 @@ function SlidePacksHeader({ canCreate, showCreate, setShowCreate }: SlidePacksHe
         </p>
       </div>
       {canCreate && (
-        <Button variant="default" size="sm" onClick={() => setShowCreate((v) => !v)}>
+        <Button variant="accent" size="sm" onClick={() => setShowCreate((v) => !v)}>
           <Plus size={14} />
           {showCreate ? "Cancel" : "Upload slide pack"}
         </Button>
@@ -186,7 +186,7 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
               <Button type="button" variant="ghost" size="sm" onClick={() => setShowCreate(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="default" size="sm" disabled={submitting}>
+              <Button type="submit" variant="accent" size="sm" disabled={submitting}>
                 {submitting ? "Indexing & saving…" : "Upload & index pack"}
               </Button>
             </div>

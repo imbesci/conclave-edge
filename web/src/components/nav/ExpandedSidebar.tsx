@@ -1,3 +1,4 @@
+import { Tip } from "../ui/Tooltip";
 import type { Person } from "@/lib/api";
 import type { AppRoute } from "@/lib/navigation/route-types";
 import type { SidebarProps } from "./sidebar-types";
@@ -22,8 +23,8 @@ export function ExpandedSidebar({ p, me, route, rail, open, reveal, sidebarConte
   return (
     <nav
       ref={p.navRef}
-      className={cn("nav is-whisper", rail && "is-rail", p.resizing && "sidebar-resizing")}
-      style={{ "--nav-w": rail ? "56px" : `${p.width}px` } as React.CSSProperties}
+      className={cn("nav is-whisper tactile-nav", rail && "is-rail", p.resizing && "sidebar-resizing")}
+      style={{ "--nav-w": rail ? "76px" : `${p.width}px` } as React.CSSProperties}
       aria-label="Workspace navigation"
     >
       {!rail && (
@@ -43,24 +44,21 @@ export function ExpandedSidebar({ p, me, route, rail, open, reveal, sidebarConte
           <div className="whisper-drawer-head">
             <span className="whisper-drawer-brand">Conclave</span>
             <div className="whisper-drawer-acts">
-              <button
-                type="button"
-                className="whisper-new-btn"
-                title="New personal session"
-                aria-label="New personal session"
-                onClick={p.onNewChat}
-              >
-                <Plus size={14} />
-              </button>
-              <button
-                type="button"
-                className="icon-tiny nav-collapse"
-                title="Hide chat list (⌘\\)"
-                aria-label="Collapse sidebar"
-                onClick={() => p.onCollapse(true)}
-              >
-                <PanelLeft size={14} />
-              </button>
+              <Tip label="New chat" side="bottom">
+                <button type="button" className="whisper-new-btn" aria-label="New chat" onClick={p.onNewChat}>
+                  <Plus size={14} />
+                </button>
+              </Tip>
+              <Tip label="Hide chat list" shortcut="⌘\" side="bottom">
+                <button
+                  type="button"
+                  className="icon-tiny nav-collapse"
+                  aria-label="Collapse sidebar"
+                  onClick={() => p.onCollapse(true)}
+                >
+                  <PanelLeft size={14} />
+                </button>
+              </Tip>
             </div>
           </div>
 

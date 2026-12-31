@@ -67,6 +67,7 @@
   .model-popover {
     width: 340px;
     border-radius: 12px;
+    max-height: min(400px, calc(var(--radix-popover-content-available-height) - 8px));
   }
   .composer-sheet-pop {
     min-width: 224px;

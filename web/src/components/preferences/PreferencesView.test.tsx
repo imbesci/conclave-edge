@@ -78,7 +78,7 @@ describe("PreferencesView and ThemeProvider persistence", () => {
     expect(patches).toContainEqual({ density: "compact" });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("checkbox", { name: /Press Enter to send/ }));
+      fireEvent.click(screen.getByRole("switch", { name: /Press Enter to send/ }));
     });
     expect(patches).toContainEqual({ enter_to_send: false });
 
@@ -107,15 +107,15 @@ describe("PreferencesView and ThemeProvider persistence", () => {
         </UserPreferencesContext>
       </ThemeProvider>
     );
-    const toggle = () => screen.getByRole<HTMLInputElement>("checkbox", { name: /Show the agent's steps/ });
+    const toggle = () => screen.getByRole("switch", { name: /Show the agent's steps/ });
     const view = render(page({ default_model_provider: "openrouter" }));
-    expect(toggle().checked, "on unless turned off").toBe(true);
-    expect(screen.getByText("Chats show the agent's tools, code and thinking")).toBeTruthy();
+    expect(toggle().getAttribute("aria-checked"), "on unless turned off").toBe("true");
+    expect(screen.getByText("Chats show the agent's tools, code, and thinking")).toBeTruthy();
     await act(async () => void fireEvent.click(toggle()));
     expect(updatePreferences.mock.calls).toEqual([[{ extras: { show_agent_steps: false } }]]);
 
     view.rerender(page({ default_model_provider: "openrouter", show_agent_steps: false }));
-    expect(toggle().checked).toBe(false);
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
     expect(screen.getByText("Chats show only that the agent is working, then its answer")).toBeTruthy();
     await act(async () => void fireEvent.click(toggle()));
     expect(updatePreferences.mock.calls[1]).toEqual([{ extras: { show_agent_steps: true } }]);

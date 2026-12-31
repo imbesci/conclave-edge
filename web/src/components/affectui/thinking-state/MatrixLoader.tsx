@@ -28,7 +28,7 @@ export function MatrixLoader({
       viewBox="0 0 14 14"
       fill="none"
       aria-hidden="true"
-      className={cn("shrink-0 text-[var(--brand-accent,#3b82f6)]", className)}
+      className={cn("shrink-0 text-foreground/75", className)}
     >
       {MATRIX_CELLS.map((cell, idx) => (
         <rect

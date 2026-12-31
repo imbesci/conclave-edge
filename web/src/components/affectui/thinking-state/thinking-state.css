@@ -42,7 +42,7 @@
 }
 
 .ui-ts-active-dot {
-  animation: ui-ts-active-dot 1.9s ease-in-out infinite;
+  opacity: 0.9;
 }
 
 .ui-ts-shimmer {

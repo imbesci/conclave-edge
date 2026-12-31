@@ -13,9 +13,9 @@
     border: 1px solid transparent;
   }
   .av-violet {
-    background: #ede9fe;
-    color: #5b21b6;
-    border-color: #ddd6fe;
+    background: #e0f2fe;
+    color: #0369a1;
+    border-color: #bae6fd;
   }
   .av-emerald {
     background: #d1fae5;
@@ -38,9 +38,9 @@
     border-color: #fecdd3;
   }
   .dark .av-violet {
-    background: rgba(139, 92, 246, 0.2);
-    color: #c4b5fd;
-    border-color: rgba(139, 92, 246, 0.35);
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.34);
   }
   .dark .av-emerald {
     background: rgba(16, 185, 129, 0.2);

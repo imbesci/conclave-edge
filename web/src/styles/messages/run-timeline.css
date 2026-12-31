@@ -18,7 +18,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--brand-accent);
+    background: var(--foreground);
     box-shadow: 0 0 0 2px var(--bg);
   }
   .run-timeline-dot[data-state="waiting"] {
@@ -26,25 +26,6 @@
   }
   .dark .run-timeline-dot[data-state="waiting"] {
     background: #fbbf24;
-  }
-  .run-timeline-dot[data-state="running"]::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    background: inherit;
-    animation: run-timeline-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
-  }
-  @keyframes run-timeline-ping {
-    0% {
-      transform: scale(1);
-      opacity: 0.7;
-    }
-    70%,
-    100% {
-      transform: scale(2.6);
-      opacity: 0;
-    }
   }
   .thread-drawer .run-timeline-dot {
     box-shadow: 0 0 0 2px var(--panel);
@@ -73,35 +54,28 @@
     font-size: 13px;
     line-height: 1;
     white-space: nowrap;
-    color: var(--asc-muted);
+    color: var(--muted-text);
   }
   .run-timeline-status > i {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--asc-faint);
+    background: var(--muted-text);
   }
   .run-timeline-status[data-state="running"] > i {
-    background: var(--asc-playhead);
-    animation: run-timeline-breathe 1.6s ease-in-out infinite;
+    background: var(--foreground);
   }
   .run-timeline-status[data-state="waiting"] > i {
-    background: var(--asc-playhead-paused);
+    background: #d97706;
+  }
+  .dark .run-timeline-status[data-state="waiting"] > i {
+    background: #fbbf24;
   }
   .run-timeline-status[data-state="done"] > i {
-    background: #16a34a;
+    background: var(--ok);
   }
   .run-timeline-status[data-state="failed"] > i {
-    background: var(--asc-playhead-error);
-  }
-  @keyframes run-timeline-breathe {
-    0%,
-    100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.35;
-    }
+    background: var(--destructive);
   }
   .swimlane-switcher {
     align-self: flex-end;

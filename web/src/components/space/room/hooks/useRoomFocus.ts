@@ -122,7 +122,7 @@ export function useRoomFocus({
       });
   }, [spaceId, focusMessageId, flashHighlight]);
   const [mobileAsideOpen, setMobileAsideOpen] = useState(false);
-  const [asideOpen, setAsideOpen] = useState(true);
+  const [asideOpen, setAsideOpen] = useState(false);
   useEffect(() => {
     if (!focusNoteId) return;
     setActiveArtifact(null);

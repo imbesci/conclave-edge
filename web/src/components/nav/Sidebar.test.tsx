@@ -140,6 +140,6 @@ describe("Whisper Rail Sidebar", () => {
     });
     expect(container.querySelector(".nav-rail-badge")?.textContent).toBe("2");
     const inboxBtn = screen.getByRole("button", { name: /Inbox/i });
-    expect(inboxBtn.getAttribute("title")).toBe("Inbox (1 to approve, 1 unread)");
+    expect(inboxBtn.getAttribute("aria-label")).toBe("Inbox (1 to approve, 1 unread)");
   });
 });

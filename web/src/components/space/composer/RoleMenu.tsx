@@ -59,8 +59,8 @@ export function RoleMenu({
         <Popover.Content
           side="top"
           align="start"
-          sideOffset={8}
-          collisionPadding={10}
+          sideOffset={12}
+          collisionPadding={{ top: 64, bottom: 12, left: 12, right: 12 }}
           aria-label="Choose agent mode"
           className="composer-sheet-pop mode-sheet-pop"
           data-testid="composer-mobile-modes"

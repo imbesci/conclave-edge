@@ -23,6 +23,7 @@ export function ToolCallCard({
   openOnError = true,
   onRetry,
   maxCodeHeight = 220,
+  variant = "card",
   className,
 }: ToolCallCardProps) {
   const panelId = useId();
@@ -56,14 +57,20 @@ export function ToolCallCard({
       : status === "success"
         ? `${name} finished`
         : `${name} failed${error ? `: ${error}` : ""}`;
+  const minimal = variant === "minimal";
+
   return (
     <div
       className={cn(
-        "ui-tool rounded-lg border border-border bg-card text-[12.5px] overflow-hidden",
-        status === "error" && "border-destructive/40",
+        "ui-tool text-[12.5px]",
+        minimal
+          ? "min-w-0 max-w-full overflow-visible border-0 bg-transparent shadow-none"
+          : "overflow-hidden rounded-lg border border-border bg-card",
+        !minimal && status === "error" && "border-destructive/40",
         className,
       )}
       data-status={status}
+      data-variant={variant}
       data-open={open || undefined}
     >
       <span className="sr-only" role="status" aria-live="polite">
@@ -75,35 +82,79 @@ export function ToolCallCard({
         aria-controls={hasDetails ? panelId : undefined}
         onClick={() => hasDetails && setOpen(!open)}
         className={cn(
-          "ui-tool__head flex w-full items-center gap-2 px-2.5 py-2 text-left transition-colors",
-          hasDetails && "cursor-pointer hover:bg-muted/40",
+          "ui-tool__head group flex items-center text-left transition-colors",
+          minimal
+            ? "-ml-[7px] min-h-[28px] w-auto max-w-full min-w-0 gap-[7px] rounded-md px-[7px] py-[3px] text-[13px] text-[var(--soft)]"
+            : "w-full gap-2 px-2.5 py-2",
+          hasDetails &&
+            (minimal
+              ? "cursor-pointer hover:bg-[var(--hover)] hover:text-foreground"
+              : "cursor-pointer hover:bg-muted/40"),
         )}
       >
-        <span className="ui-tool__icon inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <span
+          className={cn(
+            "ui-tool__icon inline-flex shrink-0 items-center justify-center text-muted-foreground",
+            minimal ? "size-[15px] [&_svg]:size-[13px]" : "size-6 rounded-md bg-muted",
+          )}
+        >
           {icon ?? <Wrench size={13} />}
         </span>
-        <span className="ui-tool__main min-w-0 flex-1 truncate">
-          <span className="ui-tool__name font-mono text-[12px] font-medium text-foreground">{name}</span>
+        <span className={cn("ui-tool__main min-w-0 truncate", minimal ? "flex-[0_1_auto]" : "flex-1")}>
+          <span
+            className={cn(
+              "ui-tool__name",
+              minimal
+                ? "font-sans text-[13px] font-[450] text-[var(--soft)] group-hover:text-foreground"
+                : "font-mono text-[12px] font-medium text-foreground",
+              minimal && open && "text-foreground",
+            )}
+          >
+            {name}
+          </span>
           {summary && <span className="ml-2 text-muted-foreground">{summary}</span>}
         </span>
-        <span className="ui-tool__status inline-flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted-foreground tabular-nums">
+        <span
+          className={cn(
+            "ui-tool__status inline-flex shrink-0 items-center text-muted-foreground tabular-nums",
+            minimal ? "gap-[5px] text-[12px]" : "gap-1.5 text-[11.5px]",
+          )}
+        >
           {status === "running" && <MatrixLoader size={12} active />}
           {status === "success" && (
-            <Check size={13} className="ui-tool__ok text-emerald-600 dark:text-emerald-400" />
+            <Check
+              size={minimal ? 12 : 13}
+              className={cn(
+                "ui-tool__ok",
+                minimal ? "text-muted-foreground opacity-70" : "text-emerald-600 dark:text-emerald-400",
+              )}
+            />
           )}
           {status === "error" && <AlertCircle size={13} className="text-destructive" />}
           <span>{status === "error" ? "Failed" : formatMs(ms, status === "running")}</span>
           {hasDetails && (
             <ChevronDown
-              size={13}
-              className={cn("ui-tool__chevron transition-transform", open && "rotate-180")}
+              size={minimal ? 12 : 13}
+              className={cn(
+                "ui-tool__chevron transition-transform",
+                minimal && "opacity-40 group-hover:opacity-90",
+                minimal && open && "opacity-90",
+                open && "rotate-180",
+              )}
             />
           )}
         </span>
       </button>
 
       {hasDetails && open && (
-        <div id={panelId} className="ui-tool__sections">
+        <div
+          id={panelId}
+          className={cn(
+            "ui-tool__sections",
+            minimal &&
+              "my-1.5 ml-1.5 overflow-hidden rounded-lg border border-border bg-[var(--surface-subtle)]",
+          )}
+        >
           {error && (
             <div className="flex items-start justify-between gap-2 border-t border-destructive/25 bg-destructive/8 px-3 py-2 text-xs text-destructive">
               <span className="whitespace-pre-wrap break-words">{error}</span>

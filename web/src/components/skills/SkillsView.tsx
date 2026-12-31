@@ -19,6 +19,8 @@ import { useSkillEditor } from "./useSkillEditor";
 import { SkillFilters } from "./SkillFilters";
 import { SkillCards } from "./SkillCards";
 import { SkillEditorPanel } from "./SkillEditorPanel";
+import { CardGridSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type SkillsViewProps = {
   me: Person;
@@ -165,14 +167,14 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
         setKindFilter={setKindFilter}
       />
 
-      {loading && !skills.length && <div className="lbl">Loading skills…</div>}
+      {loading && !skills.length && <CardGridSkeleton count={4} />}
 
       {!loading && filtered.length === 0 && (
-        <div className="page-empty">
-          <Wand2 size={22} />
-          <h2>{skills.length ? "No matching skills" : "No skills yet"}</h2>
-          <p>A skill is a request you save once and use again with a slash in any chat.</p>
-        </div>
+        <EmptyState
+          icon={<Wand2 size={20} />}
+          title={skills.length ? "No matching skills" : "No skills yet"}
+          description="A skill is a request you save once and use again with a slash in any chat."
+        />
       )}
 
       <SkillCards

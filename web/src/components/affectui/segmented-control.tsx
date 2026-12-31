@@ -101,7 +101,7 @@ export function SegmentedControl<T extends string = string>({
       className={cn(
         "ui-seg inline-flex items-center gap-0.5 max-w-full overflow-x-auto",
         variant === "tray"
-          ? "rounded-lg border border-border bg-muted/70 p-0.5"
+          ? "rounded-lg border border-border bg-[var(--seg)] p-0.5"
           : "border-b border-border gap-1",
         fullWidth && "w-full",
         disabled && "opacity-60 pointer-events-none",
@@ -133,10 +133,10 @@ export function SegmentedControl<T extends string = string>({
               fullWidth && "flex-1",
               variant === "tray"
                 ? cn(
-                    "rounded-md",
+                    "rounded-md border",
                     active
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
+                      ? "border-[var(--line-strong)] bg-[var(--seg-on)] text-foreground shadow-xs"
+                      : "border-transparent text-muted-foreground hover:text-foreground",
                   )
                 : cn(
                     "border-b-2 -mb-px rounded-none",

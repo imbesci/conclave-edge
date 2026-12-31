@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { DiagramTemplatesSection } from "./DiagramTemplatesSection";
 import { SavedDiagramsSection } from "./SavedDiagramsSection";
 import { NewDiagramDialog } from "./NewDiagramDialog";
+import { Banner } from "@/components/ui/Banner";
 
 export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
@@ -110,7 +111,6 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
   return (
     <Page
       title="Diagrams"
-      description="Real-time collaborative Excalidraw whiteboards co-edited live by teammates and Conclave agents."
       testId="diagrams-directory"
       busy={loadingTemplates || loadingItems}
       actions={
@@ -121,9 +121,9 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       }
     >
       {error && (
-        <div className="alert-box" role="alert">
+        <Banner tone="danger" role="alert">
           {error}
-        </div>
+        </Banner>
       )}
 
       <DiagramTemplatesSection

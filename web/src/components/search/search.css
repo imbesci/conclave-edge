@@ -332,31 +332,39 @@
     background: var(--line);
   }
   .feed-jump-bar {
-    position: sticky;
+    position: absolute;
+    left: 50%;
     bottom: 10px;
-    z-index: 12;
+    transform: translateX(-50%);
+    z-index: 18;
     display: flex;
     justify-content: center;
     pointer-events: none;
-    margin-top: 8px;
+    max-width: calc(100% - 24px);
   }
   .feed-jump-btn {
     pointer-events: auto;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 7px 14px;
+    height: 30px;
+    padding: 0 13px;
     border-radius: 999px;
-    border: 1px solid var(--accent-line);
+    border: 1px solid var(--line-strong);
     background: var(--popover);
-    color: var(--accent-ink);
-    font-size: 12.5px;
-    font-weight: 600;
+    color: var(--foreground);
+    font-size: 12px;
+    font-weight: 550;
     box-shadow: var(--shadow-float);
     cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
   }
   .feed-jump-btn:hover {
-    background: var(--accent-bg);
+    background: var(--secondary);
+    border-color: color-mix(in srgb, var(--foreground) 34%, transparent);
   }
   .feed-msg-wrap {
     scroll-margin-block: 96px;

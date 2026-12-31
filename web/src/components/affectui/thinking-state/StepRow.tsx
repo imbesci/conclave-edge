@@ -60,11 +60,7 @@ export const StepRow = memo(function StepRow({
           aria-hidden="true"
           className={cn(
             "inline-flex h-[15px] w-[15px] items-center justify-center",
-            isActive
-              ? "text-[var(--brand-accent,#3b82f6)]"
-              : isError
-                ? "text-destructive"
-                : "text-muted-foreground",
+            isActive ? "text-foreground" : isError ? "text-destructive" : "text-muted-foreground",
           )}
         >
           {step.icon}
@@ -76,11 +72,7 @@ export const StepRow = memo(function StepRow({
         <GlobeSearchIcon
           size={15}
           className={cn(
-            isActive
-              ? "text-[var(--brand-accent,#3b82f6)]"
-              : isError
-                ? "text-destructive"
-                : "text-muted-foreground",
+            isActive ? "text-foreground" : isError ? "text-destructive" : "text-muted-foreground",
           )}
         />
       );
@@ -89,7 +81,7 @@ export const StepRow = memo(function StepRow({
       return (
         <span
           aria-hidden="true"
-          className="ui-ts-active-dot h-[5.5px] w-[5.5px] rounded-[1.5px] bg-[var(--brand-accent,#3b82f6)]"
+          className="ui-ts-active-dot h-[5.5px] w-[5.5px] rounded-[1.5px] bg-foreground/80"
         />
       );
     }

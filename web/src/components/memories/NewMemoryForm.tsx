@@ -6,45 +6,40 @@ import { Button } from "../ui/Button";
 import type { MemoryAuthority, MemoryKind } from "@/lib/memories/memory-types";
 import { NewMemoryDetails } from "./NewMemoryDetails";
 import { useNewMemoryForm } from "./hooks/useNewMemoryForm";
+import { Switch } from "@/components/ui/Switch";
+import { Textarea } from "@/components/ui/Textarea";
 
 type NewMemoryHeaderProps = { setCreating: Dispatch<SetStateAction<boolean>> };
 export function NewMemoryHeader({ setCreating }: NewMemoryHeaderProps) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+    <div className="flex items-start justify-between gap-2.5">
       <div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <strong style={{ fontSize: 14.5 }}>New personal memory</strong>
+        <div className="flex items-center gap-2">
+          <strong className="text-[14.5px] font-semibold">New personal memory</strong>
           <Badge variant="accent">Personal · all your chats</Badge>
         </div>
-        <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--muted-text)" }}>
-          Applies automatically across all your personal sessions. Stay off in shared rooms unless you opt in
+        <p className="mt-1 mb-0 text-[12.5px] text-muted-foreground">
+          Applies automatically across all your personal chats. Stays off in shared spaces unless you opt in
           below.
         </p>
       </div>
-      <button
+      <Button
         type="button"
-        className="head-icon-btn"
+        size="icon"
+        variant="ghost"
+        className="size-7"
         onClick={() => setCreating(false)}
         aria-label="Close"
-        style={{ width: 28, height: 28 }}
       >
         <X size={15} />
-      </button>
+      </Button>
     </div>
   );
 }
 type NewMemoryActionsProps = { setCreating: Dispatch<SetStateAction<boolean>>; savingNew: boolean };
 export function NewMemoryActions({ setCreating, savingNew }: NewMemoryActionsProps) {
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "flex-end",
-        gap: 8,
-        paddingTop: 4,
-        borderTop: "1px solid var(--line)",
-      }}
-    >
+    <div className="flex justify-end gap-2 border-t border-border pt-3">
       <Button size="sm" variant="ghost" onClick={() => setCreating(false)}>
         Cancel
       </Button>
@@ -83,17 +78,7 @@ export function NewMemoryForm({
   return (
     <form
       onSubmit={(e) => void handleCreate(e)}
-      style={{
-        border: "1px solid var(--line-strong)",
-        borderRadius: 12,
-        padding: "18px 20px",
-        background: "var(--card)",
-        boxShadow: "var(--shadow-card)",
-        display: "flex",
-        flexDirection: "column",
-        gap: 12,
-        maxWidth: 740,
-      }}
+      className="flex max-w-[740px] flex-col gap-3 rounded-xl border border-[var(--line-strong)] bg-card p-5 shadow-[var(--shadow-card)]"
     >
       <NewMemoryHeader setCreating={setCreating} />
       <Input
@@ -101,14 +86,12 @@ export function NewMemoryForm({
         onChange={(e) => setNewTitle(e.target.value)}
         placeholder="Short title (e.g. Report currency in USD millions)"
       />
-      <textarea
+      <Textarea
         rows={3}
         required
         value={newBody}
         onChange={(e) => setNewBody(e.target.value)}
         placeholder="Rule, preference, or reference note for agents to follow…"
-        className="sidecard-textarea"
-        style={{ background: "var(--surface-subtle)", borderRadius: 8, padding: "10px 12px" }}
       />
       <NewMemoryDetails
         newKind={newKind}
@@ -118,10 +101,13 @@ export function NewMemoryForm({
         newMemoryForm={newMemoryForm}
       />
       {newAuthority === "directive" && (
-        <label className="lbl" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
-          <input type="checkbox" checked={newOptIn} onChange={(e) => setNewOptIn(e.target.checked)} />
-          Allow in shared rooms (unlabelled style directives only; always suppressed in Teams-bridged rooms)
-        </label>
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-[var(--surface-subtle)] px-3 py-2">
+          <label htmlFor="new-mem-opt-in" className="cursor-pointer text-[12.5px] text-muted-foreground">
+            Allow in shared spaces (unlabelled style directives only; always suppressed in Teams-bridged
+            spaces)
+          </label>
+          <Switch id="new-mem-opt-in" checked={newOptIn} onCheckedChange={setNewOptIn} />
+        </div>
       )}
       <NewMemoryActions setCreating={setCreating} savingNew={savingNew} />
     </form>

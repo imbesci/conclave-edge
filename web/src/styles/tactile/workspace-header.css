@@ -1,0 +1,38 @@
+.ws-header {
+  container-type: inline-size;
+  container-name: ws-header;
+}
+@container ws-header (max-width: 1060px) {
+  .ws-hide-lg {
+    display: none !important;
+  }
+}
+@container ws-header (max-width: 920px) {
+  .ws-breadcrumbs {
+    display: none !important;
+  }
+}
+@container ws-header (max-width: 820px) {
+  .ws-hide-md {
+    display: none !important;
+  }
+  .ws-show-md {
+    display: flex !important;
+  }
+}
+@container ws-header (max-width: 660px) {
+  .ws-hide-sm {
+    display: none !important;
+  }
+  .ws-show-sm {
+    display: flex !important;
+  }
+}
+@container ws-header (max-width: 480px) {
+  .ws-hide-xs {
+    display: none !important;
+  }
+  .ws-show-xs {
+    display: flex !important;
+  }
+}

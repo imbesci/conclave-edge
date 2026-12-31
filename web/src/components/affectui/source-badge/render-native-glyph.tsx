@@ -69,7 +69,7 @@ export function renderNativeGlyph(
       return {
         node: <Sparkles size={px} strokeWidth={2.1} />,
         tileClass:
-          "bg-violet-500/15 text-violet-700 dark:text-violet-300 ring-1 ring-inset ring-violet-500/25",
+          "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-500/25",
       };
     case "conclave":
       return {
@@ -79,8 +79,7 @@ export function renderNativeGlyph(
     case "grids":
       return {
         node: <Table2 size={px} strokeWidth={2.1} />,
-        tileClass:
-          "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 ring-1 ring-inset ring-indigo-500/25",
+        tileClass: "bg-sky-500/15 text-sky-700 dark:text-sky-300 ring-1 ring-inset ring-sky-500/25",
       };
     case "artifacts":
       return {

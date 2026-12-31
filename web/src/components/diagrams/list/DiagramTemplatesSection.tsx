@@ -4,6 +4,7 @@ import type { DiagramTemplate } from "@/lib/diagrams/diagram-types";
 import { Loader2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { DG_GRID_CLS, DG_CARD_CLS, DG_META_CLS } from "./diagrams-constants";
+import { CardGridSkeleton } from "@/components/ui/Skeleton";
 
 type DiagramTemplatesSectionProps = {
   memberSpaces: Space[];
@@ -30,24 +31,14 @@ export function DiagramTemplatesSection({
       <div className="page-sec-head">
         <h2 className="page-sec-title">Templates</h2>
         {memberSpaces.length > 0 && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              minWidth: 0,
-              maxWidth: "100%",
-              flexWrap: "wrap",
-            }}
-          >
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             <label htmlFor="dg-default-room" className="lbl shrink-0">
               Create in
             </label>
             <select
               id="dg-default-room"
-              aria-label="Room for new diagram"
-              className="version-select"
-              style={{ maxWidth: "min(220px, 100%)", minWidth: 0, height: 30, fontSize: 12.5 }}
+              aria-label="Space for new diagram"
+              className="version-select !max-w-[220px]"
               value={spaceFilter !== "all" ? spaceFilter : defaultSpaceId}
               onChange={(e) => setDefaultSpaceId(e.target.value)}
             >
@@ -62,10 +53,7 @@ export function DiagramTemplatesSection({
       </div>
 
       {loadingTemplates ? (
-        <div className="lbl flex items-center gap-1.5">
-          <Loader2 size={13} className="animate-spin" />
-          Loading templates…
-        </div>
+        <CardGridSkeleton count={4} />
       ) : (
         <div className={DG_GRID_CLS}>
           {templates.map((tpl) => {

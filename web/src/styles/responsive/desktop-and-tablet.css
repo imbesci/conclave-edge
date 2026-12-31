@@ -13,6 +13,10 @@
     .space-main ~ .aside.share-drawer {
       min-width: 290px;
     }
+    .drawer.artifact-drawer.is-overlay:not(.is-full),
+    .evidence-panel:not(:has(> .drawer.artifact-drawer.is-full)) {
+      top: 52px;
+    }
   }
   @media (max-width: 1100px) {
     .drawer {

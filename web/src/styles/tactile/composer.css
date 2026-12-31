@@ -1,0 +1,8 @@
+.composer.is-pill {
+  border-radius: 10px !important;
+  border: 1px solid var(--line-strong) !important;
+  background: var(--card) !important;
+}
+.composer.is-pill:focus-within {
+  border-color: color-mix(in srgb, var(--foreground) 48%, transparent) !important;
+}

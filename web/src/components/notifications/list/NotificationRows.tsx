@@ -35,14 +35,14 @@ type NotificationRowsProps = {
 
 export function NotificationRows({ items, handleOpen, mutateOne }: NotificationRowsProps) {
   return (
-    <div className="mt-3 flex flex-col border-t border-[var(--line)]" role="list">
+    <div className="border-y border-border divide-y divide-border" role="list">
       {items.map((item) => (
         <article
           key={item.notification_id}
           role="listitem"
           className={cn(
-            "group relative flex items-start justify-between gap-3 border-b border-[var(--line)] py-3 pr-2 pl-[18px] transition-colors duration-150 hover:bg-[var(--hover)] max-[540px]:gap-1",
-            !item.read && "is-unread",
+            "group relative flex items-start justify-between gap-3 py-3 pr-2 pl-4 transition-colors duration-150 hover:bg-[var(--hover)] max-[540px]:gap-1",
+            !item.read && "is-unread bg-[color-mix(in_srgb,var(--accent-bg)_32%,transparent)]",
             item.severity === "alert" && "is-alert",
           )}
         >

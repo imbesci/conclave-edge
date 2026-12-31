@@ -30,6 +30,7 @@ import { PublishMemoryForm } from "./PublishMemoryForm";
 import { MemoryHistory } from "./MemoryHistory";
 import { MemoryTechnicalDetails } from "./MemoryTechnicalDetails";
 import { useMemoryDetail } from "./hooks/useMemoryDetail";
+import { cn } from "@/lib/utils";
 
 type MemoriesViewProps = {
   me: Person;
@@ -134,11 +135,10 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     <Page
       testId="conclave-memories-view"
       title="Memories"
-      description="Inspect, edit, share, publish, or remove everything Conclave agents remember for you."
       actions={
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div className="flex items-center gap-2">
           {!autoEnabled && <Badge variant="warning">Autonomous capture paused</Badge>}
-          <Button variant="accent" size="sm" onClick={() => setCreating((v) => !v)}>
+          <Button variant="accent" onClick={() => setCreating((v) => !v)}>
             <Plus size={14} /> New personal memory
           </Button>
         </div>
@@ -153,7 +153,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
         />
       }
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="flex flex-col gap-4">
         <MemoryFilters
           query={query}
           setQuery={setQuery}
@@ -191,15 +191,15 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
 
         {tab !== "shared" && tab !== "requests" && (
           <div
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                detail || detailLoading ? "minmax(320px, 1fr) minmax(360px, 1.05fr)" : "1fr",
-              gap: 16,
-              alignItems: "start",
-            }}
+            className={cn(
+              "grid items-start gap-5",
+              detail || detailLoading
+                ? "grid-cols-1 lg:grid-cols-[minmax(320px,1fr)_minmax(360px,1.05fr)]"
+                : "grid-cols-1",
+            )}
           >
             <MemoryList
+              setCreating={setCreating}
               memories={memories}
               loading={loading}
               tab={tab}

@@ -3,9 +3,11 @@ import type { Space } from "@/lib/api";
 import type { DiagramSummary } from "@/lib/diagrams/diagram-types";
 import type { AppRoute } from "@/lib/navigation/route-types";
 import { dateTime } from "@/lib/format/times";
-import { ExternalLink, Loader2, Search, Shapes } from "lucide-react";
+import { ExternalLink, Search, Shapes } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { DG_GRID_CLS, DG_CARD_CLS, DG_META_CLS } from "./diagrams-constants";
+import { CardGridSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type SavedDiagramsSectionProps = {
   navigate: (route: AppRoute, replace?: boolean) => void;
@@ -30,9 +32,9 @@ export function SavedDiagramsSection({
   filtered,
 }: SavedDiagramsSectionProps) {
   return (
-    <section className="page-sec" aria-label="Room diagrams">
+    <section className="page-sec" aria-label="Space diagrams">
       <div className="page-sec-head">
-        <h2 className="page-sec-title">Saved</h2>
+        <h2 className="page-sec-title">Saved diagrams</h2>
         <div className="flex min-w-0 flex-[0_1_440px] items-center justify-end gap-2 max-sm:flex-[1_1_100%] max-sm:flex-wrap max-sm:justify-start">
           <div className="page-search max-sm:!flex-[1_1_180px]">
             <Search size={14} />
@@ -44,12 +46,12 @@ export function SavedDiagramsSection({
             />
           </div>
           <select
-            aria-label="Filter by room"
-            className="version-select flex-[0_1_200px] min-w-0 h-8 text-[12.5px] max-sm:!flex-[1_1_140px] max-sm:max-w-full"
+            aria-label="Filter by space"
+            className="version-select flex-[0_1_200px] min-w-0 max-sm:!flex-[1_1_140px] max-sm:max-w-full"
             value={spaceFilter}
             onChange={(e) => setSpaceFilter(e.target.value)}
           >
-            <option value="all">All rooms</option>
+            <option value="all">All spaces</option>
             {memberSpaces.map((sp) => (
               <option key={sp.space_id} value={sp.space_id}>
                 {sp.name}
@@ -60,19 +62,17 @@ export function SavedDiagramsSection({
       </div>
 
       {loadingItems ? (
-        <div className="lbl flex items-center gap-1.5 py-3">
-          <Loader2 size={14} className="animate-spin" />
-          Loading diagrams…
-        </div>
+        <CardGridSkeleton count={3} />
       ) : filtered.length === 0 ? (
-        <div className="page-empty">
-          <h2>{items.length === 0 ? "No diagrams saved yet" : "No diagrams match your filter"}</h2>
-          <p>
-            {items.length === 0
-              ? "Start from one of the templates above or ask an agent in any room to draw a diagram."
-              : "Try clearing the search box or switching rooms."}
-          </p>
-        </div>
+        <EmptyState
+          icon={<Shapes size={20} />}
+          title={items.length === 0 ? "No diagrams saved yet" : "No diagrams match your filter"}
+          description={
+            items.length === 0
+              ? "Start from one of the templates above or ask an agent in any space to draw a diagram."
+              : "Try clearing the search box or switching spaces."
+          }
+        />
       ) : (
         <div className={DG_GRID_CLS}>
           {filtered.map((item) => (

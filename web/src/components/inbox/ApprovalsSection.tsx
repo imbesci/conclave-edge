@@ -8,13 +8,13 @@ import { ExternalLink } from "lucide-react";
 import { WidgetShareInboxCard } from "../board/widgets/WidgetShareInboxCard";
 import { PageShareInboxCard } from "../pages/sharing/PageShareInboxCard";
 import { ApprovalCard } from "../space/feed/ApprovalCard";
-import { Button } from "../ui/Button";
 import { MemoryGraduationInboxCard } from "./MemoryGraduationInboxCard";
 import { MemoryShareInboxCard } from "./MemoryShareInboxCard";
 import { MemoryChangeInboxCard } from "./MemoryChangeInboxCard";
 import { CalculatorPromotionInboxCard } from "./CalculatorPromotionInboxCard";
 import { FeatureApprovalInboxCard } from "./FeatureApprovalInboxCard";
 import { useInboxData } from "./useInboxData";
+import { Banner } from "@/components/ui/Banner";
 
 type ApprovalsSectionProps = {
   onOpenSpace: (spaceId: string) => void;
@@ -50,24 +50,9 @@ export function ApprovalsSection({
     <section className="inbox-section">
       {filter === "all" && <h2 className="page-sec-title">To approve</h2>}
       {newCount > 0 && (
-        <div
-          className="safe-note"
-          role="status"
-          style={{
-            marginBottom: 10,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-          }}
-        >
-          <span>
-            {newCount === 1 ? "1 new request" : `${newCount} new requests`}, added at the end of the list.
-          </span>
-          <Button size="sm" variant="ghost" onClick={() => setNewCount(0)}>
-            Dismiss
-          </Button>
-        </div>
+        <Banner tone="info" className="mb-2.5" onDismiss={() => setNewCount(0)}>
+          {newCount === 1 ? "1 new request" : `${newCount} new requests`}, added at the end of the list.
+        </Banner>
       )}
       <div className="inbox-stack">
         {featureRequests.map((fr) => (

@@ -304,7 +304,7 @@ describe("Memories Governance UI & Pre-Flight Inspector", () => {
     );
     await settle();
 
-    const allBtn = screen.getByRole("button", { name: /All \(1\)/i });
+    const allBtn = screen.getByRole("button", { name: /^All\s+\(?1\)?$/i });
     expect(allBtn.getAttribute("aria-pressed")).toBe("true");
 
     expect(screen.getAllByText(longBody)).toHaveLength(1);

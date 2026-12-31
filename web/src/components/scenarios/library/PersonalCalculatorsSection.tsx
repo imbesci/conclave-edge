@@ -4,10 +4,13 @@ import type { Space } from "@/lib/api";
 import type { AppRoute } from "@/lib/navigation/route-types";
 import type { LibraryCalculatorSummary } from "@/lib/calculators/library-types";
 import { cn } from "@/lib/utils";
-import { Bot, Edit3, Loader2, Lock, Plus, Send, Trash2 } from "lucide-react";
+import { Bot, Edit3, Lock, Plus, Send, Trash2 } from "lucide-react";
 import { HeadlineMetrics } from "../shared/HeadlineMetrics";
-import { SC_CARD_GRID, SC_DIR_CARD, SC_SWITCH } from "../shared/scenario-styles";
+import { SC_CARD_GRID, SC_DIR_CARD } from "../shared/scenario-styles";
 import { useCalculatorSharing } from "./useCalculatorSharing";
+import { CardGridSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Switch } from "@/components/ui/Switch";
 
 type PersonalCalculatorsSectionProps = {
   navigate: (route: AppRoute, replace?: boolean) => void;
@@ -36,23 +39,24 @@ export function PersonalCalculatorsSection({
   return (
     <section className="page-sec" aria-label="My personal calculators">
       {loadingLib ? (
-        <div className="lbl flex items-center gap-2">
-          <Loader2 size={14} className="animate-spin" /> Loading your calculators…
-        </div>
+        <CardGridSkeleton count={3} />
       ) : filteredPersonal.length === 0 ? (
-        <div className="page-empty">
-          <h2>{personalCalcs.length === 0 ? "No personal calculators yet" : "No matching calculators"}</h2>
-          <p>
-            {personalCalcs.length === 0
+        <EmptyState
+          icon={<Bot size={20} />}
+          title={personalCalcs.length === 0 ? "No personal calculators yet" : "No matching calculators"}
+          description={
+            personalCalcs.length === 0
               ? "Build a custom calculator private to you, opt it into agent discovery to test it in your personal chats, then submit it for divisional or firm-wide approval."
-              : "Try clearing the search box."}
-          </p>
-          {canUserAuthor && personalCalcs.length === 0 && (
-            <Button variant="accent" onClick={() => navigate({ view: "calculator-builder" })}>
-              <Plus size={14} /> Build calculator from scratch
-            </Button>
-          )}
-        </div>
+              : "Try clearing the search box."
+          }
+          action={
+            canUserAuthor && personalCalcs.length === 0 ? (
+              <Button variant="accent" onClick={() => navigate({ view: "calculator-builder" })}>
+                <Plus size={14} /> Build calculator from scratch
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className={SC_CARD_GRID}>
           {filteredPersonal.map((calc) => (
@@ -86,8 +90,8 @@ export function PersonalCalculatorsSection({
 
               <div
                 className={cn(
-                  "flex items-center justify-between gap-2 px-2.5 py-[7px] rounded-[7px] border border-[var(--line)]",
-                  calc.agent_discoverable && "bg-[var(--accent-bg)]",
+                  "flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border",
+                  calc.agent_discoverable && "bg-[var(--accent-bg)] border-[var(--accent-line)]",
                 )}
               >
                 <div className="flex flex-col gap-px min-w-0">
@@ -102,18 +106,13 @@ export function PersonalCalculatorsSection({
                         : "Saved (paused while admin flag is off)"}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={calc.agent_discoverable}
+                <Switch
+                  checked={calc.agent_discoverable}
                   aria-label={`Toggle agent discoverable for ${calc.title}`}
                   data-testid={`toggle-discoverable-${calc.slug}`}
-                  className={SC_SWITCH}
                   disabled={togglingId === calc.calc_id}
-                  onClick={() => void toggleDiscoverable(calc)}
-                >
-                  {calc.agent_discoverable ? "On" : "Off"}
-                </button>
+                  onCheckedChange={() => void toggleDiscoverable(calc)}
+                />
               </div>
 
               {calc.pending_promotion && (
@@ -150,7 +149,7 @@ export function PersonalCalculatorsSection({
                     disabled={openingId === calc.calc_id || memberSpaces.length === 0}
                     onClick={() => void instantiateCalc(calc)}
                   >
-                    {openingId === calc.calc_id ? "Opening…" : "Open in room"}
+                    {openingId === calc.calc_id ? "Opening…" : "Open in space"}
                   </Button>
                 )}
                 <Button

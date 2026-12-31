@@ -15,7 +15,7 @@ type MonitorRowsProps = {
 };
 export function MonitorRows({ me, navigate, filtered, busyId, quickConfirm }: MonitorRowsProps) {
   return (
-    <div className="rounded-xl border border-[var(--line)] bg-[var(--card)] divide-y divide-[var(--line)]">
+    <div className="border-y border-[var(--line)] divide-y divide-[var(--line)]">
       {filtered.map((m) => {
         const subjectNames = new Map(m.subjects.map((s) => [s.id, s.name]));
         const figureNames = new Map(m.figures.map((f) => [f.id, f.name]));
@@ -24,7 +24,7 @@ export function MonitorRows({ me, navigate, filtered, busyId, quickConfirm }: Mo
         return (
           <article
             key={m.monitor_id}
-            className="is-link flex items-center gap-x-6 gap-y-3 flex-wrap px-4 py-3.5 hover:bg-[var(--hover)] first:rounded-t-[11px] last:rounded-b-[11px]"
+            className="is-link flex items-center gap-x-6 gap-y-3 flex-wrap px-1.5 py-3.5 hover:bg-[var(--hover)]"
           >
             <div className="flex-[1_1_320px] min-w-0">
               <button

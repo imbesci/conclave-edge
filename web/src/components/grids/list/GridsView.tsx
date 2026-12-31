@@ -1,4 +1,4 @@
-import { FolderPlus, Loader2, Plus, RefreshCw, Search, Table2 } from "lucide-react";
+import { FolderPlus, Plus, RefreshCw, Search, Table2 } from "lucide-react";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 
 import { api, type Space, type Person } from "@/lib/api";
@@ -14,6 +14,9 @@ import { useGridLibraryActions } from "./useGridLibraryActions";
 import { GridCards } from "./GridCards";
 import { GridWizardDialog } from "./GridWizardDialog";
 import { EditQuestionSetDialog } from "./EditQuestionSetDialog";
+import { Banner } from "@/components/ui/Banner";
+import { CardGridSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type GridsHeaderActionsProps = {
   openWizard: () => void;
@@ -84,20 +87,22 @@ type NoGridsNoticeProps = { grids: GridSummary[]; openWizard: () => void };
 
 function NoGridsNotice({ grids, openWizard }: NoGridsNoticeProps) {
   return (
-    <div className="page-empty">
-      <Table2 size={22} />
-      <h2>{grids.length === 0 ? "No data rooms yet" : "No matching reviews"}</h2>
-      <p>
-        {grids.length === 0
-          ? "Upload a set of files and ask the same questions of each. Every answer links to its page."
-          : "Try clearing your search or choosing another space."}
-      </p>
-      {grids.length === 0 && (
-        <Button variant="accent" onClick={openWizard}>
-          <FolderPlus size={14} /> New data room
-        </Button>
-      )}
-    </div>
+    <EmptyState
+      icon={<Table2 size={20} />}
+      title={grids.length === 0 ? "No data rooms yet" : "No matching data rooms"}
+      description={
+        grids.length === 0
+          ? "Upload a set of files and ask the same questions of each. Every answer links directly to its source page."
+          : "Try clearing your search or choosing another space."
+      }
+      action={
+        grids.length === 0 ? (
+          <Button variant="accent" onClick={openWizard}>
+            <FolderPlus size={14} /> New data room
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -239,18 +244,21 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       )}
 
       {error && (
-        <div className="alert-box flex justify-between items-center gap-2.5">
-          <span>{error}</span>
-          <Button size="sm" variant="outline" onClick={() => void loadAll()}>
-            <RefreshCw size={12} /> Try again
-          </Button>
-        </div>
+        <Banner
+          tone="danger"
+          role="alert"
+          action={
+            <Button size="sm" variant="outline" onClick={() => void loadAll()}>
+              <RefreshCw size={12} /> Try again
+            </Button>
+          }
+        >
+          {error}
+        </Banner>
       )}
 
       {loading ? (
-        <div className="lbl flex items-center gap-2 py-6">
-          <Loader2 size={15} className="animate-spin" /> Loading data rooms…
-        </div>
+        <CardGridSkeleton count={6} />
       ) : tab === "grids" ? (
         filteredGrids.length === 0 ? (
           <NoGridsNotice grids={grids} openWizard={openWizard} />

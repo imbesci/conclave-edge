@@ -1,11 +1,11 @@
 export const DEFAULT_COLORS = [
-  "#2563eb",
+  "#0284c7",
   "#059669",
   "#d97706",
-  "#7c3aed",
+  "#0f766e",
   "#e11d48",
   "#0891b2",
-  "#4f46e5",
+  "#475569",
   "#65a30d",
 ];
 export const INPUT_CLS =

@@ -9,10 +9,10 @@ import { NAV_WIDTH_KEY } from "../app-types";
 
 function maxNavWidthForViewport(): number {
   if (typeof window === "undefined") return 420;
-  return Math.min(420, Math.max(236, Math.floor(window.innerWidth * 0.32)));
+  return Math.min(420, Math.max(288, Math.floor(window.innerWidth * 0.32)));
 }
 export function clampNavWidth(w: number): number {
-  return Math.max(236, Math.min(maxNavWidthForViewport(), Math.round(w)));
+  return Math.max(288, Math.min(maxNavWidthForViewport(), Math.round(w)));
 }
 type UseShellActionsOptions = {
   hoverTimerRef: RefObject<number | undefined>;

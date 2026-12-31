@@ -108,7 +108,7 @@ export function SavedCasesPanel({
           <table className={SC_TABLE}>
             <thead>
               <tr>
-                <th>Metric</th>
+                <th className="min-w-[168px]">Metric</th>
                 {comparisonColumns.map((col) => (
                   <th key={col.key} className={SC_NUM_CELL} title={col.sub || undefined}>
                     <div>{col.label}</div>

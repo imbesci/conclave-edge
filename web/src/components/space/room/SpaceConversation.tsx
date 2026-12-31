@@ -136,162 +136,163 @@ export function SpaceConversation({
   } = rowActions;
 
   return (
-    <section ref={feedRef} className="feed" aria-label="Space conversation">
-      {loadError && (
-        <div className="alert-box" style={{ margin: "16px auto", maxWidth: 640 }}>
-          {loadError}
-        </div>
-      )}
+    <>
+      <section ref={feedRef} className="feed" aria-label="Space conversation">
+        {loadError && (
+          <div className="alert-box" style={{ margin: "16px auto", maxWidth: 640 }}>
+            {loadError}
+          </div>
+        )}
 
-      {!loadingSpace &&
-        !loadingPage &&
-        !loadError &&
-        messages.length === 0 &&
-        mainStreams.length === 0 &&
-        !optimisticSends.some((o) => o.spaceId === spaceId) &&
-        space &&
-        !closed && (
-          <EmptyRoomLaunchpad
-            space={space}
-            composerRef={composerRef}
-            starters={starters}
-            enabledSkills={enabledSkills}
+        {!loadingSpace &&
+          !loadingPage &&
+          !loadError &&
+          messages.length === 0 &&
+          mainStreams.length === 0 &&
+          !optimisticSends.some((o) => o.spaceId === spaceId) &&
+          space &&
+          !closed && (
+            <EmptyRoomLaunchpad
+              space={space}
+              composerRef={composerRef}
+              starters={starters}
+              enabledSkills={enabledSkills}
+            />
+          )}
+
+        <div className="feed-inner">
+          {loadingPage && messages.length === 0 && !loadError && (
+            <div className="feed-page-edge">
+              <Loader2 size={14} className="animate-spin" />
+              <span>Loading conversation…</span>
+            </div>
+          )}
+
+          {!loadingPage && messages.length > 0 && olderCursor === null && (
+            <div className="feed-beginning" data-testid="conclave-feed-beginning">
+              Beginning of the conversation
+            </div>
+          )}
+
+          {olderCursor !== null && (
+            <div className="feed-page-edge" data-testid="conclave-load-older">
+              {loadingOlder ? (
+                <>
+                  <Loader2 size={13} className="animate-spin" />
+                  <span>Loading older messages…</span>
+                </>
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => void loadOlder()}>
+                  Load older messages
+                </Button>
+              )}
+            </div>
+          )}
+
+          {pagingError && (
+            <PagingErrorNotice
+              olderCursorRef={olderCursorRef}
+              newerCursorRef={newerCursorRef}
+              pagingError={pagingError}
+              roomLoading={roomLoading}
+            />
+          )}
+
+          <MessageFeedList
+            ref={feedListRef}
+            spaceId={spaceId}
+            feedRef={feedRef}
+            messages={messages}
+            highlightedMessageId={highlightedMessageId}
+            firstUnreadMessageId={firstUnreadMessageId}
+            isThreadUnread={isThreadUnread}
+            me={me}
+            people={stablePeople}
+            files={files}
+            approvals={approvals}
+            taskStatuses={taskStatusMap}
+            taskDurations={taskDurations}
+            drafts={streams}
+            modelsCatalog={modelsCatalog}
+            pinnedByMessageId={pinnedByMessageId}
+            onNearTop={() => void loadOlder()}
+            onNearBottom={() => void loadNewer()}
+            onFollowChange={setFollowing}
+            onInspectCitation={stableInspectCitation}
+            onOpenArtifact={stableOpenArtifact}
+            onOpenThread={stableOpenThread}
+            onOpenTask={stableOpenTask}
+            onCancelTask={stableCancelTask}
+            onPin={closed ? undefined : stablePin}
+            onUnpin={closed ? undefined : stableUnpin}
+            onShare={stableShare}
+            onDiverge={stableDiverge}
+            onLineage={stableLineage}
+            onApprovalDecided={stableApprovalDecided}
+            onQuestionAnswered={stableQuestionAnswered}
+            onRerun={closed ? undefined : stableRerun}
           />
-        )}
 
-      <div className="feed-inner">
-        {loadingPage && messages.length === 0 && !loadError && (
-          <div className="feed-page-edge">
-            <Loader2 size={14} className="animate-spin" />
-            <span>Loading conversation…</span>
-          </div>
-        )}
+          {newerCursor !== null && (
+            <div className="feed-page-edge" data-testid="conclave-load-newer">
+              {loadingNewer ? (
+                <>
+                  <Loader2 size={13} className="animate-spin" />
+                  <span>Loading newer messages…</span>
+                </>
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => void loadNewer()}>
+                  Load newer messages
+                </Button>
+              )}
+            </div>
+          )}
 
-        {!loadingPage && messages.length > 0 && olderCursor === null && (
-          <div className="feed-beginning" data-testid="conclave-feed-beginning">
-            Beginning of the conversation
-          </div>
-        )}
+          {newerCursor === null &&
+            optimisticSends
+              .filter((o) => !hasMatchingCanonicalMessage(o, messages))
+              .map((opt) => (
+                <PendingMessageRow
+                  key={opt.clientId}
+                  me={me}
+                  streams={streams}
+                  composerRef={composerRef}
+                  runOptimisticSend={runOptimisticSend}
+                  stablePeople={stablePeople}
+                  opt={opt}
+                />
+              ))}
 
-        {olderCursor !== null && (
-          <div className="feed-page-edge" data-testid="conclave-load-older">
-            {loadingOlder ? (
-              <>
-                <Loader2 size={13} className="animate-spin" />
-                <span>Loading older messages…</span>
-              </>
-            ) : (
-              <Button size="sm" variant="ghost" onClick={() => void loadOlder()}>
-                Load older messages
-              </Button>
-            )}
-          </div>
-        )}
-
-        {pagingError && (
-          <PagingErrorNotice
-            olderCursorRef={olderCursorRef}
-            newerCursorRef={newerCursorRef}
-            pagingError={pagingError}
-            roomLoading={roomLoading}
-          />
-        )}
-
-        <MessageFeedList
-          ref={feedListRef}
-          spaceId={spaceId}
-          feedRef={feedRef}
-          messages={messages}
-          highlightedMessageId={highlightedMessageId}
-          firstUnreadMessageId={firstUnreadMessageId}
-          isThreadUnread={isThreadUnread}
-          me={me}
-          people={stablePeople}
-          files={files}
-          approvals={approvals}
-          taskStatuses={taskStatusMap}
-          taskDurations={taskDurations}
-          drafts={streams}
-          modelsCatalog={modelsCatalog}
-          pinnedByMessageId={pinnedByMessageId}
-          onNearTop={() => void loadOlder()}
-          onNearBottom={() => void loadNewer()}
-          onFollowChange={setFollowing}
-          onInspectCitation={stableInspectCitation}
-          onOpenArtifact={stableOpenArtifact}
-          onOpenThread={stableOpenThread}
-          onOpenTask={stableOpenTask}
-          onCancelTask={stableCancelTask}
-          onPin={closed ? undefined : stablePin}
-          onUnpin={closed ? undefined : stableUnpin}
-          onShare={stableShare}
-          onDiverge={stableDiverge}
-          onLineage={stableLineage}
-          onApprovalDecided={stableApprovalDecided}
-          onQuestionAnswered={stableQuestionAnswered}
-          onRerun={closed ? undefined : stableRerun}
-        />
-
-        {newerCursor !== null && (
-          <div className="feed-page-edge" data-testid="conclave-load-newer">
-            {loadingNewer ? (
-              <>
-                <Loader2 size={13} className="animate-spin" />
-                <span>Loading newer messages…</span>
-              </>
-            ) : (
-              <Button size="sm" variant="ghost" onClick={() => void loadNewer()}>
-                Load newer messages
-              </Button>
-            )}
-          </div>
-        )}
-
-        {newerCursor === null &&
-          optimisticSends
-            .filter((o) => !hasMatchingCanonicalMessage(o, messages))
-            .map((opt) => (
-              <PendingMessageRow
-                key={opt.clientId}
-                me={me}
-                streams={streams}
-                composerRef={composerRef}
-                runOptimisticSend={runOptimisticSend}
-                stablePeople={stablePeople}
-                opt={opt}
+          {newerCursor === null &&
+            mainStreams.map((draft) => (
+              <LiveStreamCard
+                key={draft.task_id}
+                draft={draft}
+                files={files}
+                startedAt={startOf(draft.task_id)}
+                showSteps={!messages.some((m) => m.kind === "task" && m.task_id === draft.task_id)}
+                onOpenTask={onOpenTask}
+                onCancel={(tid) => void handleCancelTask(tid)}
               />
             ))}
 
-        {newerCursor === null &&
-          mainStreams.map((draft) => (
-            <LiveStreamCard
-              key={draft.task_id}
-              draft={draft}
-              files={files}
-              startedAt={startOf(draft.task_id)}
-              showSteps={!messages.some((m) => m.kind === "task" && m.task_id === draft.task_id)}
-              onOpenTask={onOpenTask}
-              onCancel={(tid) => void handleCancelTask(tid)}
-            />
-          ))}
-
-        {newerCursor === null && mainTyping.length > 0 && (
-          <div className="lbl" style={{ padding: "4px 6px" }}>
-            {mainTyping.map((p) => p.display_name).join(", ")} {mainTyping.length === 1 ? "is" : "are"}{" "}
-            typing…
-          </div>
-        )}
-
-        {(newerCursor !== null || (!following && messages.length > 0)) && (
-          <FeedJumpBar
-            newerCursor={newerCursor}
-            scrollToBottom={scrollToBottom}
-            pendingLiveCount={pendingLiveCount}
-            jumpToLatest={jumpToLatest}
-            mainStreams={mainStreams}
-          />
-        )}
-      </div>
-    </section>
+          {newerCursor === null && mainTyping.length > 0 && (
+            <div className="lbl" style={{ padding: "4px 6px" }}>
+              {mainTyping.map((p) => p.display_name).join(", ")} {mainTyping.length === 1 ? "is" : "are"}{" "}
+              typing…
+            </div>
+          )}
+        </div>
+      </section>
+      {(newerCursor !== null || (!following && messages.length > 0)) && (
+        <FeedJumpBar
+          newerCursor={newerCursor}
+          scrollToBottom={scrollToBottom}
+          pendingLiveCount={pendingLiveCount}
+          jumpToLatest={jumpToLatest}
+          mainStreams={mainStreams}
+        />
+      )}
+    </>
   );
 }

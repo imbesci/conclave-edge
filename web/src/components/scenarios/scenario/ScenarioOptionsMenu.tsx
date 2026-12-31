@@ -15,6 +15,7 @@ type ScenarioOptionsMenuProps = {
   setTemplateModalOpen: Dispatch<SetStateAction<boolean>>;
   hasChanges: boolean;
   resetToBase: () => void;
+  openSaveModal: (mode: "case" | "base") => void;
   saving: boolean;
   caseActions: ReturnType<typeof useCaseActions>;
   canEdit: boolean;
@@ -29,6 +30,7 @@ export function ScenarioOptionsMenu({
   setTemplateModalOpen,
   hasChanges,
   resetToBase,
+  openSaveModal,
   saving,
   caseActions,
   canEdit,
@@ -37,14 +39,18 @@ export function ScenarioOptionsMenu({
   const { removing, handleRemoveFromRoom, handleCopyLink } = caseActions;
 
   return (
-    <Menu
-      label="More for this calculator"
-      align="end"
-      className="max-sm:ml-auto"
-      triggerClassName="head-icon-btn"
-    >
+    <Menu label="More for this calculator" align="end" triggerClassName="head-icon-btn">
+      {canEdit && (
+        <MenuItem
+          className="ws-show-xs hidden max-[480px]:flex"
+          icon={<BookmarkPlus size={14} />}
+          onClick={() => openSaveModal("case")}
+        >
+          Save case
+        </MenuItem>
+      )}
       <MenuItem
-        className="hidden max-sm:flex"
+        className="ws-show-md hidden max-sm:flex"
         icon={<RotateCcw size={14} />}
         disabled={!hasChanges}
         onClick={resetToBase}
@@ -52,7 +58,7 @@ export function ScenarioOptionsMenu({
         Reset inputs
       </MenuItem>
       <MenuItem
-        className="hidden max-sm:flex"
+        className="ws-show-md hidden max-[900px]:flex"
         icon={copiedLink ? <Check size={14} /> : <Copy size={14} />}
         onClick={() => void handleCopyLink()}
       >
@@ -95,7 +101,7 @@ export function ScenarioOptionsMenu({
           disabled={removing || saving}
           onClick={() => void handleRemoveFromRoom()}
         >
-          {removing ? "Removing…" : "Remove from room"}
+          {removing ? "Removing…" : "Remove from space"}
         </MenuItem>
       )}
     </Menu>

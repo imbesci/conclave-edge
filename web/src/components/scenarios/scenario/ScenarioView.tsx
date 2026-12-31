@@ -15,8 +15,8 @@ import { useScenarioLoader } from "./hooks/useScenarioLoader";
 import { useScenarioInputs } from "./hooks/useScenarioInputs";
 import { useScenarioSaving } from "./hooks/useScenarioSaving";
 import { ScenarioProblem } from "./ScenarioProblem";
-import { ScenarioBreadcrumb } from "./ScenarioBreadcrumb";
 import { ScenarioHeader } from "./ScenarioHeader";
+import { ScenarioIntro } from "./ScenarioIntro";
 import { ScenarioPanels } from "./ScenarioPanels";
 import { SaveCaseDialog } from "./SaveCaseDialog";
 import { VersionConflictDialog } from "./VersionConflictDialog";
@@ -210,73 +210,77 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
         ? "bg-[var(--alert-bg)] text-[var(--alert-ink)] font-semibold"
         : "";
   return (
-    <div className={SC_PAGE} data-testid="scenario-view">
-      <div className={SC_INNER}>
-        <ScenarioBreadcrumb navigate={navigate} roomScenarios={roomScenarios} detail={detail} />
+    <div
+      className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground"
+      data-testid="scenario-view"
+    >
+      <ScenarioHeader
+        navigate={navigate}
+        canUserAuthor={canUserAuthor}
+        detail={detail}
+        copiedLink={copiedLink}
+        setTemplateModalOpen={setTemplateModalOpen}
+        hasChanges={hasChanges}
+        resetToBase={resetToBase}
+        scenarioSaving={scenarioSaving}
+        canEdit={canEdit}
+        canRemove={canRemove}
+        exportSaveReason={exportSaveReason}
+        canSaveExport={canSaveExport}
+      />
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className={SC_INNER}>
+          <ScenarioIntro navigate={navigate} roomScenarios={roomScenarios} detail={detail} />
 
-        <ScenarioHeader
-          navigate={navigate}
-          canUserAuthor={canUserAuthor}
-          detail={detail}
-          copiedLink={copiedLink}
-          setTemplateModalOpen={setTemplateModalOpen}
-          hasChanges={hasChanges}
-          resetToBase={resetToBase}
-          scenarioSaving={scenarioSaving}
-          canEdit={canEdit}
-          canRemove={canRemove}
-          exportSaveReason={exportSaveReason}
-          canSaveExport={canSaveExport}
-        />
+          {exportSaveReason && (
+            <ScBanner tone="warn" testId="scenario-export-notice">
+              <span className="inline-flex items-start gap-2 min-w-0">
+                <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                <span>{exportSaveReason}</span>
+              </span>
+            </ScBanner>
+          )}
 
-        {exportSaveReason && (
-          <ScBanner tone="warn" testId="scenario-export-notice">
-            <span className="inline-flex items-start gap-2 min-w-0">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-              <span>{exportSaveReason}</span>
-            </span>
-          </ScBanner>
-        )}
+          {isOlderVersion && <OldVersionBanner navigate={navigate} detail={detail} />}
 
-        {isOlderVersion && <OldVersionBanner navigate={navigate} detail={detail} />}
+          {hasChanges && (
+            <VersionConflictBanner
+              changedInputs={changedInputs}
+              resetToBase={resetToBase}
+              openSaveModal={openSaveModal}
+              canEdit={canEdit}
+            />
+          )}
 
-        {hasChanges && (
-          <VersionConflictBanner
-            changedInputs={changedInputs}
+          <ScenarioPanels
+            detail={detail}
+            values={values}
+            setValues={setValues}
+            activeCaseName={activeCaseName}
+            setActiveCaseName={setActiveCaseName}
+            detailTab={detailTab}
+            setDetailTab={setDetailTab}
+            engine={engine}
+            liveRun={liveRun}
+            liveResults={liveResults}
+            liveGrid={liveGrid}
+            scenarioInputs={scenarioInputs}
             resetToBase={resetToBase}
             openSaveModal={openSaveModal}
+            caseActions={caseActions}
+            compareOpen={compareOpen}
+            setCompareOpen={setCompareOpen}
+            doc={doc}
             canEdit={canEdit}
+            sens={sens}
+            sensRowInput={sensRowInput}
+            sensColInput={sensColInput}
+            sensOutput={sensOutput}
+            periodLabels={periodLabels}
+            perPeriodFormulas={perPeriodFormulas}
+            toneCellCls={toneCellCls}
           />
-        )}
-
-        <ScenarioPanels
-          detail={detail}
-          values={values}
-          setValues={setValues}
-          activeCaseName={activeCaseName}
-          setActiveCaseName={setActiveCaseName}
-          detailTab={detailTab}
-          setDetailTab={setDetailTab}
-          engine={engine}
-          liveRun={liveRun}
-          liveResults={liveResults}
-          liveGrid={liveGrid}
-          scenarioInputs={scenarioInputs}
-          resetToBase={resetToBase}
-          openSaveModal={openSaveModal}
-          caseActions={caseActions}
-          compareOpen={compareOpen}
-          setCompareOpen={setCompareOpen}
-          doc={doc}
-          canEdit={canEdit}
-          sens={sens}
-          sensRowInput={sensRowInput}
-          sensColInput={sensColInput}
-          sensOutput={sensOutput}
-          periodLabels={periodLabels}
-          perPeriodFormulas={perPeriodFormulas}
-          toneCellCls={toneCellCls}
-        />
+        </div>
       </div>
 
       <SaveCaseDialog

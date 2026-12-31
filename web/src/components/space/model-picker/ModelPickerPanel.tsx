@@ -41,8 +41,8 @@ export function ModelPickerPanel({
       <Popover.Content
         align={compact ? "start" : "end"}
         side="top"
-        sideOffset={8}
-        collisionPadding={10}
+        sideOffset={12}
+        collisionPadding={{ top: 64, bottom: 12, left: 12, right: 12 }}
         className="model-popover"
         data-testid="conclave-model-popover"
         onOpenAutoFocus={(e) => {

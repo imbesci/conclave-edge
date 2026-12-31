@@ -8,6 +8,7 @@ import {
   formatModelShortName,
 } from "@/lib/api";
 import { startsOnBoard } from "@/lib/account/preferences";
+import { Switch } from "@/components/ui/Switch";
 
 const THINKING_CHOICES: { id: ThinkingLevel | ""; label: string }[] = [
   { id: "", label: "Model default" },
@@ -44,28 +45,21 @@ export function ChatSection({
     <section className="page-sec">
       <h2 className="page-sec-title">Chat</h2>
       <div className="set-list">
-        <label className="set-row">
-          <div className="set-text">
+        <div className="set-row">
+          <label htmlFor="pref-enter-to-send" className="set-text cursor-pointer">
             <strong>Press Enter to send</strong>
-            <span>
-              {preferences.enter_to_send
-                ? "Shift+Enter starts a new line"
-                : "Enter starts a new line, ⌘+Enter or Ctrl+Enter sends"}
-            </span>
-          </div>
-          <input
-            type="checkbox"
-            className="switch"
+          </label>
+          <Switch
+            id="pref-enter-to-send"
             disabled={!loaded || savingKey === "enter_to_send"}
             checked={preferences.enter_to_send}
-            onChange={(e) => void persist("enter_to_send", { enter_to_send: e.target.checked })}
+            onCheckedChange={(checked) => void persist("enter_to_send", { enter_to_send: checked })}
           />
-        </label>
+        </div>
         {hasBoard && (
           <div className="set-row">
             <div className="set-text">
               <strong>Start page</strong>
-              <span>What you see when you open Conclave</span>
             </div>
             <select
               aria-label="Start page"
@@ -82,48 +76,42 @@ export function ChatSection({
             </select>
           </div>
         )}
-        <label className="set-row">
-          <div className="set-text">
+        <div className="set-row">
+          <label htmlFor="pref-show-citations" className="set-text cursor-pointer">
             <strong>Show sources in answers</strong>
-            <span>
-              {showCitations
-                ? "Numbers in an answer open the exact place each statement came from"
-                : "Answers show without source numbers or a list of sources"}
-            </span>
-          </div>
-          <input
-            type="checkbox"
-            className="switch"
+          </label>
+          <Switch
+            id="pref-show-citations"
             disabled={!loaded || savingKey === "show_citations"}
             checked={showCitations}
-            onChange={(e) => void persist("show_citations", { extras: { show_citations: e.target.checked } })}
-          />
-        </label>
-        <label className="set-row">
-          <div className="set-text">
-            <strong>Show the agent's steps</strong>
-            <span>
-              {showAgentSteps
-                ? "Chats show the agent's tools, code and thinking"
-                : "Chats show only that the agent is working, then its answer"}
-            </span>
-          </div>
-          <input
-            type="checkbox"
-            className="switch"
-            disabled={!loaded || savingKey === "show_agent_steps"}
-            checked={showAgentSteps}
-            onChange={(e) =>
-              void persist("show_agent_steps", { extras: { show_agent_steps: e.target.checked } })
+            onCheckedChange={(checked) =>
+              void persist("show_citations", { extras: { show_citations: checked } })
             }
           />
-        </label>
+        </div>
+        <div className="set-row">
+          <label htmlFor="pref-show-agent-steps" className="set-text cursor-pointer">
+            <strong>Show the agent&apos;s steps</strong>
+            <span>
+              {showAgentSteps
+                ? "Chats show the agent's tools, code, and thinking"
+                : "Chats show only that the agent is working, then its answer"}
+            </span>
+          </label>
+          <Switch
+            id="pref-show-agent-steps"
+            disabled={!loaded || savingKey === "show_agent_steps"}
+            checked={showAgentSteps}
+            onCheckedChange={(checked) =>
+              void persist("show_agent_steps", { extras: { show_agent_steps: checked } })
+            }
+          />
+        </div>
         {canModelPicker && (
           <>
             <div className="set-row">
               <div className="set-text">
                 <strong>Default model</strong>
-                <span>Used unless you pick another in a chat</span>
               </div>
               <select
                 aria-label="Default model"
@@ -160,7 +148,6 @@ export function ChatSection({
             <div className="set-row">
               <div className="set-text">
                 <strong>Thinking effort</strong>
-                <span>More effort takes longer and costs more</span>
               </div>
               <select
                 aria-label="Default thinking effort"

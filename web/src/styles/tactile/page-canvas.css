@@ -1,0 +1,26 @@
+.geist-dot-canvas {
+  background-color: var(--background);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--foreground) 11%, transparent) 1px,
+    transparent 0
+  );
+  background-size: 20px 20px;
+}
+
+.brand-mark {
+  background: var(--secondary) !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px !important;
+  box-shadow: none !important;
+}
+
+.app-stage-col {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}

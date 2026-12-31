@@ -1,4 +1,5 @@
 @import "tailwindcss" source("../src");
+@import "tw-animate-css";
 @import "./styles/theme/tailwind-theme.css";
 @import "./styles/theme/light-colors.css";
 @import "./styles/theme/dark-colors.css";
@@ -54,5 +55,18 @@
 @import "./styles/responsive/phone.css";
 @import "./styles/responsive/reduced-motion.css";
 @import "./styles/theme/compact-density.css";
+@import "./styles/tactile/page-canvas.css";
+@import "./styles/tactile/top-bar.css";
+@import "./styles/tactile/workspace-header.css";
+@import "./styles/tactile/top-bar-controls.css";
+@import "./styles/tactile/sidebar.css";
+@import "./styles/tactile/run-pill.css";
+@import "./styles/tactile/room-feed.css";
+@import "./styles/tactile/launchpad.css";
+@import "./styles/tactile/side-card.css";
+@import "./styles/tactile/pages-and-lists.css";
+@import "./styles/tactile/workflow-rows.css";
+@import "./styles/tactile/composer.css";
+@import "./styles/tactile/small-screens.css";
 
 @custom-variant dark (&:where(.dark, .dark *));

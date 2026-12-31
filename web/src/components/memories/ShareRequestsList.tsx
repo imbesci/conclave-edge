@@ -5,6 +5,7 @@ import { Check, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type ShareRequestsListProps = {
   shares: { incoming: MemoryShare[]; outgoing: MemoryShare[] };
@@ -13,29 +14,20 @@ type ShareRequestsListProps = {
 };
 export function ShareRequestsList({ shares, loadAll, handleRespondShare }: ShareRequestsListProps) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className={shares.incoming.length > 0 ? "tactile-hairline-list" : "flex flex-col gap-2.5"}>
       {shares.incoming.length === 0 ? (
-        <div className="page-empty">
-          <Share2 size={20} />
-          <h2>No shared memories yet</h2>
-          <p>When a colleague shares a personal memory with you, accept or review updates here.</p>
-        </div>
+        <EmptyState
+          icon={<Share2 size={20} />}
+          title="No shared memories yet"
+          description="When a colleague shares a personal memory with you, accept or review updates here."
+        />
       ) : (
         shares.incoming.map((sh) => {
           const derived = isTitleDerivedFromBody(sh.title, sh.body);
           return (
             <div
               key={sh.share_id}
-              style={{
-                border: "1px solid var(--line)",
-                borderRadius: 12,
-                padding: "14px 16px",
-                background: "var(--card)",
-                boxShadow: "var(--shadow-card)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-              }}
+              className="flex flex-col gap-2.5 border-b border-border px-1.5 py-4 transition-colors hover:bg-[var(--hover)]"
             >
               <div
                 style={{

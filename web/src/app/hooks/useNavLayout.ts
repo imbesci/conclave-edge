@@ -4,17 +4,18 @@ export const NAV_COLLAPSED_KEY = "conclave.navCollapsed";
 export function useNavLayout(navWidth: number) {
   const [navCollapsed, setNavCollapsed] = useState(() => {
     try {
-      return localStorage.getItem(NAV_COLLAPSED_KEY) === "1";
+      const saved = localStorage.getItem(NAV_COLLAPSED_KEY);
+      return saved === null ? true : saved === "1";
     } catch {
-      return false;
+      return true;
     }
   });
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== "undefined" ? window.innerWidth : 1440,
   );
   const effectiveNavWidth = navCollapsed
-    ? 56
-    : Math.max(236, Math.min(navWidth, Math.min(420, Math.max(236, Math.floor(viewportWidth * 0.32)))));
+    ? 76
+    : Math.max(288, Math.min(navWidth, Math.min(420, Math.max(288, Math.floor(viewportWidth * 0.32)))));
   useEffect(() => {
     try {
       localStorage.setItem(NAV_COLLAPSED_KEY, navCollapsed ? "1" : "0");

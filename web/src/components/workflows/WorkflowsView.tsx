@@ -16,6 +16,7 @@ import { EventSourcesPanel } from "./EventSourcesPanel";
 import { WorkflowRunsModal } from "./WorkflowRunsModal";
 import { WorkflowEditorModal } from "./WorkflowEditorModal";
 import { NewSourceModal } from "./NewSourceModal";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
 type WorkflowsViewProps = {
   me: Person;
@@ -73,27 +74,17 @@ function WorkflowSectionTabs({ workflowData }: WorkflowSectionTabsProps) {
 
   return (
     <div className="page-filters">
-      <div className="seg" role="tablist" aria-label="Workflow sections">
-        {(
-          [
-            ["agents", "Running", activeAgents.length],
-            ["templates", "Templates", templates.length],
-            ["events", "Event sources", sources.length],
-          ] as const
-        ).map(([id, label, count]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            className={tab === id ? "on" : undefined}
-            onClick={() => setTab(id)}
-          >
-            {label}
-            {count > 0 && <span className="seg-count">{count}</span>}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        role="tablist"
+        label="Workflow sections"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: "agents", label: "Running", count: activeAgents.length },
+          { id: "templates", label: "Templates", count: templates.length },
+          { id: "events", label: "Event sources", count: sources.length },
+        ]}
+      />
     </div>
   );
 }
@@ -156,6 +147,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
 
       {tab === "agents" && (
         <WorkflowList
+          loading={workflowData.loading && activeAgents.length + templates.length === 0}
           spaces={spaces}
           focusWorkflowId={focusWorkflowId}
           openNewWorkflow={openNewWorkflow}

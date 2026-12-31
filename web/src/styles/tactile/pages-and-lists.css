@@ -1,0 +1,62 @@
+.page-head h1 {
+  letter-spacing: -0.03em;
+  font-weight: 560;
+}
+.page-tabs {
+  gap: 22px;
+  border-bottom: 1px solid var(--border);
+}
+.page-tab {
+  padding-bottom: 10px;
+  font-size: 13px;
+  border-bottom: 1.5px solid transparent;
+  margin-bottom: -1px;
+}
+.page-tab.on {
+  color: var(--foreground);
+  border-bottom-color: var(--foreground);
+}
+.page-tab.on::after {
+  display: none;
+}
+.page-tab-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-text);
+  padding: 0 2px;
+}
+.page-tab.on .page-tab-count {
+  background: transparent;
+  color: var(--foreground);
+  opacity: 0.72;
+}
+
+.set-list,
+.row-list,
+.inbox-stack:has(> .inbox-card) {
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.set-row {
+  padding: 13px 0 !important;
+  min-height: 52px;
+}
+html[data-density="compact"] .set-row {
+  padding: 9px 0 !important;
+  min-height: 46px;
+}
+.list-row {
+  padding-inline: 6px;
+  border-radius: 0 !important;
+}
+.inbox-stack > .inbox-card {
+  padding: 15px 6px;
+}
+.inbox-stack > .inbox-card:hover {
+  background: var(--hover);
+}

@@ -1,9 +1,10 @@
-import { Badge } from "@/components/ui/Badge";
 import { modeLabel } from "@/lib/agents/agent-modes";
 import type { SpaceDetail, Skill } from "@/lib/api";
-import { Code2, FileSearch, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
+import { Code2, FileSearch, Sparkles, Wand2, ArrowRight } from "lucide-react";
 import type { RefObject } from "react";
 import type { SpaceComposerHandle, AgentRole } from "../composer/composer-types";
+import { ConclaveMark } from "@/components/ui/ConclaveMark";
+import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
 
 type EmptyRoomLaunchpadProps = {
   space: SpaceDetail;
@@ -13,64 +14,65 @@ type EmptyRoomLaunchpadProps = {
 };
 export function EmptyRoomLaunchpad({ space, composerRef, starters, enabledSkills }: EmptyRoomLaunchpadProps) {
   return (
-    <div className="launchpad">
-      <div className="launchpad-hero">
-        <div className="launchpad-badge">
-          <ShieldCheck size={13} />
+    <div className="launchpad tactile-launchpad">
+      <div className="tactile-launchpad-hero">
+        <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
+          <ConclaveMark size={14} className="text-foreground" />
           <span>
             {space.kind === "personal"
-              ? "Personal agent workspace · Scoped to your entitlements"
+              ? "Personal Workspace"
               : space.kind === "division"
-                ? "Division space"
-                : `Shared space · ${space.people.length} member${space.people.length === 1 ? "" : "s"}`}
+                ? "Division Space"
+                : `Shared Space · ${space.people.length} member${space.people.length === 1 ? "" : "s"}`}
           </span>
         </div>
-        <h2>What should the agent tackle in {space.name}?</h2>
-        <p className="lbl">
-          Start with one of these, ask your own question below, or drop files onto this window.
-        </p>
+        <h2 className="m-0 text-[26px] font-medium tracking-[-0.03em] text-foreground">{space.name}</h2>
       </div>
 
-      <div className="launchpad-grid">
+      <div className="tactile-starter-list">
         {starters.map((st) => (
           <button
             key={st.title}
             type="button"
-            className="launchpad-card"
+            className="tactile-starter-row group"
             onClick={() => composerRef.current?.setPromptAndFocus(st.prompt, st.role)}
           >
-            <div className="launchpad-card-top">
-              <Badge variant="accent">{modeLabel(st.role)}</Badge>
+            <span className="tactile-starter-role">
               {st.role === "analyst" ? (
-                <Code2 size={14} className="text-muted-foreground" />
+                <Code2 size={13} />
               ) : st.role === "researcher" ? (
-                <FileSearch size={14} className="text-muted-foreground" />
+                <FileSearch size={13} />
               ) : (
-                <Sparkles size={14} className="text-muted-foreground" />
+                <Sparkles size={13} />
               )}
-            </div>
-            <div className="launchpad-card-title">{st.title}</div>
-            <div className="launchpad-card-sub">{st.subtitle}</div>
+              <span>{modeLabel(st.role)}</span>
+            </span>
+            <span className="tactile-starter-copy">
+              <strong>{st.title}</strong>
+              <span>{st.subtitle}</span>
+            </span>
+            <ArrowRight size={14} className="tactile-starter-arrow" aria-hidden="true" />
           </button>
         ))}
       </div>
 
       {enabledSkills.length > 0 && (
-        <div className="launchpad-skills">
-          <span className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-            <Wand2 size={12} /> Quick skills:
+        <div className="mt-1 flex w-full flex-col gap-2">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">
+            <Wand2 size={11} /> Quick skills
           </span>
-          {enabledSkills.map((sk) => (
-            <button
-              key={sk.skill_id}
-              type="button"
-              className="chip"
-              onClick={() => composerRef.current?.setPromptAndFocus(`/${sk.slug} `)}
-            >
-              /{sk.slug}
-              <span className="lbl">{sk.name}</span>
-            </button>
-          ))}
+          <Suggestions className="justify-start">
+            {enabledSkills.map((sk) => (
+              <Suggestion
+                key={sk.skill_id}
+                suggestion={`/${sk.slug} `}
+                onClick={(s) => composerRef.current?.setPromptAndFocus(s)}
+              >
+                <span className="font-mono text-foreground">/{sk.slug}</span>
+                <span className="text-muted-foreground">{sk.name}</span>
+              </Suggestion>
+            ))}
+          </Suggestions>
         </div>
       )}
     </div>

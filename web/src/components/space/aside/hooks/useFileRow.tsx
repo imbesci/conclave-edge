@@ -8,7 +8,7 @@ import type { RefObject } from "react";
 
 export function fileKind(name: string, kind: string): string {
   const ext = /\.([a-z0-9]{2,5})$/i.exec(name)?.[1];
-  return ext ? ext.toUpperCase() : kind;
+  return (ext || kind).toUpperCase();
 }
 type UseFileRowOptions = {
   space: SpaceDetail;
