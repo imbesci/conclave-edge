@@ -1,6 +1,6 @@
-import { inCalendar } from "@/lib/calculators/engine/dates";
-import { stop } from "@/lib/calculators/engine/failure";
-import { finite, divide } from "@/lib/calculators/engine/numbers";
+import { inCalendar } from "./dates.ts";
+import { stop } from "./failure.ts";
+import { divide, finite } from "./numbers.ts";
 
 const NO_RATE = "no rate makes these cash flows balance";
 const MANY_RATES = "more than one rate makes these cash flows balance, so none of them is the return";

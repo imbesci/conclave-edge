@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
-import { Engine, Failure, formatInput, formatValue } from "../web/src/lib/scenario-engine.ts";
+import { Engine } from "../web/src/lib/calculators/engine/engine.ts";
+import { Failure } from "../web/src/lib/calculators/engine/failure.ts";
+import { formatInput, formatValue } from "../web/src/lib/calculators/engine/format-values.ts";
 
 const plain = (v) => (Array.isArray(v) ? v.map(plain) : v instanceof Failure ? null : v);
 

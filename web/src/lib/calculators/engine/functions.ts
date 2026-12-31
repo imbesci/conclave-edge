@@ -1,7 +1,7 @@
-import { makeDate, calendar, moveMonths } from "@/lib/calculators/engine/dates";
-import { stop } from "@/lib/calculators/engine/failure";
-import { roundHalfAway, power, finite } from "@/lib/calculators/engine/numbers";
-import { pmt, pv, fv } from "@/lib/calculators/engine/returns";
+import { calendar, makeDate, moveMonths } from "./dates.ts";
+import { stop } from "./failure.ts";
+import { finite, power, roundHalfAway } from "./numbers.ts";
+import { fv, pmt, pv } from "./returns.ts";
 
 export const SIMPLE: Record<string, (...v: number[]) => number> = {
   abs: Math.abs,

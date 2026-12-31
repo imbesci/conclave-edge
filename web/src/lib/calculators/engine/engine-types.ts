@@ -1,4 +1,4 @@
-import { Failure } from "./failure";
+import { Failure } from "./failure.ts";
 
 export type InputType = "number" | "percent" | "bps" | "multiple" | "currency" | "date" | "choice" | "switch";
 export type Format = "number" | "percent" | "bps" | "multiple" | "currency" | "date" | "yes_no";

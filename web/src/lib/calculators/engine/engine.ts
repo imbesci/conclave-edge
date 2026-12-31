@@ -1,24 +1,24 @@
+import { compare } from "./compare.ts";
+import { dayNumber } from "./dates.ts";
 import type {
-  Scalar,
   EngineDoc,
-  ScenarioInput,
-  ScenarioFormula,
-  Run,
-  Value,
-  ScenarioOutput,
-  Result,
   InputType,
+  Result,
+  Run,
+  Scalar,
+  ScenarioFormula,
+  ScenarioInput,
+  ScenarioOutput,
+  Value,
   Values,
-} from "@/lib/calculators/engine/engine-types";
-import { type Node, parse, FLEXIBLE } from "@/lib/calculators/engine/parse";
-import { formatValue, toneOf } from "./format-values";
-import { SIMPLE } from "./functions";
-import { irr, xirr } from "./returns";
-import { varies, reads } from "./reads";
-import { Stop, Failure, stop } from "./failure";
-import { finite, divide, power, wholeNumber, sameNumber, SCALE } from "./numbers";
-import { dayNumber } from "./dates";
-import { compare } from "@/lib/calculators/engine/compare";
+} from "./engine-types.ts";
+import { Failure, Stop, stop } from "./failure.ts";
+import { formatValue, toneOf } from "./format-values.ts";
+import { SIMPLE } from "./functions.ts";
+import { SCALE, divide, finite, power, sameNumber, wholeNumber } from "./numbers.ts";
+import { FLEXIBLE, parse, type Node } from "./parse.ts";
+import { reads, varies } from "./reads.ts";
+import { irr, xirr } from "./returns.ts";
 
 export const MAX_STEPS = 400000;
 export function toInner(kind: InputType, v: Scalar): Scalar {

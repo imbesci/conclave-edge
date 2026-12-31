@@ -1,4 +1,4 @@
-import { type Node, FLEXIBLE } from "@/lib/calculators/engine/parse";
+import { FLEXIBLE, type Node } from "./parse.ts";
 
 export function varies(n: Node, isSeries: (name: string) => boolean): boolean {
   switch (n.k) {

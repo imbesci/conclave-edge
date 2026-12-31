@@ -1,5 +1,5 @@
-import { stop } from "./failure";
-import { Format, type InputType } from "@/lib/calculators/engine/engine-types";
+import type { Format, InputType } from "./engine-types.ts";
+import { stop } from "./failure.ts";
 
 export const SCALE: Partial<Record<Format | InputType, number>> = { percent: 100, bps: 10000 };
 export function sameNumber(a: number, b: number): boolean {

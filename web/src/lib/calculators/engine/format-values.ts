@@ -1,15 +1,8 @@
-import { toDate, MIN_DAY, MAX_DAY, dayNumber } from "@/lib/calculators/engine/dates";
-import { compare } from "./compare";
-import type {
-  Value,
-  ScenarioInput,
-  ScenarioOutput,
-  Format,
-  InputType,
-  InputValue,
-} from "@/lib/calculators/engine/engine-types";
-import { Failure } from "@/lib/calculators/engine/failure";
-import { roundHalfAway, SCALE } from "@/lib/calculators/engine/numbers";
+import { compare } from "./compare.ts";
+import { MAX_DAY, MIN_DAY, dayNumber, toDate } from "./dates.ts";
+import type { Format, InputType, InputValue, ScenarioInput, ScenarioOutput, Value } from "./engine-types.ts";
+import { Failure } from "./failure.ts";
+import { SCALE, roundHalfAway } from "./numbers.ts";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const CANT = "Can't be calculated";

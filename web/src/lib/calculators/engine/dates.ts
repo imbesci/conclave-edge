@@ -1,5 +1,5 @@
-import { stop } from "./failure";
-import { wholeNumber } from "./numbers";
+import { stop } from "./failure.ts";
+import { wholeNumber } from "./numbers.ts";
 
 export const DAY = 86400000;
 export const EPOCH = Date.UTC(1899, 11, 30);

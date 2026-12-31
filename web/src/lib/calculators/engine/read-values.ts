@@ -1,7 +1,6 @@
-import { dayNumber, isoDay, MIN_DAY, MAX_DAY } from "@/lib/calculators/engine/dates";
-import type { ScenarioInput } from "@/lib/calculators/engine/engine-types";
-import { CURRENCY_UNIT, formatInput } from "@/lib/calculators/engine/format-values";
-import type { InputType } from "@/lib/calculators/engine/engine-types";
+import { MAX_DAY, MIN_DAY, dayNumber, isoDay } from "./dates.ts";
+import type { InputType, ScenarioInput } from "./engine-types.ts";
+import { CURRENCY_UNIT, formatInput } from "./format-values.ts";
 
 const PLAIN_NUMBER = /^(\d+|\d{1,3}(,\d{3})+|\d{1,3}(\s\d{3})+|\d{1,2}(,\d{2})*,\d{3})?(\.\d*)?$/;
 const SUFFIX_FOR: Partial<Record<InputType, string>> = { percent: "%", bps: "bps", multiple: "x" };

@@ -1,4 +1,4 @@
-import { sameNumber } from "@/lib/calculators/engine/numbers";
+import { sameNumber } from "./numbers.ts";
 
 export function compare(op: string, x: number, y: number): boolean {
   const same = sameNumber(x, y);
