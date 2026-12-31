@@ -22,18 +22,23 @@ type UseNotificationListOptions = {
   category: string;
 };
 
-export function useNotificationList({
-  navigate,
-  liveVersion,
-  onChanged,
-  activeTab,
+type UseNotificationLoadingOptions = {
+  setItems: Dispatch<SetStateAction<NotificationItem[]>>;
+  itemsRef: RefObject<NotificationItem[]>;
+  unreadOnly: boolean;
+  category: string;
+  filterKey: string;
+  shownFilter: RefObject<string | null>;
+};
+
+function useNotificationLoading({
   setItems,
   itemsRef,
   unreadOnly,
   category,
-}: UseNotificationListOptions) {
-  const filterKey = `${unreadOnly}|${category}`;
-  const shownFilter = useRef<string | null>(null);
+  filterKey,
+  shownFilter,
+}: UseNotificationLoadingOptions) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -106,6 +111,29 @@ export function useNotificationList({
     },
     [unreadOnly, category, filterKey],
   );
+  return { nextCursor, loading, loadingMore, error, loadList };
+}
+
+export function useNotificationList({
+  navigate,
+  liveVersion,
+  onChanged,
+  activeTab,
+  setItems,
+  itemsRef,
+  unreadOnly,
+  category,
+}: UseNotificationListOptions) {
+  const filterKey = `${unreadOnly}|${category}`;
+  const shownFilter = useRef<string | null>(null);
+  const { nextCursor, loading, loadingMore, error, loadList } = useNotificationLoading({
+    setItems,
+    itemsRef,
+    unreadOnly,
+    category,
+    filterKey,
+    shownFilter,
+  });
   useEffect(() => {
     if (activeTab === "list") void loadList();
   }, [activeTab, loadList, liveVersion]);

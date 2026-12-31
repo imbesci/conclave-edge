@@ -2,12 +2,12 @@ import { ChevronDown, ChevronRight, Plus, Star } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { formatInput } from "@/lib/calculators/engine/format-values";
-import type { ScenarioInputDoc } from "@/lib/calculators/scenario-types";
+import type { ScenarioDocument, ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/Badge";
 
 import { Section } from "./controls";
-import { useBuilder } from "./context";
+import { type Builder, useBuilder } from "./context";
 import { FormulaChips } from "./FormulaField";
 import { ItemEditor } from "./items/ItemEditors";
 import { namedItems } from "./model/named-items";
@@ -16,6 +16,7 @@ import { resultOf } from "./model/results";
 import { typeLabel } from "./model/item-types";
 import { itemKey, sameItem } from "./model/item-lookup";
 import { type ItemKind, type ItemRef } from "./model/model-types";
+import type { Named } from "./formula-text";
 
 const INPUT_COLS =
   "grid-cols-[16px_minmax(0,1fr)_110px_96px_120px] max-sm:grid-cols-[16px_minmax(0,1fr)_96px]";
@@ -69,6 +70,70 @@ const rangeOf = (i: ScenarioInputDoc): string => {
   if (i.min === undefined && i.max === undefined) return "";
   return `${i.min ?? "…"} to ${i.max ?? "…"}`;
 };
+
+type WorksheetStepsProps = { b: Builder; doc: ScenarioDocument; names: Named[] };
+
+function WorksheetSteps({ b, doc, names }: WorksheetStepsProps) {
+  return (
+    <Section
+      title="Steps"
+      hint="Each step can read inputs, tables and other steps"
+      action={<AddLink kind="step">Add step</AddLink>}
+    >
+      <div className="cb-list">
+        {doc.formulas.map((step, index) => {
+          const item: ItemRef = { kind: "step", index };
+          const open = sameItem(b.selected, item);
+          const result = resultOf(doc, step.name);
+          const problem = b.issues.byItem.get(itemKey(item))?.[0];
+          const rules = result
+            ? ([
+                ["Good when", result.good],
+                ["Needs attention when", result.bad],
+              ] as const)
+            : [];
+          return (
+            <Row key={index} item={item} cols={STEP_COLS}>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-medium">{step.label || step.name}</span>
+                  {result && (
+                    <Badge variant="accent">
+                      {result.headline && <Star size={10} fill="currentColor" />}
+                      {result.headline ? "Headline result" : "Result"}
+                    </Badge>
+                  )}
+                </span>
+                {!open && (
+                  <span>
+                    <span className="text-[var(--muted-text)]">= </span>
+                    <FormulaChips formula={step.formula} names={names} />
+                  </span>
+                )}
+                {!open && problem && <span className="text-[12.5px] text-[var(--alert-ink)]">{problem}</span>}
+                {!open && rules.some(([, r]) => r) && (
+                  <span className="text-[12px] text-[var(--muted-text)]">
+                    {rules
+                      .flatMap(([words, r]) => (r ? [`${words} ${ruleInWords(r, result!.format)}`] : []))
+                      .join(" · ")}
+                  </span>
+                )}
+              </span>
+              <span
+                className={cn(
+                  "self-start whitespace-nowrap pt-px text-right font-semibold tabular-nums",
+                  b.validation?.valid === false && "opacity-50",
+                )}
+              >
+                {b.valueOf(step.name) ?? "—"}
+              </span>
+            </Row>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
 
 export function Worksheet() {
   const b = useBuilder();
@@ -127,65 +192,7 @@ export function Worksheet() {
         )}
       </Section>
 
-      <Section
-        title="Steps"
-        hint="Each step can read inputs, tables and other steps"
-        action={<AddLink kind="step">Add step</AddLink>}
-      >
-        <div className="cb-list">
-          {doc.formulas.map((step, index) => {
-            const item: ItemRef = { kind: "step", index };
-            const open = sameItem(b.selected, item);
-            const result = resultOf(doc, step.name);
-            const problem = b.issues.byItem.get(itemKey(item))?.[0];
-            const rules = result
-              ? ([
-                  ["Good when", result.good],
-                  ["Needs attention when", result.bad],
-                ] as const)
-              : [];
-            return (
-              <Row key={index} item={item} cols={STEP_COLS}>
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-medium">{step.label || step.name}</span>
-                    {result && (
-                      <Badge variant="accent">
-                        {result.headline && <Star size={10} fill="currentColor" />}
-                        {result.headline ? "Headline result" : "Result"}
-                      </Badge>
-                    )}
-                  </span>
-                  {!open && (
-                    <span>
-                      <span className="text-[var(--muted-text)]">= </span>
-                      <FormulaChips formula={step.formula} names={names} />
-                    </span>
-                  )}
-                  {!open && problem && (
-                    <span className="text-[12.5px] text-[var(--alert-ink)]">{problem}</span>
-                  )}
-                  {!open && rules.some(([, r]) => r) && (
-                    <span className="text-[12px] text-[var(--muted-text)]">
-                      {rules
-                        .flatMap(([words, r]) => (r ? [`${words} ${ruleInWords(r, result!.format)}`] : []))
-                        .join(" · ")}
-                    </span>
-                  )}
-                </span>
-                <span
-                  className={cn(
-                    "self-start whitespace-nowrap pt-px text-right font-semibold tabular-nums",
-                    b.validation?.valid === false && "opacity-50",
-                  )}
-                >
-                  {b.valueOf(step.name) ?? "—"}
-                </span>
-              </Row>
-            );
-          })}
-        </div>
-      </Section>
+      <WorksheetSteps b={b} doc={doc} names={names} />
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { MenuSlotContext } from "@/components/ui/Menu";
 import { MessageVerificationScope } from "@/components/verification/highlight/ClaimHighlightContext";
 import { Markdown } from "@/components/viewers/markdown/Markdown";
 import { modeLabel } from "@/lib/agents/agent-modes";
-import type { Artifact, Message, Person, RoomMemory, SourceCitation } from "@/lib/api";
+import type { Artifact, ChartSpec, Message, Person, RoomMemory, SourceCitation } from "@/lib/api";
 import type { CitationTarget } from "@/lib/citations/cite-locate";
 import { cn } from "@/lib/utils";
 import { type GroupedCitation } from "@/lib/format/grouped-citations";
@@ -87,43 +87,120 @@ type AnswerBodyProps = {
   menuSlot: HTMLElement | null;
   setMenuSlot: Dispatch<SetStateAction<HTMLElement | null>>;
 };
-export function AnswerBody({
-  message,
-  people,
-  pinnedMemory,
-  focused,
-  threadUnread,
-  inThread,
-  onInspectCitation,
-  onOpenArtifact,
-  onOpenThread,
-  onPin,
-  onUnpin,
-  onShare,
-  onDiverge,
-  onLineage,
-  onRerun,
-  showAgentSteps,
-  canInlineVisuals,
-  text,
-  answerSources,
-  targetOf,
-  scenarioArtifacts,
-  diagramArtifacts,
-  answerFiles,
-  menuSlot,
-  setMenuSlot,
-}: AnswerBodyProps) {
+type AnswerChartProps = { c: { id: string; spec: ChartSpec } };
+
+function AnswerChart({ c }: AnswerChartProps) {
+  return (
+    <div style={{ marginTop: 10 }}>
+      <Suspense
+        fallback={
+          <div className="lbl" style={{ padding: 12 }}>
+            Loading chart…
+          </div>
+        }
+      >
+        <InlineChart spec={c.spec} />
+      </Suspense>
+    </div>
+  );
+}
+
+type InlineImagesProps = {
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  inlineImages: Artifact[];
+};
+
+function InlineImages({ onOpenArtifact, inlineImages }: InlineImagesProps) {
+  return (
+    <div className="inline-img-grid">
+      {inlineImages.map((img) => (
+        <InlineImageCard
+          key={img.artifact_id}
+          artifactId={img.artifact_id}
+          name={img.title || img.name}
+          onOpen={onOpenArtifact ?? (() => undefined)}
+        />
+      ))}
+    </div>
+  );
+}
+
+type AnswerProofBarProps = { props: AnswerBodyProps };
+
+function AnswerProofBar({ props }: AnswerProofBarProps) {
+  const { message, onInspectCitation, onOpenArtifact, targetOf, answerSources } = props;
+  const { citations, outdatedFiles, showCitations, calculations, setOpenRun } = answerSources;
+  return (
+    <div className="answer-proof-bar">
+      <MessageStatusSlots message={message} />
+      <CalculationStrip runs={calculations.runs} more={calculations.more} onOpen={setOpenRun} />
+      {showCitations && onInspectCitation && (
+        <CiteStrip
+          index={citations}
+          outdated={outdatedFiles}
+          onOpen={(g) => onInspectCitation(targetOf(g))}
+          onOpenFile={onOpenArtifact}
+        />
+      )}
+    </div>
+  );
+}
+
+type AnswerActionsProps = { props: AnswerBodyProps };
+
+function AnswerActions({ props }: AnswerActionsProps) {
   const {
-    citations,
-    outdatedFiles,
-    showCitations,
-    calculations,
-    openRun,
-    setOpenRun,
-    sourceRef,
-    inlineCharts,
-  } = answerSources;
+    message,
+    pinnedMemory,
+    inThread,
+    onOpenThread,
+    onPin,
+    onUnpin,
+    onShare,
+    onDiverge,
+    onLineage,
+    onRerun,
+    answerFiles,
+    setMenuSlot,
+  } = props;
+  return (
+    <AnswerActionBar
+      message={message}
+      pinnedMemory={pinnedMemory}
+      inThread={inThread}
+      onOpenThread={onOpenThread}
+      onPin={onPin}
+      onUnpin={onUnpin}
+      onShare={onShare}
+      onDiverge={onDiverge}
+      onLineage={onLineage}
+      onRerun={onRerun}
+      answerFiles={answerFiles}
+      setMenuSlot={setMenuSlot}
+    />
+  );
+}
+
+export function AnswerBody(props: AnswerBodyProps) {
+  const {
+    message,
+    people,
+    focused,
+    threadUnread,
+    inThread,
+    onOpenArtifact,
+    onOpenThread,
+    showAgentSteps,
+    canInlineVisuals,
+    text,
+    answerSources,
+    scenarioArtifacts,
+    diagramArtifacts,
+    answerFiles,
+    menuSlot,
+  } = props;
+  const { citations, outdatedFiles, calculations, openRun, setOpenRun, sourceRef, inlineCharts } =
+    answerSources;
   const { nonScenarioArtifacts, inlineImages } = answerFiles;
 
   return (
@@ -152,31 +229,9 @@ export function AnswerBody({
           </div>
           <HouseFigureNotes figures={calculations.figures} />
           <PageCards pages={message.body?.pages} />
-          {canInlineVisuals &&
-            inlineCharts.map((c) => (
-              <div key={c.id} style={{ marginTop: 10 }}>
-                <Suspense
-                  fallback={
-                    <div className="lbl" style={{ padding: 12 }}>
-                      Loading chart…
-                    </div>
-                  }
-                >
-                  <InlineChart spec={c.spec} />
-                </Suspense>
-              </div>
-            ))}
+          {canInlineVisuals && inlineCharts.map((c) => <AnswerChart key={c.id} c={c} />)}
           {inlineImages.length > 0 && (
-            <div className="inline-img-grid">
-              {inlineImages.map((img) => (
-                <InlineImageCard
-                  key={img.artifact_id}
-                  artifactId={img.artifact_id}
-                  name={img.title || img.name}
-                  onOpen={onOpenArtifact ?? (() => undefined)}
-                />
-              ))}
-            </div>
+            <InlineImages onOpenArtifact={onOpenArtifact} inlineImages={inlineImages} />
           )}
           {scenarioArtifacts.map((sc) => (
             <ScenarioChatCard
@@ -194,35 +249,11 @@ export function AnswerBody({
           )}
           {Array.isArray(message.body?.correction_warnings) &&
             message.body.correction_warnings.length > 0 && <CorrectionWarning message={message} />}
-          <div className="answer-proof-bar">
-            <MessageStatusSlots message={message} />
-            <CalculationStrip runs={calculations.runs} more={calculations.more} onOpen={setOpenRun} />
-            {showCitations && onInspectCitation && (
-              <CiteStrip
-                index={citations}
-                outdated={outdatedFiles}
-                onOpen={(g) => onInspectCitation(targetOf(g))}
-                onOpenFile={onOpenArtifact}
-              />
-            )}
-          </div>
+          <AnswerProofBar props={props} />
           {!inThread && onOpenThread && (
             <ThreadSummaryBar message={message} people={people} unread={threadUnread} onOpen={onOpenThread} />
           )}
-          <AnswerActionBar
-            message={message}
-            pinnedMemory={pinnedMemory}
-            inThread={inThread}
-            onOpenThread={onOpenThread}
-            onPin={onPin}
-            onUnpin={onUnpin}
-            onShare={onShare}
-            onDiverge={onDiverge}
-            onLineage={onLineage}
-            onRerun={onRerun}
-            answerFiles={answerFiles}
-            setMenuSlot={setMenuSlot}
-          />
+          <AnswerActions props={props} />
           <CalculationDialog run={openRun} onClose={() => setOpenRun(null)} onOpenArtifact={onOpenArtifact} />
         </article>
       </MenuSlotContext.Provider>

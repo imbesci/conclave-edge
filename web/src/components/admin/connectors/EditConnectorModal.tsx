@@ -182,6 +182,73 @@ type EditConnectorModalProps = {
   losesKey: boolean;
   itsTools: { id: string; label: string; about: string | undefined }[];
 };
+type AddressFieldProps = { connForm: ConnectorForm; set: (patch: Partial<ConnectorForm>) => void };
+
+function AddressField({ connForm, set }: AddressFieldProps) {
+  return (
+    <AdminField label="Address" hint="An MCP server over HTTP.">
+      <input
+        required
+        value={connForm.url}
+        onChange={(e) => set({ url: e.target.value })}
+        placeholder="https://mcp.example.com/mcp"
+      />
+    </AdminField>
+  );
+}
+
+type SignInFieldsProps = {
+  connForm: ConnectorForm;
+  connSecretInput: string;
+  setConnSecretInput: Dispatch<SetStateAction<string>>;
+  set: (patch: Partial<ConnectorForm>) => void;
+  editing: ConnectorConfig | undefined;
+  connSecretBusy: boolean;
+  clearConnectorSecret: (serverId: string) => Promise<void>;
+};
+
+function SignInFields({
+  connForm,
+  connSecretInput,
+  setConnSecretInput,
+  set,
+  editing,
+  connSecretBusy,
+  clearConnectorSecret,
+}: SignInFieldsProps) {
+  return (
+    <ConnectorSignInFields
+      connSecretInput={connSecretInput}
+      setConnSecretInput={setConnSecretInput}
+      connForm={connForm}
+      connSecretBusy={connSecretBusy}
+      clearConnectorSecret={clearConnectorSecret}
+      set={set}
+      editing={editing}
+    />
+  );
+}
+
+type ToolAllowlistFieldProps = { connForm: ConnectorForm; set: (patch: Partial<ConnectorForm>) => void };
+
+function ToolAllowlistField({ connForm, set }: ToolAllowlistFieldProps) {
+  return (
+    <AdminField
+      label={
+        connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads
+          ? "Read-only tool allowlist * (comma-separated, required for shared rooms)"
+          : "Read-only tool allowlist (optional, comma-separated; leave blank to allow all tools)"
+      }
+    >
+      <input
+        value={connForm.read_only_tools}
+        onChange={(e) => set({ read_only_tools: e.target.value })}
+        placeholder="search, get, list_items"
+      />
+    </AdminField>
+  );
+}
+
 export function EditConnectorModal({
   divisions,
   spaces,
@@ -216,14 +283,7 @@ export function EditConnectorModal({
       }
     >
       <ConnectorNameFields connForm={connForm} set={set} editing={editing} />
-      <AdminField label="Address" hint="An MCP server over HTTP.">
-        <input
-          required
-          value={connForm.url}
-          onChange={(e) => set({ url: e.target.value })}
-          placeholder="https://mcp.example.com/mcp"
-        />
-      </AdminField>
+      <AddressField connForm={connForm} set={set} />
       <AdminField label="What it is for" hint="Agents read this when they decide which tools to use.">
         <input
           value={connForm.description}
@@ -232,31 +292,19 @@ export function EditConnectorModal({
         />
       </AdminField>
 
-      <ConnectorSignInFields
+      <SignInFields
+        connForm={connForm}
         connSecretInput={connSecretInput}
         setConnSecretInput={setConnSecretInput}
-        connForm={connForm}
-        connSecretBusy={connSecretBusy}
-        clearConnectorSecret={clearConnectorSecret}
         set={set}
         editing={editing}
+        connSecretBusy={connSecretBusy}
+        clearConnectorSecret={clearConnectorSecret}
       />
       {!KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) &&
         (connForm.access_mode === "read_only" ||
           (connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads)) && (
-          <AdminField
-            label={
-              connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads
-                ? "Read-only tool allowlist * (comma-separated, required for shared rooms)"
-                : "Read-only tool allowlist (optional, comma-separated; leave blank to allow all tools)"
-            }
-          >
-            <input
-              value={connForm.read_only_tools}
-              onChange={(e) => set({ read_only_tools: e.target.value })}
-              placeholder="search, get, list_items"
-            />
-          </AdminField>
+          <ToolAllowlistField connForm={connForm} set={set} />
         )}
       {connForm.auth_type !== "user_oauth" &&
         !KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) && (

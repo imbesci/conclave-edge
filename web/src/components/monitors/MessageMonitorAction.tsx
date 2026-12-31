@@ -1,5 +1,5 @@
 import { Loader2, Play, Radar } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import type { Message } from "@/lib/api";
@@ -17,45 +17,29 @@ import { InMenu, MenuItem } from "../ui/Menu";
 import { closeEvidencePanel } from "../viewers/evidence/evidence-viewer-helpers";
 import { MonitorFormModal } from "./form/MonitorFormModal";
 
-export function MessageMonitorAction({ message }: { message: Message }) {
-  const { spaceId, me, closed } = useSpace();
-  const [linked, setLinked] = useState<MonitorSummary[]>([]);
-  useEffect(() => {
-    if (!spaceId) return;
-    let alive = true;
-    const refresh = () => {
-      void getSpaceMonitorsCached(spaceId).then((all) => {
-        if (!alive) return;
-        const matches = all.filter(
-          (m) =>
-            (message.task_id && m.source_task_id === message.task_id) ||
-            m.source_message_id === message.message_id,
-        );
-        setLinked(matches);
-      });
-    };
-    refresh();
-    const unsub = subscribeSpaceMonitors(refresh);
-    return () => {
-      alive = false;
-      unsub();
-    };
-  }, [spaceId, message.task_id, message.message_id]);
-  const [open, setOpen] = useState(false);
-  const [startingId, setStartingId] = useState<string | null>(null);
-  if (!spaceId) return null;
-  const handleConfirm = async (m: MonitorSummary) => {
-    setStartingId(m.monitor_id);
-    try {
-      await monitorsApi.act(m.monitor_id, "confirm");
-      invalidateSpaceMonitors(spaceId);
-      toast.success(`Started monitor "${m.name}"`);
-    } catch (err) {
-      toast.error((err as Error).message || "Could not start monitor.");
-    } finally {
-      setStartingId(null);
-    }
-  };
+type MonitorActionMenuProps = {
+  message: Message;
+  spaceId: string;
+  me: string;
+  closed: boolean | undefined;
+  linked: MonitorSummary[];
+  open: boolean;
+  setOpen: Dispatch<SetStateAction<boolean>>;
+  startingId: string | null;
+  handleConfirm: (m: MonitorSummary) => Promise<void>;
+};
+
+function MonitorActionMenu({
+  message,
+  spaceId,
+  me,
+  closed,
+  linked,
+  open,
+  setOpen,
+  startingId,
+  handleConfirm,
+}: MonitorActionMenuProps) {
   return (
     <span className="inline-flex items-center gap-1.5 flex-wrap">
       {!closed && (
@@ -122,5 +106,59 @@ export function MessageMonitorAction({ message }: { message: Message }) {
         />
       )}
     </span>
+  );
+}
+
+export function MessageMonitorAction({ message }: { message: Message }) {
+  const { spaceId, me, closed } = useSpace();
+  const [linked, setLinked] = useState<MonitorSummary[]>([]);
+  useEffect(() => {
+    if (!spaceId) return;
+    let alive = true;
+    const refresh = () => {
+      void getSpaceMonitorsCached(spaceId).then((all) => {
+        if (!alive) return;
+        const matches = all.filter(
+          (m) =>
+            (message.task_id && m.source_task_id === message.task_id) ||
+            m.source_message_id === message.message_id,
+        );
+        setLinked(matches);
+      });
+    };
+    refresh();
+    const unsub = subscribeSpaceMonitors(refresh);
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, [spaceId, message.task_id, message.message_id]);
+  const [open, setOpen] = useState(false);
+  const [startingId, setStartingId] = useState<string | null>(null);
+  if (!spaceId) return null;
+  const handleConfirm = async (m: MonitorSummary) => {
+    setStartingId(m.monitor_id);
+    try {
+      await monitorsApi.act(m.monitor_id, "confirm");
+      invalidateSpaceMonitors(spaceId);
+      toast.success(`Started monitor "${m.name}"`);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not start monitor.");
+    } finally {
+      setStartingId(null);
+    }
+  };
+  return (
+    <MonitorActionMenu
+      message={message}
+      spaceId={spaceId}
+      me={me}
+      closed={closed}
+      linked={linked}
+      open={open}
+      setOpen={setOpen}
+      startingId={startingId}
+      handleConfirm={handleConfirm}
+    />
   );
 }

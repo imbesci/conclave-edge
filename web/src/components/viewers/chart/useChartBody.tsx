@@ -88,16 +88,130 @@ export function PieChartBody({
     </ResponsiveContainer>
   );
 }
-export function useChartBody({
+type DonutChartBodyProps = {
+  compact: boolean;
+  onRequestComment: ((anchor: ChartAnchor) => void) | undefined;
+  bare: number | undefined;
+  prefix: string;
+  suffix: string;
+  height: number;
+  pickPoint: (seriesLabel?: string, pointLabel?: string | number) => void;
+  seriesWithColors: { color: string; key: string; label: string }[];
+  tooltipStyle: {
+    backgroundColor: string;
+    border: string;
+    borderRadius: string;
+    fontSize: string;
+    color: string;
+    boxShadow: string;
+  };
+  pieData: { name: string; value: number; color: string }[];
+};
+
+function DonutChartBody({
   compact,
   onRequestComment,
   bare,
-  chart,
-  chartData,
   prefix,
   suffix,
   height,
-}: UseChartBodyOptions) {
+  pickPoint,
+  seriesWithColors,
+  tooltipStyle,
+  pieData,
+}: DonutChartBodyProps) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <PieChart>
+        <Pie
+          data={pieData}
+          dataKey="value"
+          nameKey="name"
+          cx="50%"
+          cy="50%"
+          innerRadius={bare ? bare * 0.28 : compact ? 50 : 68}
+          outerRadius={bare ? bare * 0.46 : compact ? 84 : 112}
+          paddingAngle={2}
+          onClick={(entry: any) => pickPoint(seriesWithColors[0]?.label, entry?.name)}
+          style={onRequestComment ? { cursor: "pointer" } : undefined}
+        >
+          {pieData.map((entry, idx) => (
+            <Cell key={idx} fill={entry.color} />
+          ))}
+        </Pie>
+        <Tooltip
+          contentStyle={tooltipStyle}
+          formatter={(v: unknown) => fmtExact(Number(v ?? 0), prefix, suffix)}
+        />
+      </PieChart>
+    </ResponsiveContainer>
+  );
+}
+
+type ScatterChartBodyProps = {
+  onRequestComment: ((anchor: ChartAnchor) => void) | undefined;
+  prefix: string;
+  suffix: string;
+  height: number;
+  pickPoint: (seriesLabel?: string, pointLabel?: string | number) => void;
+  visibleSeries: { color: string; key: string; label: string }[];
+  xKey: string;
+  tooltipStyle: {
+    backgroundColor: string;
+    border: string;
+    borderRadius: string;
+    fontSize: string;
+    color: string;
+    boxShadow: string;
+  };
+  yKey: string;
+  pts: { x: number; y: number; label: string }[];
+};
+
+function ScatterChartBody({
+  onRequestComment,
+  prefix,
+  suffix,
+  height,
+  pickPoint,
+  visibleSeries,
+  xKey,
+  tooltipStyle,
+  yKey,
+  pts,
+}: ScatterChartBodyProps) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <ScatterChart margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+        <XAxis type="number" dataKey="x" name={xKey} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
+        <YAxis
+          type="number"
+          dataKey="y"
+          name={visibleSeries[0]?.label ?? yKey}
+          tick={{ fontSize: 11, fill: "var(--muted-text)" }}
+          tickFormatter={(v) => fmtCompact(Number(v), prefix, suffix)}
+        />
+        <ZAxis range={[45, 45]} />
+        <Tooltip
+          contentStyle={tooltipStyle}
+          formatter={(v: unknown) => fmtExact(Number(v ?? 0), prefix, suffix)}
+        />
+        <Scatter
+          name={visibleSeries[0]?.label ?? yKey}
+          data={pts}
+          fill={visibleSeries[0]?.color ?? PALETTE[0]}
+          isAnimationActive={false}
+          onClick={(entry: any) => pickPoint(visibleSeries[0]?.label ?? yKey, entry?.label ?? entry?.x)}
+          style={onRequestComment ? { cursor: "pointer" } : undefined}
+        />
+      </ScatterChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function useChartBody(options: UseChartBodyOptions) {
+  const { compact, onRequestComment, bare, chart, chartData, prefix, suffix, height } = options;
   const { containerRef, pickPoint, seriesWithColors, visibleSeries, xKey } = chartData;
 
   const downloadSvg = () => {
@@ -131,30 +245,18 @@ export function useChartBody({
         color: PALETTE[idx % PALETTE.length]!,
       }));
       return (
-        <ResponsiveContainer width="100%" height={height}>
-          <PieChart>
-            <Pie
-              data={pieData}
-              dataKey="value"
-              nameKey="name"
-              cx="50%"
-              cy="50%"
-              innerRadius={bare ? bare * 0.28 : compact ? 50 : 68}
-              outerRadius={bare ? bare * 0.46 : compact ? 84 : 112}
-              paddingAngle={2}
-              onClick={(entry: any) => pickPoint(seriesWithColors[0]?.label, entry?.name)}
-              style={onRequestComment ? { cursor: "pointer" } : undefined}
-            >
-              {pieData.map((entry, idx) => (
-                <Cell key={idx} fill={entry.color} />
-              ))}
-            </Pie>
-            <Tooltip
-              contentStyle={tooltipStyle}
-              formatter={(v: unknown) => fmtExact(Number(v ?? 0), prefix, suffix)}
-            />
-          </PieChart>
-        </ResponsiveContainer>
+        <DonutChartBody
+          compact={compact}
+          onRequestComment={onRequestComment}
+          bare={bare}
+          prefix={prefix}
+          suffix={suffix}
+          height={height}
+          pickPoint={pickPoint}
+          seriesWithColors={seriesWithColors}
+          tooltipStyle={tooltipStyle}
+          pieData={pieData}
+        />
       );
     }
 
@@ -179,32 +281,18 @@ export function useChartBody({
         label: String(row["label"] ?? row[xKey] ?? ""),
       }));
       return (
-        <ResponsiveContainer width="100%" height={height}>
-          <ScatterChart margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
-            <XAxis type="number" dataKey="x" name={xKey} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
-            <YAxis
-              type="number"
-              dataKey="y"
-              name={visibleSeries[0]?.label ?? yKey}
-              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
-              tickFormatter={(v) => fmtCompact(Number(v), prefix, suffix)}
-            />
-            <ZAxis range={[45, 45]} />
-            <Tooltip
-              contentStyle={tooltipStyle}
-              formatter={(v: unknown) => fmtExact(Number(v ?? 0), prefix, suffix)}
-            />
-            <Scatter
-              name={visibleSeries[0]?.label ?? yKey}
-              data={pts}
-              fill={visibleSeries[0]?.color ?? PALETTE[0]}
-              isAnimationActive={false}
-              onClick={(entry: any) => pickPoint(visibleSeries[0]?.label ?? yKey, entry?.label ?? entry?.x)}
-              style={onRequestComment ? { cursor: "pointer" } : undefined}
-            />
-          </ScatterChart>
-        </ResponsiveContainer>
+        <ScatterChartBody
+          onRequestComment={onRequestComment}
+          prefix={prefix}
+          suffix={suffix}
+          height={height}
+          pickPoint={pickPoint}
+          visibleSeries={visibleSeries}
+          xKey={xKey}
+          tooltipStyle={tooltipStyle}
+          yKey={yKey}
+          pts={pts}
+        />
       );
     }
 

@@ -93,6 +93,168 @@ function PaletteFooter({ currentSpace, cbRef, scopedSpace, trimmed, closeAnd }: 
   );
 }
 
+type PaletteDialogProps = {
+  props: CommandPaletteProps;
+  cbRef: RefObject<CommandPaletteProps>;
+  setSelectedKey: Dispatch<SetStateAction<string>>;
+  inputRef: RefObject<HTMLInputElement | null>;
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  scopedSpace: Space | null;
+  setScopedSpace: Dispatch<SetStateAction<Space | null>>;
+  paletteController: ReturnType<typeof usePaletteController>;
+  openInNewTabRef: RefObject<boolean>;
+};
+
+type PaletteSearchInputProps = {
+  props: PaletteDialogProps["props"];
+  inputRef: RefObject<HTMLInputElement | null>;
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  scopedSpace: Space | null;
+  setScopedSpace: Dispatch<SetStateAction<Space | null>>;
+  paletteController: PaletteDialogProps["paletteController"];
+};
+
+function PaletteSearchInput({
+  props,
+  inputRef,
+  query,
+  setQuery,
+  scopedSpace,
+  setScopedSpace,
+  paletteController,
+}: PaletteSearchInputProps) {
+  const { onOpenChange, currentSpace } = props;
+  const { searching, handleInputKeyDown } = paletteController;
+  return (
+    <PaletteInputBar
+      onOpenChange={onOpenChange}
+      currentSpace={currentSpace}
+      inputRef={inputRef}
+      query={query}
+      setQuery={setQuery}
+      scopedSpace={scopedSpace}
+      setScopedSpace={setScopedSpace}
+      searching={searching}
+      handleInputKeyDown={handleInputKeyDown}
+    />
+  );
+}
+
+type SearchProblemProps = { searchError: string; setRetryTick: Dispatch<SetStateAction<number>> };
+
+function SearchProblem({ searchError, setRetryTick }: SearchProblemProps) {
+  return (
+    <div
+      className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--alert-bg)] px-3.5 py-2 text-[12.5px] text-[var(--alert-ink)]"
+      role="alert"
+    >
+      <span className="inline-flex items-center gap-1.5">
+        <AlertTriangle size={14} />
+        {searchError}
+      </span>
+      <button type="button" className="link-btn" onClick={() => setRetryTick((t) => t + 1)}>
+        Retry
+      </button>
+    </div>
+  );
+}
+
+function PaletteDialog({
+  props,
+  cbRef,
+  setSelectedKey,
+  inputRef,
+  query,
+  setQuery,
+  scopedSpace,
+  setScopedSpace,
+  paletteController,
+  openInNewTabRef,
+}: PaletteDialogProps) {
+  const { open, onOpenChange, currentSpace } = props;
+  const {
+    searchError,
+    setRetryTick,
+    trimmed,
+    closeAnd,
+    activeKey,
+    modal,
+    contentProps,
+    problemsBanner,
+    incompleteBanner,
+  } = paletteController;
+  return (
+    <Dialog.Root open={open} modal={modal} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay
+          className="overlay cmdk-overlay !items-start !pt-[min(10vh,72px)] max-[640px]:!px-2.5 max-[640px]:!pt-[max(12px,env(safe-area-inset-top))] max-[640px]:!pb-[max(12px,env(safe-area-inset-bottom))]"
+          data-testid="conclave-command-palette"
+        >
+          <Dialog.Content
+            aria-label="Search everything and commands"
+            aria-describedby={undefined}
+            {...contentProps}
+            className="dialog cmdk-shell !flex !max-h-[min(76vh,620px)] !max-w-[680px] flex-col !gap-0 !overflow-hidden !p-0 max-[640px]:!max-h-[calc(100dvh-max(24px,env(safe-area-inset-top)+env(safe-area-inset-bottom)))] max-[640px]:!max-w-[calc(100vw-20px)] max-[640px]:!rounded-[14px]"
+          >
+            <Dialog.Title className="sr-only">Search everything and commands</Dialog.Title>
+            <Command
+              shouldFilter={false}
+              vimBindings={false}
+              loop
+              value={activeKey}
+              onValueChange={setSelectedKey}
+              label="Search everything and commands"
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              <PaletteSearchInput
+                props={props}
+                inputRef={inputRef}
+                query={query}
+                setQuery={setQuery}
+                scopedSpace={scopedSpace}
+                setScopedSpace={setScopedSpace}
+                paletteController={paletteController}
+              />
+
+              <SearchFilters inputRef={inputRef} setQuery={setQuery} />
+
+              {searchError && <SearchProblem searchError={searchError} setRetryTick={setRetryTick} />}
+              {problemsBanner && (
+                <div
+                  className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--warn-bg)] px-3.5 py-2 text-[12.5px] text-[var(--warn-ink)]"
+                  role="status"
+                >
+                  <span>{problemsBanner}</span>
+                </div>
+              )}
+              {incompleteBanner && (
+                <div
+                  className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--warn-bg)] px-3.5 py-2 text-[12.5px] text-[var(--warn-ink)]"
+                  role="status"
+                >
+                  <span>{incompleteBanner}</span>
+                </div>
+              )}
+
+              <PaletteResults openInNewTabRef={openInNewTabRef} paletteController={paletteController} />
+
+              <PaletteFooter
+                currentSpace={currentSpace}
+                cbRef={cbRef}
+                scopedSpace={scopedSpace}
+                trimmed={trimmed}
+                closeAnd={closeAnd}
+              />
+            </Command>
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 export function CommandPalette(props: CommandPaletteProps) {
   const { open, onOpenChange, spaces, recentSpaceIds, currentSpace, hasAdminRole, pendingApprovals } = props;
   const { isDark, toggle } = useTheme();
@@ -127,101 +289,19 @@ export function CommandPalette(props: CommandPaletteProps) {
     scopedSpace,
     setScopedSpace,
   });
-  const {
-    searching,
-    searchError,
-    setRetryTick,
-    trimmed,
-    closeAnd,
-    activeKey,
-    handleInputKeyDown,
-    modal,
-    contentProps,
-    problemsBanner,
-    incompleteBanner,
-  } = paletteController;
   const openInNewTabRef = useRef(false);
   return (
-    <Dialog.Root open={open} modal={modal} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay
-          className="overlay cmdk-overlay !items-start !pt-[min(10vh,72px)] max-[640px]:!px-2.5 max-[640px]:!pt-[max(12px,env(safe-area-inset-top))] max-[640px]:!pb-[max(12px,env(safe-area-inset-bottom))]"
-          data-testid="conclave-command-palette"
-        >
-          <Dialog.Content
-            aria-label="Search everything and commands"
-            aria-describedby={undefined}
-            {...contentProps}
-            className="dialog cmdk-shell !flex !max-h-[min(76vh,620px)] !max-w-[680px] flex-col !gap-0 !overflow-hidden !p-0 max-[640px]:!max-h-[calc(100dvh-max(24px,env(safe-area-inset-top)+env(safe-area-inset-bottom)))] max-[640px]:!max-w-[calc(100vw-20px)] max-[640px]:!rounded-[14px]"
-          >
-            <Dialog.Title className="sr-only">Search everything and commands</Dialog.Title>
-            <Command
-              shouldFilter={false}
-              vimBindings={false}
-              loop
-              value={activeKey}
-              onValueChange={setSelectedKey}
-              label="Search everything and commands"
-              className="flex min-h-0 flex-1 flex-col"
-            >
-              <PaletteInputBar
-                onOpenChange={onOpenChange}
-                currentSpace={currentSpace}
-                inputRef={inputRef}
-                query={query}
-                setQuery={setQuery}
-                scopedSpace={scopedSpace}
-                setScopedSpace={setScopedSpace}
-                searching={searching}
-                handleInputKeyDown={handleInputKeyDown}
-              />
-
-              <SearchFilters inputRef={inputRef} setQuery={setQuery} />
-
-              {searchError && (
-                <div
-                  className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--alert-bg)] px-3.5 py-2 text-[12.5px] text-[var(--alert-ink)]"
-                  role="alert"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <AlertTriangle size={14} />
-                    {searchError}
-                  </span>
-                  <button type="button" className="link-btn" onClick={() => setRetryTick((t) => t + 1)}>
-                    Retry
-                  </button>
-                </div>
-              )}
-              {problemsBanner && (
-                <div
-                  className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--warn-bg)] px-3.5 py-2 text-[12.5px] text-[var(--warn-ink)]"
-                  role="status"
-                >
-                  <span>{problemsBanner}</span>
-                </div>
-              )}
-              {incompleteBanner && (
-                <div
-                  className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--warn-bg)] px-3.5 py-2 text-[12.5px] text-[var(--warn-ink)]"
-                  role="status"
-                >
-                  <span>{incompleteBanner}</span>
-                </div>
-              )}
-
-              <PaletteResults openInNewTabRef={openInNewTabRef} paletteController={paletteController} />
-
-              <PaletteFooter
-                currentSpace={currentSpace}
-                cbRef={cbRef}
-                scopedSpace={scopedSpace}
-                trimmed={trimmed}
-                closeAnd={closeAnd}
-              />
-            </Command>
-          </Dialog.Content>
-        </Dialog.Overlay>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <PaletteDialog
+      props={props}
+      cbRef={cbRef}
+      setSelectedKey={setSelectedKey}
+      inputRef={inputRef}
+      query={query}
+      setQuery={setQuery}
+      scopedSpace={scopedSpace}
+      setScopedSpace={setScopedSpace}
+      paletteController={paletteController}
+      openInNewTabRef={openInNewTabRef}
+    />
   );
 }

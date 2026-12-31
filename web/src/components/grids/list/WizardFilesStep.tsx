@@ -18,6 +18,75 @@ type WizardFilesStepProps = {
   setNewRoomMembers: Dispatch<SetStateAction<string[]>>;
 };
 
+type WizardRoomFieldsProps = {
+  memberSearch: string;
+  setMemberSearch: Dispatch<SetStateAction<string>>;
+  peopleList: Person[];
+  newRoomName: string;
+  setNewRoomName: Dispatch<SetStateAction<string>>;
+  newRoomMembers: string[];
+  setNewRoomMembers: Dispatch<SetStateAction<string[]>>;
+};
+
+function WizardRoomFields({
+  memberSearch,
+  setMemberSearch,
+  peopleList,
+  newRoomName,
+  setNewRoomName,
+  newRoomMembers,
+  setNewRoomMembers,
+}: WizardRoomFieldsProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <label className="lbl block mb-1">Private room name</label>
+        <input
+          className={GRID_INPUT}
+          value={newRoomName}
+          maxLength={120}
+          placeholder="e.g. Project Falcon Data Room"
+          onChange={(e) => setNewRoomName(e.target.value)}
+        />
+      </div>
+      <div>
+        <label className="lbl block mb-1">
+          Invite colleagues now (optional — adding people before uploading lets them see every file)
+        </label>
+        <input
+          className={GRID_INPUT}
+          value={memberSearch}
+          placeholder="Search people…"
+          onChange={(e) => setMemberSearch(e.target.value)}
+        />
+        <div className={cn(QUEUE_BOX, "mt-1.5 max-h-[160px]")}>
+          {peopleList.map((p) => {
+            const checked = newRoomMembers.includes(p.principal_id);
+            return (
+              <label key={p.principal_id} className={cn(QUEUE_ROW, "cursor-pointer")}>
+                <span className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      setNewRoomMembers((prev) =>
+                        checked ? prev.filter((id) => id !== p.principal_id) : [...prev, p.principal_id],
+                      )
+                    }
+                  />
+                  <span>{p.display_name}</span>
+                </span>
+                <span className="lbl">{p.principal_id}</span>
+              </label>
+            );
+          })}
+          {peopleList.length === 0 && <div className="lbl p-2.5">No matching people found.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function WizardFilesStep({
   activeSpaces,
   roomMode,
@@ -68,52 +137,15 @@ export function WizardFilesStep({
           </select>
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
-          <div>
-            <label className="lbl block mb-1">Private room name</label>
-            <input
-              className={GRID_INPUT}
-              value={newRoomName}
-              maxLength={120}
-              placeholder="e.g. Project Falcon Data Room"
-              onChange={(e) => setNewRoomName(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="lbl block mb-1">
-              Invite colleagues now (optional — adding people before uploading lets them see every file)
-            </label>
-            <input
-              className={GRID_INPUT}
-              value={memberSearch}
-              placeholder="Search people…"
-              onChange={(e) => setMemberSearch(e.target.value)}
-            />
-            <div className={cn(QUEUE_BOX, "mt-1.5 max-h-[160px]")}>
-              {peopleList.map((p) => {
-                const checked = newRoomMembers.includes(p.principal_id);
-                return (
-                  <label key={p.principal_id} className={cn(QUEUE_ROW, "cursor-pointer")}>
-                    <span className="inline-flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() =>
-                          setNewRoomMembers((prev) =>
-                            checked ? prev.filter((id) => id !== p.principal_id) : [...prev, p.principal_id],
-                          )
-                        }
-                      />
-                      <span>{p.display_name}</span>
-                    </span>
-                    <span className="lbl">{p.principal_id}</span>
-                  </label>
-                );
-              })}
-              {peopleList.length === 0 && <div className="lbl p-2.5">No matching people found.</div>}
-            </div>
-          </div>
-        </div>
+        <WizardRoomFields
+          memberSearch={memberSearch}
+          setMemberSearch={setMemberSearch}
+          peopleList={peopleList}
+          newRoomName={newRoomName}
+          setNewRoomName={setNewRoomName}
+          newRoomMembers={newRoomMembers}
+          setNewRoomMembers={setNewRoomMembers}
+        />
       )}
     </>
   );

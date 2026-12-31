@@ -28,31 +28,7 @@ export function GlobeSearchIcon({ size = 15, className }: { size?: number; class
     </svg>
   );
 }
-export const StepRow = memo(function StepRow({
-  step,
-  isLast,
-  nextHasLargeMarker,
-  maxVisibleSources,
-  onSourceClick,
-  reducedMotion,
-}: {
-  step: ThinkingStep;
-  isLast: boolean;
-  nextHasLargeMarker: boolean;
-  maxVisibleSources: number;
-  onSourceClick?: (source: ThinkingSource, step: ThinkingStep) => void;
-  reducedMotion: boolean;
-}) {
-  const sources = useMemo(() => dedupeSources(step.sources), [step.sources]);
-  const limit = normalizePositiveInt(step.maxVisibleSources, maxVisibleSources);
-  const hasOverflow = sources.length > limit;
-  const [showAllSources, setShowAllSources] = useState(false);
-  const visibleSources = showAllSources ? sources : sources.slice(0, limit);
-  const hiddenCount = Math.max(0, sources.length - limit);
-  const isSearchStep = step.kind === "search" || (step.kind === undefined && sources.length > 0);
-  const hasLargeMarker = Boolean(step.icon || isSearchStep);
-  const isActive = step.status === "active";
-  const isError = step.status === "error";
+function useRailMarker(step: ThinkingStep, isSearchStep: boolean, isActive: boolean, isError: boolean) {
   const renderRailMarker = () => {
     if (step.icon) {
       return (
@@ -106,6 +82,35 @@ export const StepRow = memo(function StepRow({
     }
     return <span aria-hidden="true" className="h-[4.5px] w-[4.5px] rounded-full bg-muted-foreground/75" />;
   };
+  return renderRailMarker;
+}
+
+export const StepRow = memo(function StepRow({
+  step,
+  isLast,
+  nextHasLargeMarker,
+  maxVisibleSources,
+  onSourceClick,
+  reducedMotion,
+}: {
+  step: ThinkingStep;
+  isLast: boolean;
+  nextHasLargeMarker: boolean;
+  maxVisibleSources: number;
+  onSourceClick?: (source: ThinkingSource, step: ThinkingStep) => void;
+  reducedMotion: boolean;
+}) {
+  const sources = useMemo(() => dedupeSources(step.sources), [step.sources]);
+  const limit = normalizePositiveInt(step.maxVisibleSources, maxVisibleSources);
+  const hasOverflow = sources.length > limit;
+  const [showAllSources, setShowAllSources] = useState(false);
+  const visibleSources = showAllSources ? sources : sources.slice(0, limit);
+  const hiddenCount = Math.max(0, sources.length - limit);
+  const isSearchStep = step.kind === "search" || (step.kind === undefined && sources.length > 0);
+  const hasLargeMarker = Boolean(step.icon || isSearchStep);
+  const isActive = step.status === "active";
+  const isError = step.status === "error";
+  const renderRailMarker = useRailMarker(step, isSearchStep, isActive, isError);
   return (
     <motion.li
       layout={reducedMotion ? false : "position"}

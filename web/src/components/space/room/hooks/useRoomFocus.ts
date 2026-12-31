@@ -24,10 +24,9 @@ type UseRoomFocusOptions = {
   markThreadSeen: (rootId: string, stamp?: string | null) => void;
 };
 
-export function useRoomFocus({
+function useFocusedMessage({
   spaceId,
   focusMessageId,
-  focusNoteId,
   callbacksRef,
   setMessages,
   messagesRef,
@@ -121,6 +120,12 @@ export function useRoomFocus({
         else setPagingError((err as Error).message || "Could not jump to that message.");
       });
   }, [spaceId, focusMessageId, flashHighlight]);
+}
+
+export function useRoomFocus(options: UseRoomFocusOptions) {
+  const { spaceId, focusNoteId, setActiveArtifact, panels, setShareMessage } = options;
+  useFocusedMessage(options);
+  const { setThreadRoot, setCitationTarget, setProofTarget } = panels;
   const [mobileAsideOpen, setMobileAsideOpen] = useState(false);
   const [asideOpen, setAsideOpen] = useState(true);
   useEffect(() => {

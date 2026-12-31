@@ -12,14 +12,23 @@ type UsePromotionDecisionOptions = {
   setDetail: Dispatch<SetStateAction<CalculatorPromotionDetail | null>>;
   setLoading: Dispatch<SetStateAction<boolean>>;
 };
-export function usePromotionDecision({
+type UseDecisionFormOptions = {
+  requestId: string;
+  onClose: () => void;
+  onDecided: (() => void) | undefined;
+  detail: CalculatorPromotionDetail | null;
+  setDetail: Dispatch<SetStateAction<CalculatorPromotionDetail | null>>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
+};
+
+function useDecisionForm({
   requestId,
   onClose,
   onDecided,
   detail,
   setDetail,
   setLoading,
-}: UsePromotionDecisionOptions) {
+}: UseDecisionFormOptions) {
   const [error, setError] = useState<string | null>(null);
   const [reviewedConfirmed, setReviewedConfirmed] = useState(false);
   useEffect(() => {
@@ -81,6 +90,20 @@ export function usePromotionDecision({
       setBusy(false);
     }
   };
+  return { error, reviewedConfirmed, setReviewedConfirmed, reason, setReason, busy, decide };
+}
+
+export function usePromotionDecision({
+  requestId,
+  onClose,
+  onDecided,
+  detail,
+  setDetail,
+  setLoading,
+}: UsePromotionDecisionOptions) {
+  const { error, reviewedConfirmed, setReviewedConfirmed, reason, setReason, busy, decide } = useDecisionForm(
+    { requestId, onClose, onDecided, detail, setDetail, setLoading },
+  );
   const snap = detail?.document_snapshot ?? null;
   const diff = detail?.diff;
   const hasAnyDiff = Boolean(

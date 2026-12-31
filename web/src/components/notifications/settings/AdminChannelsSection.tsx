@@ -54,6 +54,144 @@ type ChannelSettingsProps = {
   togglePolicyOutside: (policyId: string, allowed: boolean) => Promise<void>;
 };
 
+type ChannelSettingsFormProps = {
+  data: AdminNotificationChannels;
+  busyKey: string | null;
+  patchChannel: (
+    channel: OutsideChannel,
+    patch: { enabled?: boolean; allow_body?: boolean; allow_decisions?: boolean },
+  ) => Promise<void>;
+  togglePolicyOutside: (policyId: string, allowed: boolean) => Promise<void>;
+};
+
+type ChannelMatrixFormProps = {
+  data: AdminNotificationChannels;
+  busyKey: string | null;
+  patchChannel: (
+    channel: OutsideChannel,
+    patch: { enabled?: boolean; allow_body?: boolean; allow_decisions?: boolean },
+  ) => Promise<void>;
+};
+
+function ChannelMatrixForm({ data, busyKey, patchChannel }: ChannelMatrixFormProps) {
+  return (
+    <div className="grid grid-cols-2 gap-2.5 max-[680px]:grid-cols-1">
+      {data.channels.map((ch) => {
+        const busy = busyKey === `ch:${ch.channel}`;
+        const isChat = ch.channel === "teams";
+        return (
+          <article
+            key={ch.channel}
+            className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3.5 py-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-[7px] text-[13.5px] font-semibold">
+                <ChannelIcon channel={ch.channel} />
+                {CHANNEL_LABELS[ch.channel]}
+              </span>
+              {stateBadge(ch)}
+            </div>
+
+            <div className="lbl flex flex-col gap-0.5">
+              {ch.workspace_name && (
+                <span>
+                  Workspace: <strong>{ch.workspace_name}</strong>
+                  {ch.bot_name ? ` (${ch.bot_name})` : ""}
+                </span>
+              )}
+              {isChat && <span>Linked people: {ch.linked_people}</span>}
+              {ch.last_sent_at && <span>Last sent: {dateTime(ch.last_sent_at)}</span>}
+              {(ch.retrying > 0 || ch.failed > 0) && (
+                <span className="text-[var(--alert-ink)]">
+                  Last 24h: {ch.retrying} retrying · {ch.failed} failed
+                </span>
+              )}
+              {ch.detail && <span className="text-[var(--alert-ink)]">{ch.detail}</span>}
+            </div>
+
+            <div className="flex flex-col gap-1.5 border-t border-[var(--line)] pt-1.5">
+              <label className={CHECK_CLS}>
+                <input
+                  type="checkbox"
+                  checked={ch.enabled}
+                  disabled={!data.can_edit || busy}
+                  onChange={(e) => void patchChannel(ch.channel, { enabled: e.target.checked })}
+                />
+                Enabled for the firm
+              </label>
+              <label className={CHECK_CLS}>
+                <input
+                  type="checkbox"
+                  checked={ch.allow_body}
+                  disabled={!data.can_edit || busy}
+                  onChange={(e) => void patchChannel(ch.channel, { allow_body: e.target.checked })}
+                />
+                Allow unrestricted message text
+              </label>
+              {isChat && (
+                <label className={CHECK_CLS}>
+                  <input
+                    type="checkbox"
+                    checked={ch.allow_decisions}
+                    disabled={!data.can_edit || busy}
+                    onChange={(e) => void patchChannel(ch.channel, { allow_decisions: e.target.checked })}
+                  />
+                  Allow approve/decline buttons
+                </label>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChannelSettingsForm({ data, busyKey, patchChannel, togglePolicyOutside }: ChannelSettingsFormProps) {
+  return (
+    <>
+      <ChannelMatrixForm data={data} busyKey={busyKey} patchChannel={patchChannel} />
+
+      {data.policies.length > 0 && (
+        <div className="mt-1">
+          <div className="mb-1.5 text-[13px] font-semibold">Approval rules allowed outside the app</div>
+          <p className="lbl mt-0 mb-2">
+            Approve and decline buttons in Teams only appear when both the channel above and the matching
+            approval rule allow it.
+          </p>
+          <div className="flex flex-col gap-1.5">
+            {data.policies.map((pol) => {
+              const busy = busyKey === `pol:${pol.policy_id}`;
+              return (
+                <div
+                  key={pol.policy_id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium">{pol.name}</div>
+                    <div className="lbl">
+                      {pol.owner_tier} rule · {humanToolName(pol.tool_pattern)}
+                    </div>
+                  </div>
+                  <label className={CHECK_CLS}>
+                    <input
+                      type="checkbox"
+                      checked={pol.decide_outside_app}
+                      disabled={!pol.can_edit || busy}
+                      onChange={(e) => void togglePolicyOutside(pol.policy_id, e.target.checked)}
+                    />
+                    Allow in Teams
+                  </label>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ChannelSettings({
   data,
   loading,
@@ -93,116 +231,12 @@ function ChannelSettings({
           <Loader2 size={13} className="animate-spin" /> Loading channel status…
         </div>
       ) : data ? (
-        <>
-          <div className="grid grid-cols-2 gap-2.5 max-[680px]:grid-cols-1">
-            {data.channels.map((ch) => {
-              const busy = busyKey === `ch:${ch.channel}`;
-              const isChat = ch.channel === "teams";
-              return (
-                <article
-                  key={ch.channel}
-                  className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3.5 py-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-[7px] text-[13.5px] font-semibold">
-                      <ChannelIcon channel={ch.channel} />
-                      {CHANNEL_LABELS[ch.channel]}
-                    </span>
-                    {stateBadge(ch)}
-                  </div>
-
-                  <div className="lbl flex flex-col gap-0.5">
-                    {ch.workspace_name && (
-                      <span>
-                        Workspace: <strong>{ch.workspace_name}</strong>
-                        {ch.bot_name ? ` (${ch.bot_name})` : ""}
-                      </span>
-                    )}
-                    {isChat && <span>Linked people: {ch.linked_people}</span>}
-                    {ch.last_sent_at && <span>Last sent: {dateTime(ch.last_sent_at)}</span>}
-                    {(ch.retrying > 0 || ch.failed > 0) && (
-                      <span className="text-[var(--alert-ink)]">
-                        Last 24h: {ch.retrying} retrying · {ch.failed} failed
-                      </span>
-                    )}
-                    {ch.detail && <span className="text-[var(--alert-ink)]">{ch.detail}</span>}
-                  </div>
-
-                  <div className="flex flex-col gap-1.5 border-t border-[var(--line)] pt-1.5">
-                    <label className={CHECK_CLS}>
-                      <input
-                        type="checkbox"
-                        checked={ch.enabled}
-                        disabled={!data.can_edit || busy}
-                        onChange={(e) => void patchChannel(ch.channel, { enabled: e.target.checked })}
-                      />
-                      Enabled for the firm
-                    </label>
-                    <label className={CHECK_CLS}>
-                      <input
-                        type="checkbox"
-                        checked={ch.allow_body}
-                        disabled={!data.can_edit || busy}
-                        onChange={(e) => void patchChannel(ch.channel, { allow_body: e.target.checked })}
-                      />
-                      Allow unrestricted message text
-                    </label>
-                    {isChat && (
-                      <label className={CHECK_CLS}>
-                        <input
-                          type="checkbox"
-                          checked={ch.allow_decisions}
-                          disabled={!data.can_edit || busy}
-                          onChange={(e) =>
-                            void patchChannel(ch.channel, { allow_decisions: e.target.checked })
-                          }
-                        />
-                        Allow approve/decline buttons
-                      </label>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-
-          {data.policies.length > 0 && (
-            <div className="mt-1">
-              <div className="mb-1.5 text-[13px] font-semibold">Approval rules allowed outside the app</div>
-              <p className="lbl mt-0 mb-2">
-                Approve and decline buttons in Teams only appear when both the channel above and the matching
-                approval rule allow it.
-              </p>
-              <div className="flex flex-col gap-1.5">
-                {data.policies.map((pol) => {
-                  const busy = busyKey === `pol:${pol.policy_id}`;
-                  return (
-                    <div
-                      key={pol.policy_id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-medium">{pol.name}</div>
-                        <div className="lbl">
-                          {pol.owner_tier} rule · {humanToolName(pol.tool_pattern)}
-                        </div>
-                      </div>
-                      <label className={CHECK_CLS}>
-                        <input
-                          type="checkbox"
-                          checked={pol.decide_outside_app}
-                          disabled={!pol.can_edit || busy}
-                          onChange={(e) => void togglePolicyOutside(pol.policy_id, e.target.checked)}
-                        />
-                        Allow in Teams
-                      </label>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </>
+        <ChannelSettingsForm
+          data={data}
+          busyKey={busyKey}
+          patchChannel={patchChannel}
+          togglePolicyOutside={togglePolicyOutside}
+        />
       ) : null}
     </section>
   );

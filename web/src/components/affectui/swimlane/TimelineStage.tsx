@@ -118,61 +118,27 @@ export type TimelineStageProps = {
   swimlaneLayout: ReturnType<typeof useSwimlaneLayout>;
   lanesBodyHeight: number;
 };
-export function TimelineStage({
-  status,
-  lanes,
-  tasks,
-  fitToWidth,
-  showPlayhead,
-  renderSource,
-  onTaskClick,
-  onTaskHover,
-  clipId,
-  swimlaneTimeline,
-  timeToX,
-  canvasWidth,
-  canPanTimeline,
-  playheadX,
-  scrollLeft,
-  fadeLeft,
-  swimlaneLayout,
-  lanesBodyHeight,
-}: TimelineStageProps) {
+type TaskBarsProps = { props: TimelineStageProps; pillBoxes: Map<string, { left: number; width: number }> };
+
+function TaskBars({ props, pillBoxes }: TaskBarsProps) {
+  const {
+    lanes,
+    tasks,
+    fitToWidth,
+    renderSource,
+    onTaskClick,
+    onTaskHover,
+    timeToX,
+    canPanTimeline,
+    scrollLeft,
+    fadeLeft,
+    swimlaneTimeline,
+    swimlaneLayout,
+  } = props;
   const { labels, currentTime, normalizedTasks } = swimlaneTimeline;
-  const { packed, laneIndexMap, pillLayout } = swimlaneLayout;
-
-  const { pillBoxes, connectors, visibleTicks } = pillLayout;
-
+  const { packed, laneIndexMap } = swimlaneLayout;
   return (
-    <div className="relative h-full" style={{ width: canvasWidth }}>
-      {visibleTicks.map((t) => (
-        <div
-          key={`grid-${t}`}
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-[4px] top-0 w-px"
-          style={{
-            left: timeToX(t),
-            backgroundColor: "var(--asc-gridline)",
-          }}
-        />
-      ))}
-
-      <HandoffConnectors
-        clipId={clipId}
-        canvasWidth={canvasWidth}
-        playheadX={playheadX}
-        connectors={connectors}
-        lanesBodyHeight={lanesBodyHeight}
-      />
-
-      <ActiveConnectors
-        clipId={clipId}
-        canvasWidth={canvasWidth}
-        playheadX={playheadX}
-        connectors={connectors}
-        lanesBodyHeight={lanesBodyHeight}
-      />
-
+    <>
       {normalizedTasks.map((task) => {
         const rowIdx = laneIndexMap.get(task.laneId);
         const centerY = packed.taskCenterY.get(task.id);
@@ -237,6 +203,48 @@ export function TimelineStage({
           />
         );
       })}
+    </>
+  );
+}
+
+export function TimelineStage(props: TimelineStageProps) {
+  const { status, showPlayhead, clipId, timeToX, canvasWidth, playheadX, swimlaneLayout, lanesBodyHeight } =
+    props;
+  const { pillLayout } = swimlaneLayout;
+
+  const { pillBoxes, connectors, visibleTicks } = pillLayout;
+
+  return (
+    <div className="relative h-full" style={{ width: canvasWidth }}>
+      {visibleTicks.map((t) => (
+        <div
+          key={`grid-${t}`}
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-[4px] top-0 w-px"
+          style={{
+            left: timeToX(t),
+            backgroundColor: "var(--asc-gridline)",
+          }}
+        />
+      ))}
+
+      <HandoffConnectors
+        clipId={clipId}
+        canvasWidth={canvasWidth}
+        playheadX={playheadX}
+        connectors={connectors}
+        lanesBodyHeight={lanesBodyHeight}
+      />
+
+      <ActiveConnectors
+        clipId={clipId}
+        canvasWidth={canvasWidth}
+        playheadX={playheadX}
+        connectors={connectors}
+        lanesBodyHeight={lanesBodyHeight}
+      />
+
+      <TaskBars props={props} pillBoxes={pillBoxes} />
 
       {showPlayhead && <PlayheadLine status={status} playheadX={playheadX} />}
     </div>

@@ -42,49 +42,7 @@ log = logging.getLogger("conclave.edge.auth")
 
 
 class Auth(LiveSessions, IdentityCache, GraphGroups, TokenChecks, CoreSync, IdentityResolution):
-    def __init__(self) -> None:
-        self.mode = _env_str("CONCLAVE_EDGE_AUTH", "dev").lower()
-        if self.mode not in ("dev", "alb", "entra"):
-            raise RuntimeError(f"unsupported CONCLAVE_EDGE_AUTH mode: {self.mode!r}")
-        self.region = os.environ.get("AWS_REGION", "us-east-1")
-        self.alb_arn = _env_str("CONCLAVE_ALB_ARN")
-        self.allow_any_alb = os.environ.get("CONCLAVE_ALB_ARN_ALLOW_ANY") == "1"
-        self.claim = _env_str("CONCLAVE_PRINCIPAL_CLAIM", "preferred_username") or "preferred_username"
-        self.email_domains = _env_csv("CONCLAVE_EMAIL_DOMAIN", lower=True)
-        self.email_domain = self.email_domains[0] if self.email_domains else ""
-
-        self.entra_tenant_id = _env_str("CONCLAVE_ENTRA_TENANT_ID")
-        self.entra_audiences = _env_csv("CONCLAVE_ENTRA_AUDIENCE") or _env_csv("CONCLAVE_ENTRA_CLIENT_ID")
-        allow_http = os.environ.get("CONCLAVE_ENTRA_ALLOW_INSECURE_HTTP") == "1"
-        self.entra_jwks_url = _env_str("CONCLAVE_ENTRA_JWKS_URL")
-        self.entra_issuers = _env_csv("CONCLAVE_ENTRA_ISSUERS")
-        self.entra_token_headers = _env_csv(
-            "CONCLAVE_ENTRA_TOKEN_HEADERS",
-            "authorization,x-ms-token-aad-id-token,x-forwarded-access-token",
-            lower=True,
-        )
-        self.entra_graph_token_header = _env_str(
-            "CONCLAVE_ENTRA_GRAPH_TOKEN_HEADER", "x-ms-token-aad-access-token"
-        ).lower()
-        self.entra_graph_url = _env_str(
-            "CONCLAVE_ENTRA_GRAPH_URL", "https://graph.microsoft.com/v1.0/me/getMemberGroups"
-        )
-        self.entra_graph_me_url = _env_str("CONCLAVE_ENTRA_GRAPH_ME_URL") or _derive_graph_me_url(
-            self.entra_graph_url
-        )
-        self.entra_graph_mode = _env_str("CONCLAVE_ENTRA_GRAPH_MODE", "auto") or "auto"
-        if self.entra_graph_mode not in (
-            "auto",
-            "getMemberGroups",
-            "checkMemberGroups",
-            "transitiveMemberOf",
-        ):
-            raise RuntimeError(f"unsupported CONCLAVE_ENTRA_GRAPH_MODE: {self.entra_graph_mode!r}")
-        self.entra_graph_security_only = _env_str("CONCLAVE_ENTRA_GRAPH_SECURITY_ONLY", "0") == "1"
-        self.entra_graph_client_id = _env_str("CONCLAVE_ENTRA_GRAPH_CLIENT_ID")
-        self.entra_graph_client_secret = _env_str("CONCLAVE_ENTRA_GRAPH_CLIENT_SECRET")
-        self.entra_graph_token_url = _env_str("CONCLAVE_ENTRA_GRAPH_TOKEN_URL")
-
+    def _load_entra_settings(self) -> None:
         self.entra_entry_groups: tuple[str, ...] = tuple(
             dict.fromkeys(_env_csv("CONCLAVE_ENTRA_ENTRY_GROUPS"))
         )
@@ -172,6 +130,51 @@ class Auth(LiveSessions, IdentityCache, GraphGroups, TokenChecks, CoreSync, Iden
             "evictions": 0,
             "ws_rechecks": 0,
         }
+
+    def __init__(self) -> None:
+        self.mode = _env_str("CONCLAVE_EDGE_AUTH", "dev").lower()
+        if self.mode not in ("dev", "alb", "entra"):
+            raise RuntimeError(f"unsupported CONCLAVE_EDGE_AUTH mode: {self.mode!r}")
+        self.region = os.environ.get("AWS_REGION", "us-east-1")
+        self.alb_arn = _env_str("CONCLAVE_ALB_ARN")
+        self.allow_any_alb = os.environ.get("CONCLAVE_ALB_ARN_ALLOW_ANY") == "1"
+        self.claim = _env_str("CONCLAVE_PRINCIPAL_CLAIM", "preferred_username") or "preferred_username"
+        self.email_domains = _env_csv("CONCLAVE_EMAIL_DOMAIN", lower=True)
+        self.email_domain = self.email_domains[0] if self.email_domains else ""
+
+        self.entra_tenant_id = _env_str("CONCLAVE_ENTRA_TENANT_ID")
+        self.entra_audiences = _env_csv("CONCLAVE_ENTRA_AUDIENCE") or _env_csv("CONCLAVE_ENTRA_CLIENT_ID")
+        allow_http = os.environ.get("CONCLAVE_ENTRA_ALLOW_INSECURE_HTTP") == "1"
+        self.entra_jwks_url = _env_str("CONCLAVE_ENTRA_JWKS_URL")
+        self.entra_issuers = _env_csv("CONCLAVE_ENTRA_ISSUERS")
+        self.entra_token_headers = _env_csv(
+            "CONCLAVE_ENTRA_TOKEN_HEADERS",
+            "authorization,x-ms-token-aad-id-token,x-forwarded-access-token",
+            lower=True,
+        )
+        self.entra_graph_token_header = _env_str(
+            "CONCLAVE_ENTRA_GRAPH_TOKEN_HEADER", "x-ms-token-aad-access-token"
+        ).lower()
+        self.entra_graph_url = _env_str(
+            "CONCLAVE_ENTRA_GRAPH_URL", "https://graph.microsoft.com/v1.0/me/getMemberGroups"
+        )
+        self.entra_graph_me_url = _env_str("CONCLAVE_ENTRA_GRAPH_ME_URL") or _derive_graph_me_url(
+            self.entra_graph_url
+        )
+        self.entra_graph_mode = _env_str("CONCLAVE_ENTRA_GRAPH_MODE", "auto") or "auto"
+        if self.entra_graph_mode not in (
+            "auto",
+            "getMemberGroups",
+            "checkMemberGroups",
+            "transitiveMemberOf",
+        ):
+            raise RuntimeError(f"unsupported CONCLAVE_ENTRA_GRAPH_MODE: {self.entra_graph_mode!r}")
+        self.entra_graph_security_only = _env_str("CONCLAVE_ENTRA_GRAPH_SECURITY_ONLY", "0") == "1"
+        self.entra_graph_client_id = _env_str("CONCLAVE_ENTRA_GRAPH_CLIENT_ID")
+        self.entra_graph_client_secret = _env_str("CONCLAVE_ENTRA_GRAPH_CLIENT_SECRET")
+        self.entra_graph_token_url = _env_str("CONCLAVE_ENTRA_GRAPH_TOKEN_URL")
+
+        self._load_entra_settings()
 
         self._validate_startup(allow_http=allow_http)
 

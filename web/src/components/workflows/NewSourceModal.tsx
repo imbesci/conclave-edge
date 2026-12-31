@@ -41,6 +41,63 @@ export function SourceAuthFields({ srcForm, setSrcForm }: SourceAuthFieldsProps)
     </div>
   );
 }
+type SourceIdentityFieldsProps = {
+  srcForm: typeof EMPTY_SOURCE;
+  setSrcForm: Dispatch<SetStateAction<typeof EMPTY_SOURCE>>;
+};
+
+function SourceIdentityFields({ srcForm, setSrcForm }: SourceIdentityFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <label className="form-field">
+        <span className="lbl">Source ID (optional slug)</span>
+        <input
+          value={srcForm.source_id}
+          onChange={(e) => setSrcForm((f) => ({ ...f, source_id: e.target.value }))}
+          placeholder="docusign_deals"
+        />
+      </label>
+      <label className="form-field">
+        <span className="lbl">Display name *</span>
+        <input
+          required
+          value={srcForm.display_name}
+          onChange={(e) => setSrcForm((f) => ({ ...f, display_name: e.target.value }))}
+          placeholder="DocuSign Engagement Letters"
+        />
+      </label>
+    </div>
+  );
+}
+
+type SourceEventFieldsProps = {
+  srcForm: typeof EMPTY_SOURCE;
+  setSrcForm: Dispatch<SetStateAction<typeof EMPTY_SOURCE>>;
+};
+
+function SourceEventFields({ srcForm, setSrcForm }: SourceEventFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <label className="form-field">
+        <span className="lbl">JSON path for event type</span>
+        <input
+          value={srcForm.event_type_path}
+          onChange={(e) => setSrcForm((f) => ({ ...f, event_type_path: e.target.value }))}
+          placeholder="e.g. event or meta.type"
+        />
+      </label>
+      <label className="form-field">
+        <span className="lbl">Default event type</span>
+        <input
+          value={srcForm.default_event_type}
+          onChange={(e) => setSrcForm((f) => ({ ...f, default_event_type: e.target.value }))}
+          placeholder="engagement_letter.signed"
+        />
+      </label>
+    </div>
+  );
+}
+
 export function NewSourceModal({
   isPlatformAdmin,
   sourceForm,
@@ -67,25 +124,7 @@ export function NewSourceModal({
         </>
       }
     >
-      <div className="form-row-2">
-        <label className="form-field">
-          <span className="lbl">Source ID (optional slug)</span>
-          <input
-            value={srcForm.source_id}
-            onChange={(e) => setSrcForm((f) => ({ ...f, source_id: e.target.value }))}
-            placeholder="docusign_deals"
-          />
-        </label>
-        <label className="form-field">
-          <span className="lbl">Display name *</span>
-          <input
-            required
-            value={srcForm.display_name}
-            onChange={(e) => setSrcForm((f) => ({ ...f, display_name: e.target.value }))}
-            placeholder="DocuSign Engagement Letters"
-          />
-        </label>
-      </div>
+      <SourceIdentityFields srcForm={srcForm} setSrcForm={setSrcForm} />
 
       <SourceAuthFields srcForm={srcForm} setSrcForm={setSrcForm} />
 
@@ -113,24 +152,7 @@ export function NewSourceModal({
         />
       </label>
 
-      <div className="form-row-2">
-        <label className="form-field">
-          <span className="lbl">JSON path for event type</span>
-          <input
-            value={srcForm.event_type_path}
-            onChange={(e) => setSrcForm((f) => ({ ...f, event_type_path: e.target.value }))}
-            placeholder="e.g. event or meta.type"
-          />
-        </label>
-        <label className="form-field">
-          <span className="lbl">Default event type</span>
-          <input
-            value={srcForm.default_event_type}
-            onChange={(e) => setSrcForm((f) => ({ ...f, default_event_type: e.target.value }))}
-            placeholder="engagement_letter.signed"
-          />
-        </label>
-      </div>
+      <SourceEventFields srcForm={srcForm} setSrcForm={setSrcForm} />
 
       <div className="form-row-2">
         <label className="form-field">

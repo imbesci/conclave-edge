@@ -14,7 +14,17 @@ type UseBridgeActionsOptions = {
   setForm: Dispatch<SetStateAction<ChannelBindingForm>>;
 };
 
-export function useBridgeActions({
+type UseBridgeEditingOptions = {
+  spaces: Space[];
+  onChanged: () => void;
+  setModalOpen: Dispatch<SetStateAction<boolean>>;
+  editing: ChannelBinding | null;
+  setEditing: Dispatch<SetStateAction<ChannelBinding | null>>;
+  form: ChannelBindingForm;
+  setForm: Dispatch<SetStateAction<ChannelBindingForm>>;
+};
+
+function useBridgeEditing({
   spaces,
   onChanged,
   setModalOpen,
@@ -22,7 +32,7 @@ export function useBridgeActions({
   setEditing,
   form,
   setForm,
-}: UseBridgeActionsOptions) {
+}: UseBridgeEditingOptions) {
   const openEditor = (b?: ChannelBinding) => {
     setEditing(b ?? null);
     setForm(
@@ -100,6 +110,20 @@ export function useBridgeActions({
       setBusyId(null);
     }
   };
+  return { openEditor, setUser, oneTimeSecret, setOneTimeSecret, saving, saveBinding, busyId, runAction };
+}
+
+export function useBridgeActions({
+  spaces,
+  onChanged,
+  setModalOpen,
+  editing,
+  setEditing,
+  form,
+  setForm,
+}: UseBridgeActionsOptions) {
+  const { openEditor, setUser, oneTimeSecret, setOneTimeSecret, saving, saveBinding, busyId, runAction } =
+    useBridgeEditing({ spaces, onChanged, setModalOpen, editing, setEditing, form, setForm });
   const [deliveries, setDeliveries] = useState<Record<string, ChannelDelivery[]>>({});
   const toggleDeliveries = async (b: ChannelBinding) => {
     if (deliveries[b.binding_id]) return setDeliveries(({ [b.binding_id]: _, ...rest }) => rest);

@@ -1,5 +1,5 @@
 import { Square } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { runsApi, type RunningAgent, type RunningAgents, type RunningState } from "@/lib/account/access";
@@ -156,43 +156,35 @@ export function AdminRunsTab({ onOpenTask }: { onOpenTask?: (taskId: string) => 
   );
 }
 
-function RunRow({
+type RunListRowProps = {
+  run: RunningAgent;
+  onOpenTask: ((taskId: string) => void) | undefined;
+  titleId: string;
+  state: { label: string; variant: "secondary" | "warning" | "destructive" | "outline" };
+  room: string;
+  doing: string;
+  reason: string;
+  setReason: Dispatch<SetStateAction<string>>;
+  busy: boolean;
+  stop: () => Promise<void>;
+  asking: boolean;
+  setAsking: Dispatch<SetStateAction<boolean>>;
+};
+
+function RunListRow({
   run,
   onOpenTask,
-  onStopped,
-}: {
-  run: RunningAgent;
-  onOpenTask?: (taskId: string) => void;
-  onStopped: (taskId: string) => void;
-}) {
-  const titleId = useId();
-  const state = STATES[run.state];
-  const room = run.space_name ?? ROOMS[run.space_kind] ?? "Room";
-  const doing = run.tool_status === "running" && run.tool ? humanToolName(run.tool) : "";
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const stop = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const { agent_told } = await runsApi.stop(run.task_id, reason.trim());
-      if (agent_told) toast.success(`Stopped ${run.requested_by_name}’s run`);
-      else
-        toast.warning(
-          "The run is stopped and can’t use tools any more, but its agent couldn’t be told yet. It may think on for a while.",
-        );
-      onStopped(run.task_id);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        toast.info("This run had already ended.");
-        onStopped(run.task_id);
-        return;
-      }
-      toast.error((err as Error).message || "Could not stop the run");
-      setBusy(false);
-    }
-  };
-  const [asking, setAsking] = useState(false);
+  titleId,
+  state,
+  room,
+  doing,
+  reason,
+  setReason,
+  busy,
+  stop,
+  asking,
+  setAsking,
+}: RunListRowProps) {
   return (
     <div
       className="list-row flex flex-col gap-2 text-[13px]"
@@ -272,5 +264,60 @@ function RunRow({
         </form>
       )}
     </div>
+  );
+}
+
+function RunRow({
+  run,
+  onOpenTask,
+  onStopped,
+}: {
+  run: RunningAgent;
+  onOpenTask?: (taskId: string) => void;
+  onStopped: (taskId: string) => void;
+}) {
+  const titleId = useId();
+  const state = STATES[run.state];
+  const room = run.space_name ?? ROOMS[run.space_kind] ?? "Room";
+  const doing = run.tool_status === "running" && run.tool ? humanToolName(run.tool) : "";
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const stop = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { agent_told } = await runsApi.stop(run.task_id, reason.trim());
+      if (agent_told) toast.success(`Stopped ${run.requested_by_name}’s run`);
+      else
+        toast.warning(
+          "The run is stopped and can’t use tools any more, but its agent couldn’t be told yet. It may think on for a while.",
+        );
+      onStopped(run.task_id);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        toast.info("This run had already ended.");
+        onStopped(run.task_id);
+        return;
+      }
+      toast.error((err as Error).message || "Could not stop the run");
+      setBusy(false);
+    }
+  };
+  const [asking, setAsking] = useState(false);
+  return (
+    <RunListRow
+      run={run}
+      onOpenTask={onOpenTask}
+      titleId={titleId}
+      state={state}
+      room={room}
+      doing={doing}
+      reason={reason}
+      setReason={setReason}
+      busy={busy}
+      stop={stop}
+      asking={asking}
+      setAsking={setAsking}
+    />
   );
 }

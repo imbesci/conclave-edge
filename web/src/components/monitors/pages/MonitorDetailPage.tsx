@@ -151,67 +151,37 @@ function DeleteMonitorDialog({ detail, monitorDetail }: DeleteMonitorDialogProps
     </MonitorDialog>
   );
 }
-export function MonitorDetailPage({
-  monitorId,
-  me,
-  spaces,
-  navigate,
-  onNotificationsChanged,
-}: FeatureViewProps & { monitorId: string; onNotificationsChanged?: () => void }) {
-  const [detail, setDetail] = useState<MonitorDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [missing, setMissing] = useState(false);
-  const [error, setError] = useState("");
-  const monitorDetail = useMonitorDetail({
-    monitorId,
-    navigate,
-    onNotificationsChanged,
-    detail,
-    setDetail,
-    setLoading,
-    setMissing,
-    setError,
-  });
+type MonitorDetailBodyProps = {
+  props: FeatureViewProps & { monitorId: string; onNotificationsChanged?: () => void };
+  detail: MonitorDetail;
+  monitorDetail: ReturnType<typeof useMonitorDetail>;
+  conditionTextById: Map<string, string>;
+  focusedCell: string | null;
+  isWatchlist: boolean;
+  isCreator: boolean;
+  isFollowing: boolean;
+  canTakeOver: boolean;
+  canCheckNow: boolean;
+  focusChart: (cellKey: string) => void;
+  ruleMetadata: [string, string][];
+};
+
+function MonitorDetailBody({
+  props,
+  detail,
+  monitorDetail,
+  conditionTextById,
+  focusedCell,
+  isWatchlist,
+  isCreator,
+  isFollowing,
+  canTakeOver,
+  canCheckNow,
+  focusChart,
+  ruleMetadata,
+}: MonitorDetailBodyProps) {
+  const { me, spaces, navigate, onNotificationsChanged } = props;
   const { load, editOpen, setEditOpen, busyAction, runAction, latestByCell, historyByCell } = monitorDetail;
-  const conditionTextById = useMemo(
-    () => new Map((detail?.conditions ?? []).map((c) => [c.id, c.text])),
-    [detail?.conditions],
-  );
-  const [focusedCell, setFocusedCell] = useState<string | null>(null);
-  if (loading) {
-    return (
-      <div className="page-view">
-        <div className="page-inner">
-          <div className="lbl flex items-center gap-2 py-6">
-            <Loader2 size={15} className="animate-spin" /> Loading monitor…
-          </div>
-        </div>
-      </div>
-    );
-  }
-  if (missing) {
-    return <MonitorUnavailable navigate={navigate} />;
-  }
-  if (error || !detail) {
-    return <MonitorNotFound navigate={navigate} error={error} load={load} />;
-  }
-  const isWatchlist = detail.subjects.length > 1;
-  const isCreator = detail.created_by === me.principal_id;
-  const isFollowing = detail.tell_people.some((p) => p.id === me.principal_id);
-  const canTakeOver =
-    detail.state === "paused" &&
-    !detail.can_edit &&
-    detail.state_reason.toLowerCase().includes("take it over");
-  const canCheckNow =
-    (detail.state === "watching" || detail.state === "attention") &&
-    detail.figures.length > 0 &&
-    !detail.checking &&
-    !detail.at_daily_limit;
-  const focusChart = (cellKey: string) => {
-    setFocusedCell(cellKey);
-    document.getElementById(`mon-cell-${cellKey}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  };
-  const ruleMetadata = buildRuleMetadata(detail);
   return (
     <Page
       title={detail.name}
@@ -292,5 +262,81 @@ export function MonitorDetailPage({
 
       <DeleteMonitorDialog detail={detail} monitorDetail={monitorDetail} />
     </Page>
+  );
+}
+
+export function MonitorDetailPage(
+  props: FeatureViewProps & { monitorId: string; onNotificationsChanged?: () => void },
+) {
+  const { monitorId, me, navigate, onNotificationsChanged } = props;
+  const [detail, setDetail] = useState<MonitorDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [missing, setMissing] = useState(false);
+  const [error, setError] = useState("");
+  const monitorDetail = useMonitorDetail({
+    monitorId,
+    navigate,
+    onNotificationsChanged,
+    detail,
+    setDetail,
+    setLoading,
+    setMissing,
+    setError,
+  });
+  const { load } = monitorDetail;
+  const conditionTextById = useMemo(
+    () => new Map((detail?.conditions ?? []).map((c) => [c.id, c.text])),
+    [detail?.conditions],
+  );
+  const [focusedCell, setFocusedCell] = useState<string | null>(null);
+  if (loading) {
+    return (
+      <div className="page-view">
+        <div className="page-inner">
+          <div className="lbl flex items-center gap-2 py-6">
+            <Loader2 size={15} className="animate-spin" /> Loading monitor…
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (missing) {
+    return <MonitorUnavailable navigate={navigate} />;
+  }
+  if (error || !detail) {
+    return <MonitorNotFound navigate={navigate} error={error} load={load} />;
+  }
+  const isWatchlist = detail.subjects.length > 1;
+  const isCreator = detail.created_by === me.principal_id;
+  const isFollowing = detail.tell_people.some((p) => p.id === me.principal_id);
+  const canTakeOver =
+    detail.state === "paused" &&
+    !detail.can_edit &&
+    detail.state_reason.toLowerCase().includes("take it over");
+  const canCheckNow =
+    (detail.state === "watching" || detail.state === "attention") &&
+    detail.figures.length > 0 &&
+    !detail.checking &&
+    !detail.at_daily_limit;
+  const focusChart = (cellKey: string) => {
+    setFocusedCell(cellKey);
+    document.getElementById(`mon-cell-${cellKey}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+  const ruleMetadata = buildRuleMetadata(detail);
+  return (
+    <MonitorDetailBody
+      props={props}
+      detail={detail}
+      monitorDetail={monitorDetail}
+      conditionTextById={conditionTextById}
+      focusedCell={focusedCell}
+      isWatchlist={isWatchlist}
+      isCreator={isCreator}
+      isFollowing={isFollowing}
+      canTakeOver={canTakeOver}
+      canCheckNow={canCheckNow}
+      focusChart={focusChart}
+      ruleMetadata={ruleMetadata}
+    />
   );
 }

@@ -11,7 +11,18 @@ type UseTimelineScrollOptions = {
   lastAxisSyncedRef: RefObject<number | null>;
   timelineRefs: ReturnType<typeof useTimelineRefs>;
 };
-export function useTimelineScroll({
+type UseLinkedScrollOptions = {
+  fitToWidth: boolean;
+  autoFollowPlayhead: boolean;
+  isExpanded: boolean;
+  currentTime: number;
+  viewportRef: RefObject<HTMLDivElement | null>;
+  targetFollowScroll: number;
+  lastAxisSyncedRef: RefObject<number | null>;
+  timelineRefs: ReturnType<typeof useTimelineRefs>;
+};
+
+function useLinkedScroll({
   fitToWidth,
   autoFollowPlayhead,
   isExpanded,
@@ -20,7 +31,7 @@ export function useTimelineScroll({
   targetFollowScroll,
   lastAxisSyncedRef,
   timelineRefs,
-}: UseTimelineScrollOptions) {
+}: UseLinkedScrollOptions) {
   const { axisScrollRef, syncAxisScrollLeft, userPanned, setUserPanned, dragRef } = timelineRefs;
 
   const prevTimeForLoopRef = useRef<number>(currentTime);
@@ -97,6 +108,47 @@ export function useTimelineScroll({
       }
     }
   };
+  return {
+    syncAxisScrollLeft,
+    setUserPanned,
+    scrollLeft,
+    setScrollLeft,
+    programmaticScrollRef,
+    dragScrollTargetRef,
+    handleViewportScroll,
+    handleAxisScroll,
+  };
+}
+
+export function useTimelineScroll({
+  fitToWidth,
+  autoFollowPlayhead,
+  isExpanded,
+  currentTime,
+  viewportRef,
+  targetFollowScroll,
+  lastAxisSyncedRef,
+  timelineRefs,
+}: UseTimelineScrollOptions) {
+  const {
+    syncAxisScrollLeft,
+    setUserPanned,
+    scrollLeft,
+    setScrollLeft,
+    programmaticScrollRef,
+    dragScrollTargetRef,
+    handleViewportScroll,
+    handleAxisScroll,
+  } = useLinkedScroll({
+    fitToWidth,
+    autoFollowPlayhead,
+    isExpanded,
+    currentTime,
+    viewportRef,
+    targetFollowScroll,
+    lastAxisSyncedRef,
+    timelineRefs,
+  });
   const jumpToPlayhead = useCallback(() => {
     setUserPanned(false);
     dragScrollTargetRef.current = null;

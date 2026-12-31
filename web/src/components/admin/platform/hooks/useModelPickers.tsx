@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import { type ModelPoolProvider, THINKING_LABELS } from "@/lib/api";
+import { type ModelPoolProvider, type PooledModel, THINKING_LABELS } from "@/lib/api";
 import { type Dispatch, type SetStateAction, type JSX, useState } from "react";
 import { NumberSelect } from "../../pickers/NumberSelect";
 import { POOL_PROVIDERS } from "../model-pool/ModelPoolEditor";
@@ -13,34 +13,15 @@ type UseModelPickersOptions = {
   poolTab: ModelPoolProvider | null;
   setOpen: Dispatch<SetStateAction<Open | null>>;
 };
-export function useModelPickers({ may, form, set, poolTab, setOpen }: UseModelPickersOptions): {
-  shownPool: ModelPoolProvider;
-  inUse: ModelPoolProvider | null;
-  enabledWords: string;
-  defaultPicker: (
-    field: "lead_model" | "specialist_model",
-    label: string,
-    blank: string | null,
-  ) => JSX.Element;
-  thinkingPicker: (field: "lead_thinking_level" | "subagent_thinking_level", label: string) => JSX.Element;
-  number: (
-    field: keyof PlatformForm,
-    label: string,
-    presets: number[],
-    words: (n: number) => string,
-  ) => JSX.Element;
-  change: (what: Open, of: string, editable: boolean) => JSX.Element;
-  done: JSX.Element;
-  openrouterKey: string;
-  setOpenrouterKey: Dispatch<SetStateAction<string>>;
-} {
-  const choosing = POOL_PROVIDERS.filter((p) => !form.model_provider || p.id === form.model_provider);
-  const pools = choosing.map((p) => ({ ...p, models: readPool(form, p.id) }));
-  const shownPool = poolTab ?? (isPoolProvider(form.model_provider) ? form.model_provider : "openrouter");
-  const inUse = isPoolProvider(form.model_provider) ? form.model_provider : null;
-  const enabledWords = [
-    ...new Set(choosing.flatMap((p) => readPool(form, p.id).map((m) => m.name || m.id))),
-  ].join(", ");
+type UsePlatformFieldPickersOptions = {
+  may: { models: boolean; safety: boolean; relax: boolean; keys: boolean };
+  form: PlatformForm;
+  set: <K extends keyof PlatformForm>(field: K, value: PlatformForm[K]) => void;
+  setOpen: Dispatch<SetStateAction<Open | null>>;
+  pools: { models: PooledModel[]; id: ModelPoolProvider; label: string; example: string }[];
+};
+
+function usePlatformFieldPickers({ may, form, set, setOpen, pools }: UsePlatformFieldPickersOptions) {
   const defaultPicker = (field: "lead_model" | "specialist_model", label: string, blank: string | null) => {
     const value = form[field];
     const listed = pools.some((p) => p.models.some((m) => m.id === value));
@@ -116,6 +97,44 @@ export function useModelPickers({ may, form, set, poolTab, setOpen }: UseModelPi
       {editable ? "Change" : "See"}
     </Button>
   );
+  return { defaultPicker, thinkingPicker, number, change };
+}
+
+export function useModelPickers({ may, form, set, poolTab, setOpen }: UseModelPickersOptions): {
+  shownPool: ModelPoolProvider;
+  inUse: ModelPoolProvider | null;
+  enabledWords: string;
+  defaultPicker: (
+    field: "lead_model" | "specialist_model",
+    label: string,
+    blank: string | null,
+  ) => JSX.Element;
+  thinkingPicker: (field: "lead_thinking_level" | "subagent_thinking_level", label: string) => JSX.Element;
+  number: (
+    field: keyof PlatformForm,
+    label: string,
+    presets: number[],
+    words: (n: number) => string,
+  ) => JSX.Element;
+  change: (what: Open, of: string, editable: boolean) => JSX.Element;
+  done: JSX.Element;
+  openrouterKey: string;
+  setOpenrouterKey: Dispatch<SetStateAction<string>>;
+} {
+  const choosing = POOL_PROVIDERS.filter((p) => !form.model_provider || p.id === form.model_provider);
+  const pools = choosing.map((p) => ({ ...p, models: readPool(form, p.id) }));
+  const shownPool = poolTab ?? (isPoolProvider(form.model_provider) ? form.model_provider : "openrouter");
+  const inUse = isPoolProvider(form.model_provider) ? form.model_provider : null;
+  const enabledWords = [
+    ...new Set(choosing.flatMap((p) => readPool(form, p.id).map((m) => m.name || m.id))),
+  ].join(", ");
+  const { defaultPicker, thinkingPicker, number, change } = usePlatformFieldPickers({
+    may,
+    form,
+    set,
+    setOpen,
+    pools,
+  });
   const done = (
     <Button variant="accent" onClick={() => setOpen(null)}>
       Done

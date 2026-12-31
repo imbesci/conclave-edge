@@ -1,59 +1,50 @@
 import type { Person } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { useState, useEffect, useMemo, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+  type RefObject,
+} from "react";
 
-export function MentionTextarea({
+type MentionFieldProps = {
+  value: string;
+  onChange: (next: string) => void;
+  placeholder: string;
+  rows: number;
+  ariaLabel: string;
+  onSubmitShortcut: (() => void) | undefined;
+  autoFocus: boolean | undefined;
+  mention: { start: number; query: string } | null;
+  setMention: Dispatch<SetStateAction<{ start: number; query: string } | null>>;
+  candidates: Person[];
+  idx: number;
+  setIdx: Dispatch<SetStateAction<number>>;
+  detect: (val: string, cursor: number) => void;
+  ref: RefObject<HTMLTextAreaElement | null>;
+  apply: (p: Person) => void;
+};
+
+function MentionField({
   value,
   onChange,
-  people,
   placeholder,
-  rows = 2,
+  rows,
   ariaLabel,
   onSubmitShortcut,
   autoFocus,
-}: {
-  value: string;
-  onChange: (next: string) => void;
-  people: Person[];
-  placeholder: string;
-  rows?: number;
-  ariaLabel: string;
-  onSubmitShortcut?: () => void;
-  autoFocus?: boolean;
-}) {
-  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
-  useEffect(() => {
-    if (!value) setMention(null);
-  }, [value]);
-  const candidates = useMemo(() => {
-    if (!mention) return [];
-    const q = mention.query.toLowerCase();
-    return people
-      .filter(
-        (p) => !q || p.principal_id.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q),
-      )
-      .slice(0, 6);
-  }, [mention, people]);
-  const [idx, setIdx] = useState(0);
-  const detect = (val: string, cursor: number) => {
-    const m = /(?:^|\s)@([a-zA-Z0-9._-]*)$/.exec(val.slice(0, cursor));
-    if (!m) return setMention(null);
-    const query = m[1] ?? "";
-    setMention({ start: cursor - query.length - 1, query });
-    setIdx(0);
-  };
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const apply = (p: Person) => {
-    if (!mention) return;
-    const cursor = ref.current?.selectionStart ?? value.length;
-    onChange(`${value.slice(0, mention.start)}@${p.principal_id} ${value.slice(cursor)}`);
-    setMention(null);
-    window.setTimeout(() => {
-      const pos = mention.start + p.principal_id.length + 2;
-      ref.current?.focus();
-      ref.current?.setSelectionRange(pos, pos);
-    }, 0);
-  };
+  mention,
+  setMention,
+  candidates,
+  idx,
+  setIdx,
+  detect,
+  ref,
+  apply,
+}: MentionFieldProps) {
   return (
     <div className="relative">
       {mention && candidates.length > 0 && (
@@ -120,5 +111,78 @@ export function MentionTextarea({
         }}
       />
     </div>
+  );
+}
+
+export function MentionTextarea({
+  value,
+  onChange,
+  people,
+  placeholder,
+  rows = 2,
+  ariaLabel,
+  onSubmitShortcut,
+  autoFocus,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  people: Person[];
+  placeholder: string;
+  rows?: number;
+  ariaLabel: string;
+  onSubmitShortcut?: () => void;
+  autoFocus?: boolean;
+}) {
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  useEffect(() => {
+    if (!value) setMention(null);
+  }, [value]);
+  const candidates = useMemo(() => {
+    if (!mention) return [];
+    const q = mention.query.toLowerCase();
+    return people
+      .filter(
+        (p) => !q || p.principal_id.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q),
+      )
+      .slice(0, 6);
+  }, [mention, people]);
+  const [idx, setIdx] = useState(0);
+  const detect = (val: string, cursor: number) => {
+    const m = /(?:^|\s)@([a-zA-Z0-9._-]*)$/.exec(val.slice(0, cursor));
+    if (!m) return setMention(null);
+    const query = m[1] ?? "";
+    setMention({ start: cursor - query.length - 1, query });
+    setIdx(0);
+  };
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const apply = (p: Person) => {
+    if (!mention) return;
+    const cursor = ref.current?.selectionStart ?? value.length;
+    onChange(`${value.slice(0, mention.start)}@${p.principal_id} ${value.slice(cursor)}`);
+    setMention(null);
+    window.setTimeout(() => {
+      const pos = mention.start + p.principal_id.length + 2;
+      ref.current?.focus();
+      ref.current?.setSelectionRange(pos, pos);
+    }, 0);
+  };
+  return (
+    <MentionField
+      value={value}
+      onChange={onChange}
+      placeholder={placeholder}
+      rows={rows}
+      ariaLabel={ariaLabel}
+      onSubmitShortcut={onSubmitShortcut}
+      autoFocus={autoFocus}
+      mention={mention}
+      setMention={setMention}
+      candidates={candidates}
+      idx={idx}
+      setIdx={setIdx}
+      detect={detect}
+      ref={ref}
+      apply={apply}
+    />
   );
 }

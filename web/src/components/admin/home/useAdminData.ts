@@ -7,9 +7,9 @@ import {
   type AdminCacheEntry,
   type Person,
 } from "@/lib/api";
-import { useFeatures } from "@/lib/account/feature-flags";
+import { type FeatureFlagMap, useFeatures } from "@/lib/account/feature-flags";
 import type { AdminTab } from "@/lib/navigation/route-types";
-import { useMemo, useState, useCallback, useEffect } from "react";
+import { useMemo, useState, useCallback, useEffect, type Dispatch, type SetStateAction } from "react";
 
 export type AdminData = Parameters<typeof setCachedAdmin>[0];
 export const GROUPS: { id: string; label: string; tabs: { id: AdminTab; label: string }[] }[] = [
@@ -62,41 +62,23 @@ export const EMPTY_ADMIN: AdminData = {
   adminDivSpaces: [],
   secrets: undefined,
 };
-export function useAdminData(
-  me: Person,
-  initialTab: AdminTab,
-  onTabChange: ((tab: AdminTab) => void) | undefined,
-  canViewPlatform: boolean,
-): {
+type UseAdminLoadingOptions = {
+  initialTab: AdminTab;
+  onTabChange: ((tab: AdminTab) => void) | undefined;
+  canViewPlatform: boolean;
   mayManageKeys: boolean;
-  groups: { tabs: { id: AdminTab; label: string }[]; id: string; label: string }[];
-  group: { tabs: { id: AdminTab; label: string }[]; id: string; label: string };
-  tab: AdminTab;
-  opens: (id: AdminTab) => boolean;
-  setTab: (next: AdminTab) => void;
-  refreshing: boolean;
-  loadErrors: string[];
-  data: Omit<AdminCacheEntry, "fetchedAt">;
-  loadAll: () => Promise<void>;
-} {
-  const mayManageKeys = can(me, "keys.manage");
-  const features = useFeatures();
-  const groups = useMemo(() => {
-    const raw = adminParts(me);
-    const open: Record<AdminTab, boolean> = {
-      ...raw,
-      playbooks: raw.playbooks && features["playbooks"] !== false,
-      connectors: raw.connectors,
-      bridges: raw.bridges && features["microsoft_teams"] !== false,
-      quality: raw.quality && features["verification"] !== false,
-      "slide-packs": raw["slide-packs"] && features["office_deliverables"] !== false,
-    };
-    return GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((t) => open[t.id]) })).filter((g) => g.tabs.length);
-  }, [me, features]);
-  const [chosenTab, setTabState] = useState<AdminTab>(initialTab);
-  const group = groups.find((g) => g.tabs.some((t) => t.id === chosenTab)) ?? groups[0];
-  const tab = group?.tabs.some((t) => t.id === chosenTab) ? chosenTab : group?.tabs[0]?.id;
-  const opens = (id: AdminTab) => groups.some((g) => g.tabs.some((t) => t.id === id));
+  features: FeatureFlagMap;
+  setTabState: Dispatch<SetStateAction<AdminTab>>;
+};
+
+function useAdminLoading({
+  initialTab,
+  onTabChange,
+  canViewPlatform,
+  mayManageKeys,
+  features,
+  setTabState,
+}: UseAdminLoadingOptions) {
   const setTab = useCallback(
     (next: AdminTab) => {
       setTabState(next);
@@ -162,5 +144,51 @@ export function useAdminData(
     }
   }, [canViewPlatform, mayManageKeys, canPlaybooks, canTeams]);
   useEffect(() => void loadAll(), [loadAll]);
+  return { setTab, refreshing, loadErrors, data, loadAll };
+}
+
+export function useAdminData(
+  me: Person,
+  initialTab: AdminTab,
+  onTabChange: ((tab: AdminTab) => void) | undefined,
+  canViewPlatform: boolean,
+): {
+  mayManageKeys: boolean;
+  groups: { tabs: { id: AdminTab; label: string }[]; id: string; label: string }[];
+  group: { tabs: { id: AdminTab; label: string }[]; id: string; label: string };
+  tab: AdminTab;
+  opens: (id: AdminTab) => boolean;
+  setTab: (next: AdminTab) => void;
+  refreshing: boolean;
+  loadErrors: string[];
+  data: Omit<AdminCacheEntry, "fetchedAt">;
+  loadAll: () => Promise<void>;
+} {
+  const mayManageKeys = can(me, "keys.manage");
+  const features = useFeatures();
+  const groups = useMemo(() => {
+    const raw = adminParts(me);
+    const open: Record<AdminTab, boolean> = {
+      ...raw,
+      playbooks: raw.playbooks && features["playbooks"] !== false,
+      connectors: raw.connectors,
+      bridges: raw.bridges && features["microsoft_teams"] !== false,
+      quality: raw.quality && features["verification"] !== false,
+      "slide-packs": raw["slide-packs"] && features["office_deliverables"] !== false,
+    };
+    return GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((t) => open[t.id]) })).filter((g) => g.tabs.length);
+  }, [me, features]);
+  const [chosenTab, setTabState] = useState<AdminTab>(initialTab);
+  const group = groups.find((g) => g.tabs.some((t) => t.id === chosenTab)) ?? groups[0];
+  const tab = group?.tabs.some((t) => t.id === chosenTab) ? chosenTab : group?.tabs[0]?.id;
+  const opens = (id: AdminTab) => groups.some((g) => g.tabs.some((t) => t.id === id));
+  const { setTab, refreshing, loadErrors, data, loadAll } = useAdminLoading({
+    initialTab,
+    onTabChange,
+    canViewPlatform,
+    mayManageKeys,
+    features,
+    setTabState,
+  });
   return { mayManageKeys, groups, group, tab, opens, setTab, refreshing, loadErrors, data, loadAll };
 }

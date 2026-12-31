@@ -15,6 +15,7 @@ import { SIZES, STAGE_NUM_CLS } from "./approvals-types";
 import { useRuleActions } from "./hooks/useRuleActions";
 import { useRuleEditor } from "./hooks/useRuleEditor";
 import { MaybeNumber } from "./MaybeNumber";
+import type { Dispatch, SetStateAction } from "react";
 
 type SimulatorModalProps = {
   divisions: Division[];
@@ -24,6 +25,109 @@ type SimulatorModalProps = {
   ruleEditor: ReturnType<typeof useRuleEditor>;
   ruleActions: ReturnType<typeof useRuleActions>;
 };
+type SimulatorFieldsProps = {
+  divisions: Division[];
+  sim: {
+    tool: string;
+    spaceKind: "personal" | "private" | "division";
+    division: string;
+    untrusted: boolean;
+    labels: string[];
+    to: string;
+    subject: string;
+    bytes: number | undefined;
+  };
+  setSim: Dispatch<
+    SetStateAction<{
+      tool: string;
+      spaceKind: "personal" | "private" | "division";
+      division: string;
+      untrusted: boolean;
+      labels: string[];
+      to: string;
+      subject: string;
+      bytes: number | undefined;
+    }>
+  >;
+};
+
+function SimulatorFields({ divisions, sim, setSim }: SimulatorFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <AdminField label="Division">
+        <select value={sim.division} onChange={(e) => setSim((s) => ({ ...s, division: e.target.value }))}>
+          <option value="">None</option>
+          {divisions.map((d) => (
+            <option key={d.division_id} value={d.division_id}>
+              {d.display_name}
+            </option>
+          ))}
+        </select>
+      </AdminField>
+      <AdminField label="Size">
+        <MaybeNumber
+          none="Not given"
+          presets={SIZES}
+          words={sizeInWords}
+          value={sim.bytes}
+          onChange={(bytes) => setSim((s) => ({ ...s, bytes }))}
+        />
+      </AdminField>
+      <AdminField label="Goes to (email addresses)">
+        <input
+          value={sim.to}
+          onChange={(e) => setSim((s) => ({ ...s, to: e.target.value }))}
+          placeholder="ana@example.com, ben@example.com"
+        />
+      </AdminField>
+      <AdminField label="Subject">
+        <input value={sim.subject} onChange={(e) => setSim((s) => ({ ...s, subject: e.target.value }))} />
+      </AdminField>
+    </div>
+  );
+}
+
+type SimulatorOutcomeProps = {
+  nameOfRole: (id?: string) => string | undefined;
+  simResult: {
+    required: boolean;
+    matched_policies: { policy_id: string; name: string; owner_tier: string }[];
+    stages: { role: string; division_id?: string; role_id?: string }[];
+  };
+};
+
+function SimulatorOutcome({ nameOfRole, simResult }: SimulatorOutcomeProps) {
+  return (
+    <AdminAlertBanner tone={simResult.required ? "info" : "success"} className="flex-col items-start gap-1.5">
+      <div className="flex flex-col gap-1.5">
+        <strong>{simResult.required ? "Somebody has to approve this" : "This runs without approval"}</strong>
+        {simResult.matched_policies.length > 0 && (
+          <div className="flex flex-wrap gap-[5px]">
+            {simResult.matched_policies.map((m) => (
+              <Badge key={m.policy_id} variant="outline">
+                {m.name}
+              </Badge>
+            ))}
+          </div>
+        )}
+        {simResult.stages.length > 0 && (
+          <div className="inline-flex flex-wrap items-center gap-[5px]">
+            {simResult.stages.map((st, idx) => (
+              <span
+                key={idx}
+                className="inline-flex items-center gap-[5px] rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text)]"
+              >
+                <span className={STAGE_NUM_CLS}>{idx + 1}</span>
+                {stageWords(st, nameOfRole(st.role_id))}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </AdminAlertBanner>
+  );
+}
+
 export function SimulatorModal({
   divisions,
   servers,
@@ -90,37 +194,7 @@ export function SimulatorModal({
           </select>
         </AdminField>
       </div>
-      <div className="form-row-2">
-        <AdminField label="Division">
-          <select value={sim.division} onChange={(e) => setSim((s) => ({ ...s, division: e.target.value }))}>
-            <option value="">None</option>
-            {divisions.map((d) => (
-              <option key={d.division_id} value={d.division_id}>
-                {d.display_name}
-              </option>
-            ))}
-          </select>
-        </AdminField>
-        <AdminField label="Size">
-          <MaybeNumber
-            none="Not given"
-            presets={SIZES}
-            words={sizeInWords}
-            value={sim.bytes}
-            onChange={(bytes) => setSim((s) => ({ ...s, bytes }))}
-          />
-        </AdminField>
-        <AdminField label="Goes to (email addresses)">
-          <input
-            value={sim.to}
-            onChange={(e) => setSim((s) => ({ ...s, to: e.target.value }))}
-            placeholder="ana@example.com, ben@example.com"
-          />
-        </AdminField>
-        <AdminField label="Subject">
-          <input value={sim.subject} onChange={(e) => setSim((s) => ({ ...s, subject: e.target.value }))} />
-        </AdminField>
-      </div>
+      <SimulatorFields divisions={divisions} sim={sim} setSim={setSim} />
       <AdminToggle
         checked={sim.untrusted}
         onChange={(untrusted) => setSim((s) => ({ ...s, untrusted }))}
@@ -135,40 +209,7 @@ export function SimulatorModal({
           empty="The directory has no groups to choose from."
         />
       </PickField>
-      {simResult && (
-        <AdminAlertBanner
-          tone={simResult.required ? "info" : "success"}
-          className="flex-col items-start gap-1.5"
-        >
-          <div className="flex flex-col gap-1.5">
-            <strong>
-              {simResult.required ? "Somebody has to approve this" : "This runs without approval"}
-            </strong>
-            {simResult.matched_policies.length > 0 && (
-              <div className="flex flex-wrap gap-[5px]">
-                {simResult.matched_policies.map((m) => (
-                  <Badge key={m.policy_id} variant="outline">
-                    {m.name}
-                  </Badge>
-                ))}
-              </div>
-            )}
-            {simResult.stages.length > 0 && (
-              <div className="inline-flex flex-wrap items-center gap-[5px]">
-                {simResult.stages.map((st, idx) => (
-                  <span
-                    key={idx}
-                    className="inline-flex items-center gap-[5px] rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text)]"
-                  >
-                    <span className={STAGE_NUM_CLS}>{idx + 1}</span>
-                    {stageWords(st, nameOfRole(st.role_id))}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </AdminAlertBanner>
-      )}
+      {simResult && <SimulatorOutcome nameOfRole={nameOfRole} simResult={simResult} />}
     </Modal>
   );
 }

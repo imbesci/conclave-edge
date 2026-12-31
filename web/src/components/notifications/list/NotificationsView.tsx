@@ -1,17 +1,18 @@
 import { CheckCheck, SlidersHorizontal } from "lucide-react";
-import { useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { FeatureViewProps } from "@/lib/account/features";
 import { notificationsApi } from "@/lib/notifications/notifications-api";
 import { type NotificationItem } from "@/lib/notifications/notification-types";
-import type { NotificationTab } from "@/lib/navigation/route-types";
+import type { AppRoute, NotificationTab } from "@/lib/navigation/route-types";
 import { Page } from "../../ui/Page";
 import { Button } from "@/components/ui/Button";
 import { MorningBriefPanel } from "../settings/MorningBriefPanel";
 import { NotificationSettingsPanel } from "../settings/NotificationSettingsPanel";
 import { NotificationListSection } from "./NotificationListSection";
 import { useNotificationList } from "./useNotificationList";
+import type { Person } from "@/lib/api";
 
 type NotificationsViewProps = FeatureViewProps & {
   tab?: NotificationTab;
@@ -21,6 +22,95 @@ type NotificationsViewProps = FeatureViewProps & {
   cap?: number;
   onChanged?: () => void;
 };
+
+type NotificationsPageProps = {
+  me: Person;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  unreadCount: number;
+  cap: number;
+  activeTab: NotificationTab;
+  items: NotificationItem[];
+  setTab: (next: NotificationTab) => void;
+  unreadOnly: boolean;
+  setUnreadOnly: Dispatch<SetStateAction<boolean>>;
+  category: string;
+  setCategory: Dispatch<SetStateAction<string>>;
+  notificationList: ReturnType<typeof useNotificationList>;
+  mutateOne: (item: NotificationItem, action: "read" | "unread" | "clear") => Promise<void>;
+  busyAll: boolean;
+  handleMarkAllRead: () => Promise<void>;
+};
+
+function NotificationsPage({
+  me,
+  navigate,
+  unreadCount,
+  cap,
+  activeTab,
+  items,
+  setTab,
+  unreadOnly,
+  setUnreadOnly,
+  category,
+  setCategory,
+  notificationList,
+  mutateOne,
+  busyAll,
+  handleMarkAllRead,
+}: NotificationsPageProps) {
+  return (
+    <Page
+      {...(activeTab === "settings"
+        ? { title: "Notification settings" }
+        : { hub: activeTab === "brief" ? ("brief" as const) : ("notifications" as const) })}
+      width="text"
+      testId="conclave-notifications"
+      actions={
+        activeTab === "settings" ? (
+          <Button variant="outline" onClick={() => setTab("list")}>
+            Done
+          </Button>
+        ) : (
+          <>
+            {activeTab === "list" && unreadCount > 0 && (
+              <Button variant="outline" disabled={busyAll} onClick={() => void handleMarkAllRead()}>
+                <CheckCheck size={14} /> Mark all read
+              </Button>
+            )}
+            <Button
+              size="icon"
+              variant="ghost"
+              title="Notification settings"
+              aria-label="Notification settings"
+              onClick={() => setTab("settings")}
+            >
+              <SlidersHorizontal size={15} />
+            </Button>
+          </>
+        )
+      }
+    >
+      {activeTab === "brief" && (
+        <MorningBriefPanel navigate={navigate} onOpenSettings={() => setTab("settings")} />
+      )}
+      {activeTab === "settings" && <NotificationSettingsPanel me={me.principal_id} />}
+
+      {activeTab === "list" && (
+        <NotificationListSection
+          unreadCount={unreadCount}
+          cap={cap}
+          items={items}
+          unreadOnly={unreadOnly}
+          setUnreadOnly={setUnreadOnly}
+          category={category}
+          setCategory={setCategory}
+          notificationList={notificationList}
+          mutateOne={mutateOne}
+        />
+      )}
+    </Page>
+  );
+}
 
 export function NotificationsView({
   me,
@@ -84,55 +174,22 @@ export function NotificationsView({
     }
   };
   return (
-    <Page
-      {...(activeTab === "settings"
-        ? { title: "Notification settings" }
-        : { hub: activeTab === "brief" ? ("brief" as const) : ("notifications" as const) })}
-      width="text"
-      testId="conclave-notifications"
-      actions={
-        activeTab === "settings" ? (
-          <Button variant="outline" onClick={() => setTab("list")}>
-            Done
-          </Button>
-        ) : (
-          <>
-            {activeTab === "list" && unreadCount > 0 && (
-              <Button variant="outline" disabled={busyAll} onClick={() => void handleMarkAllRead()}>
-                <CheckCheck size={14} /> Mark all read
-              </Button>
-            )}
-            <Button
-              size="icon"
-              variant="ghost"
-              title="Notification settings"
-              aria-label="Notification settings"
-              onClick={() => setTab("settings")}
-            >
-              <SlidersHorizontal size={15} />
-            </Button>
-          </>
-        )
-      }
-    >
-      {activeTab === "brief" && (
-        <MorningBriefPanel navigate={navigate} onOpenSettings={() => setTab("settings")} />
-      )}
-      {activeTab === "settings" && <NotificationSettingsPanel me={me.principal_id} />}
-
-      {activeTab === "list" && (
-        <NotificationListSection
-          unreadCount={unreadCount}
-          cap={cap}
-          items={items}
-          unreadOnly={unreadOnly}
-          setUnreadOnly={setUnreadOnly}
-          category={category}
-          setCategory={setCategory}
-          notificationList={notificationList}
-          mutateOne={mutateOne}
-        />
-      )}
-    </Page>
+    <NotificationsPage
+      me={me}
+      navigate={navigate}
+      unreadCount={unreadCount}
+      cap={cap}
+      activeTab={activeTab}
+      items={items}
+      setTab={setTab}
+      unreadOnly={unreadOnly}
+      setUnreadOnly={setUnreadOnly}
+      category={category}
+      setCategory={setCategory}
+      notificationList={notificationList}
+      mutateOne={mutateOne}
+      busyAll={busyAll}
+      handleMarkAllRead={handleMarkAllRead}
+    />
   );
 }

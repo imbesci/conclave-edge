@@ -1,5 +1,5 @@
 import { Copy, Link2, Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { type ChannelBinding, type Space } from "@/lib/api";
@@ -19,6 +19,35 @@ type AdminBridgesTabProps = {
   canViewPlatform?: boolean;
   onChanged: () => void;
 };
+
+type OneTimeSecretBannerProps = {
+  oneTimeSecret: { bindingId: string; secret: string };
+  setOneTimeSecret: Dispatch<SetStateAction<{ bindingId: string; secret: string } | null>>;
+};
+
+function OneTimeSecretBanner({ oneTimeSecret, setOneTimeSecret }: OneTimeSecretBannerProps) {
+  return (
+    <AdminAlertBanner
+      tone="success"
+      onDismiss={() => setOneTimeSecret(null)}
+      action={
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            void navigator.clipboard.writeText(oneTimeSecret.secret);
+            toast.success("Secret copied");
+          }}
+        >
+          <Copy size={12} /> Copy
+        </Button>
+      }
+    >
+      <strong>Signing secret:</strong> <code className="select-all">{oneTimeSecret.secret}</code>
+      <div className="lbl">Copy it now. It isn’t shown again.</div>
+    </AdminAlertBanner>
+  );
+}
 
 export function AdminBridgesTab({
   bindings,
@@ -64,25 +93,7 @@ export function AdminBridgesTab({
       {canViewPlatform && <AdminChannelsSection />}
 
       {oneTimeSecret && (
-        <AdminAlertBanner
-          tone="success"
-          onDismiss={() => setOneTimeSecret(null)}
-          action={
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                void navigator.clipboard.writeText(oneTimeSecret.secret);
-                toast.success("Secret copied");
-              }}
-            >
-              <Copy size={12} /> Copy
-            </Button>
-          }
-        >
-          <strong>Signing secret:</strong> <code className="select-all">{oneTimeSecret.secret}</code>
-          <div className="lbl">Copy it now. It isn’t shown again.</div>
-        </AdminAlertBanner>
+        <OneTimeSecretBanner oneTimeSecret={oneTimeSecret} setOneTimeSecret={setOneTimeSecret} />
       )}
 
       <AdminFilterBar

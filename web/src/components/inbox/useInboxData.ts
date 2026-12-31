@@ -22,10 +22,7 @@ export function keepQuestions(shown: AgentQuestion[], fresh: AgentQuestion[]): A
     ...fresh.filter((q) => !known.has(q.question_id)),
   ];
 }
-export function useInboxData(
-  focusApprovalId: string | undefined,
-  onNotificationsChanged: (() => void) | undefined,
-) {
+function useInboxLoading() {
   const [data, setData] = useState<InboxData | undefined>(() => getCachedInbox());
   const shownRef = useRef<InboxData | undefined>(data);
   const setQuestions = useCallback((change: (questions: AgentQuestion[]) => AgentQuestion[]) => {
@@ -110,6 +107,15 @@ export function useInboxData(
       window.clearTimeout(settleTimerRef.current);
     };
   }, [load]);
+  return { data, setQuestions, loading, loadFailed, newCount, setNewCount, settling, load };
+}
+
+export function useInboxData(
+  focusApprovalId: string | undefined,
+  onNotificationsChanged: (() => void) | undefined,
+) {
+  const { data, setQuestions, loading, loadFailed, newCount, setNewCount, settling, load } =
+    useInboxLoading();
   const onNotificationsChangedRef = useRef(onNotificationsChanged);
   onNotificationsChangedRef.current = onNotificationsChanged;
   const [settledNotice, setSettledNotice] = useState<string | null>(null);

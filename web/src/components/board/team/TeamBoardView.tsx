@@ -130,25 +130,21 @@ function TeamBoardGrid({ boardId, stale, reading, refresh, apply, widgets }: Tea
   );
 }
 
-export function TeamBoardView({
-  boardId,
-  me,
-  navigate,
-  tabs,
-  onBoardsChanged,
-}: {
+type UseTeamBoardActionsOptions = {
   boardId: string;
-  me: Person;
   navigate: (route: AppRoute, replace?: boolean) => void;
-  tabs: ReactNode;
   onBoardsChanged: () => void;
-}) {
-  const get = useCallback(() => widgetsApi.teamBoard(boardId), [boardId]);
-  const read = useCallback(
-    (what: { widget_ids: string[]; force: boolean }) => widgetsApi.refreshTeamBoard(boardId, what),
-    [boardId],
-  );
-  const { board, problem, stale, reading, refresh, load, apply } = useWidgets(get, read);
+  board: TeamBoard | null;
+  load: () => Promise<void>;
+};
+
+function useTeamBoardActions({
+  boardId,
+  navigate,
+  onBoardsChanged,
+  board,
+  load,
+}: UseTeamBoardActionsOptions) {
   const end = async (shareId: string, live: boolean) => {
     const yes = await confirmDialog({
       title: live ? `Stop sharing “${board?.title}”?` : "Withdraw this request?",
@@ -174,6 +170,49 @@ export function TeamBoardView({
       () => toast.success("Link copied"),
       () => toast.error("Could not copy the link."),
     );
+  return { end, copy };
+}
+
+type BoardWaitingProps = { board: TeamBoard; end: (shareId: string, live: boolean) => Promise<undefined> };
+
+function BoardWaiting({ board, end }: BoardWaitingProps) {
+  return (
+    <div
+      className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-3 text-[13px]"
+      data-testid="board-waiting"
+    >
+      <span>
+        {board.live
+          ? "Your change is waiting for approval. Until then people see the board below."
+          : "This board is waiting for approval. Nobody else can open it yet."}
+      </span>
+      <Button size="sm" onClick={() => void end(board.waiting!.share_id, false)}>
+        Withdraw
+      </Button>
+    </div>
+  );
+}
+
+export function TeamBoardView({
+  boardId,
+  me,
+  navigate,
+  tabs,
+  onBoardsChanged,
+}: {
+  boardId: string;
+  me: Person;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  tabs: ReactNode;
+  onBoardsChanged: () => void;
+}) {
+  const get = useCallback(() => widgetsApi.teamBoard(boardId), [boardId]);
+  const read = useCallback(
+    (what: { widget_ids: string[]; force: boolean }) => widgetsApi.refreshTeamBoard(boardId, what),
+    [boardId],
+  );
+  const { board, problem, stale, reading, refresh, load, apply } = useWidgets(get, read);
+  const { end, copy } = useTeamBoardActions({ boardId, navigate, onBoardsChanged, board, load });
   const widgets = board?.widgets ?? [];
   const names = board?.targets.map((t) => t.name).join(", ");
   const [changing, setChanging] = useState(false);
@@ -210,21 +249,7 @@ export function TeamBoardView({
         </div>
       )}
       {!board && !problem && <div className="lbl">Loading the board…</div>}
-      {board?.waiting && (
-        <div
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-3 text-[13px]"
-          data-testid="board-waiting"
-        >
-          <span>
-            {board.live
-              ? "Your change is waiting for approval. Until then people see the board below."
-              : "This board is waiting for approval. Nobody else can open it yet."}
-          </span>
-          <Button size="sm" onClick={() => void end(board.waiting!.share_id, false)}>
-            Withdraw
-          </Button>
-        </div>
-      )}
+      {board?.waiting && <BoardWaiting board={board} end={end} />}
       {widgets.length > 0 && (
         <TeamBoardGrid
           boardId={boardId}

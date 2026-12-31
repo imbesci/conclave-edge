@@ -1,0 +1,38 @@
+import type { Skill, Space, ModelsCatalog } from "@/lib/api";
+import type { RoomUnread } from "@/lib/notifications/notification-types";
+import type { ArtifactRouteChange } from "./hooks/useOpenArtifact";
+
+export type SpaceViewProps = {
+  spaceId: string;
+  initialArtifactId?: string;
+  initialArtifactPage?: number;
+  initialArtifactHighlight?: string;
+  initialArtifactCommentId?: string;
+  initialArtifactReviewId?: string;
+  focusMessageId?: string;
+  focusNoteId?: string;
+  pendingPrompt?: { id: number; text: string; skill?: Skill; send?: boolean } | null;
+  onConsumedPrompt?: () => void;
+  me: string;
+  allSpaces: Space[];
+  modelsCatalog?: ModelsCatalog;
+  roomUnread?: RoomUnread;
+  hasUnreadOtherRooms?: boolean;
+  notificationCount?: number;
+  unreadCap?: number;
+  onOpenMobileNav?: () => void;
+  onOpenNotifications?: () => void;
+  onMarkRoomRead?: (spaceId: string, messageId?: string) => void;
+  onMarkRoomUnread?: (spaceId: string, messageId?: string) => void;
+  onToggleRoomMute?: (spaceId: string, muted: boolean) => void;
+  onMarkThreadRead?: (spaceId: string, threadRootId: string) => void;
+  onRefreshSpaces: () => void;
+  onApprovalsChanged?: () => void;
+  onSelectSpace: (spaceId: string) => void;
+  onArtifactRouteChange?: ArtifactRouteChange;
+  onClearFocusMessage?: () => void;
+  onOpenTask: (taskId: string) => void;
+  onLeftSpace: () => void;
+  onAuthExpired: () => void;
+  onSpaceMissing?: () => void;
+};

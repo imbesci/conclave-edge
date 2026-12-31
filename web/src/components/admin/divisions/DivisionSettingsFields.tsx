@@ -26,6 +26,123 @@ type DivisionSettingsFieldsProps = {
   ceiling: string[];
   mustLimit: boolean;
 };
+type DivisionGroupsFieldProps = {
+  editDiv: Division;
+  pick: DivisionChoices | null;
+  pickFailed: boolean;
+  divForm: DivisionForm;
+  full: boolean;
+  set: (patch: Partial<DivisionForm>) => void;
+};
+
+function DivisionGroupsField({ editDiv, pick, pickFailed, divForm, full, set }: DivisionGroupsFieldProps) {
+  return (
+    <PickField
+      label="Groups that belong to it"
+      hint={
+        full
+          ? "From your firm’s directory. Only these groups can be let into the division’s rooms."
+          : "Only a platform admin can change these."
+      }
+    >
+      {pick ? (
+        <PickList
+          label="Groups"
+          value={divForm.group_ids}
+          onChange={(group_ids) => set({ group_ids })}
+          disabled={!full}
+          empty="The directory has no groups yet."
+          options={pick.groups.map((g) => ({
+            id: g.group_id,
+            label: g.display_name,
+            about: g.known
+              ? [people(g.people), g.also_in.length && `also in ${g.also_in.join(", ")}`]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "Not in the directory",
+            locked:
+              g.rooms.length && editDiv.group_ids.includes(g.group_id)
+                ? `${people(g.people)} · lets people into ${g.rooms.join(", ")}`
+                : undefined,
+          }))}
+        />
+      ) : (
+        <span className="lbl">
+          {pickFailed ? "The groups didn’t load. Close this and try again." : "Loading…"}
+        </span>
+      )}
+    </PickField>
+  );
+}
+
+type DivisionToolsFieldProps = {
+  noCatalog: boolean;
+  servers: CatalogServer[] | null;
+  divForm: DivisionForm;
+  set: (patch: Partial<DivisionForm>) => void;
+  ceiling: string[];
+  mustLimit: boolean;
+};
+
+function DivisionToolsField({
+  noCatalog,
+  servers,
+  divForm,
+  set,
+  ceiling,
+  mustLimit,
+}: DivisionToolsFieldProps) {
+  return (
+    <PickField label="Tools agents can use here">
+      <div className="flex flex-wrap gap-x-5 gap-y-1.5" role="radiogroup" aria-label="Which tools">
+        <label className="pick-radio">
+          <input
+            type="radio"
+            name="div-tools"
+            checked={!divForm.limit_tools}
+            disabled={mustLimit}
+            onChange={() => set({ limit_tools: false })}
+          />{" "}
+          All tools, and any added later
+        </label>
+        <label className="pick-radio">
+          <input
+            type="radio"
+            name="div-tools"
+            checked={divForm.limit_tools}
+            onChange={() =>
+              set({
+                limit_tools: true,
+                ...(divForm.enabled_tools.length
+                  ? {}
+                  : { enabled_tools: (servers ?? []).map((s) => `${s.server_id}.*`) }),
+              })
+            }
+          />{" "}
+          Only the ones I tick
+        </label>
+      </div>
+      {divForm.limit_tools &&
+        (servers ? (
+          <ToolPicker
+            servers={servers}
+            choices={allowedList(servers, divForm.enabled_tools, (enabled_tools) => set({ enabled_tools }))}
+            may={
+              mustLimit
+                ? (tool) => ceiling.includes(tool) || (!tool.endsWith(".*") && allows(ceiling, tool))
+                : undefined
+            }
+          />
+        ) : (
+          <span className="lbl">
+            {noCatalog ? "The list of tools didn’t load. Refresh the page and try again." : "Loading…"}
+          </span>
+        ))}
+      {mustLimit && <span className="lbl">You can take tools away here. A platform admin can add them.</span>}
+    </PickField>
+  );
+}
+
 export function DivisionSettingsFields({
   mayRelax,
   platform,
@@ -51,41 +168,14 @@ export function DivisionSettingsFields({
         />
       </AdminField>
 
-      <PickField
-        label="Groups that belong to it"
-        hint={
-          full
-            ? "From your firm’s directory. Only these groups can be let into the division’s rooms."
-            : "Only a platform admin can change these."
-        }
-      >
-        {pick ? (
-          <PickList
-            label="Groups"
-            value={divForm.group_ids}
-            onChange={(group_ids) => set({ group_ids })}
-            disabled={!full}
-            empty="The directory has no groups yet."
-            options={pick.groups.map((g) => ({
-              id: g.group_id,
-              label: g.display_name,
-              about: g.known
-                ? [people(g.people), g.also_in.length && `also in ${g.also_in.join(", ")}`]
-                    .filter(Boolean)
-                    .join(" · ")
-                : "Not in the directory",
-              locked:
-                g.rooms.length && editDiv.group_ids.includes(g.group_id)
-                  ? `${people(g.people)} · lets people into ${g.rooms.join(", ")}`
-                  : undefined,
-            }))}
-          />
-        ) : (
-          <span className="lbl">
-            {pickFailed ? "The groups didn’t load. Close this and try again." : "Loading…"}
-          </span>
-        )}
-      </PickField>
+      <DivisionGroupsField
+        editDiv={editDiv}
+        pick={pick}
+        pickFailed={pickFailed}
+        divForm={divForm}
+        full={full}
+        set={set}
+      />
 
       <ReadingRule
         value={divForm.label_mode}
@@ -119,55 +209,14 @@ export function DivisionSettingsFields({
         label="People can share private rooms with other divisions"
       />
 
-      <PickField label="Tools agents can use here">
-        <div className="flex flex-wrap gap-x-5 gap-y-1.5" role="radiogroup" aria-label="Which tools">
-          <label className="pick-radio">
-            <input
-              type="radio"
-              name="div-tools"
-              checked={!divForm.limit_tools}
-              disabled={mustLimit}
-              onChange={() => set({ limit_tools: false })}
-            />{" "}
-            All tools, and any added later
-          </label>
-          <label className="pick-radio">
-            <input
-              type="radio"
-              name="div-tools"
-              checked={divForm.limit_tools}
-              onChange={() =>
-                set({
-                  limit_tools: true,
-                  ...(divForm.enabled_tools.length
-                    ? {}
-                    : { enabled_tools: (servers ?? []).map((s) => `${s.server_id}.*`) }),
-                })
-              }
-            />{" "}
-            Only the ones I tick
-          </label>
-        </div>
-        {divForm.limit_tools &&
-          (servers ? (
-            <ToolPicker
-              servers={servers}
-              choices={allowedList(servers, divForm.enabled_tools, (enabled_tools) => set({ enabled_tools }))}
-              may={
-                mustLimit
-                  ? (tool) => ceiling.includes(tool) || (!tool.endsWith(".*") && allows(ceiling, tool))
-                  : undefined
-              }
-            />
-          ) : (
-            <span className="lbl">
-              {noCatalog ? "The list of tools didn’t load. Refresh the page and try again." : "Loading…"}
-            </span>
-          ))}
-        {mustLimit && (
-          <span className="lbl">You can take tools away here. A platform admin can add them.</span>
-        )}
-      </PickField>
+      <DivisionToolsField
+        noCatalog={noCatalog}
+        servers={servers}
+        divForm={divForm}
+        set={set}
+        ceiling={ceiling}
+        mustLimit={mustLimit}
+      />
     </>
   );
 }

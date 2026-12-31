@@ -56,13 +56,14 @@ function ProofDrawerResizer({ proofState }: ProofDrawerResizerProps) {
   );
 }
 
-export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: ProofDrawerProps) {
-  const { spaceId, closed } = useSpace();
+function useProofReview(target: ProofTarget, onSelectClaim: (n: number | null) => void) {
+  const space = useSpace();
+  const { spaceId } = space;
   const canVerification = useFeature("verification");
   const canDeskSignoff = useFeature("desk_signoff");
-  const { message, focusedClaim, citations, outdatedFiles } = target;
+  const { message, focusedClaim, citations } = target;
   const proofState = useProofState(spaceId, canVerification, canDeskSignoff, message);
-  const { state, actions, width, resizing } = proofState;
+  const { state } = proofState;
   const claims: VerifiedClaim[] = state?.claims ?? [];
   const byOrder = (a: VerifiedClaim, b: VerifiedClaim) => a.start - b.start || a.n - b.n;
   const flaggedClaims = useMemo(() => claims.filter((c) => !c.passes && !c.waiting).sort(byOrder), [claims]);
@@ -106,6 +107,60 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
             ? "border-[var(--warn-line)] bg-[color-mix(in_srgb,var(--warn-bg)_55%,var(--card))]"
             : "border-dashed border-[var(--line-strong)] bg-[var(--surface-subtle)]"
     : "";
+  return {
+    space,
+    proofState,
+    claims,
+    flaggedClaims,
+    passingClaims,
+    waitingClaims,
+    activeClaim,
+    flaggedIdx,
+    selectClaim,
+    stepIssue,
+    citedGroups,
+    isWorking,
+    hasCheckedClaims,
+    allPassed,
+    approvals,
+    reports,
+    canSignOff,
+    pendingCount,
+    spotlightTone: spotlightTone as
+      | ""
+      | "border-[color-mix(in_srgb,var(--ok-line)_65%,var(--line))] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)]"
+      | "border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)]"
+      | "border-[var(--alert-line)] bg-[color-mix(in_srgb,var(--alert-bg)_55%,var(--card))]"
+      | "border-[var(--warn-line)] bg-[color-mix(in_srgb,var(--warn-bg)_55%,var(--card))]"
+      | "border-dashed border-[var(--line-strong)] bg-[var(--surface-subtle)]",
+  };
+}
+
+export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: ProofDrawerProps) {
+  const {
+    space,
+    proofState,
+    claims,
+    flaggedClaims,
+    passingClaims,
+    waitingClaims,
+    activeClaim,
+    flaggedIdx,
+    selectClaim,
+    stepIssue,
+    citedGroups,
+    isWorking,
+    hasCheckedClaims,
+    allPassed,
+    approvals,
+    reports,
+    canSignOff,
+    pendingCount,
+    spotlightTone,
+  } = useProofReview(target, onSelectClaim);
+  const { message, outdatedFiles } = target;
+  const { spaceId, closed } = space;
+  const { state, actions, width, resizing } = proofState;
   return (
     <aside
       className={cn("aside is-sidecard proof-drawer mobile-open", resizing && "sidebar-resizing")}

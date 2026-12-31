@@ -6,7 +6,7 @@ import type { Dispatch, SetStateAction } from "react";
 type FilesHeaderProps = {
   onUploadFiles: (files: FileList) => void;
   closed: boolean;
-  canDiff: true;
+  canDiff: boolean;
   compareMode: boolean;
   setCompareMode: Dispatch<SetStateAction<boolean>>;
   compareLeft: string;

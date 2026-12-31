@@ -32,47 +32,30 @@ type UseEvidenceOpeningOptions = {
   openDiverge: (m: Message) => void;
   room: ReturnType<typeof useRoomState>;
 };
-export function useEvidenceOpening({
-  spaceId,
+function useProofOpening({
   initialArtifactId,
-  onRefreshSpaces,
-  onApprovalsChanged,
-  onOpenTask,
-  lastSpaceIdRef,
-  panels,
   activeArtifact,
   setShareMessage,
-  markThreadSeen,
-  openArtifact,
   closeArtifact,
   activeArtifactRef,
   initialArtifactIdRef,
   closeArtifactRef,
   closeProof,
   setMobileAsideOpen,
-  roomMessaging,
-  openDiverge,
   room,
+  panels,
 }: UseEvidenceOpeningOptions) {
-  const { messages, files, setFiles, filesRef } = room;
-
   const {
     setThreadRoot,
     setFocusThreadReplyId,
     setCitationTarget,
     proofTarget,
     setProofTarget,
-    lineageReq,
-    setLineageReq,
-    divergeMessage,
-    inviteOpen,
-    diffReq,
     returnThreadRef,
     proofReturnFocusRef,
     citationSeqRef,
   } = panels;
-  const { handleRerun, handleCancelTask, handlePinMessage, handleUnpinMemory } = roomMessaging;
-
+  const { messages, files } = room;
   const clearSidePanels = () => {
     setCitationTarget(null);
     setProofTarget(null);
@@ -95,7 +78,7 @@ export function useEvidenceOpening({
       setProofTarget(next);
     });
   }, []);
-  const { proofActionsApi, liveProofTarget } = useRoomProof({
+  const roomProof = useRoomProof({
     messages,
     files,
     proofTarget,
@@ -107,6 +90,116 @@ export function useEvidenceOpening({
     closeEvidencePanel({ force: true });
     if (activeArtifact || initialArtifactId) closeArtifact();
   };
+  return { clearSidePanels, roomProof, closeOpenDocument };
+}
+
+type UseCitationOpeningOptions = {
+  spaceId: string;
+  onRefreshSpaces: () => void;
+  onApprovalsChanged: (() => void) | undefined;
+  onOpenTask: (taskId: string) => void;
+  lastSpaceIdRef: RefObject<string>;
+  setShareMessage: Dispatch<SetStateAction<Message | null>>;
+  markThreadSeen: (rootId: string, stamp?: string | null) => void;
+  openArtifact: OpenArtifact;
+  openDiverge: (m: Message) => void;
+  room: ReturnType<typeof useRoomState>;
+  panels: UseEvidenceOpeningOptions["panels"];
+  roomMessaging: ReturnType<typeof useRoomMessaging>;
+  clearSidePanels: () => void;
+  closeOpenDocument: () => void;
+};
+
+type UseRowPanelsOptions = {
+  spaceId: string;
+  onRefreshSpaces: () => void;
+  onApprovalsChanged: (() => void) | undefined;
+  onOpenTask: (taskId: string) => void;
+  setShareMessage: Dispatch<SetStateAction<Message | null>>;
+  markThreadSeen: (rootId: string, stamp?: string | null) => void;
+  openArtifact: OpenArtifact;
+  openDiverge: (m: Message) => void;
+  panels: UseCitationOpeningOptions["panels"];
+  roomMessaging: UseCitationOpeningOptions["roomMessaging"];
+  clearSidePanels: () => void;
+  closeOpenDocument: () => void;
+  openCitation: (target: CitationTarget, opts?: { fromThread?: Message | null }) => void;
+};
+
+function useRowPanels({
+  spaceId,
+  onRefreshSpaces,
+  onApprovalsChanged,
+  onOpenTask,
+  setShareMessage,
+  markThreadSeen,
+  openArtifact,
+  openDiverge,
+  panels,
+  roomMessaging,
+  clearSidePanels,
+  closeOpenDocument,
+  openCitation,
+}: UseRowPanelsOptions) {
+  const { setThreadRoot, lineageReq, divergeMessage, inviteOpen, diffReq, returnThreadRef, citationSeqRef } =
+    panels;
+  const { handleRerun, handleCancelTask, handlePinMessage, handleUnpinMemory } = roomMessaging;
+  const leaveForPanel = (openPanel: () => void) => {
+    ifDiscardable(() => {
+      citationSeqRef.current++;
+      returnThreadRef.current = null;
+      closeOpenDocument();
+      clearSidePanels();
+      openPanel();
+    });
+  };
+  const openShare = (m: Message) => leaveForPanel(() => setShareMessage(m));
+  const openThread = (m: Message) =>
+    leaveForPanel(() => {
+      setThreadRoot(m);
+      markThreadSeen(m.message_id, m.last_reply_at);
+    });
+  useEffect(() => {
+    if (divergeMessage || inviteOpen || diffReq || lineageReq) {
+      closeEvidencePanel();
+    }
+  }, [divergeMessage, inviteOpen, diffReq, lineageReq]);
+  const rowActions = {
+    openCitation,
+    openArtifact,
+    openThread,
+    onOpenTask,
+    handleCancelTask,
+    handlePinMessage,
+    handleUnpinMemory,
+    openShare,
+    openDiverge,
+    handleRerun,
+    onRefreshSpaces,
+    onApprovalsChanged,
+    spaceId,
+  };
+  return rowActions;
+}
+
+function useCitationOpening({
+  spaceId,
+  onRefreshSpaces,
+  onApprovalsChanged,
+  onOpenTask,
+  lastSpaceIdRef,
+  setShareMessage,
+  markThreadSeen,
+  openArtifact,
+  openDiverge,
+  room,
+  panels,
+  roomMessaging,
+  clearSidePanels,
+  closeOpenDocument,
+}: UseCitationOpeningOptions) {
+  const { setCitationTarget, returnThreadRef, citationSeqRef } = panels;
+  const { setFiles, filesRef } = room;
   const showCitationPanel = (target: CitationTarget, fromThread: Message | null) => {
     ifDiscardable(() => {
       closeOpenDocument();
@@ -145,42 +238,73 @@ export function useEvidenceOpening({
       openFile();
     }, showPanel);
   };
-  const leaveForPanel = (openPanel: () => void) => {
-    ifDiscardable(() => {
-      citationSeqRef.current++;
-      returnThreadRef.current = null;
-      closeOpenDocument();
-      clearSidePanels();
-      openPanel();
-    });
-  };
-  const openShare = (m: Message) => leaveForPanel(() => setShareMessage(m));
-  const openThread = (m: Message) =>
-    leaveForPanel(() => {
-      setThreadRoot(m);
-      markThreadSeen(m.message_id, m.last_reply_at);
-    });
-  useEffect(() => {
-    if (divergeMessage || inviteOpen || diffReq || lineageReq) {
-      closeEvidencePanel();
-    }
-  }, [divergeMessage, inviteOpen, diffReq, lineageReq]);
-  const rowActions = {
-    openCitation,
-    openArtifact,
-    openThread,
-    onOpenTask,
-    handleCancelTask,
-    handlePinMessage,
-    handleUnpinMemory,
-    openShare,
-    openDiverge,
-    handleRerun,
+  const rowActions = useRowPanels({
+    spaceId,
     onRefreshSpaces,
     onApprovalsChanged,
-    spaceId,
-  };
+    onOpenTask,
+    setShareMessage,
+    markThreadSeen,
+    openArtifact,
+    openDiverge,
+    panels,
+    roomMessaging,
+    clearSidePanels,
+    closeOpenDocument,
+    openCitation,
+  });
+
   const rowActionRef = useRef(rowActions);
   rowActionRef.current = rowActions;
+  return { openCitation, rowActionRef };
+}
+
+function useRowCommands(
+  {
+    spaceId,
+    onRefreshSpaces,
+    onApprovalsChanged,
+    onOpenTask,
+    lastSpaceIdRef,
+    setShareMessage,
+    markThreadSeen,
+    openArtifact,
+    openDiverge,
+    room,
+    panels,
+    roomMessaging,
+  }: UseEvidenceOpeningOptions,
+  clearSidePanels: () => void,
+  closeOpenDocument: () => void,
+) {
+  const { openCitation, rowActionRef } = useCitationOpening({
+    spaceId,
+    onRefreshSpaces,
+    onApprovalsChanged,
+    onOpenTask,
+    lastSpaceIdRef,
+    setShareMessage,
+    markThreadSeen,
+    openArtifact,
+    openDiverge,
+    room,
+    panels,
+    roomMessaging,
+    clearSidePanels,
+    closeOpenDocument,
+  });
+
+  return { openCitation, rowActionRef };
+}
+
+export function useEvidenceOpening(options: UseEvidenceOpeningOptions) {
+  const { panels } = options;
+
+  const { setLineageReq } = panels;
+
+  const { clearSidePanels, roomProof, closeOpenDocument } = useProofOpening(options);
+  const { proofActionsApi, liveProofTarget } = roomProof;
+  const { openCitation, rowActionRef } = useRowCommands(options, clearSidePanels, closeOpenDocument);
+
   return { setLineageReq, proofActionsApi, liveProofTarget, openCitation, rowActionRef };
 }

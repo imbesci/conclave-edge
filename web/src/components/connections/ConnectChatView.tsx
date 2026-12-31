@@ -32,6 +32,47 @@ type ConnectChatPanelProps = {
   copyCode: () => Promise<void>;
 };
 
+type FinishConnectingProps = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  label: string;
+  confirmed: ChatLinkConfirm;
+  copied: boolean;
+  copyCode: () => Promise<void>;
+};
+
+function FinishConnecting({ navigate, label, confirmed, copied, copyCode }: FinishConnectingProps) {
+  return (
+    <div className={CARD_CLS}>
+      <h2 className="m-0 text-[15px]">Finish in {label}</h2>
+      <p className="lbl m-0">
+        Send this six-digit code in a direct message to Conclave in {label}. It confirms that both accounts
+        belong to you and expires at {dateTime(confirmed.expires_at)}.
+      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--accent-line)] bg-[var(--accent-bg)] px-4 py-3.5">
+        <span
+          className="font-mono text-[26px] font-bold tracking-[0.22em] text-[var(--accent-ink)]"
+          data-testid="chat-link-code"
+        >
+          {confirmed.code}
+        </span>
+        <Button variant="outline" size="sm" onClick={() => void copyCode()}>
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+          {copied ? "Copied" : "Copy code"}
+        </Button>
+      </div>
+      <div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate({ view: "notifications", tab: "settings", settings: true })}
+        >
+          Open notification settings
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ConnectChatPanel({
   me,
   navigate,
@@ -76,34 +117,13 @@ function ConnectChatPanel({
             </div>
           </div>
         ) : confirmed ? (
-          <div className={CARD_CLS}>
-            <h2 className="m-0 text-[15px]">Finish in {label}</h2>
-            <p className="lbl m-0">
-              Send this six-digit code in a direct message to Conclave in {label}. It confirms that both
-              accounts belong to you and expires at {dateTime(confirmed.expires_at)}.
-            </p>
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--accent-line)] bg-[var(--accent-bg)] px-4 py-3.5">
-              <span
-                className="font-mono text-[26px] font-bold tracking-[0.22em] text-[var(--accent-ink)]"
-                data-testid="chat-link-code"
-              >
-                {confirmed.code}
-              </span>
-              <Button variant="outline" size="sm" onClick={() => void copyCode()}>
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-                {copied ? "Copied" : "Copy code"}
-              </Button>
-            </div>
-            <div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => navigate({ view: "notifications", tab: "settings", settings: true })}
-              >
-                Open notification settings
-              </Button>
-            </div>
-          </div>
+          <FinishConnecting
+            navigate={navigate}
+            label={label}
+            confirmed={confirmed}
+            copied={copied}
+            copyCode={copyCode}
+          />
         ) : preview ? (
           <div className={CARD_CLS}>
             <h2 className="m-0 text-[15px]">Confirm this {label} account</h2>

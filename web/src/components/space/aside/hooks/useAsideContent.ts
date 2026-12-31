@@ -15,7 +15,17 @@ type UseAsideContentOptions = {
   setAsideWidth: Dispatch<SetStateAction<number>>;
   setResizing: Dispatch<SetStateAction<boolean>>;
 };
-export function useAsideContent({
+type UseAsideFilesOptions = {
+  space: SpaceDetail;
+  files: Artifact[];
+  approvals: Approval[];
+  questions: Message[];
+  asideWidth: number;
+  setAsideWidth: Dispatch<SetStateAction<number>>;
+  setResizing: Dispatch<SetStateAction<boolean>>;
+};
+
+function useAsideFiles({
   space,
   files,
   approvals,
@@ -23,20 +33,7 @@ export function useAsideContent({
   asideWidth,
   setAsideWidth,
   setResizing,
-}: UseAsideContentOptions) {
-  const roomScenarios = useMemo(() => {
-    const bySeries = new Map<string, Artifact>();
-    for (const f of files) {
-      if (!isScenarioArtifact(f)) continue;
-      const key = f.series_id || f.artifact_id;
-      const prev = bySeries.get(key);
-      if (!prev || (f.version ?? 1) > (prev.version ?? 1)) {
-        bySeries.set(key, f);
-      }
-    }
-    return [...bySeries.values()];
-  }, [files]);
-
+}: UseAsideFilesOptions) {
   const nonScenarioFiles = useMemo(() => files.filter((f) => !isScenarioArtifact(f)), [files]);
 
   const latestFiles = useMemo(() => {
@@ -110,6 +107,33 @@ export function useAsideContent({
   ]
     .filter(Boolean)
     .join(", ");
+  return { nonScenarioFiles, latestFiles, fileTextStates, startResize, pendingApprovals, waitingWords };
+}
+
+export function useAsideContent({
+  space,
+  files,
+  approvals,
+  questions,
+  asideWidth,
+  setAsideWidth,
+  setResizing,
+}: UseAsideContentOptions) {
+  const roomScenarios = useMemo(() => {
+    const bySeries = new Map<string, Artifact>();
+    for (const f of files) {
+      if (!isScenarioArtifact(f)) continue;
+      const key = f.series_id || f.artifact_id;
+      const prev = bySeries.get(key);
+      if (!prev || (f.version ?? 1) > (prev.version ?? 1)) {
+        bySeries.set(key, f);
+      }
+    }
+    return [...bySeries.values()];
+  }, [files]);
+
+  const { nonScenarioFiles, latestFiles, fileTextStates, startResize, pendingApprovals, waitingWords } =
+    useAsideFiles({ space, files, approvals, questions, asideWidth, setAsideWidth, setResizing });
   return {
     roomScenarios,
     nonScenarioFiles,

@@ -218,38 +218,89 @@ type AsidePanelProps = {
   renderFilesSection: (limit?: number) => JSX.Element;
   setScenarioPickerOpen: Dispatch<SetStateAction<boolean>>;
 };
-export function AsidePanel({
-  space,
-  memories,
-  questions,
-  onShowMessage,
-  bindings,
-  onOpenTask,
-  onOpenInvite,
-  onApprovalsChanged,
-  closed,
-  canCalculators,
-  canPinnedMemory,
-  canChatBridges,
-  tab,
-  asideScrollRef,
-  highlightedNoteId,
-  roomScenarios,
-  pendingApprovals,
-  onlineIds,
-  activeTasks,
-  allRecentTasks,
-  pinFormOpen,
-  setPinFormOpen,
-  newPin,
-  calcHeadingRef,
-  removingScenarioId,
-  asideActions,
-  renderFilesSection,
-  setScenarioPickerOpen,
-}: AsidePanelProps) {
-  const { deletePin, removeScenario, confirmLink } = asideActions;
+type AsidePanelBodyProps = { props: AsidePanelProps };
 
+type AsideOverviewProps = { props: AsidePanelBodyProps["props"] };
+
+function AsideOverview({ props }: AsideOverviewProps) {
+  const {
+    space,
+    memories,
+    questions,
+    onShowMessage,
+    bindings,
+    onOpenInvite,
+    onApprovalsChanged,
+    closed,
+    canCalculators,
+    canPinnedMemory,
+    canChatBridges,
+    highlightedNoteId,
+    roomScenarios,
+    pendingApprovals,
+    onlineIds,
+    pinFormOpen,
+    setPinFormOpen,
+    newPin,
+    calcHeadingRef,
+    removingScenarioId,
+    renderFilesSection,
+    setScenarioPickerOpen,
+    asideActions,
+  } = props;
+  const { deletePin, removeScenario, confirmLink } = asideActions;
+  return (
+    <>
+      {pendingApprovals.length > 0 && (
+        <PendingApprovalsSection
+          space={space}
+          onApprovalsChanged={onApprovalsChanged}
+          pendingApprovals={pendingApprovals}
+        />
+      )}
+
+      {questions.length > 0 && (
+        <WaitingQuestionsSection questions={questions} onShowMessage={onShowMessage} />
+      )}
+
+      {renderFilesSection(5)}
+
+      {canCalculators && (
+        <CalculatorsSection
+          closed={closed}
+          calcHeadingRef={calcHeadingRef}
+          setScenarioPickerOpen={setScenarioPickerOpen}
+          removingScenarioId={removingScenarioId}
+          roomScenarios={roomScenarios}
+          removeScenario={removeScenario}
+        />
+      )}
+
+      {canPinnedMemory && (
+        <PinnedMemoriesSection
+          memories={memories}
+          closed={closed}
+          highlightedNoteId={highlightedNoteId}
+          pinFormOpen={pinFormOpen}
+          setPinFormOpen={setPinFormOpen}
+          newPin={newPin}
+          deletePin={deletePin}
+        />
+      )}
+
+      {space.kind !== "personal" && (
+        <PeopleSection space={space} onOpenInvite={onOpenInvite} closed={closed} onlineIds={onlineIds} />
+      )}
+
+      {canChatBridges && bindings.length > 0 && (
+        <LinkedChannelsSection bindings={bindings} closed={closed} confirmLink={confirmLink} />
+      )}
+    </>
+  );
+}
+
+function AsidePanelBody({ props }: AsidePanelBodyProps) {
+  const { onOpenTask, tab, asideScrollRef, activeTasks, allRecentTasks, renderFilesSection } = props;
   return (
     <div
       ref={asideScrollRef}
@@ -259,54 +310,7 @@ export function AsidePanel({
       aria-labelledby={`aside-tab-${tab}`}
       tabIndex={0}
     >
-      {tab === "overview" && (
-        <>
-          {pendingApprovals.length > 0 && (
-            <PendingApprovalsSection
-              space={space}
-              onApprovalsChanged={onApprovalsChanged}
-              pendingApprovals={pendingApprovals}
-            />
-          )}
-
-          {questions.length > 0 && (
-            <WaitingQuestionsSection questions={questions} onShowMessage={onShowMessage} />
-          )}
-
-          {renderFilesSection(5)}
-
-          {canCalculators && (
-            <CalculatorsSection
-              closed={closed}
-              calcHeadingRef={calcHeadingRef}
-              setScenarioPickerOpen={setScenarioPickerOpen}
-              removingScenarioId={removingScenarioId}
-              roomScenarios={roomScenarios}
-              removeScenario={removeScenario}
-            />
-          )}
-
-          {canPinnedMemory && (
-            <PinnedMemoriesSection
-              memories={memories}
-              closed={closed}
-              highlightedNoteId={highlightedNoteId}
-              pinFormOpen={pinFormOpen}
-              setPinFormOpen={setPinFormOpen}
-              newPin={newPin}
-              deletePin={deletePin}
-            />
-          )}
-
-          {space.kind !== "personal" && (
-            <PeopleSection space={space} onOpenInvite={onOpenInvite} closed={closed} onlineIds={onlineIds} />
-          )}
-
-          {canChatBridges && bindings.length > 0 && (
-            <LinkedChannelsSection bindings={bindings} closed={closed} confirmLink={confirmLink} />
-          )}
-        </>
-      )}
+      {tab === "overview" && <AsideOverview props={props} />}
 
       {tab === "files" && renderFilesSection()}
 
@@ -319,4 +323,8 @@ export function AsidePanel({
       )}
     </div>
   );
+}
+
+export function AsidePanel(props: AsidePanelProps) {
+  return <AsidePanelBody props={props} />;
 }

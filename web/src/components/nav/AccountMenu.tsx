@@ -5,20 +5,11 @@ import { useState, useRef, useEffect, type ReactNode } from "react";
 import { Avatar } from "../ui/Avatar";
 import type { SidebarProps } from "./sidebar-types";
 
-export function AccountMenu({
-  me,
-  route,
-  rail,
-  hasAdmin,
-  isDark,
-  devSignIn,
-  onNavigate,
-  onPreferences,
-  onToggleTheme,
-  onSignOut,
-  onHoverPlace,
-  onHoverEnd,
-}: SidebarProps & { rail: boolean }) {
+function useAccountMenuState(
+  route: AppRoute,
+  onHoverPlace: (view: AppRoute["view"]) => void,
+  onHoverEnd: () => void,
+) {
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -63,6 +54,28 @@ export function AccountMenu({
       {icon}
       <span className="ri-lbl">{label}</span>
     </button>
+  );
+  return { open, setOpen, boxRef, triggerRef, onKeyDown, pick, place };
+}
+
+export function AccountMenu({
+  me,
+  route,
+  rail,
+  hasAdmin,
+  isDark,
+  devSignIn,
+  onNavigate,
+  onPreferences,
+  onToggleTheme,
+  onSignOut,
+  onHoverPlace,
+  onHoverEnd,
+}: SidebarProps & { rail: boolean }) {
+  const { open, setOpen, boxRef, triggerRef, onKeyDown, pick, place } = useAccountMenuState(
+    route,
+    onHoverPlace,
+    onHoverEnd,
   );
   const here = ["preferences", "admin", "compliance"].includes(route.view);
   return (

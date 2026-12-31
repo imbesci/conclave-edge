@@ -1,5 +1,5 @@
 import { Check, Loader2, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
 import { api } from "@/lib/api";
@@ -13,36 +13,29 @@ type ResetPythonButtonProps = {
   onReset?: () => void;
 };
 
-export function ResetPythonButton({
-  spaceId,
-  threadRootId,
-  compact = false,
-  onReset,
-}: ResetPythonButtonProps) {
-  const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  if (!spaceId) return null;
-  const confirmReset = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.resetPythonSession(spaceId, threadRootId ?? null);
-      setConfirming(false);
-      setDone(true);
-      toast.success("Python started fresh. Next step will begin clean.");
-      onReset?.();
-      window.setTimeout(() => setDone(false), 4000);
-    } catch (err) {
-      const msg = (err as Error).message || "Could not start a fresh Python session.";
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setBusy(false);
-    }
-  };
+type ResetPythonConfirmProps = {
+  compact: boolean;
+  error: string | null;
+  setError: Dispatch<SetStateAction<string | null>>;
+  confirming: boolean;
+  setConfirming: Dispatch<SetStateAction<boolean>>;
+  busy: boolean;
+  done: boolean;
+  setDone: Dispatch<SetStateAction<boolean>>;
+  confirmReset: () => Promise<void>;
+};
+
+function ResetPythonConfirm({
+  compact,
+  error,
+  setError,
+  confirming,
+  setConfirming,
+  busy,
+  done,
+  setDone,
+  confirmReset,
+}: ResetPythonConfirmProps) {
   return (
     <div
       className={cn("py-reset-wrap", compact && "is-compact")}
@@ -114,5 +107,50 @@ export function ResetPythonButton({
         </div>
       )}
     </div>
+  );
+}
+
+export function ResetPythonButton({
+  spaceId,
+  threadRootId,
+  compact = false,
+  onReset,
+}: ResetPythonButtonProps) {
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  if (!spaceId) return null;
+  const confirmReset = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.resetPythonSession(spaceId, threadRootId ?? null);
+      setConfirming(false);
+      setDone(true);
+      toast.success("Python started fresh. Next step will begin clean.");
+      onReset?.();
+      window.setTimeout(() => setDone(false), 4000);
+    } catch (err) {
+      const msg = (err as Error).message || "Could not start a fresh Python session.";
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <ResetPythonConfirm
+      compact={compact}
+      error={error}
+      setError={setError}
+      confirming={confirming}
+      setConfirming={setConfirming}
+      busy={busy}
+      done={done}
+      setDone={setDone}
+      confirmReset={confirmReset}
+    />
   );
 }

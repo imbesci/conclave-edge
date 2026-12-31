@@ -1,10 +1,10 @@
 import { Loader2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useMemo, useRef, useState } from "react";
 
 import { type Space } from "@/lib/api";
 import { defaultSpaceId as pickDefaultSpace } from "@/lib/rooms/default-space";
 import { CHECKS_PER_MONTH, formatChecksEstimate } from "@/lib/monitors/monitor-words";
-import { type MonitorSummary } from "@/lib/monitors/monitor-types";
+import type { MonitorDraft, MonitorSummary } from "@/lib/monitors/monitor-types";
 import { Button } from "@/components/ui/Button";
 import { MonitorDialog } from "../shared/MonitorDialog";
 import type { ConditionDraftRow, FormState } from "./monitor-form-types";
@@ -68,20 +68,76 @@ function MonitorFormActions({ mode, onClose, form, saving, estimatedMonthly }: M
   );
 }
 
-export function MonitorFormModal({
-  open,
-  mode,
-  me,
-  spaces = [],
-  fixedSpaceId,
-  initialSpaceId,
-  initialRequest = "",
-  sourceMessageId = null,
-  autoDraft = false,
-  existing = null,
-  onClose,
-  onSaved,
-}: MonitorFormModalProps) {
+type UseMonitorSavingOptions = {
+  props: MonitorFormModalProps;
+  form: FormState;
+  touch: (updater: Partial<FormState> | ((prev: FormState) => FormState)) => void;
+  setError: Dispatch<SetStateAction<string>>;
+  spaceId: string;
+  draft: MonitorDraft | null;
+  setSaving: Dispatch<SetStateAction<boolean>>;
+  cleanSubjects: string[];
+};
+
+function useMonitorSaving({
+  props,
+  form,
+  touch,
+  setError,
+  spaceId,
+  draft,
+  setSaving,
+  cleanSubjects,
+}: UseMonitorSavingOptions) {
+  const { mode, me, sourceMessageId = null, existing = null, onSaved } = props;
+  const cleanFigures = form.figures
+    .map((f) => ({ name: f.name.trim(), note: f.note.trim() }))
+    .filter((f) => f.name);
+  const missingName = (c: ConditionDraftRow, field: "subject" | "figure") => {
+    if (field === "figure" && c.type === "new_document") return "";
+    const names = field === "subject" ? cleanSubjects : cleanFigures.map((f) => f.name);
+    return c[field] && !names.some((n) => n.toLowerCase() === c[field].toLowerCase()) ? c[field] : "";
+  };
+  const docOnly = cleanFigures.length === 0 && form.conditions.every((c) => c.type === "new_document");
+  const estimatedMonthly = docOnly ? 0 : CHECKS_PER_MONTH[form.every];
+  const toggleList = <T,>(key: "onChanges" | "tellPeople", item: T) =>
+    touch((prev) => {
+      const list = prev[key] as unknown as T[];
+      return { ...prev, [key]: list.includes(item) ? list.filter((x) => x !== item) : [...list, item] };
+    });
+  const handleSubmit = useMonitorSubmit({
+    mode,
+    me,
+    sourceMessageId,
+    existing,
+    onSaved,
+    form,
+    spaceId,
+    draft,
+    setError,
+    setSaving,
+    cleanSubjects,
+    cleanFigures,
+    missingName,
+    docOnly,
+  });
+  return { cleanFigures, missingName, docOnly, estimatedMonthly, toggleList, handleSubmit };
+}
+
+export function MonitorFormModal(props: MonitorFormModalProps) {
+  const {
+    open,
+    mode,
+    me,
+    spaces = [],
+    fixedSpaceId,
+    initialSpaceId,
+    initialRequest = "",
+    sourceMessageId = null,
+    autoDraft = false,
+    existing = null,
+    onClose,
+  } = props;
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const resolveSpaceId = () =>
     fixedSpaceId || existing?.space_id || initialSpaceId || pickDefaultSpace(memberSpaces);
@@ -120,37 +176,10 @@ export function MonitorFormModal({
   const [saving, setSaving] = useState(false);
   if (!open) return null;
   const cleanSubjects = form.subjects.map((s) => s.trim()).filter(Boolean);
-  const cleanFigures = form.figures
-    .map((f) => ({ name: f.name.trim(), note: f.note.trim() }))
-    .filter((f) => f.name);
-  const missingName = (c: ConditionDraftRow, field: "subject" | "figure") => {
-    if (field === "figure" && c.type === "new_document") return "";
-    const names = field === "subject" ? cleanSubjects : cleanFigures.map((f) => f.name);
-    return c[field] && !names.some((n) => n.toLowerCase() === c[field].toLowerCase()) ? c[field] : "";
-  };
-  const docOnly = cleanFigures.length === 0 && form.conditions.every((c) => c.type === "new_document");
-  const estimatedMonthly = docOnly ? 0 : CHECKS_PER_MONTH[form.every];
-  const toggleList = <T,>(key: "onChanges" | "tellPeople", item: T) =>
-    touch((prev) => {
-      const list = prev[key] as unknown as T[];
-      return { ...prev, [key]: list.includes(item) ? list.filter((x) => x !== item) : [...list, item] };
-    });
-  const handleSubmit = useMonitorSubmit({
-    mode,
-    me,
-    sourceMessageId,
-    existing,
-    onSaved,
-    form,
-    spaceId,
-    draft,
-    setError,
-    setSaving,
-    cleanSubjects,
-    cleanFigures,
-    missingName,
-    docOnly,
-  });
+  const { cleanFigures, missingName, docOnly, estimatedMonthly, toggleList, handleSubmit } = useMonitorSaving(
+    { props, form, touch, setError, spaceId, draft, setSaving, cleanSubjects },
+  );
+
   return (
     <MonitorDialog
       open={open}

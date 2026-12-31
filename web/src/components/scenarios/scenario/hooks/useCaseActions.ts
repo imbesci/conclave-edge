@@ -27,41 +27,39 @@ type UseCaseActionsOptions = {
   executeSave: (pending: PendingSave, overwriteNewer?: boolean) => Promise<void>;
 };
 
-export function useCaseActions({
+type UseCaseCommandsOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  detail: ScenarioDetail | null;
+  setDetail: Dispatch<SetStateAction<ScenarioDetail | null>>;
+  values: Values;
+  activeCaseName: string;
+  setCopiedLink: Dispatch<SetStateAction<boolean>>;
+  hasChanges: boolean;
+  saving: boolean;
+  executeSave: (pending: PendingSave, overwriteNewer?: boolean) => Promise<void>;
+};
+
+type UseCaseRemovalOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  detail: ScenarioDetail | null;
+  setDetail: Dispatch<SetStateAction<ScenarioDetail | null>>;
+  values: Values;
+  activeCaseName: string;
+  setCopiedLink: Dispatch<SetStateAction<boolean>>;
+  hasChanges: boolean;
+  saving: boolean;
+};
+
+function useCaseRemoval({
   navigate,
   detail,
   setDetail,
   values,
   activeCaseName,
   setCopiedLink,
-  engine,
-  liveRun,
-  liveResults,
   hasChanges,
   saving,
-  executeSave,
-}: UseCaseActionsOptions) {
-  const handleDeleteCase = async (nameToDelete: string) => {
-    if (!detail || saving) return;
-    if (
-      !(await confirmDialog({
-        title: `Remove saved case “${nameToDelete}”?`,
-        body: "This creates a new version of the calculator.",
-        confirm: "Remove",
-        danger: true,
-      }))
-    )
-      return;
-    const remaining = (detail.document.cases ?? []).filter(
-      (c) => c.name.toLowerCase() !== nameToDelete.toLowerCase(),
-    );
-    await executeSave({
-      scenarioId: detail.scenario_id,
-      kind: "delete_case",
-      caseName: nameToDelete,
-      payload: { cases: remaining, note: `Removed case "${nameToDelete}"`, base_version: detail.version },
-    });
-  };
+}: UseCaseRemovalOptions) {
   const [removing, setRemoving] = useState(false);
   const handleRemoveFromRoom = async () => {
     if (!detail || saving || removing) return;
@@ -130,6 +128,81 @@ export function useCaseActions({
       setExporting(false);
     }
   };
+  return { removing, handleRemoveFromRoom, handleCopyLink, exporting, handleExportExcel };
+}
+
+function useCaseCommands({
+  navigate,
+  detail,
+  setDetail,
+  values,
+  activeCaseName,
+  setCopiedLink,
+  hasChanges,
+  saving,
+  executeSave,
+}: UseCaseCommandsOptions) {
+  const handleDeleteCase = async (nameToDelete: string) => {
+    if (!detail || saving) return;
+    if (
+      !(await confirmDialog({
+        title: `Remove saved case “${nameToDelete}”?`,
+        body: "This creates a new version of the calculator.",
+        confirm: "Remove",
+        danger: true,
+      }))
+    )
+      return;
+    const remaining = (detail.document.cases ?? []).filter(
+      (c) => c.name.toLowerCase() !== nameToDelete.toLowerCase(),
+    );
+    await executeSave({
+      scenarioId: detail.scenario_id,
+      kind: "delete_case",
+      caseName: nameToDelete,
+      payload: { cases: remaining, note: `Removed case "${nameToDelete}"`, base_version: detail.version },
+    });
+  };
+  const { removing, handleRemoveFromRoom, handleCopyLink, exporting, handleExportExcel } = useCaseRemoval({
+    navigate,
+    detail,
+    setDetail,
+    values,
+    activeCaseName,
+    setCopiedLink,
+    hasChanges,
+    saving,
+  });
+
+  return { handleDeleteCase, removing, handleRemoveFromRoom, handleCopyLink, exporting, handleExportExcel };
+}
+
+export function useCaseActions({
+  navigate,
+  detail,
+  setDetail,
+  values,
+  activeCaseName,
+  setCopiedLink,
+  engine,
+  liveRun,
+  liveResults,
+  hasChanges,
+  saving,
+  executeSave,
+}: UseCaseActionsOptions) {
+  const { handleDeleteCase, removing, handleRemoveFromRoom, handleCopyLink, exporting, handleExportExcel } =
+    useCaseCommands({
+      navigate,
+      detail,
+      setDetail,
+      values,
+      activeCaseName,
+      setCopiedLink,
+      hasChanges,
+      saving,
+      executeSave,
+    });
   const comparisonColumns = useMemo(() => {
     if (!detail || !engine) return [];
     const baseValues: Values = Object.fromEntries(

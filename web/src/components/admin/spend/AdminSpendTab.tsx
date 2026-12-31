@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 
 import { spendApi, type Spend, type SpendLine } from "@/lib/account/access";
 import { cn } from "@/lib/utils";
@@ -15,43 +15,31 @@ function shift(month: string, by: number): string {
   const [y, m] = month.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1 + by, 1)).toISOString().slice(0, 7);
 }
-export function AdminSpendTab() {
-  const asked = useRef("");
-  const [month, setMonth] = useState(thisMonth);
-  const [data, setData] = useState<Spend | null>(null);
-  const [problem, setProblem] = useState("");
-  const load = useCallback(async () => {
-    asked.current = month;
-    try {
-      const got = await spendApi.month(month);
-      if (asked.current !== month) return;
-      setData(got);
-      setProblem("");
-    } catch (err) {
-      if (asked.current === month) setProblem((err as Error).message);
-    }
-  }, [month]);
-  useEffect(() => void load(), [load]);
-  const [by, setBy] = useState<By>("divisions");
-  if (problem)
-    return (
-      <div className="page-empty" role="alert">
-        <h2>Spend didn’t load</h2>
-        <p>{problem}</p>
-        <Button onClick={() => void load()}>Try again</Button>
-      </div>
-    );
-  if (!data) return <div className="lbl">Loading…</div>;
-  const now = month === thisMonth();
-  const cap = data.caps[FIRM];
-  const divisions: SpendLine[] = [
-    ...data.divisions,
-    ...data.all_divisions
-      .filter((d) => !data.divisions.some((x) => x.id === d.id))
-      .map((d) => ({ ...d, usd: 0, runs: 0 })),
-  ];
-  const lines = by === "divisions" ? divisions : data[by];
-  const most = Math.max(...lines.map((l) => l.usd), 0);
+type SpendOverviewProps = {
+  month: string;
+  setMonth: Dispatch<SetStateAction<string>>;
+  data: Spend;
+  load: () => Promise<void>;
+  by: By;
+  setBy: Dispatch<SetStateAction<By>>;
+  now: boolean;
+  cap: number;
+  lines: SpendLine[];
+  most: number;
+};
+
+function SpendOverview({
+  month,
+  setMonth,
+  data,
+  load,
+  by,
+  setBy,
+  now,
+  cap,
+  lines,
+  most,
+}: SpendOverviewProps) {
   return (
     <div
       className="flex flex-col gap-6 aria-busy:opacity-60"
@@ -123,6 +111,59 @@ export function AdminSpendTab() {
         most={most}
       />
     </div>
+  );
+}
+
+export function AdminSpendTab() {
+  const asked = useRef("");
+  const [month, setMonth] = useState(thisMonth);
+  const [data, setData] = useState<Spend | null>(null);
+  const [problem, setProblem] = useState("");
+  const load = useCallback(async () => {
+    asked.current = month;
+    try {
+      const got = await spendApi.month(month);
+      if (asked.current !== month) return;
+      setData(got);
+      setProblem("");
+    } catch (err) {
+      if (asked.current === month) setProblem((err as Error).message);
+    }
+  }, [month]);
+  useEffect(() => void load(), [load]);
+  const [by, setBy] = useState<By>("divisions");
+  if (problem)
+    return (
+      <div className="page-empty" role="alert">
+        <h2>Spend didn’t load</h2>
+        <p>{problem}</p>
+        <Button onClick={() => void load()}>Try again</Button>
+      </div>
+    );
+  if (!data) return <div className="lbl">Loading…</div>;
+  const now = month === thisMonth();
+  const cap = data.caps[FIRM];
+  const divisions: SpendLine[] = [
+    ...data.divisions,
+    ...data.all_divisions
+      .filter((d) => !data.divisions.some((x) => x.id === d.id))
+      .map((d) => ({ ...d, usd: 0, runs: 0 })),
+  ];
+  const lines = by === "divisions" ? divisions : data[by];
+  const most = Math.max(...lines.map((l) => l.usd), 0);
+  return (
+    <SpendOverview
+      month={month}
+      setMonth={setMonth}
+      data={data}
+      load={load}
+      by={by}
+      setBy={setBy}
+      now={now}
+      cap={cap}
+      lines={lines}
+      most={most}
+    />
   );
 }
 

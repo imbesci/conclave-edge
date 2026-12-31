@@ -12,14 +12,12 @@ type UseMemoryActionsOptions = {
   setShareOpen: Dispatch<SetStateAction<boolean>>;
   loadDetail: (id: string) => Promise<void>;
 };
-export function useMemoryActions({
-  loadAll,
-  selectedId,
-  setSelectedId,
-  detail,
-  setShareOpen,
-  loadDetail,
-}: UseMemoryActionsOptions) {
+function useCandidateActions(
+  loadAll: () => Promise<void>,
+  selectedId: string | null,
+  setSelectedId: Dispatch<SetStateAction<string | null>>,
+  loadDetail: (id: string) => Promise<void>,
+) {
   const handleConfirmCandidate = async (m: GovernedMemory) => {
     let confirmUntrusted = false;
     if (m.untrusted) {
@@ -72,6 +70,23 @@ export function useMemoryActions({
       toast.error((err as Error).message || "Could not delete memory");
     }
   };
+  return { handleConfirmCandidate, handleUndo, handleDelete };
+}
+
+export function useMemoryActions({
+  loadAll,
+  selectedId,
+  setSelectedId,
+  detail,
+  setShareOpen,
+  loadDetail,
+}: UseMemoryActionsOptions) {
+  const { handleConfirmCandidate, handleUndo, handleDelete } = useCandidateActions(
+    loadAll,
+    selectedId,
+    setSelectedId,
+    loadDetail,
+  );
   const [shareRecipients, setShareRecipients] = useState("");
   const [shareNote, setShareNote] = useState("");
   const [sharing, setSharing] = useState(false);

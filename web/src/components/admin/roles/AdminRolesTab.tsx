@@ -1,5 +1,14 @@
 import { Plus } from "lucide-react";
-import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type JSX,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import {
@@ -85,7 +94,7 @@ function RoleList({ data, isNew, draft, open, listItem, own }: RoleListProps) {
   );
 }
 
-export function AdminRolesTab({ me, divisions }: Props) {
+function useRoleDraft() {
   const loaded = useRef(false);
   const [data, setData] = useState<AccessRoles | null>(null);
   const [problem, setProblem] = useState("");
@@ -121,6 +130,47 @@ export function AdminRolesTab({ me, divisions }: Props) {
     ? `Your changes to the role “${draft.name.trim() || "New role"}” aren’t saved.`
     : null;
   useEffect(() => registerUnsavedSource(() => unsaved.current), []);
+  return { data, problem, load, setOpenId, role, isNew, draft, setDraft, groups, changed };
+}
+
+type RoleSaveBarProps = {
+  setOpenId: Dispatch<SetStateAction<string>>;
+  role: AccessRole | undefined;
+  isNew: boolean;
+  draft: RoleDraft;
+  setDraft: Dispatch<SetStateAction<RoleDraft>>;
+  saving: boolean;
+  save: () => Promise<void>;
+};
+
+function RoleSaveBar({ setOpenId, role, isNew, draft, setDraft, saving, save }: RoleSaveBarProps) {
+  return (
+    <div className="sticky bottom-4 flex items-center gap-2 rounded-xl border border-[var(--line-strong)] bg-[var(--popover)] py-2 pl-4 pr-2 shadow-[var(--shadow-float)]">
+      <span className="lbl mr-auto">
+        {draft.permissions.length === 1 ? "1 permission" : `${draft.permissions.length} permissions`}
+      </span>
+      <Button
+        variant="ghost"
+        onClick={() => {
+          if (isNew) setOpenId("");
+          setDraft(!isNew && role ? draftOf(role) : EMPTY);
+        }}
+      >
+        Cancel
+      </Button>
+      <Button
+        variant="accent"
+        disabled={saving || draft.name.trim().length < 2 || !draft.permissions.length}
+        onClick={() => void save()}
+      >
+        {saving ? "Saving…" : isNew ? "Make role" : "Save"}
+      </Button>
+    </div>
+  );
+}
+
+export function AdminRolesTab({ me, divisions }: Props) {
+  const { data, problem, load, setOpenId, role, isNew, draft, setDraft, groups, changed } = useRoleDraft();
   const [saving, setSaving] = useState(false);
   if (!data)
     return problem ? (
@@ -178,27 +228,15 @@ export function AdminRolesTab({ me, divisions }: Props) {
           />
 
           {editable && (changed || isNew) && (
-            <div className="sticky bottom-4 flex items-center gap-2 rounded-xl border border-[var(--line-strong)] bg-[var(--popover)] py-2 pl-4 pr-2 shadow-[var(--shadow-float)]">
-              <span className="lbl mr-auto">
-                {draft.permissions.length === 1 ? "1 permission" : `${draft.permissions.length} permissions`}
-              </span>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  if (isNew) setOpenId("");
-                  setDraft(!isNew && role ? draftOf(role) : EMPTY);
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="accent"
-                disabled={saving || draft.name.trim().length < 2 || !draft.permissions.length}
-                onClick={() => void save()}
-              >
-                {saving ? "Saving…" : isNew ? "Make role" : "Save"}
-              </Button>
-            </div>
+            <RoleSaveBar
+              setOpenId={setOpenId}
+              role={role}
+              isNew={isNew}
+              draft={draft}
+              setDraft={setDraft}
+              saving={saving}
+              save={save}
+            />
           )}
         </div>
       )}

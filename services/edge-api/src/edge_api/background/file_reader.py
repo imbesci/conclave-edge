@@ -40,56 +40,7 @@ class _ClaimLostError(Exception):
     pass
 
 
-async def process_one_file() -> bool:
-    """Claim and read one waiting file from core. Returns ``True`` if a file was claimed."""
-    from conclave_edge_obs import suppress_tracing
-
-    try:
-        with suppress_tracing():
-            claimed = await svc.core("POST", "/v1/file-text/claim", json={})
-    except Upstream as exc:
-        log.debug("file-text claim skipped (%s): %s", exc.status, exc.detail)
-        return False
-    except Exception as exc:
-        log.debug("file-text claim failed: %s", exc)
-        return False
-
-    info = (claimed or {}).get("file") if isinstance(claimed, dict) else None
-    if not info:
-        return False
-
-    artifact_id = str(info["artifact_id"])
-    claim = str(info["claim"])
-    uri = str(info.get("uri") or "")
-    name = str(info.get("name") or "file")
-    kind = str(info.get("kind") or "")
-
-    if not uri:
-        await _safe_fail(
-            artifact_id, claim, "This file's bytes are missing from storage.", retry=False, discard=False
-        )
-        return True
-
-    async def _send_batch(
-        from_ord: int, sections: list[dict[str, Any]], pages_read: int, layouts: list[dict[str, Any]]
-    ) -> None:
-        try:
-            await svc.core(
-                "POST",
-                f"/v1/file-text/{artifact_id}/sections",
-                json={
-                    "claim": claim,
-                    "from_ord": from_ord,
-                    "sections": sections,
-                    "pages_read": pages_read,
-                    "layouts": layouts,
-                },
-            )
-        except Upstream as exc:
-            if exc.status == 409:
-                raise _ClaimLostError() from exc
-            raise
-
+async def _read_and_store_text(info, artifact_id, claim, uri, name, kind, _send_batch) -> bool:
     if "ocr_enabled" in info:
         ocr_enabled = bool(info["ocr_enabled"])
     else:
@@ -144,6 +95,59 @@ async def process_one_file() -> bool:
             discard=False,
         )
     return True
+
+
+async def process_one_file() -> bool:
+    """Claim and read one waiting file from core. Returns ``True`` if a file was claimed."""
+    from conclave_edge_obs import suppress_tracing
+
+    try:
+        with suppress_tracing():
+            claimed = await svc.core("POST", "/v1/file-text/claim", json={})
+    except Upstream as exc:
+        log.debug("file-text claim skipped (%s): %s", exc.status, exc.detail)
+        return False
+    except Exception as exc:
+        log.debug("file-text claim failed: %s", exc)
+        return False
+
+    info = (claimed or {}).get("file") if isinstance(claimed, dict) else None
+    if not info:
+        return False
+
+    artifact_id = str(info["artifact_id"])
+    claim = str(info["claim"])
+    uri = str(info.get("uri") or "")
+    name = str(info.get("name") or "file")
+    kind = str(info.get("kind") or "")
+
+    if not uri:
+        await _safe_fail(
+            artifact_id, claim, "This file's bytes are missing from storage.", retry=False, discard=False
+        )
+        return True
+
+    async def _send_batch(
+        from_ord: int, sections: list[dict[str, Any]], pages_read: int, layouts: list[dict[str, Any]]
+    ) -> None:
+        try:
+            await svc.core(
+                "POST",
+                f"/v1/file-text/{artifact_id}/sections",
+                json={
+                    "claim": claim,
+                    "from_ord": from_ord,
+                    "sections": sections,
+                    "pages_read": pages_read,
+                    "layouts": layouts,
+                },
+            )
+        except Upstream as exc:
+            if exc.status == 409:
+                raise _ClaimLostError() from exc
+            raise
+
+    return await _read_and_store_text(info, artifact_id, claim, uri, name, kind, _send_batch)
 
 
 async def _safe_fail(

@@ -1,12 +1,13 @@
 import * as Popover from "@radix-ui/react-popover";
 import { ChartNoAxesGantt } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { type Dispatch, type SetStateAction, useState, useSyncExternalStore } from "react";
 
 import { isRunOver as isOver, useRunState } from "@/lib/runs/run-store";
 import { cn } from "@/lib/utils";
 import { RunTimelinePanel } from "./RunTimelinePanel";
 import type { ChatRunSwimlaneProps, ChatRun } from "./chat-run-swimlane-types";
 import { runsOf } from "./runs-of";
+import type { Approval, Artifact, RunState, StreamDraft } from "@/lib/api";
 
 const ROOM_WIDTH = 560;
 const THREAD_WIDTH = 420;
@@ -23,6 +24,94 @@ function useWindowSize(): { width: number; height: number } {
     .split("x")
     .map(Number);
   return { width: width!, height: height! };
+}
+
+type RunSwimlanePopoverProps = {
+  approvals: Approval[] | undefined;
+  files: Artifact[] | undefined;
+  inThread: boolean;
+  onOpenTask: ((taskId: string) => void) | undefined;
+  onCancelTask: ((taskId: string) => void) | undefined;
+  onLineage: ((taskId: string) => void) | undefined;
+  active: ChatRun[];
+  setChosen: Dispatch<SetStateAction<string | undefined>>;
+  run: ChatRun;
+  id: string;
+  draft: StreamDraft | undefined;
+  state: RunState | undefined;
+  width: number;
+  maxVisibleLanes: number;
+  close: () => void;
+};
+
+function RunSwimlanePopover({
+  approvals,
+  files,
+  inThread,
+  onOpenTask,
+  onCancelTask,
+  onLineage,
+  active,
+  setChosen,
+  run,
+  id,
+  draft,
+  state,
+  width,
+  maxVisibleLanes,
+  close,
+}: RunSwimlanePopoverProps) {
+  return (
+    <Popover.Portal>
+      <Popover.Content
+        align="end"
+        sideOffset={8}
+        collisionPadding={EDGE}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement | null)?.focus({ preventScroll: true });
+        }}
+        aria-label={inThread ? "Thread run activity" : "Run activity"}
+        data-testid="conclave-swimlane-popover"
+        className={cn("run-timeline-pop", inThread && "is-thread")}
+        style={{ width }}
+      >
+        <RunTimelinePanel
+          run={run}
+          state={state}
+          draft={draft}
+          active={active}
+          onChoose={setChosen}
+          approvals={approvals}
+          files={files}
+          inThread={inThread}
+          width={width}
+          maxVisibleLanes={maxVisibleLanes}
+          onOpen={
+            onOpenTask &&
+            (() => {
+              close();
+              onOpenTask(id);
+            })
+          }
+          onLineage={
+            onLineage &&
+            (() => {
+              close();
+              onLineage(id);
+            })
+          }
+          onStop={
+            onCancelTask &&
+            (() => {
+              close();
+              onCancelTask(id);
+            })
+          }
+        />
+      </Popover.Content>
+    </Popover.Portal>
+  );
 }
 
 export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
@@ -94,55 +183,23 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
           {cue !== "idle" && <span className="run-timeline-dot" data-state={cue} aria-hidden="true" />}
         </button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={8}
-          collisionPadding={EDGE}
-          onOpenAutoFocus={(e) => {
-            e.preventDefault();
-            (e.currentTarget as HTMLElement | null)?.focus({ preventScroll: true });
-          }}
-          aria-label={inThread ? "Thread run activity" : "Run activity"}
-          data-testid="conclave-swimlane-popover"
-          className={cn("run-timeline-pop", inThread && "is-thread")}
-          style={{ width }}
-        >
-          <RunTimelinePanel
-            run={run}
-            state={state}
-            draft={draft}
-            active={active}
-            onChoose={setChosen}
-            approvals={approvals}
-            files={files}
-            inThread={inThread}
-            width={width}
-            maxVisibleLanes={maxVisibleLanes}
-            onOpen={
-              onOpenTask &&
-              (() => {
-                close();
-                onOpenTask(id);
-              })
-            }
-            onLineage={
-              onLineage &&
-              (() => {
-                close();
-                onLineage(id);
-              })
-            }
-            onStop={
-              onCancelTask &&
-              (() => {
-                close();
-                onCancelTask(id);
-              })
-            }
-          />
-        </Popover.Content>
-      </Popover.Portal>
+      <RunSwimlanePopover
+        approvals={approvals}
+        files={files}
+        inThread={inThread}
+        onOpenTask={onOpenTask}
+        onCancelTask={onCancelTask}
+        onLineage={onLineage}
+        active={active}
+        setChosen={setChosen}
+        run={run}
+        id={id}
+        draft={draft}
+        state={state}
+        width={width}
+        maxVisibleLanes={maxVisibleLanes}
+        close={close}
+      />
     </Popover.Root>
   );
 }

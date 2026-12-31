@@ -1,5 +1,5 @@
 import { CalendarClock } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -30,20 +30,24 @@ type AdminPlaybooksTabProps = {
   onChanged: () => void;
   onOpenDiff: (req: DiffRequest) => void;
 };
-export function AdminPlaybooksTab({
-  playbooks,
-  schedules,
-  divisions,
-  spaces,
-  isPlatform,
-  adminDivisions,
-  onChanged,
-  onOpenDiff,
-}: AdminPlaybooksTabProps) {
-  const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
-  const [divFilter, setDivFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+type UsePlaybookCommandsOptions = {
+  props: AdminPlaybooksTabProps;
+  statusFilter: "all" | "active" | "paused";
+  divFilter: string;
+  search: string;
+  visibleLimit: number;
+  setVisibleLimit: Dispatch<SetStateAction<number>>;
+};
+
+function usePlaybookCommands({
+  props,
+  statusFilter,
+  divFilter,
+  search,
+  visibleLimit,
+  setVisibleLimit,
+}: UsePlaybookCommandsOptions) {
+  const { playbooks, schedules, spaces, isPlatform, adminDivisions, onChanged } = props;
   useEffect(() => setVisibleLimit(PAGE_SIZE), [statusFilter, divFilter, search]);
   const scheduleByPlaybook = useMemo(
     () => new Map(schedules.filter((s) => s.playbook_id).map((s) => [s.playbook_id!, s])),
@@ -75,7 +79,7 @@ export function AdminPlaybooksTab({
   const [editing, setEditing] = useState<Playbook | null>(null);
   const [form, setForm] = useState(EMPTY_PLAYBOOK);
 
-  const { openCreate, openEdit, notice, setNotice, saving, savePlaybook } = usePlaybookEditor({
+  const playbookEditor = usePlaybookEditor({
     isPlatform,
     adminDivisions,
     onChanged,
@@ -113,6 +117,51 @@ export function AdminPlaybooksTab({
       setLoadingRunsId(null);
     }
   };
+  return {
+    scheduleByPlaybook,
+    counts,
+    filtered,
+    shown,
+    matchingDivSpaces,
+    modalOpen,
+    setModalOpen,
+    editing,
+    form,
+    setForm,
+    playbookEditor,
+    busyId,
+    runOp,
+    expandedRuns,
+    loadingRunsId,
+    toggleRuns,
+  };
+}
+
+export function AdminPlaybooksTab(props: AdminPlaybooksTabProps) {
+  const { divisions, spaces, isPlatform, adminDivisions, onOpenDiff } = props;
+  const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
+  const [divFilter, setDivFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const {
+    scheduleByPlaybook,
+    counts,
+    filtered,
+    shown,
+    matchingDivSpaces,
+    modalOpen,
+    setModalOpen,
+    editing,
+    form,
+    setForm,
+    playbookEditor,
+    busyId,
+    runOp,
+    expandedRuns,
+    loadingRunsId,
+    toggleRuns,
+  } = usePlaybookCommands({ props, statusFilter, divFilter, search, visibleLimit, setVisibleLimit });
+  const { openCreate, openEdit, notice, setNotice, saving, savePlaybook } = playbookEditor;
   return (
     <div data-testid="conclave-admin-playbooks-tab" className="flex flex-col gap-3">
       {notice && (

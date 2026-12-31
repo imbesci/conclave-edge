@@ -14,41 +14,21 @@ type UseConnectorActionsOptions = {
   setConnForm: Dispatch<SetStateAction<ConnectorForm>>;
 };
 
-export function useConnectorActions({
+type UseConnectorSavingOptions = {
+  onChanged: () => void;
+  setConnModal: Dispatch<SetStateAction<{ editing?: ConnectorConfig } | null>>;
+  connSecretInput: string;
+  setConnSecretInput: Dispatch<SetStateAction<string>>;
+  connForm: ConnectorForm;
+};
+
+function useConnectorSaving({
   onChanged,
   setConnModal,
   connSecretInput,
   setConnSecretInput,
   connForm,
-  setConnForm,
-}: UseConnectorActionsOptions) {
-  const openConnEdit = (c?: ConnectorConfig) => {
-    setConnForm(
-      c
-        ? {
-            server_id: c.server_id,
-            display_name: c.display_name,
-            url: c.url,
-            description: c.description ?? "",
-            instructions: c.instructions ?? "",
-            access_mode: c.access_mode ?? "read_only",
-            auth_type: c.auth_type ?? "broker_jwt",
-            allow_shared_room_reads: Boolean(c.allow_shared_room_reads),
-            enabled: c.enabled,
-            rollout_scope: c.rollout_scope,
-            allowed_divisions: c.allowed_divisions ?? [],
-            allowed_spaces: c.allowed_spaces ?? [],
-            replay_safe_tools: c.replay_safe_tools ?? [],
-            read_only_tools: (c.read_only_tools ?? []).join(", "),
-            label_groups: (c.label_groups ?? []).join(", "),
-            is_public_data: Boolean(c.is_public_data),
-            timeout_seconds: String(c.timeout_seconds ?? 30),
-          }
-        : EMPTY_CONN,
-    );
-    setConnSecretInput("");
-    setConnModal(c ? { editing: c } : {});
-  };
+}: UseConnectorSavingOptions) {
   const [connSaving, setConnSaving] = useState(false);
   const saveConnector = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,6 +110,59 @@ export function useConnectorActions({
       setRefreshingId(null);
     }
   };
+  return {
+    connSaving,
+    saveConnector,
+    connSecretBusy,
+    clearConnectorSecret,
+    refreshingId,
+    refreshConnectorTools,
+  };
+}
+
+export function useConnectorActions({
+  onChanged,
+  setConnModal,
+  connSecretInput,
+  setConnSecretInput,
+  connForm,
+  setConnForm,
+}: UseConnectorActionsOptions) {
+  const openConnEdit = (c?: ConnectorConfig) => {
+    setConnForm(
+      c
+        ? {
+            server_id: c.server_id,
+            display_name: c.display_name,
+            url: c.url,
+            description: c.description ?? "",
+            instructions: c.instructions ?? "",
+            access_mode: c.access_mode ?? "read_only",
+            auth_type: c.auth_type ?? "broker_jwt",
+            allow_shared_room_reads: Boolean(c.allow_shared_room_reads),
+            enabled: c.enabled,
+            rollout_scope: c.rollout_scope,
+            allowed_divisions: c.allowed_divisions ?? [],
+            allowed_spaces: c.allowed_spaces ?? [],
+            replay_safe_tools: c.replay_safe_tools ?? [],
+            read_only_tools: (c.read_only_tools ?? []).join(", "),
+            label_groups: (c.label_groups ?? []).join(", "),
+            is_public_data: Boolean(c.is_public_data),
+            timeout_seconds: String(c.timeout_seconds ?? 30),
+          }
+        : EMPTY_CONN,
+    );
+    setConnSecretInput("");
+    setConnModal(c ? { editing: c } : {});
+  };
+  const {
+    connSaving,
+    saveConnector,
+    connSecretBusy,
+    clearConnectorSecret,
+    refreshingId,
+    refreshConnectorTools,
+  } = useConnectorSaving({ onChanged, setConnModal, connSecretInput, setConnSecretInput, connForm });
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const deleteConnector = async (serverId: string) => {
     if (deletingId) return;

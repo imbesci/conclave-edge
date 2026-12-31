@@ -31,29 +31,125 @@ type ReviewCommentProps = {
   isDeleted: boolean;
   replies: ArtifactComment[];
 };
-export function ReviewComment({
-  me,
-  selectedCommentId,
-  onSelectComment,
-  onOpenVersion,
-  closed,
+type CommentTopProps = { props: ReviewCommentProps };
+
+function CommentTop({ props }: CommentTopProps) {
+  const {
+    me,
+    onSelectComment,
+    closed,
+    checkedIds,
+    canApply,
+    commentActions,
+    c,
+    matchState,
+    label,
+    isDeleted,
+  } = props;
+  return (
+    <CommentHeader
+      me={me}
+      onSelectComment={onSelectComment}
+      closed={closed}
+      checkedIds={checkedIds}
+      canApply={canApply}
+      commentActions={commentActions}
+      c={c}
+      matchState={matchState}
+      label={label}
+      isDeleted={isDeleted}
+    />
+  );
+}
+
+type CommentEditProps = {
+  otherPeople: Person[];
+  c: ArtifactComment;
+  setEditingId: Dispatch<SetStateAction<string | null>>;
+  editDraft: string;
+  setEditDraft: Dispatch<SetStateAction<string>>;
+  savingEdit: boolean;
+  submitEdit: (commentId: string) => Promise<void>;
+};
+
+function CommentEdit({
   otherPeople,
-  checkedIds,
-  canApply,
+  c,
+  setEditingId,
+  editDraft,
+  setEditDraft,
+  savingEdit,
+  submitEdit,
+}: CommentEditProps) {
+  return (
+    <InlineEditForm
+      value={editDraft}
+      onChange={setEditDraft}
+      people={otherPeople}
+      placeholder="Edit comment…"
+      ariaLabel="Edit comment"
+      saving={savingEdit}
+      onCancel={() => setEditingId(null)}
+      onSave={() => void submitEdit(c.comment_id)}
+    />
+  );
+}
+
+type ReplyBoxProps = {
+  otherPeople: Person[];
+  postingReply: boolean;
+  replyTargetId: string | null;
+  setReplyTargetId: Dispatch<SetStateAction<string | null>>;
+  replyDraft: string;
+  setReplyDraft: Dispatch<SetStateAction<string>>;
+  c: ArtifactComment;
+  submitReply: (parentId: string) => Promise<void>;
+};
+
+function ReplyBox({
+  otherPeople,
   postingReply,
   replyTargetId,
   setReplyTargetId,
   replyDraft,
   setReplyDraft,
-  commentActions,
   c,
-  matchState,
-  label,
-  quote,
-  settledVer,
-  isDeleted,
-  replies,
-}: ReviewCommentProps) {
+  submitReply,
+}: ReplyBoxProps) {
+  return (
+    <CommentReplyBox
+      otherPeople={otherPeople}
+      replyTargetId={replyTargetId}
+      setReplyTargetId={setReplyTargetId}
+      replyDraft={replyDraft}
+      setReplyDraft={setReplyDraft}
+      postingReply={postingReply}
+      submitReply={submitReply}
+      c={c}
+    />
+  );
+}
+
+export function ReviewComment(props: ReviewCommentProps) {
+  const {
+    me,
+    selectedCommentId,
+    onSelectComment,
+    onOpenVersion,
+    closed,
+    otherPeople,
+    postingReply,
+    replyTargetId,
+    setReplyTargetId,
+    replyDraft,
+    setReplyDraft,
+    commentActions,
+    c,
+    quote,
+    settledVer,
+    isDeleted,
+    replies,
+  } = props;
   const { submitReply, editingId, setEditingId, editDraft, setEditDraft, savingEdit, submitEdit } =
     commentActions;
 
@@ -68,18 +164,7 @@ export function ReviewComment({
       )}
       data-testid={`review-comment-${c.comment_id}`}
     >
-      <CommentHeader
-        me={me}
-        onSelectComment={onSelectComment}
-        closed={closed}
-        checkedIds={checkedIds}
-        canApply={canApply}
-        commentActions={commentActions}
-        c={c}
-        matchState={matchState}
-        label={label}
-        isDeleted={isDeleted}
-      />
+      <CommentTop props={props} />
 
       {quote && (
         <button
@@ -94,15 +179,14 @@ export function ReviewComment({
       {isDeleted ? (
         <div className="lbl italic">Comment deleted</div>
       ) : editingId === c.comment_id ? (
-        <InlineEditForm
-          value={editDraft}
-          onChange={setEditDraft}
-          people={otherPeople}
-          placeholder="Edit comment…"
-          ariaLabel="Edit comment"
-          saving={savingEdit}
-          onCancel={() => setEditingId(null)}
-          onSave={() => void submitEdit(c.comment_id)}
+        <CommentEdit
+          otherPeople={otherPeople}
+          c={c}
+          setEditingId={setEditingId}
+          editDraft={editDraft}
+          setEditDraft={setEditDraft}
+          savingEdit={savingEdit}
+          submitEdit={submitEdit}
         />
       ) : (
         <div className="whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{c.body}</div>
@@ -131,15 +215,15 @@ export function ReviewComment({
       )}
 
       {!isDeleted && !closed && (
-        <CommentReplyBox
+        <ReplyBox
           otherPeople={otherPeople}
+          postingReply={postingReply}
           replyTargetId={replyTargetId}
           setReplyTargetId={setReplyTargetId}
           replyDraft={replyDraft}
           setReplyDraft={setReplyDraft}
-          postingReply={postingReply}
-          submitReply={submitReply}
           c={c}
+          submitReply={submitReply}
         />
       )}
     </div>

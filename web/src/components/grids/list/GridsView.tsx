@@ -14,6 +14,7 @@ import { useGridLibraryActions } from "./useGridLibraryActions";
 import { GridCards } from "./GridCards";
 import { GridWizardDialog } from "./GridWizardDialog";
 import { EditQuestionSetDialog } from "./EditQuestionSetDialog";
+import type { AppRoute } from "@/lib/navigation/route-types";
 
 type GridsHeaderActionsProps = {
   openWizard: () => void;
@@ -151,11 +152,15 @@ function QuestionSetLists({ setEditingSet, handleDeleteSet, starterSets, savedSe
   );
 }
 
-export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
+function useGridsDirectory(
+  me: Person,
+  spaces: Space[],
+  navigate: (route: AppRoute, replace?: boolean) => void,
+) {
   const activeSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const [sets, setSets] = useState<QuestionSet[]>([]);
   const [grids, setGrids] = useState<GridSummary[]>([]);
-  const { loading, error, loadAll } = useGridLibrary(setGrids, setSets);
+  const gridLibrary = useGridLibrary(setGrids, setSets);
   const [peopleList, setPeopleList] = useState<Person[]>([]);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [roomMode, setRoomMode] = useState<"existing" | "new">("existing");
@@ -186,7 +191,6 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     setNewRoomMembers,
     setSelectedFileIds,
   });
-  const { openWizard } = gridWizard;
   const gridLibraryActions = useGridLibraryActions({
     navigate,
     setGrids,
@@ -196,8 +200,6 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     selectedFileIds,
     gridWizard,
   });
-  const { creatingGrid, handleCreateGrid, handleDeleteGrid, setEditingSet, handleDeleteSet } =
-    gridLibraryActions;
   const [spaceFilter, setSpaceFilter] = useState("");
   const [query, setQuery] = useState("");
   const filteredGrids = useMemo(() => {
@@ -212,6 +214,125 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   const savedSets = useMemo(() => sets.filter((s) => !s.starter), [sets]);
   const [filesReload, setFilesReload] = useState(0);
   const [tab, setTab] = useState<"grids" | "sets">("grids");
+  return {
+    activeSpaces,
+    sets,
+    grids,
+    gridLibrary,
+    peopleList,
+    wizardOpen,
+    setWizardOpen,
+    roomMode,
+    setRoomMode,
+    memberSearch,
+    setMemberSearch,
+    selectedFileIds,
+    setSelectedFileIds,
+    wizardStep,
+    setWizardStep,
+    chosenSpaceId,
+    setChosenSpaceId,
+    newRoomName,
+    setNewRoomName,
+    newRoomMembers,
+    setNewRoomMembers,
+    gridWizard,
+    gridLibraryActions,
+    spaceFilter,
+    setSpaceFilter,
+    query,
+    setQuery,
+    filteredGrids,
+    starterSets,
+    savedSets,
+    filesReload,
+    setFilesReload,
+    tab,
+    setTab,
+  };
+}
+
+type GridWizardProps = { gridsDirectory: ReturnType<typeof useGridsDirectory> };
+
+function GridWizard({ gridsDirectory }: GridWizardProps) {
+  const {
+    activeSpaces,
+    sets,
+    peopleList,
+    wizardOpen,
+    setWizardOpen,
+    roomMode,
+    setRoomMode,
+    memberSearch,
+    setMemberSearch,
+    selectedFileIds,
+    setSelectedFileIds,
+    wizardStep,
+    setWizardStep,
+    chosenSpaceId,
+    setChosenSpaceId,
+    newRoomName,
+    setNewRoomName,
+    newRoomMembers,
+    setNewRoomMembers,
+    gridWizard,
+    filesReload,
+    setFilesReload,
+    gridLibraryActions,
+  } = gridsDirectory;
+  const { creatingGrid, handleCreateGrid } = gridLibraryActions;
+  return (
+    <GridWizardDialog
+      activeSpaces={activeSpaces}
+      sets={sets}
+      peopleList={peopleList}
+      wizardOpen={wizardOpen}
+      setWizardOpen={setWizardOpen}
+      roomMode={roomMode}
+      setRoomMode={setRoomMode}
+      memberSearch={memberSearch}
+      setMemberSearch={setMemberSearch}
+      selectedFileIds={selectedFileIds}
+      setSelectedFileIds={setSelectedFileIds}
+      wizardStep={wizardStep}
+      setWizardStep={setWizardStep}
+      chosenSpaceId={chosenSpaceId}
+      setChosenSpaceId={setChosenSpaceId}
+      newRoomName={newRoomName}
+      setNewRoomName={setNewRoomName}
+      newRoomMembers={newRoomMembers}
+      setNewRoomMembers={setNewRoomMembers}
+      gridWizard={gridWizard}
+      creatingGrid={creatingGrid}
+      handleCreateGrid={handleCreateGrid}
+      filesReload={filesReload}
+      setFilesReload={setFilesReload}
+    />
+  );
+}
+
+export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
+  const gridsDirectory = useGridsDirectory(me, spaces, navigate);
+  const {
+    activeSpaces,
+    sets,
+    grids,
+    gridLibrary,
+    gridWizard,
+    gridLibraryActions,
+    spaceFilter,
+    setSpaceFilter,
+    query,
+    setQuery,
+    filteredGrids,
+    starterSets,
+    savedSets,
+    tab,
+    setTab,
+  } = gridsDirectory;
+  const { loading, error, loadAll } = gridLibrary;
+  const { openWizard } = gridWizard;
+  const { handleDeleteGrid, setEditingSet, handleDeleteSet } = gridLibraryActions;
   return (
     <Page
       title="Data rooms"
@@ -271,32 +392,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
         />
       )}
 
-      <GridWizardDialog
-        activeSpaces={activeSpaces}
-        sets={sets}
-        peopleList={peopleList}
-        wizardOpen={wizardOpen}
-        setWizardOpen={setWizardOpen}
-        roomMode={roomMode}
-        setRoomMode={setRoomMode}
-        memberSearch={memberSearch}
-        setMemberSearch={setMemberSearch}
-        selectedFileIds={selectedFileIds}
-        setSelectedFileIds={setSelectedFileIds}
-        wizardStep={wizardStep}
-        setWizardStep={setWizardStep}
-        chosenSpaceId={chosenSpaceId}
-        setChosenSpaceId={setChosenSpaceId}
-        newRoomName={newRoomName}
-        setNewRoomName={setNewRoomName}
-        newRoomMembers={newRoomMembers}
-        setNewRoomMembers={setNewRoomMembers}
-        gridWizard={gridWizard}
-        creatingGrid={creatingGrid}
-        handleCreateGrid={handleCreateGrid}
-        filesReload={filesReload}
-        setFilesReload={setFilesReload}
-      />
+      <GridWizard gridsDirectory={gridsDirectory} />
 
       <EditQuestionSetDialog activeSpaces={activeSpaces} gridLibraryActions={gridLibraryActions} />
     </Page>

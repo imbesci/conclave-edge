@@ -96,7 +96,7 @@ type FilesSectionProps = {
   onCompareFiles: (leftId: string, rightId: string) => void;
   onUploadFiles: (files: FileList) => void;
   closed: boolean;
-  canDiff: true;
+  canDiff: boolean;
   setTab: (next: AsideTab) => void;
   tabRefs: RefObject<Record<AsideTab, HTMLButtonElement | null>>;
   nonScenarioFiles: Artifact[];

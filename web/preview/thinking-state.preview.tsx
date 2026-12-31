@@ -492,6 +492,57 @@ function CaptureStylesAndThemes() {
   );
 }
 
+function ExampleStates({
+  variant,
+  onSourceClick,
+}: {
+  variant: ThinkingStateVariant;
+  onSourceClick: (source: ThinkingSource) => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-border bg-card/60 p-6 flex flex-col gap-6">
+      <div>
+        <div className="mb-4 text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Conclave Enterprise Multi-Source
+        </div>
+        <ThinkingState
+          status="thinking"
+          elapsedSeconds={11}
+          steps={ENTERPRISE_STEPS}
+          variant={variant}
+          onSourceClick={onSourceClick}
+        />
+      </div>
+
+      <div className="border-t border-border pt-4">
+        <div className="mb-3 text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Error &amp; External Link States
+        </div>
+        <ThinkingState
+          status="error"
+          durationMs={4000}
+          variant={variant}
+          steps={[
+            {
+              id: "err-search",
+              kind: "search",
+              label: "Searched",
+              status: "done",
+              sources: [OFFSITE_SOURCES[3]!],
+            },
+            {
+              id: "err-step",
+              label: "Warehouse query timed out",
+              status: "error",
+              detail: "Connection reset after 4s · retry available",
+            },
+          ]}
+        />
+      </div>
+    </div>
+  );
+}
+
 function InteractivePlayground() {
   const [dark, setDark] = useState(true);
   const [variant, setVariant] = useState<ThinkingStateVariant>("minimal");
@@ -501,6 +552,9 @@ function InteractivePlayground() {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
+
+  const showClicked = (s: ThinkingSource) =>
+    setLastClicked(`${s.providerName ? `${s.providerName} – ` : ""}${s.title}`);
 
   return (
     <div className="min-h-screen w-full bg-background text-foreground px-6 py-10">
@@ -550,54 +604,11 @@ function InteractivePlayground() {
               loop
               useLiveClock
               variant={variant}
-              onSourceClick={(s) =>
-                setLastClicked(`${s.providerName ? `${s.providerName} – ` : ""}${s.title}`)
-              }
+              onSourceClick={showClicked}
             />
           </div>
 
-          <div className="rounded-2xl border border-border bg-card/60 p-6 flex flex-col gap-6">
-            <div>
-              <div className="mb-4 text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Conclave Enterprise Multi-Source
-              </div>
-              <ThinkingState
-                status="thinking"
-                elapsedSeconds={11}
-                steps={ENTERPRISE_STEPS}
-                variant={variant}
-                onSourceClick={(s) =>
-                  setLastClicked(`${s.providerName ? `${s.providerName} – ` : ""}${s.title}`)
-                }
-              />
-            </div>
-
-            <div className="border-t border-border pt-4">
-              <div className="mb-3 text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Error &amp; External Link States
-              </div>
-              <ThinkingState
-                status="error"
-                durationMs={4000}
-                variant={variant}
-                steps={[
-                  {
-                    id: "err-search",
-                    kind: "search",
-                    label: "Searched",
-                    status: "done",
-                    sources: [OFFSITE_SOURCES[3]!],
-                  },
-                  {
-                    id: "err-step",
-                    label: "Warehouse query timed out",
-                    status: "error",
-                    detail: "Connection reset after 4s · retry available",
-                  },
-                ]}
-              />
-            </div>
-          </div>
+          <ExampleStates variant={variant} onSourceClick={showClicked} />
         </div>
       </div>
     </div>

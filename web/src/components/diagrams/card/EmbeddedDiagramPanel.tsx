@@ -1,6 +1,7 @@
 import { ExternalLink, Save, Users } from "lucide-react";
 import {
   type Dispatch,
+  type ForwardedRef,
   forwardRef,
   lazy,
   type RefObject,
@@ -53,7 +54,18 @@ type UseEmbeddedDiagramOptions = {
   canvasRef: RefObject<DiagramCanvasHandle | null>;
 };
 
-function useEmbeddedDiagram({
+type UseDiagramSavingOptions = {
+  artifact: Artifact;
+  content: string;
+  isLatest: boolean;
+  readOnly: boolean;
+  onSaved: ((created: Artifact) => void) | undefined;
+  onSelectVersion: ((artifactId: string) => void) | undefined;
+  setDirty: Dispatch<SetStateAction<boolean>>;
+  canvasRef: RefObject<DiagramCanvasHandle | null>;
+};
+
+function useDiagramSaving({
   artifact,
   content,
   isLatest,
@@ -62,7 +74,7 @@ function useEmbeddedDiagram({
   onSelectVersion,
   setDirty,
   canvasRef,
-}: UseEmbeddedDiagramOptions): {
+}: UseDiagramSavingOptions): {
   parsedState: { doc: DiagramDocument | null; error: string | null };
   status: DiagramLiveStatus;
   setStatus: Dispatch<SetStateAction<DiagramLiveStatus>>;
@@ -70,7 +82,6 @@ function useEmbeddedDiagram({
   saving: boolean;
   conflict: DiagramVersionConflict | null;
   handleSave: (overwriteNewer?: boolean) => Promise<void>;
-  handleRemoteVersion: (ev: RemoteVersionEvent) => void;
 } {
   const parsedState = useMemo<{ doc: DiagramDocument | null; error: string | null }>(() => {
     if (!content || !content.trim()) {
@@ -144,6 +155,38 @@ function useEmbeddedDiagram({
       setSaving(false);
     }
   };
+  return { parsedState, status, setStatus, canEdit, saving, conflict, handleSave };
+}
+
+function useEmbeddedDiagram({
+  artifact,
+  content,
+  isLatest,
+  readOnly,
+  onSaved,
+  onSelectVersion,
+  setDirty,
+  canvasRef,
+}: UseEmbeddedDiagramOptions): {
+  parsedState: { doc: DiagramDocument | null; error: string | null };
+  status: DiagramLiveStatus;
+  setStatus: Dispatch<SetStateAction<DiagramLiveStatus>>;
+  canEdit: boolean;
+  saving: boolean;
+  conflict: DiagramVersionConflict | null;
+  handleSave: (overwriteNewer?: boolean) => Promise<void>;
+  handleRemoteVersion: (ev: RemoteVersionEvent) => void;
+} {
+  const { parsedState, status, setStatus, canEdit, saving, conflict, handleSave } = useDiagramSaving({
+    artifact,
+    content,
+    isLatest,
+    readOnly,
+    onSaved,
+    onSelectVersion,
+    setDirty,
+    canvasRef,
+  });
   const handleRemoteVersion = useCallback(
     (ev: RemoteVersionEvent) => {
       if (ev.artifact_id && ev.artifact_id !== artifact.artifact_id) {
@@ -156,22 +199,7 @@ function useEmbeddedDiagram({
   return { parsedState, status, setStatus, canEdit, saving, conflict, handleSave, handleRemoteVersion };
 }
 
-export const EmbeddedDiagramPanel = forwardRef<
-  EmbeddedDiagramPanelHandle,
-  {
-    artifact: Artifact;
-    content: string;
-    isLatest?: boolean;
-    readOnly?: boolean;
-    onSaved?: (created: Artifact) => void;
-    onSelectVersion?: (artifactId: string) => void;
-    onSelectionChange?: (selected: SelectedDiagramElement[]) => void;
-  }
->(function EmbeddedDiagramPanel(
-  { artifact, content, isLatest = true, readOnly = false, onSaved, onSelectVersion, onSelectionChange },
-  ref,
-) {
-  const [dirty, setDirty] = useState(false);
+function useDiagramCanvasRef(ref: ForwardedRef<EmbeddedDiagramPanelHandle>, dirty: boolean) {
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   useEffect(() => {
@@ -200,6 +228,82 @@ export const EmbeddedDiagramPanel = forwardRef<
     }),
     [],
   );
+  return canvasRef;
+}
+
+type DiagramPanelHeaderProps = {
+  artifact: Artifact;
+  isLatest: boolean;
+  dirty: boolean;
+  status: DiagramLiveStatus;
+  canEdit: boolean;
+  saving: boolean;
+  handleSave: (overwriteNewer?: boolean) => Promise<void>;
+  uniqueCount: number;
+};
+
+function DiagramPanelHeader({
+  artifact,
+  isLatest,
+  dirty,
+  status,
+  canEdit,
+  saving,
+  handleSave,
+  uniqueCount,
+}: DiagramPanelHeaderProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--card)] px-2.5 py-1.5">
+      <div className="flex items-center gap-2">
+        <LiveStatusPill isLatest={isLatest} status={status} compact />
+        {isLatest && uniqueCount > 0 && (
+          <span className="lbl inline-flex items-center gap-1 text-[11.5px]">
+            <Users size={12} />
+            {uniqueCount} active
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <Button
+          size="sm"
+          variant={dirty ? "accent" : "outline"}
+          disabled={saving || !dirty || !canEdit}
+          onClick={() => void handleSave(false)}
+        >
+          <Save size={12} />
+          {saving ? "Saving…" : `Save v${(artifact.version ?? 1) + 1}`}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => navigateToDiagram(artifact.artifact_id)}
+          title="Open full-screen collaborative canvas"
+        >
+          <ExternalLink size={12} />
+          Full canvas
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export const EmbeddedDiagramPanel = forwardRef<
+  EmbeddedDiagramPanelHandle,
+  {
+    artifact: Artifact;
+    content: string;
+    isLatest?: boolean;
+    readOnly?: boolean;
+    onSaved?: (created: Artifact) => void;
+    onSelectVersion?: (artifactId: string) => void;
+    onSelectionChange?: (selected: SelectedDiagramElement[]) => void;
+  }
+>(function EmbeddedDiagramPanel(
+  { artifact, content, isLatest = true, readOnly = false, onSaved, onSelectVersion, onSelectionChange },
+  ref,
+) {
+  const [dirty, setDirty] = useState(false);
+  const canvasRef = useDiagramCanvasRef(ref, dirty);
   const { parsedState, status, setStatus, canEdit, saving, conflict, handleSave, handleRemoteVersion } =
     useEmbeddedDiagram({
       artifact,
@@ -228,37 +332,16 @@ export const EmbeddedDiagramPanel = forwardRef<
   }
   return (
     <div className="relative flex size-full min-h-[460px] flex-col" data-testid="embedded-diagram-panel">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--card)] px-2.5 py-1.5">
-        <div className="flex items-center gap-2">
-          <LiveStatusPill isLatest={isLatest} status={status} compact />
-          {isLatest && uniqueCount > 0 && (
-            <span className="lbl inline-flex items-center gap-1 text-[11.5px]">
-              <Users size={12} />
-              {uniqueCount} active
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Button
-            size="sm"
-            variant={dirty ? "accent" : "outline"}
-            disabled={saving || !dirty || !canEdit}
-            onClick={() => void handleSave(false)}
-          >
-            <Save size={12} />
-            {saving ? "Saving…" : `Save v${(artifact.version ?? 1) + 1}`}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => navigateToDiagram(artifact.artifact_id)}
-            title="Open full-screen collaborative canvas"
-          >
-            <ExternalLink size={12} />
-            Full canvas
-          </Button>
-        </div>
-      </div>
+      <DiagramPanelHeader
+        artifact={artifact}
+        isLatest={isLatest}
+        dirty={dirty}
+        status={status}
+        canEdit={canEdit}
+        saving={saving}
+        handleSave={handleSave}
+        uniqueCount={uniqueCount}
+      />
 
       {conflict && (
         <DiagramConflictBanner

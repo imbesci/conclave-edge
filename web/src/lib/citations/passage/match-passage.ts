@@ -13,17 +13,16 @@ export type PassageMatch = {
   weak: boolean;
 };
 
-export function matchPassage(passage: string, claimContext?: string | null): PassageMatch | null {
-  const raw = passage || "";
-  const claim = (claimContext || "").trim();
-  if (!raw || claim.length < 6) return null;
+type FindPassageSpansOptions = {
+  raw: string;
+  claim: string;
+  claimNums: ReturnType<typeof extractNumericSignals>;
+  numbers: ReturnType<typeof claimNumbers>;
+  wordGroups: ReturnType<typeof extractClaimWordGroups>;
+  days: Set<string>;
+};
 
-  const claimNums = extractNumericSignals(claim);
-  const numbers = claimNumbers(claim);
-  const wordGroups = extractClaimWordGroups(claim);
-  const days = claimNums.strong.size ? new Set<string>() : daysIn(claim);
-  if (claimNums.strong.size === 0 && claimNums.years.size === 0 && wordGroups.length === 0) return null;
-
+function findPassageSpans({ raw, claim, claimNums, numbers, wordGroups, days }: FindPassageSpansOptions) {
   const spans: {
     start: number;
     end: number;
@@ -114,6 +113,21 @@ export function matchPassage(passage: string, claimContext?: string | null): Pas
       });
     }
   }
+  return spans;
+}
+
+export function matchPassage(passage: string, claimContext?: string | null): PassageMatch | null {
+  const raw = passage || "";
+  const claim = (claimContext || "").trim();
+  if (!raw || claim.length < 6) return null;
+
+  const claimNums = extractNumericSignals(claim);
+  const numbers = claimNumbers(claim);
+  const wordGroups = extractClaimWordGroups(claim);
+  const days = claimNums.strong.size ? new Set<string>() : daysIn(claim);
+  if (claimNums.strong.size === 0 && claimNums.years.size === 0 && wordGroups.length === 0) return null;
+
+  const spans = findPassageSpans({ raw, claim, claimNums, numbers, wordGroups, days });
 
   if (!spans.length) return null;
   const top = spans.reduce((a, b) => (b.score > a.score ? b : a));

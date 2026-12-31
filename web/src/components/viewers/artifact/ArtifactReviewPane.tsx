@@ -6,7 +6,7 @@ import type {
   Person,
   ThreadModelPref,
 } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
+import type { ReviewAnchor, TrackedChange } from "@/lib/review/review-types";
 import type { Dispatch, SetStateAction } from "react";
 import { ExtractedTextTab } from "../../grids/extracted-text/ExtractedTextTab";
 import { CommentsPanel } from "../../review/comments/CommentsPanel";
@@ -49,6 +49,67 @@ type ArtifactReviewPaneProps = {
   onCompareVersions: ((pair: { leftId: string; rightId: string }) => void) | undefined;
 };
 
+type ReviewTrackedChangesProps = {
+  spaceId: string;
+  artifact: Artifact;
+  setTab: Dispatch<SetStateAction<DrawerTab>>;
+  onVersionSaved: ((created: Artifact) => void) | undefined;
+  onSelectArtifact: (artifactId: string) => void;
+  trackedChanges: TrackedChange[];
+  trackedLoading: boolean;
+  handleSwitchVersion: (nextId: string) => void;
+};
+
+function ReviewTrackedChanges({
+  spaceId,
+  artifact,
+  setTab,
+  onVersionSaved,
+  onSelectArtifact,
+  trackedChanges,
+  trackedLoading,
+  handleSwitchVersion,
+}: ReviewTrackedChangesProps) {
+  return (
+    <TrackedChangesPanel
+      spaceId={spaceId}
+      artifactId={artifact.artifact_id}
+      version={artifact.version ?? 1}
+      changes={trackedChanges}
+      loading={trackedLoading}
+      onSettled={(created) => {
+        onVersionSaved?.(created);
+        onSelectArtifact(created.artifact_id);
+        setTab("preview");
+      }}
+      onOpenVersion={handleSwitchVersion}
+    />
+  );
+}
+
+type ReviewWorkbookCheckProps = {
+  artifact: Artifact;
+  setFocusAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
+  handleSwitchTab: (next: DrawerTab, then?: () => void) => void;
+};
+
+function ReviewWorkbookCheck({ artifact, setFocusAnchor, handleSwitchTab }: ReviewWorkbookCheckProps) {
+  return (
+    <WorkbookCheckPanel
+      artifactId={artifact.artifact_id}
+      onJumpToCell={(sheet, cell) => {
+        handleSwitchTab("preview", () =>
+          setFocusAnchor({
+            kind: "cell",
+            ...(sheet ? { sheet } : {}),
+            range: cell || "",
+          }),
+        );
+      }}
+    />
+  );
+}
+
 export function ArtifactReviewPane({
   spaceId,
   me,
@@ -86,18 +147,15 @@ export function ArtifactReviewPane({
   return (
     <>
       {canDocReview && tab === "changes" && mode === "docx" && (
-        <TrackedChangesPanel
+        <ReviewTrackedChanges
           spaceId={spaceId}
-          artifactId={artifact.artifact_id}
-          version={artifact.version ?? 1}
-          changes={trackedChanges}
-          loading={trackedLoading}
-          onSettled={(created) => {
-            onVersionSaved?.(created);
-            onSelectArtifact(created.artifact_id);
-            setTab("preview");
-          }}
-          onOpenVersion={handleSwitchVersion}
+          artifact={artifact}
+          setTab={setTab}
+          onVersionSaved={onVersionSaved}
+          onSelectArtifact={onSelectArtifact}
+          trackedChanges={trackedChanges}
+          trackedLoading={trackedLoading}
+          handleSwitchVersion={handleSwitchVersion}
         />
       )}
 
@@ -115,17 +173,10 @@ export function ArtifactReviewPane({
       )}
 
       {canVerification && tab === "formulas" && mode === "xlsx" && (
-        <WorkbookCheckPanel
-          artifactId={artifact.artifact_id}
-          onJumpToCell={(sheet, cell) => {
-            handleSwitchTab("preview", () =>
-              setFocusAnchor({
-                kind: "cell",
-                ...(sheet ? { sheet } : {}),
-                range: cell || "",
-              }),
-            );
-          }}
+        <ReviewWorkbookCheck
+          artifact={artifact}
+          setFocusAnchor={setFocusAnchor}
+          handleSwitchTab={handleSwitchTab}
         />
       )}
 

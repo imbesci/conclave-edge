@@ -81,6 +81,99 @@ function QualityHeader({
   );
 }
 
+type ModelQualityOverviewProps = {
+  error: { status?: number; message: string } | null;
+  report: ModelQualityReport | null;
+  loading: boolean;
+  load: (period: number) => Promise<void>;
+  days: number;
+  setDays: Dispatch<SetStateAction<number>>;
+  roles: string[];
+  roleFilter: string;
+  setRoleFilter: Dispatch<SetStateAction<string>>;
+  rows: ModelQualityRow[];
+  totals: {
+    checked: number;
+    claims: number;
+    supported: number;
+    byAgent: number;
+    deskApproved: number;
+    badCitations: number;
+  };
+  supportPct: number | null;
+  agentSharePct: number | null;
+};
+
+function ModelQualityOverview({
+  error,
+  report,
+  loading,
+  load,
+  days,
+  setDays,
+  roles,
+  roleFilter,
+  setRoleFilter,
+  rows,
+  totals,
+  supportPct,
+  agentSharePct,
+}: ModelQualityOverviewProps) {
+  return (
+    <div className="flex min-w-0 flex-col gap-3.5" data-testid="conclave-model-quality-tab">
+      <QualityHeader
+        loading={loading}
+        load={load}
+        days={days}
+        setDays={setDays}
+        roles={roles}
+        roleFilter={roleFilter}
+        setRoleFilter={setRoleFilter}
+      />
+
+      <p className="lbl m-0">
+        Totals only. Groups with fewer than {report?.min_answers ?? 5} answers or {report?.min_people ?? 3}{" "}
+        people are left out, so nobody can be singled out.
+      </p>
+
+      {error?.status === 403 ? (
+        <div className="empty-card" role="alert">
+          <Lock size={22} className="text-muted-foreground" />
+          <strong>Platform administrator access required</strong>
+          <span className="lbl">
+            You no longer have permission to view firm-wide model quality comparisons.
+          </span>
+        </div>
+      ) : error ? (
+        <div className="alert-box" role="alert">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{error.message}</span>
+            <Button size="sm" variant="outline" onClick={() => void load(days)}>
+              Retry
+            </Button>
+          </div>
+        </div>
+      ) : loading && !report ? (
+        <div className="empty-card">
+          <Loader2 size={20} className="animate-spin text-muted-foreground" />
+          <span className="lbl">Loading model quality totals…</span>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="empty-card">
+          <BarChart3 size={22} className="text-muted-foreground" />
+          <strong>No qualifying model groups yet</strong>
+          <span className="lbl">
+            Groups appear here once a model and role have at least {report?.min_answers ?? 5} answers asked by
+            at least {report?.min_people ?? 3} people in the selected window.
+          </span>
+        </div>
+      ) : (
+        <QualityOverview rows={rows} totals={totals} supportPct={supportPct} agentSharePct={agentSharePct} />
+      )}
+    </div>
+  );
+}
+
 export function ModelQualityTab() {
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [report, setReport] = useState<ModelQualityReport | null>(null);
@@ -134,56 +227,20 @@ export function ModelQualityTab() {
   const supportPct = pct(totals.supported, totals.claims);
   const agentSharePct = pct(totals.byAgent, totals.supported);
   return (
-    <div className="flex min-w-0 flex-col gap-3.5" data-testid="conclave-model-quality-tab">
-      <QualityHeader
-        loading={loading}
-        load={load}
-        days={days}
-        setDays={setDays}
-        roles={roles}
-        roleFilter={roleFilter}
-        setRoleFilter={setRoleFilter}
-      />
-
-      <p className="lbl m-0">
-        Totals only. Groups with fewer than {report?.min_answers ?? 5} answers or {report?.min_people ?? 3}{" "}
-        people are left out, so nobody can be singled out.
-      </p>
-
-      {error?.status === 403 ? (
-        <div className="empty-card" role="alert">
-          <Lock size={22} className="text-muted-foreground" />
-          <strong>Platform administrator access required</strong>
-          <span className="lbl">
-            You no longer have permission to view firm-wide model quality comparisons.
-          </span>
-        </div>
-      ) : error ? (
-        <div className="alert-box" role="alert">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{error.message}</span>
-            <Button size="sm" variant="outline" onClick={() => void load(days)}>
-              Retry
-            </Button>
-          </div>
-        </div>
-      ) : loading && !report ? (
-        <div className="empty-card">
-          <Loader2 size={20} className="animate-spin text-muted-foreground" />
-          <span className="lbl">Loading model quality totals…</span>
-        </div>
-      ) : rows.length === 0 ? (
-        <div className="empty-card">
-          <BarChart3 size={22} className="text-muted-foreground" />
-          <strong>No qualifying model groups yet</strong>
-          <span className="lbl">
-            Groups appear here once a model and role have at least {report?.min_answers ?? 5} answers asked by
-            at least {report?.min_people ?? 3} people in the selected window.
-          </span>
-        </div>
-      ) : (
-        <QualityOverview rows={rows} totals={totals} supportPct={supportPct} agentSharePct={agentSharePct} />
-      )}
-    </div>
+    <ModelQualityOverview
+      error={error}
+      report={report}
+      loading={loading}
+      load={load}
+      days={days}
+      setDays={setDays}
+      roles={roles}
+      roleFilter={roleFilter}
+      setRoleFilter={setRoleFilter}
+      rows={rows}
+      totals={totals}
+      supportPct={supportPct}
+      agentSharePct={agentSharePct}
+    />
   );
 }

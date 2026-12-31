@@ -35,6 +35,103 @@ type WorkbookCheckReportProps = {
   visible: WorkbookFinding[];
 };
 
+type FormulaFindingsProps = {
+  onJumpToCell: ((sheet: string, cell: string) => void) | undefined;
+  sevFilter: SeverityFilter;
+  setSevFilter: Dispatch<SetStateAction<SeverityFilter>>;
+  findings: WorkbookFinding[];
+  counts: { high: number; medium: number; low: number };
+  visible: WorkbookFinding[];
+};
+
+function FormulaFindings({
+  onJumpToCell,
+  sevFilter,
+  setSevFilter,
+  findings,
+  counts,
+  visible,
+}: FormulaFindingsProps) {
+  return (
+    <>
+      <div
+        className="flex flex-wrap items-center gap-1.5"
+        role="tablist"
+        aria-label="Filter formula findings by severity"
+      >
+        {(
+          [
+            ["all", `All (${findings.length})`],
+            ["high", `High (${counts.high})`],
+            ["medium", `Medium (${counts.medium})`],
+            ["low", `Low (${counts.low})`],
+          ] as [SeverityFilter, string][]
+        ).map(([val, label]) => (
+          <button
+            key={val}
+            type="button"
+            role="tab"
+            aria-selected={sevFilter === val}
+            className={cn("role-pill", sevFilter === val && "is-on")}
+            onClick={() => setSevFilter(val)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        {visible.map((f, idx) => {
+          const loc = f.cell ? (f.sheet ? `${f.sheet}!${f.cell}` : f.cell) : f.sheet || "Workbook";
+          return (
+            <div
+              key={`${f.kind}:${f.sheet}:${f.cell}:${idx}`}
+              className="flex flex-col gap-[5px] rounded-lg border border-[var(--line)] bg-[var(--card)] px-3 py-2.5"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge
+                    variant={
+                      f.severity === "high"
+                        ? "destructive"
+                        : f.severity === "medium"
+                          ? "warning"
+                          : "secondary"
+                    }
+                  >
+                    {f.severity === "high" ? <AlertCircle size={10} /> : <AlertTriangle size={10} />}
+                    {f.severity}
+                  </Badge>
+                  {onJumpToCell && (f.cell || f.sheet) ? (
+                    <button
+                      type="button"
+                      className="verif-cell-tag cursor-pointer rounded-[5px] border border-[var(--accent-line)] bg-[var(--accent-bg)] px-1.5 py-px font-mono text-[11.5px] font-semibold text-[var(--accent-ink)] transition-colors duration-150 hover:border-[var(--brand-accent)] focus-visible:border-[var(--brand-accent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ring)]"
+                      title={f.cell ? `Jump to ${loc} in Preview` : `Open sheet ${loc} in Preview`}
+                      onClick={() => onJumpToCell(f.sheet || "", f.cell || "")}
+                    >
+                      {loc}
+                    </button>
+                  ) : (
+                    <span className="rounded-[5px] border border-[var(--line)] bg-[var(--bg)] px-1.5 py-px font-mono text-[11.5px] font-semibold text-[var(--text)]">
+                      {loc}
+                    </span>
+                  )}
+                  <span className="lbl font-semibold">
+                    {KIND_LABELS[f.kind] ?? f.kind.replace(/_/g, " ")}
+                  </span>
+                </div>
+              </div>
+              <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">
+                {f.message}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
 function WorkbookCheckReport({
   onJumpToCell,
   data,
@@ -88,94 +185,31 @@ function WorkbookCheckReport({
           </span>
         </div>
       ) : (
-        <>
-          <div
-            className="flex flex-wrap items-center gap-1.5"
-            role="tablist"
-            aria-label="Filter formula findings by severity"
-          >
-            {(
-              [
-                ["all", `All (${findings.length})`],
-                ["high", `High (${counts.high})`],
-                ["medium", `Medium (${counts.medium})`],
-                ["low", `Low (${counts.low})`],
-              ] as [SeverityFilter, string][]
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                role="tab"
-                aria-selected={sevFilter === val}
-                className={cn("role-pill", sevFilter === val && "is-on")}
-                onClick={() => setSevFilter(val)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-col gap-2">
-            {visible.map((f, idx) => {
-              const loc = f.cell ? (f.sheet ? `${f.sheet}!${f.cell}` : f.cell) : f.sheet || "Workbook";
-              return (
-                <div
-                  key={`${f.kind}:${f.sheet}:${f.cell}:${idx}`}
-                  className="flex flex-col gap-[5px] rounded-lg border border-[var(--line)] bg-[var(--card)] px-3 py-2.5"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        variant={
-                          f.severity === "high"
-                            ? "destructive"
-                            : f.severity === "medium"
-                              ? "warning"
-                              : "secondary"
-                        }
-                      >
-                        {f.severity === "high" ? <AlertCircle size={10} /> : <AlertTriangle size={10} />}
-                        {f.severity}
-                      </Badge>
-                      {onJumpToCell && (f.cell || f.sheet) ? (
-                        <button
-                          type="button"
-                          className="verif-cell-tag cursor-pointer rounded-[5px] border border-[var(--accent-line)] bg-[var(--accent-bg)] px-1.5 py-px font-mono text-[11.5px] font-semibold text-[var(--accent-ink)] transition-colors duration-150 hover:border-[var(--brand-accent)] focus-visible:border-[var(--brand-accent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ring)]"
-                          title={f.cell ? `Jump to ${loc} in Preview` : `Open sheet ${loc} in Preview`}
-                          onClick={() => onJumpToCell(f.sheet || "", f.cell || "")}
-                        >
-                          {loc}
-                        </button>
-                      ) : (
-                        <span className="rounded-[5px] border border-[var(--line)] bg-[var(--bg)] px-1.5 py-px font-mono text-[11.5px] font-semibold text-[var(--text)]">
-                          {loc}
-                        </span>
-                      )}
-                      <span className="lbl font-semibold">
-                        {KIND_LABELS[f.kind] ?? f.kind.replace(/_/g, " ")}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">
-                    {f.message}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </>
+        <FormulaFindings
+          onJumpToCell={onJumpToCell}
+          sevFilter={sevFilter}
+          setSevFilter={setSevFilter}
+          findings={findings}
+          counts={counts}
+          visible={visible}
+        />
       )}
     </div>
   );
 }
 
-export function WorkbookCheckPanel({
-  artifactId,
-  onJumpToCell,
-}: {
-  artifactId: string;
-  onJumpToCell?: (sheet: string, cell: string) => void;
-}) {
+function useWorkbookCheck(artifactId: string): {
+  data: WorkbookCheck | null;
+  loading: boolean;
+  running: boolean;
+  error: string | null;
+  runCheck: () => Promise<void>;
+  sevFilter: SeverityFilter;
+  setSevFilter: Dispatch<SetStateAction<SeverityFilter>>;
+  findings: WorkbookFinding[];
+  counts: { high: number; medium: number; low: number };
+  visible: WorkbookFinding[];
+} {
   const seqRef = useRef(0);
   const [data, setData] = useState<WorkbookCheck | null>(null);
   const [loading, setLoading] = useState(true);
@@ -235,6 +269,18 @@ export function WorkbookCheckPanel({
     () => (sevFilter === "all" ? findings : findings.filter((f) => f.severity === sevFilter)),
     [findings, sevFilter],
   );
+  return { data, loading, running, error, runCheck, sevFilter, setSevFilter, findings, counts, visible };
+}
+
+export function WorkbookCheckPanel({
+  artifactId,
+  onJumpToCell,
+}: {
+  artifactId: string;
+  onJumpToCell?: (sheet: string, cell: string) => void;
+}) {
+  const { data, loading, running, error, runCheck, sevFilter, setSevFilter, findings, counts, visible } =
+    useWorkbookCheck(artifactId);
   if (loading || running) {
     return (
       <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">

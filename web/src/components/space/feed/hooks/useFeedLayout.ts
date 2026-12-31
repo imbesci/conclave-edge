@@ -20,69 +20,30 @@ type UseFeedLayoutOptions = {
   }>;
 };
 
-export function useFeedLayout({ spaceId, feedRef, messages, ref, callbacksRef }: UseFeedLayoutOptions) {
-  const messagesRef = useRef(messages);
-  messagesRef.current = messages;
-  const virtualized = messages.length > VIRTUAL_THRESHOLD;
-  const stackRef = useRef<HTMLDivElement>(null);
-  const listTopInFeed = useCallback(() => {
-    const feedEl = feedRef.current;
-    const stackEl = stackRef.current;
-    if (!feedEl || !stackEl) return 0;
-    return stackEl.getBoundingClientRect().top - feedEl.getBoundingClientRect().top + feedEl.scrollTop;
-  }, [feedRef]);
-  const [scrollMargin, setScrollMargin] = useState(0);
-  const feedVirtualizer = useFeedVirtualizer({
-    spaceId,
-    feedRef,
-    messages,
-    messagesRef,
-    virtualized,
-    stackRef,
-    listTopInFeed,
-    scrollMargin,
-    setScrollMargin,
-  });
+type UseFeedAnchoringOptions = {
+  options: UseFeedLayoutOptions;
+  virtualized: boolean;
+  listTopInFeed: () => number;
+  scrollMargin: number;
+  feedVirtualizer: ReturnType<typeof useFeedVirtualizer>;
+  scrollAnchor: ReturnType<typeof useScrollAnchor>;
+  messageSlots: ReturnType<typeof useMessageSlots>;
+};
+
+function useFeedAnchoring({
+  options,
+  virtualized,
+  listTopInFeed,
+  scrollMargin,
+  feedVirtualizer,
+  scrollAnchor,
+  messageSlots,
+}: UseFeedAnchoringOptions) {
+  const { feedRef, messages } = options;
   const { virtualizer, anchorRef, pendingPrependRef, pendingFocusRef, focusRafRef } = feedVirtualizer;
-  const scrollAnchor = useScrollAnchor({
-    feedRef,
-    feedVirtualizer,
-  });
-  const {
-    suppressUntilRef,
-    programmaticRef,
-    programmaticTargetRef,
-    progTimerRef,
-    setScrollTopProgrammatic,
-    captureAnchor,
-  } = scrollAnchor;
-  const { layoutTick, setLayoutTick, nodeMapRef, slotObserverRef, registerSlot } = useMessageSlots({
-    feedRef,
-    ref,
-    callbacksRef,
-    messagesRef,
-    virtualized,
-    listTopInFeed,
-    scrollMargin,
-    feedVirtualizer,
-    setScrollTopProgrammatic,
-    captureAnchor,
-  });
-  useFeedResizeAnchor({
-    feedRef,
-    feedVirtualizer,
-    setScrollTopProgrammatic,
-    nodeMapRef,
-    slotObserverRef,
-  });
-  useFeedScrollTracking({
-    feedRef,
-    callbacksRef,
-    stackRef,
-    feedVirtualizer,
-    scrollAnchor,
-    setScrollTopProgrammatic,
-  });
+  const { suppressUntilRef, programmaticRef, programmaticTargetRef, progTimerRef, setScrollTopProgrammatic } =
+    scrollAnchor;
+  const { layoutTick, setLayoutTick, nodeMapRef } = messageSlots;
   useLayoutEffect(() => {
     const feedEl = feedRef.current;
     if (!feedEl) return;
@@ -161,6 +122,75 @@ export function useFeedLayout({ spaceId, feedRef, messages, ref, callbacksRef }:
     listTopInFeed,
     setScrollTopProgrammatic,
   ]);
+}
+
+export function useFeedLayout(options: UseFeedLayoutOptions) {
+  const { spaceId, feedRef, messages, ref, callbacksRef } = options;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const virtualized = messages.length > VIRTUAL_THRESHOLD;
+  const stackRef = useRef<HTMLDivElement>(null);
+  const listTopInFeed = useCallback(() => {
+    const feedEl = feedRef.current;
+    const stackEl = stackRef.current;
+    if (!feedEl || !stackEl) return 0;
+    return stackEl.getBoundingClientRect().top - feedEl.getBoundingClientRect().top + feedEl.scrollTop;
+  }, [feedRef]);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  const feedVirtualizer = useFeedVirtualizer({
+    spaceId,
+    feedRef,
+    messages,
+    messagesRef,
+    virtualized,
+    stackRef,
+    listTopInFeed,
+    scrollMargin,
+    setScrollMargin,
+  });
+  const { virtualizer } = feedVirtualizer;
+  const scrollAnchor = useScrollAnchor({
+    feedRef,
+    feedVirtualizer,
+  });
+  const { setScrollTopProgrammatic, captureAnchor } = scrollAnchor;
+  const messageSlots = useMessageSlots({
+    feedRef,
+    ref,
+    callbacksRef,
+    messagesRef,
+    virtualized,
+    listTopInFeed,
+    scrollMargin,
+    feedVirtualizer,
+    setScrollTopProgrammatic,
+    captureAnchor,
+  });
+  const { nodeMapRef, slotObserverRef, registerSlot } = messageSlots;
+  useFeedResizeAnchor({
+    feedRef,
+    feedVirtualizer,
+    setScrollTopProgrammatic,
+    nodeMapRef,
+    slotObserverRef,
+  });
+  useFeedScrollTracking({
+    feedRef,
+    callbacksRef,
+    stackRef,
+    feedVirtualizer,
+    scrollAnchor,
+    setScrollTopProgrammatic,
+  });
+  useFeedAnchoring({
+    options,
+    virtualized,
+    listTopInFeed,
+    scrollMargin,
+    feedVirtualizer,
+    scrollAnchor,
+    messageSlots,
+  });
   const virtualItems = virtualized ? virtualizer.getVirtualItems() : [];
   const topSpacer =
     virtualized && virtualItems.length > 0 ? Math.max(0, virtualItems[0]!.start - scrollMargin) : 0;

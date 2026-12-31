@@ -1,5 +1,5 @@
 import type { SpaceViewCallbacks, ActiveArtifact } from "@/components/space/room/room-types";
-import { type Message, api, setCachedSpace } from "@/lib/api";
+import { type Message, type Person, type Space, api, setCachedSpace } from "@/lib/api";
 import { getCacheEpoch } from "@/lib/http/cache-epoch";
 import { searchApi } from "@/lib/search/search-api";
 import { type RefObject, type Dispatch, type SetStateAction, useState, useCallback } from "react";
@@ -8,6 +8,7 @@ import { usePanelState } from "./usePanelState";
 import { useLoadingState } from "./useLoadingState";
 import { usePagingState } from "./usePagingState";
 import { useRoomState } from "./useRoomState";
+import type { MessagePage } from "@/lib/search/search-types";
 
 type UseInitialLoadOptions = {
   callbacksRef: RefObject<SpaceViewCallbacks>;
@@ -21,22 +22,103 @@ type UseInitialLoadOptions = {
   panels: ReturnType<typeof usePanelState>;
 };
 
-export function useInitialLoad({
-  callbacksRef,
-  room,
-  paging,
-  flashHighlight,
-  feedListRef,
-  loading,
-  loadSecondaryData,
-  setActiveArtifact,
-  panels,
-}: UseInitialLoadOptions) {
+type ShowPageAroundOptions = {
+  options: UseInitialLoadOptions;
+  setMessages: Dispatch<SetStateAction<Message[]>>;
+  setShareMessage: Dispatch<SetStateAction<Message | null>>;
+  aroundId: string;
+  aroundRes: { ok: true; page: MessagePage };
+};
+
+function showPageAround({
+  options,
+  setMessages,
+  setShareMessage,
+  aroundId,
+  aroundRes,
+}: ShowPageAroundOptions) {
+  const { flashHighlight, feedListRef, setActiveArtifact, paging, panels } = options;
+  const { setOlderCursor, setNewerCursor, setLoadingPage, setPendingLiveCount } = paging;
+  const { setThreadRoot, setFocusThreadReplyId, setCitationTarget, setProofTarget } = panels;
+  const page = aroundRes.page;
+  setMessages(page.messages);
+  setOlderCursor(page.older);
+  setNewerCursor(page.newer);
+  setPendingLiveCount(0);
+  setLoadingPage(false);
+  const feedTarget = page.thread_root_id ?? page.focus_id ?? aroundId;
+  flashHighlight(feedTarget);
+  feedListRef.current?.scrollToMessage(feedTarget);
+  const wantThread = Boolean(new URLSearchParams(window.location.search).get("thread"));
+  if (page.thread_root_id) {
+    const rootMsg = page.messages.find((m) => m.message_id === page.thread_root_id);
+    if (rootMsg) {
+      setActiveArtifact(null);
+      setCitationTarget(null);
+      setProofTarget(null);
+      setShareMessage(null);
+      setThreadRoot(rootMsg);
+      setFocusThreadReplyId(page.focus_id ?? aroundId);
+    }
+  } else if (wantThread) {
+    const rootMsg = page.messages.find((m) => m.message_id === feedTarget);
+    if (rootMsg) {
+      setActiveArtifact(null);
+      setCitationTarget(null);
+      setProofTarget(null);
+      setShareMessage(null);
+      setThreadRoot(rootMsg);
+      setFocusThreadReplyId(null);
+    }
+  }
+}
+
+type ShowLatestPageOptions = {
+  options: UseInitialLoadOptions;
+  sid: string;
+  ep: number;
+  spaceSeq: number;
+  sp: Space & {
+    members: string[];
+    people: Person[];
+    closed_at?: string | null;
+    closed_by?: string | null;
+    held?: boolean;
+    keep_until?: string | null;
+    can_close?: boolean;
+  };
+  latest: MessagePage;
+};
+
+function showLatestPage({ options, sid, ep, spaceSeq, sp, latest }: ShowLatestPageOptions) {
+  const { feedListRef, loadSecondaryData, room, paging, loading } = options;
+  const { setMessages, setSpace } = room;
+  const { setOlderCursor, setNewerCursor, setLoadingPage, setPendingLiveCount } = paging;
+  const { setLoadingSpace, setLoadError, spaceFetchSeqRef } = loading;
+  if (spaceFetchSeqRef.current === spaceSeq) {
+    setSpace(sp);
+    setCachedSpace(sid, { space: sp }, ep);
+  }
+  setLoadingSpace(false);
+  setLoadError(undefined);
+  setMessages(latest.messages);
+  setOlderCursor(latest.older);
+  setNewerCursor(null);
+  setPendingLiveCount(0);
+  setLoadingPage(false);
+  setCachedSpace(sid, { messages: latest.messages, olderCursor: latest.older }, ep);
+  feedListRef.current?.scrollToBottom(true);
+  loadSecondaryData(sid, ep, { skipTasks: true });
+}
+
+export function useInitialLoad(options: UseInitialLoadOptions) {
+  const { callbacksRef, room, paging, flashHighlight, feedListRef, loading, loadSecondaryData, panels } =
+    options;
   const { setMessages, setTasks, setSpace, setFreshTasksOf } = room;
   const { setOlderCursor, setNewerCursor, pageSeqRef, setLoadingPage, setPagingError, setPendingLiveCount } =
     paging;
   const { lastSpaceIdRef, setLoadingSpace, setLoadError, spaceFetchSeqRef } = loading;
-  const { setThreadRoot, setFocusNotice, setFocusThreadReplyId, setCitationTarget, setProofTarget } = panels;
+  const { setFocusNotice } = panels;
 
   const [shareMessage, setShareMessage] = useState<Message | null>(null);
   const loadSpaceInitial = useCallback(
@@ -76,37 +158,7 @@ export function useInitialLoad({
           setLoadingSpace(false);
           setLoadError(undefined);
           if (aroundRes.ok) {
-            const page = aroundRes.page;
-            setMessages(page.messages);
-            setOlderCursor(page.older);
-            setNewerCursor(page.newer);
-            setPendingLiveCount(0);
-            setLoadingPage(false);
-            const feedTarget = page.thread_root_id ?? page.focus_id ?? aroundId;
-            flashHighlight(feedTarget);
-            feedListRef.current?.scrollToMessage(feedTarget);
-            const wantThread = Boolean(new URLSearchParams(window.location.search).get("thread"));
-            if (page.thread_root_id) {
-              const rootMsg = page.messages.find((m) => m.message_id === page.thread_root_id);
-              if (rootMsg) {
-                setActiveArtifact(null);
-                setCitationTarget(null);
-                setProofTarget(null);
-                setShareMessage(null);
-                setThreadRoot(rootMsg);
-                setFocusThreadReplyId(page.focus_id ?? aroundId);
-              }
-            } else if (wantThread) {
-              const rootMsg = page.messages.find((m) => m.message_id === feedTarget);
-              if (rootMsg) {
-                setActiveArtifact(null);
-                setCitationTarget(null);
-                setProofTarget(null);
-                setShareMessage(null);
-                setThreadRoot(rootMsg);
-                setFocusThreadReplyId(null);
-              }
-            }
+            showPageAround({ options, setMessages, setShareMessage, aroundId, aroundRes });
             loadSecondaryData(sid, ep, { skipTasks: true });
             return;
           }
@@ -136,20 +188,7 @@ export function useInitialLoad({
         const [sp, latest] = await Promise.all([spPromise, searchApi.messagesPage(sid, { limit: 60 })]);
         void tasksPromise;
         if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
-        if (spaceFetchSeqRef.current === spaceSeq) {
-          setSpace(sp);
-          setCachedSpace(sid, { space: sp }, ep);
-        }
-        setLoadingSpace(false);
-        setLoadError(undefined);
-        setMessages(latest.messages);
-        setOlderCursor(latest.older);
-        setNewerCursor(null);
-        setPendingLiveCount(0);
-        setLoadingPage(false);
-        setCachedSpace(sid, { messages: latest.messages, olderCursor: latest.older }, ep);
-        feedListRef.current?.scrollToBottom(true);
-        loadSecondaryData(sid, ep, { skipTasks: true });
+        showLatestPage({ options, sid, ep, spaceSeq, sp, latest });
       } catch (err: any) {
         if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
         setLoadingSpace(false);

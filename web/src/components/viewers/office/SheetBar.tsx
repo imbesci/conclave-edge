@@ -1,39 +1,33 @@
 import { CornerUpLeft } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 
 import { formulaParts, type SelectionSum } from "@/lib/calculators/formula-refs";
 
 export type SheetCell = { sheet: string; address: string; formula: string; value: string };
 
-export function FormulaBar({
-  cell,
-  editable,
-  onEnter,
-  onGoTo,
-  cameFrom,
-  onBack,
-}: {
+type FormulaBarFieldsProps = {
   cell: SheetCell | null;
   editable: boolean;
-  onEnter: (address: string, text: string) => void;
   onGoTo: (sheet: string | undefined, range: string) => void;
   cameFrom: string | null;
   onBack: () => void;
-}) {
-  const saved = cell ? cell.formula || cell.value : "";
-  const [draft, setDraft] = useState<{ sheet: string; address: string; was: string; text: string } | null>(
-    null,
-  );
-  const enter = () => {
-    if (draft && draft.sheet === cell?.sheet && draft.text !== draft.was) onEnter(draft.address, draft.text);
-    setDraft(null);
-  };
-  const enterRef = useRef(enter);
-  enterRef.current = enter;
-  useEffect(() => {
-    enterRef.current();
-  }, [cell?.sheet, cell?.address]);
+  saved: string;
+  draft: { sheet: string; address: string; was: string; text: string } | null;
+  setDraft: Dispatch<SetStateAction<{ sheet: string; address: string; was: string; text: string } | null>>;
+  enter: () => void;
+};
 
+function FormulaBarFields({
+  cell,
+  editable,
+  onGoTo,
+  cameFrom,
+  onBack,
+  saved,
+  draft,
+  setDraft,
+  enter,
+}: FormulaBarFieldsProps) {
   return (
     <div
       className="formula-bar"
@@ -110,6 +104,50 @@ export function FormulaBar({
         </button>
       )}
     </div>
+  );
+}
+
+export function FormulaBar({
+  cell,
+  editable,
+  onEnter,
+  onGoTo,
+  cameFrom,
+  onBack,
+}: {
+  cell: SheetCell | null;
+  editable: boolean;
+  onEnter: (address: string, text: string) => void;
+  onGoTo: (sheet: string | undefined, range: string) => void;
+  cameFrom: string | null;
+  onBack: () => void;
+}) {
+  const saved = cell ? cell.formula || cell.value : "";
+  const [draft, setDraft] = useState<{ sheet: string; address: string; was: string; text: string } | null>(
+    null,
+  );
+  const enter = () => {
+    if (draft && draft.sheet === cell?.sheet && draft.text !== draft.was) onEnter(draft.address, draft.text);
+    setDraft(null);
+  };
+  const enterRef = useRef(enter);
+  enterRef.current = enter;
+  useEffect(() => {
+    enterRef.current();
+  }, [cell?.sheet, cell?.address]);
+
+  return (
+    <FormulaBarFields
+      cell={cell}
+      editable={editable}
+      onGoTo={onGoTo}
+      cameFrom={cameFrom}
+      onBack={onBack}
+      saved={saved}
+      draft={draft}
+      setDraft={setDraft}
+      enter={enter}
+    />
   );
 }
 

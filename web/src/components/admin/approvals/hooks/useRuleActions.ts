@@ -47,21 +47,12 @@ type UseRuleActionsOptions = {
   >;
   setNotice: Dispatch<SetStateAction<string | null>>;
 };
-export function useRuleActions({
-  divisions,
-  spaces,
-  platform,
-  onChanged,
-  servers,
-  nameOfTool,
-  roles,
-  nameOfRole,
-  form,
-  setModalOpen,
-  sim,
-  setSimResult,
-  setNotice,
-}: UseRuleActionsOptions) {
+function useRuleSaving(
+  onChanged: () => void,
+  form: PolicyFormState,
+  setModalOpen: Dispatch<SetStateAction<boolean>>,
+  setNotice: Dispatch<SetStateAction<string | null>>,
+) {
   const [saving, setSaving] = useState(false);
   const savePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,6 +125,30 @@ export function useRuleActions({
       setBusyId(null);
     }
   };
+  return { saving, savePolicy, busyId, toggleEnabled, deletePolicy };
+}
+
+export function useRuleActions({
+  divisions,
+  spaces,
+  platform,
+  onChanged,
+  servers,
+  nameOfTool,
+  roles,
+  nameOfRole,
+  form,
+  setModalOpen,
+  sim,
+  setSimResult,
+  setNotice,
+}: UseRuleActionsOptions) {
+  const { saving, savePolicy, busyId, toggleEnabled, deletePolicy } = useRuleSaving(
+    onChanged,
+    form,
+    setModalOpen,
+    setNotice,
+  );
   const [simRunning, setSimRunning] = useState(false);
   const runSimulation = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,5 +1,9 @@
 import type { Space } from "@/lib/api";
-import { detectFilterToken, buildLocalFilterSuggestions } from "@/lib/search/filter-suggestions";
+import {
+  detectFilterToken,
+  buildLocalFilterSuggestions,
+  type ActiveFilterToken,
+} from "@/lib/search/filter-suggestions";
 import { searchApi } from "@/lib/search/search-api";
 import { type SearchResponse, type SearchPersonSuggestion } from "@/lib/search/search-types";
 import {
@@ -29,73 +33,51 @@ type UsePaletteSearchOptions = {
   setSelectedKey: Dispatch<SetStateAction<string>>;
 };
 
-export function usePaletteSearch({
-  open,
-  onOpenChange,
-  spaces,
-  recentSpaceIds,
-  inputRef,
-  searchSeqRef,
-  peopleSeqRef,
-  cbRef,
-  query,
-  setQuery,
-  scopedSpace,
-  setScopedSpace,
-  setSelectedKey,
-}: UsePaletteSearchOptions) {
-  const [response, setResponse] = useState<SearchResponse | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [retryTick, setRetryTick] = useState(0);
-  const [peopleSuggestions, setPeopleSuggestions] = useState<SearchPersonSuggestion[]>([]);
+type UsePaletteResultsOptions = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  spaces: Space[];
+  inputRef: RefObject<HTMLInputElement | null>;
+  searchSeqRef: RefObject<number>;
+  peopleSeqRef: RefObject<number>;
+  cbRef: RefObject<CommandPaletteProps>;
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  scopedSpace: Space | null;
+  setScopedSpace: Dispatch<SetStateAction<Space | null>>;
+  setSelectedKey: Dispatch<SetStateAction<string>>;
+  setResponse: Dispatch<SetStateAction<SearchResponse | null>>;
+};
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        onOpenChange(!open);
-      } else if (e.key === "Escape" && open) {
-        e.preventDefault();
-        onOpenChange(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onOpenChange]);
+type UsePaletteFetchingOptions = {
+  options: UsePaletteResultsOptions;
+  setSearching: Dispatch<SetStateAction<boolean>>;
+  setSearchError: Dispatch<SetStateAction<string | null>>;
+  retryTick: number;
+  peopleSuggestions: SearchPersonSuggestion[];
+  setPeopleSuggestions: Dispatch<SetStateAction<SearchPersonSuggestion[]>>;
+};
 
-  useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setScopedSpace(null);
-    setResponse(null);
-    setSearchError(null);
-    setSearching(false);
-    setSelectedKey("");
-    window.setTimeout(() => inputRef.current?.focus(), 0);
-  }, [open]);
+type UsePaletteRequestsOptions = {
+  options: UsePaletteFetchingOptions["options"];
+  setSearching: Dispatch<SetStateAction<boolean>>;
+  setSearchError: Dispatch<SetStateAction<string | null>>;
+  retryTick: number;
+  peopleSuggestions: SearchPersonSuggestion[];
+  trimmed: string;
+  activeFilter: ActiveFilterToken | null;
+};
 
-  const trimmed = query.trim();
-  const activeFilter = useMemo(() => detectFilterToken(query), [query]);
-
-  useEffect(() => {
-    if (!open || activeFilter?.op !== "from") return setPeopleSuggestions([]);
-    const seq = ++peopleSeqRef.current;
-    const ctrl = new AbortController();
-    const timer = window.setTimeout(() => {
-      void searchApi
-        .suggestPeople(activeFilter.prefix, 6, ctrl.signal)
-        .then((rows) => {
-          if (peopleSeqRef.current === seq) setPeopleSuggestions(rows);
-        })
-        .catch(() => undefined);
-    }, 90);
-    return () => {
-      window.clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, [open, activeFilter?.op, activeFilter?.prefix]);
-
+function usePaletteRequests({
+  options,
+  setSearching,
+  setSearchError,
+  retryTick,
+  peopleSuggestions,
+  trimmed,
+  activeFilter,
+}: UsePaletteRequestsOptions) {
+  const { open, spaces, searchSeqRef, cbRef, scopedSpace, setScopedSpace, setResponse } = options;
   const filterSuggestions = useMemo(
     () => (activeFilter ? buildLocalFilterSuggestions(activeFilter, spaces, peopleSuggestions) : []),
     [activeFilter, spaces, peopleSuggestions],
@@ -142,6 +124,93 @@ export function usePaletteSearch({
       ctrl.abort();
     };
   }, [open, trimmed, scopedSpace, retryTick]);
+  return filterSuggestions;
+}
+
+function usePaletteFetching({
+  options,
+  setSearching,
+  setSearchError,
+  retryTick,
+  peopleSuggestions,
+  setPeopleSuggestions,
+}: UsePaletteFetchingOptions) {
+  const { open, inputRef, peopleSeqRef, query, setQuery, setScopedSpace, setSelectedKey, setResponse } =
+    options;
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setScopedSpace(null);
+    setResponse(null);
+    setSearchError(null);
+    setSearching(false);
+    setSelectedKey("");
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }, [open]);
+
+  const trimmed = query.trim();
+  const activeFilter = useMemo(() => detectFilterToken(query), [query]);
+
+  useEffect(() => {
+    if (!open || activeFilter?.op !== "from") return setPeopleSuggestions([]);
+    const seq = ++peopleSeqRef.current;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => {
+      void searchApi
+        .suggestPeople(activeFilter.prefix, 6, ctrl.signal)
+        .then((rows) => {
+          if (peopleSeqRef.current === seq) setPeopleSuggestions(rows);
+        })
+        .catch(() => undefined);
+    }, 90);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [open, activeFilter?.op, activeFilter?.prefix]);
+
+  const filterSuggestions = usePaletteRequests({
+    options,
+    setSearching,
+    setSearchError,
+    retryTick,
+    peopleSuggestions,
+    trimmed,
+    activeFilter,
+  });
+
+  return { trimmed, activeFilter, filterSuggestions };
+}
+
+function usePaletteResults(options: UsePaletteResultsOptions) {
+  const { open, onOpenChange } = options;
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+  const [peopleSuggestions, setPeopleSuggestions] = useState<SearchPersonSuggestion[]>([]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        onOpenChange(!open);
+      } else if (e.key === "Escape" && open) {
+        e.preventDefault();
+        onOpenChange(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onOpenChange]);
+
+  const { trimmed, activeFilter, filterSuggestions } = usePaletteFetching({
+    options,
+    setSearching,
+    setSearchError,
+    retryTick,
+    peopleSuggestions,
+    setPeopleSuggestions,
+  });
 
   const closeAnd = useCallback(
     (fn: () => void) => {
@@ -150,6 +219,41 @@ export function usePaletteSearch({
     },
     [onOpenChange],
   );
+  return { searching, searchError, setRetryTick, trimmed, activeFilter, filterSuggestions, closeAnd };
+}
+
+export function usePaletteSearch({
+  open,
+  onOpenChange,
+  spaces,
+  recentSpaceIds,
+  inputRef,
+  searchSeqRef,
+  peopleSeqRef,
+  cbRef,
+  query,
+  setQuery,
+  scopedSpace,
+  setScopedSpace,
+  setSelectedKey,
+}: UsePaletteSearchOptions) {
+  const [response, setResponse] = useState<SearchResponse | null>(null);
+  const { searching, searchError, setRetryTick, trimmed, activeFilter, filterSuggestions, closeAnd } =
+    usePaletteResults({
+      open,
+      onOpenChange,
+      spaces,
+      inputRef,
+      searchSeqRef,
+      peopleSeqRef,
+      cbRef,
+      query,
+      setQuery,
+      scopedSpace,
+      setScopedSpace,
+      setSelectedKey,
+      setResponse,
+    });
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member), [spaces]);
   const recentSpaces = useMemo(() => {
     const byId = new Map(memberSpaces.map((s) => [s.space_id, s]));

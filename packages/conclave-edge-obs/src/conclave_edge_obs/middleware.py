@@ -121,6 +121,13 @@ class ObservabilityMiddleware:
                 )
             otel_context.detach(clean_token)
 
+    def _is_worth_logging(self, path: str, status: int | None, exc_raised: Exception | None) -> bool:
+        return self.log_requests and (
+            path not in self.quiet_log_paths
+            or (status is not None and status >= 400)
+            or exc_raised is not None
+        )
+
     async def _handle_http(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in (scope.get("headers") or ())}
         method = str(scope.get("method", "GET")).upper()
@@ -128,45 +135,73 @@ class ObservabilityMiddleware:
         norm_path = normalize_path(path)
         skip_span = any(p and (path == p or path.endswith(p)) for p in self.excluded_span_paths)
         t0 = time.perf_counter()
+        if skip_span:
+            await self._handle_quietly(scope, receive, send, method, path, norm_path, t0)
+        else:
+            await self._handle_in_span(scope, receive, send, headers, method, path, norm_path, t0)
+
+    async def _handle_quietly(
+        self,
+        scope: dict[str, Any],
+        receive: Any,
+        send: Any,
+        method: str,
+        path: str,
+        norm_path: str,
+        t0: float,
+    ) -> None:
         status_code: int | None = None
         exc_raised: Exception | None = None
         cancelled = False
 
-        if skip_span:
-            clean_token = otel_context.attach(
-                otel_context.set_value(_SUPPRESS_INSTRUMENTATION_KEY, True, Context())
+        clean_token = otel_context.attach(
+            otel_context.set_value(_SUPPRESS_INSTRUMENTATION_KEY, True, Context())
+        )
+
+        async def _send_pass(msg: dict[str, Any]) -> None:
+            nonlocal status_code
+            if msg.get("type") == "http.response.start":
+                status_code = int(msg.get("status", 200))
+            await send(msg)
+
+        try:
+            with domain_context(service=self.service_name):
+                await self.app(scope, receive, _send_pass)
+        except Exception as exc:
+            exc_raised = exc
+            raise
+        except BaseException:
+            cancelled = True
+            raise
+        finally:
+            dur = round((time.perf_counter() - t0) * 1000.0, 2)
+            effective_status = (
+                status_code if status_code is not None else (500 if exc_raised is not None else None)
             )
-
-            async def _send_pass(msg: dict[str, Any]) -> None:
-                nonlocal status_code
-                if msg.get("type") == "http.response.start":
-                    status_code = int(msg.get("status", 200))
-                await send(msg)
-
-            try:
-                with domain_context(service=self.service_name):
-                    await self.app(scope, receive, _send_pass)
-            except Exception as exc:
-                exc_raised = exc
-                raise
-            except BaseException:
-                cancelled = True
-                raise
-            finally:
-                dur = round((time.perf_counter() - t0) * 1000.0, 2)
-                effective_status = (
-                    status_code if status_code is not None else (500 if exc_raised is not None else None)
+            if self.log_requests and (
+                path not in self.quiet_log_paths
+                or (effective_status is not None and effective_status >= 400)
+                or exc_raised is not None
+            ):
+                self._emit_log(
+                    scope, method, norm_path, effective_status, dur, exc_raised, cancelled=cancelled
                 )
-                if self.log_requests and (
-                    path not in self.quiet_log_paths
-                    or (effective_status is not None and effective_status >= 400)
-                    or exc_raised is not None
-                ):
-                    self._emit_log(
-                        scope, method, norm_path, effective_status, dur, exc_raised, cancelled=cancelled
-                    )
-                otel_context.detach(clean_token)
-            return
+            otel_context.detach(clean_token)
+
+    async def _handle_in_span(
+        self,
+        scope: dict[str, Any],
+        receive: Any,
+        send: Any,
+        headers: dict[str, str],
+        method: str,
+        path: str,
+        norm_path: str,
+        t0: float,
+    ) -> None:
+        status_code: int | None = None
+        exc_raised: Exception | None = None
+        cancelled = False
 
         links = _inbound_links(headers)
         with self._tracer.start_as_current_span(
@@ -219,11 +254,7 @@ class ObservabilityMiddleware:
                         if effective_status >= 500 and exc_raised is None and not cancelled:
                             span.set_status(StatusCode.ERROR, f"HTTP {effective_status}")
                     dur = round((time.perf_counter() - t0) * 1000.0, 2)
-                    if self.log_requests and (
-                        path not in self.quiet_log_paths
-                        or (effective_status is not None and effective_status >= 400)
-                        or exc_raised is not None
-                    ):
+                    if self._is_worth_logging(path, effective_status, exc_raised):
                         self._emit_log(
                             scope,
                             method,

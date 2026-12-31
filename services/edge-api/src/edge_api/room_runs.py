@@ -31,6 +31,47 @@ async def post_run_card(space_id: str, run: dict, message: dict) -> None:
         raise
 
 
+async def _validate_thread(space_id: str, user: str, thread_root_id: str | None) -> None:
+    if not thread_root_id:
+        return
+    try:
+        root_msg = await svc.core(
+            "GET",
+            f"/v1/spaces/{space_id}/messages/{quote(thread_root_id, safe='')}",
+            params={"viewer": user},
+        )
+    except Upstream as exc:
+        if exc.status in (403, 404):
+            raise HTTPException(404, "unknown thread") from exc
+        raise
+    if root_msg.get("thread_root_id") is not None:
+        raise HTTPException(404, "unknown thread")
+
+
+async def _load_all_attached(space_id: str, user: str, unique_aids) -> list[dict]:
+    if not unique_aids:
+        return []
+    sem = asyncio.Semaphore(10)
+
+    async def _load_attached(aid: str) -> dict:
+        async with sem:
+            try:
+                art = await svc.core("GET", f"/v1/artifacts/{aid}", params={"viewer": user})
+            except Upstream as exc:
+                raise HTTPException(404, "unknown attached file") from exc
+            if art["space_id"] != space_id:
+                raise HTTPException(404, "unknown attached file")
+            return {
+                "artifact_id": art["artifact_id"],
+                "name": art["name"],
+                "kind": art["kind"],
+                "size_bytes": art.get("size_bytes"),
+                "page_count": art.get("page_count"),
+            }
+
+    return list(await asyncio.gather(*(_load_attached(aid) for aid in unique_aids)))
+
+
 async def _launch_room_run(
     space_id: str,
     user: str,
@@ -52,54 +93,17 @@ async def _launch_room_run(
     if space is None:
         await _space_for(space_id, user)
 
-    async def _validate_thread() -> None:
-        if not thread_root_id:
-            return
-        try:
-            root_msg = await svc.core(
-                "GET",
-                f"/v1/spaces/{space_id}/messages/{quote(thread_root_id, safe='')}",
-                params={"viewer": user},
-            )
-        except Upstream as exc:
-            if exc.status in (403, 404):
-                raise HTTPException(404, "unknown thread") from exc
-            raise
-        if root_msg.get("thread_root_id") is not None:
-            raise HTTPException(404, "unknown thread")
-
     unique_aids = list(dict.fromkeys(artifact_ids or []))
 
-    async def _load_all_attached() -> list[dict]:
-        if not unique_aids:
-            return []
-        sem = asyncio.Semaphore(10)
-
-        async def _load_attached(aid: str) -> dict:
-            async with sem:
-                try:
-                    art = await svc.core("GET", f"/v1/artifacts/{aid}", params={"viewer": user})
-                except Upstream as exc:
-                    raise HTTPException(404, "unknown attached file") from exc
-                if art["space_id"] != space_id:
-                    raise HTTPException(404, "unknown attached file")
-                return {
-                    "artifact_id": art["artifact_id"],
-                    "name": art["name"],
-                    "kind": art["kind"],
-                    "size_bytes": art.get("size_bytes"),
-                    "page_count": art.get("page_count"),
-                }
-
-        return list(await asyncio.gather(*(_load_attached(aid) for aid in unique_aids)))
-
     if thread_root_id and unique_aids:
-        _, attached = await asyncio.gather(_validate_thread(), _load_all_attached())
+        _, attached = await asyncio.gather(
+            _validate_thread(space_id, user, thread_root_id), _load_all_attached(space_id, user, unique_aids)
+        )
     elif thread_root_id:
-        await _validate_thread()
+        await _validate_thread(space_id, user, thread_root_id)
         attached = []
     else:
-        attached = await _load_all_attached()
+        attached = await _load_all_attached(space_id, user, unique_aids)
     effective_prompt = prompt
     if attached:
         desc = ", ".join(

@@ -203,30 +203,29 @@ def _page(
     )
 
 
-async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
-    """The zip, a block at a time."""
-    from edge_api.routes.artifacts_files.access import _authorized_artifact
+async def _load_notes(user: str, contents, quoted_space, space_id) -> list[dict]:
+    try:
+        return await svc.core(
+            "GET", f"/v1/spaces/{quoted_space}/memories", params={"viewer": user, "limit": 200}
+        )
+    except Exception as exc:
+        log.warning("left the notes out of the record of %s: %s", space_id, exc)
+        contents.append(("Notes", "", "", _LEFT_OUT))
+        return []
 
-    space_id = space["space_id"]
-    quoted_space = quote(space_id, safe="")
-    contents: list[tuple[str, str, str, str]] = []
 
-    async def _load_notes() -> list[dict]:
-        try:
-            return await svc.core(
-                "GET", f"/v1/spaces/{quoted_space}/memories", params={"viewer": user, "limit": 200}
-            )
-        except Exception as exc:
-            log.warning("left the notes out of the record of %s: %s", space_id, exc)
-            contents.append(("Notes", "", "", _LEFT_OUT))
-            return []
+def place(taken, folder: str, name: str) -> str:
+    """A path in the zip that nothing else has: a second file of a name becomes "Name (2).pdf"."""
+    clean, n = Path(sanitize_filename(name, "file")), 1
+    path = f"{folder}/{clean}"
+    while path.lower() in taken:
+        n += 1
+        path = f"{folder}/{clean.stem} ({n}){clean.suffix}"
+    taken.add(path.lower())
+    return path
 
-    top, files, notes = await asyncio.gather(
-        _all_messages(space_id, user),
-        svc.core("GET", f"/v1/spaces/{quoted_space}/artifacts", params={"viewer": user}),
-        _load_notes(),
-    )
 
+async def _threaded_messages(space: dict, user: str, space_id, top):
     threaded_roots = [m["message_id"] for m in top if _replies(m)]
     replies_by_root: dict[str, list[dict]] = {}
     if threaded_roots:
@@ -266,20 +265,51 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
                 log.debug("batch principal lookup skipped in room record %s: %s", space_id, exc)
         for pid in missing_pids:
             names.setdefault(pid, pid)
+    return messages, names
+
+
+def _write_record_files(space: dict, user: str, files, notes, messages, names, paths, write) -> None:
+    write("Conversation.html", _page(space, messages, names, paths, names[user], notes).encode())
+    keep = ("message_id", "thread_root_id", "kind", "author", "created_at", "body")
+    data = {
+        "room": {
+            k: space.get(k) for k in ("space_id", "name", "kind", "created_at", "closed_at", "closed_by")
+        },
+        "people": names,
+        "exported_by": user,
+        "exported_at": datetime.now(UTC).isoformat(),
+        "messages": [{k: m.get(k) for k in keep} for m in messages],
+        "notes": notes,
+        "files": [
+            {
+                "path": paths[a["artifact_id"]],
+                **{k: a.get(k) for k in ("artifact_id", "name", "kind", "version", "created_at")},
+            }
+            for a in files
+        ],
+    }
+    write("Record.json", json.dumps(data, ensure_ascii=False, indent=1, default=str).encode())
+
+
+async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
+    """The zip, a block at a time."""
+    from edge_api.routes.artifacts_files.access import _authorized_artifact
+
+    space_id = space["space_id"]
+    quoted_space = quote(space_id, safe="")
+    contents: list[tuple[str, str, str, str]] = []
+
+    top, files, notes = await asyncio.gather(
+        _all_messages(space_id, user),
+        svc.core("GET", f"/v1/spaces/{quoted_space}/artifacts", params={"viewer": user}),
+        _load_notes(user, contents, quoted_space, space_id),
+    )
+
+    messages, names = await _threaded_messages(space, user, space_id, top)
 
     taken: set[str] = set()
 
-    def place(folder: str, name: str) -> str:
-        """A path in the zip that nothing else has: a second file of a name becomes "Name (2).pdf"."""
-        clean, n = Path(sanitize_filename(name, "file")), 1
-        path = f"{folder}/{clean}"
-        while path.lower() in taken:
-            n += 1
-            path = f"{folder}/{clean.stem} ({n}){clean.suffix}"
-        taken.add(path.lower())
-        return path
-
-    paths = {a["artifact_id"]: place("Files", a["name"]) for a in reversed(files)}
+    paths = {a["artifact_id"]: place(taken, "Files", a["name"]) for a in reversed(files)}
     pipe = _Pipe()
     with zipfile.ZipFile(pipe, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
 
@@ -287,26 +317,7 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
             zf.writestr(path, data)
             contents.append((path, str(len(data)), hashlib.sha256(data).hexdigest(), about))
 
-        write("Conversation.html", _page(space, messages, names, paths, names[user], notes).encode())
-        keep = ("message_id", "thread_root_id", "kind", "author", "created_at", "body")
-        data = {
-            "room": {
-                k: space.get(k) for k in ("space_id", "name", "kind", "created_at", "closed_at", "closed_by")
-            },
-            "people": names,
-            "exported_by": user,
-            "exported_at": datetime.now(UTC).isoformat(),
-            "messages": [{k: m.get(k) for k in keep} for m in messages],
-            "notes": notes,
-            "files": [
-                {
-                    "path": paths[a["artifact_id"]],
-                    **{k: a.get(k) for k in ("artifact_id", "name", "kind", "version", "created_at")},
-                }
-                for a in files
-            ],
-        }
-        write("Record.json", json.dumps(data, ensure_ascii=False, indent=1, default=str).encode())
+        _write_record_files(space, user, files, notes, messages, names, paths, write)
         yield pipe.take()
 
         ordered_files = list(reversed(files))
@@ -358,7 +369,7 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
             grids = []
             contents.append(("Data rooms", "", "", _LEFT_OUT))
         for g in grids:
-            path = place("Data rooms", f"{str(g.get('title') or 'Data room').replace('/', '-')}.xlsx")
+            path = place(taken, "Data rooms", f"{str(g.get('title') or 'Data room').replace('/', '-')}.xlsx")
             try:
                 payload = await svc.core("POST", f"/v1/grids/{g['grid_id']}/export", json={"viewer": user})
                 write(path, await asyncio.to_thread(build_grid_workbook, payload))

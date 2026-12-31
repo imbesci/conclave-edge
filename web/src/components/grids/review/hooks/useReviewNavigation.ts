@@ -1,4 +1,4 @@
-import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/ArtifactDrawer";
+import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/artifact-drawer-props";
 import { needsAttention, nextInFile } from "@/lib/grids/grid-review";
 import type { GridColumn, GridRow } from "@/lib/grids/grid-types";
 import { type RefObject, type Dispatch, type SetStateAction, useRef, useCallback, useState } from "react";

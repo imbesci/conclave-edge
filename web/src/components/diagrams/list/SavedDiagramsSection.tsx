@@ -18,6 +18,57 @@ type SavedDiagramsSectionProps = {
   setSpaceFilter: Dispatch<SetStateAction<string>>;
   filtered: DiagramSummary[];
 };
+type SavedDiagramGridProps = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  filtered: DiagramSummary[];
+};
+
+function SavedDiagramGrid({ navigate, filtered }: SavedDiagramGridProps) {
+  return (
+    <div className={DG_GRID_CLS}>
+      {filtered.map((item) => (
+        <button
+          key={item.diagram_id}
+          type="button"
+          className={DG_CARD_CLS}
+          onClick={() => navigate({ view: "diagram", diagramId: item.diagram_id })}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-[7px]">
+              <Shapes size={14} className="text-muted-foreground shrink-0" />
+              <strong className="text-[13.5px] [overflow-wrap:anywhere]">{item.title}</strong>
+            </div>
+            <Badge variant="outline" className="shrink-0">
+              v{item.version}
+            </Badge>
+          </div>
+          {item.description && (
+            <div className="lbl text-[12.5px] leading-[1.4]">
+              {item.description.length > 110 ? `${item.description.slice(0, 110)}…` : item.description}
+            </div>
+          )}
+          <div className={DG_META_CLS}>
+            <span>{item.space_name}</span>
+            <span>·</span>
+            <span>
+              {item.node_count} shape{item.node_count === 1 ? "" : "s"}
+            </span>
+            {item.edge_count > 0 && (
+              <>
+                <span>·</span>
+                <span>{item.edge_count} links</span>
+              </>
+            )}
+            <span>·</span>
+            <span>{dateTime(item.created_at)}</span>
+            <ExternalLink size={11} className="ml-auto opacity-60" />
+          </div>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function SavedDiagramsSection({
   navigate,
   memberSpaces,
@@ -74,47 +125,7 @@ export function SavedDiagramsSection({
           </p>
         </div>
       ) : (
-        <div className={DG_GRID_CLS}>
-          {filtered.map((item) => (
-            <button
-              key={item.diagram_id}
-              type="button"
-              className={DG_CARD_CLS}
-              onClick={() => navigate({ view: "diagram", diagramId: item.diagram_id })}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-[7px]">
-                  <Shapes size={14} className="text-muted-foreground shrink-0" />
-                  <strong className="text-[13.5px] [overflow-wrap:anywhere]">{item.title}</strong>
-                </div>
-                <Badge variant="outline" className="shrink-0">
-                  v{item.version}
-                </Badge>
-              </div>
-              {item.description && (
-                <div className="lbl text-[12.5px] leading-[1.4]">
-                  {item.description.length > 110 ? `${item.description.slice(0, 110)}…` : item.description}
-                </div>
-              )}
-              <div className={DG_META_CLS}>
-                <span>{item.space_name}</span>
-                <span>·</span>
-                <span>
-                  {item.node_count} shape{item.node_count === 1 ? "" : "s"}
-                </span>
-                {item.edge_count > 0 && (
-                  <>
-                    <span>·</span>
-                    <span>{item.edge_count} links</span>
-                  </>
-                )}
-                <span>·</span>
-                <span>{dateTime(item.created_at)}</span>
-                <ExternalLink size={11} className="ml-auto opacity-60" />
-              </div>
-            </button>
-          ))}
-        </div>
+        <SavedDiagramGrid navigate={navigate} filtered={filtered} />
       )}
     </section>
   );

@@ -22,7 +22,24 @@ type UseEditorSaveOptions = {
   setError: Dispatch<SetStateAction<string | null>>;
 };
 
-export function useEditorSave({
+type UseConflictSavingOptions = {
+  spaceId: string;
+  artifact: Artifact;
+  onSaved: (created: Artifact) => void;
+  onShowDiff: (diff: DiffResult) => void;
+  isChart: boolean;
+  content: string;
+  chart: ChartSpec;
+  setChart: Dispatch<SetStateAction<ChartSpec>>;
+  title: string;
+  dirtyRef: RefObject<boolean>;
+  note: string;
+  saving: boolean;
+  setSaving: Dispatch<SetStateAction<boolean>>;
+  setError: Dispatch<SetStateAction<string | null>>;
+};
+
+function useConflictSaving({
   spaceId,
   artifact,
   onSaved,
@@ -37,7 +54,7 @@ export function useEditorSave({
   saving,
   setSaving,
   setError,
-}: UseEditorSaveOptions) {
+}: UseConflictSavingOptions) {
   const [conflict, setConflict] = useState<{ reason: string; artifactId: string; version: number } | null>(
     null,
   );
@@ -107,6 +124,41 @@ export function useEditorSave({
       data: prev.data.map((row) => ({ ...row, [key]: 0 })),
     }));
   };
+  return { conflict, save, comparing, compareWithLatest, xKey, addSeries };
+}
+
+export function useEditorSave({
+  spaceId,
+  artifact,
+  onSaved,
+  onShowDiff,
+  isChart,
+  content,
+  chart,
+  setChart,
+  title,
+  dirtyRef,
+  note,
+  saving,
+  setSaving,
+  setError,
+}: UseEditorSaveOptions) {
+  const { conflict, save, comparing, compareWithLatest, xKey, addSeries } = useConflictSaving({
+    spaceId,
+    artifact,
+    onSaved,
+    onShowDiff,
+    isChart,
+    content,
+    chart,
+    setChart,
+    title,
+    dirtyRef,
+    note,
+    saving,
+    setSaving,
+    setError,
+  });
   const removeSeries = (key: string) => {
     if (chart.series.length <= 1) return;
     setChart((prev) => ({

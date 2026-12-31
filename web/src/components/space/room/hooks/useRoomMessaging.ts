@@ -33,7 +33,7 @@ type UseRoomMessagingOptions = {
   activeTaskId: string | null;
 };
 
-export function useRoomMessaging({
+function useRoomSending({
   spaceId,
   pendingPrompt,
   me,
@@ -56,7 +56,6 @@ export function useRoomMessaging({
   pinnedByMessageId,
   activeTaskId,
 }: UseRoomMessagingOptions) {
-  const optimisticSends = useRoomPendingSends(me, spaceId);
   useEffect(() => mountRoomOwner(me, spaceId), [me, spaceId]);
   const { dispatchSteerRef, runOptimisticSend } = useOptimisticSend({
     onRefreshSpaces,
@@ -109,7 +108,7 @@ export function useRoomMessaging({
     dispatchSteerRef,
     runOptimisticSend,
   });
-  const { handleRerun, handleCancelTask, handlePinMessage, handleUnpinMemory } = useMessageActions({
+  const messageActions = useMessageActions({
     spaceId,
     onRefreshSpaces,
     onSelectSpace,
@@ -121,6 +120,15 @@ export function useRoomMessaging({
     pinnedByMessageId,
     setSending,
   });
+  return { runOptimisticSend, handleSend, sending, handleRunSkill, handleSteer, messageActions };
+}
+
+export function useRoomMessaging(options: UseRoomMessagingOptions) {
+  const { spaceId, me } = options;
+  const optimisticSends = useRoomPendingSends(me, spaceId);
+  const { runOptimisticSend, handleSend, sending, handleRunSkill, handleSteer, messageActions } =
+    useRoomSending(options);
+  const { handleRerun, handleCancelTask, handlePinMessage, handleUnpinMemory } = messageActions;
   return {
     optimisticSends,
     runOptimisticSend,

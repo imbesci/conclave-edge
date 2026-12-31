@@ -173,6 +173,83 @@ type MonitorFormFieldsProps = {
   estimatedMonthly: number;
   toggleList: <T>(key: "onChanges" | "tellPeople", item: T) => void;
 };
+type SourceSectionProps = {
+  userTouchedRef: RefObject<boolean>;
+  spaceId: string;
+  requestText: string;
+  setRequestText: Dispatch<SetStateAction<string>>;
+  draftBusy: boolean;
+  runDraft: (sid: string, reqStr: string, msgId: string | null) => Promise<void>;
+};
+
+function SourceSection({
+  userTouchedRef,
+  spaceId,
+  requestText,
+  setRequestText,
+  draftBusy,
+  runDraft,
+}: SourceSectionProps) {
+  return (
+    <MonitorSourceField
+      userTouchedRef={userTouchedRef}
+      spaceId={spaceId}
+      requestText={requestText}
+      setRequestText={setRequestText}
+      draftBusy={draftBusy}
+      runDraft={runDraft}
+    />
+  );
+}
+
+type MonitorNameFieldProps = {
+  form: FormState;
+  touch: (updater: Partial<FormState> | ((prev: FormState) => FormState)) => void;
+};
+
+function MonitorNameField({ form, touch }: MonitorNameFieldProps) {
+  return (
+    <FieldRow label="Monitor name" htmlFor="mon-name">
+      <Input
+        id="mon-name"
+        value={form.name}
+        maxLength={120}
+        onChange={(e) => touch({ name: e.target.value })}
+        placeholder="Northwind covenant headroom"
+      />
+    </FieldRow>
+  );
+}
+
+type ScheduleSectionProps = {
+  form: FormState;
+  tzChoices: string[];
+  touch: (updater: Partial<FormState> | ((prev: FormState) => FormState)) => void;
+  docOnly: boolean;
+  estimatedMonthly: number;
+  toggleList: <T>(key: "onChanges" | "tellPeople", item: T) => void;
+};
+
+function ScheduleSection({
+  form,
+  tzChoices,
+  touch,
+  docOnly,
+  estimatedMonthly,
+  toggleList,
+}: ScheduleSectionProps) {
+  return (
+    <MonitorScheduleField
+      form={form}
+      tzChoices={tzChoices}
+      touch={touch}
+      docOnly={docOnly}
+      estimatedMonthly={estimatedMonthly}
+      toggleList={toggleList}
+    />
+  );
+}
+
 export function MonitorFormFields({
   mode,
   fixedSpaceId,
@@ -201,7 +278,7 @@ export function MonitorFormFields({
   return (
     <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] py-4">
       {mode === "create" && !sourceMessageId && (
-        <MonitorSourceField
+        <SourceSection
           userTouchedRef={userTouchedRef}
           spaceId={spaceId}
           requestText={requestText}
@@ -227,15 +304,7 @@ export function MonitorFormFields({
         <MonitorSpaceField memberSpaces={memberSpaces} spaceId={spaceId} changeSpace={changeSpace} />
       )}
 
-      <FieldRow label="Monitor name" htmlFor="mon-name">
-        <Input
-          id="mon-name"
-          value={form.name}
-          maxLength={120}
-          onChange={(e) => touch({ name: e.target.value })}
-          placeholder="Northwind covenant headroom"
-        />
-      </FieldRow>
+      <MonitorNameField form={form} touch={touch} />
 
       <MonitorSubjectsField form={form} touch={touch} renamingRef={renamingRef} followRename={followRename} />
 
@@ -249,7 +318,7 @@ export function MonitorFormFields({
         missingName={missingName}
       />
 
-      <MonitorScheduleField
+      <ScheduleSection
         form={form}
         tzChoices={tzChoices}
         touch={touch}

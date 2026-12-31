@@ -286,17 +286,8 @@ Object.assign(api, {
   }),
 });
 
-function Page() {
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
-    if (params.get("open") === "0") return;
-    const timer = window.setTimeout(
-      () => document.querySelector<HTMLElement>('[data-testid="conclave-swimlane-trigger"]')?.click(),
-      250,
-    );
-    return () => window.clearTimeout(timer);
-  }, []);
-  const trigger = (
+function Trigger() {
+  return (
     <ChatRunSwimlane
       me="me"
       inThread={inThread}
@@ -321,7 +312,10 @@ function Page() {
       onCancelTask={() => {}}
     />
   );
-  const feed = (
+}
+
+function Feed() {
+  return (
     <div
       style={{
         flex: 1,
@@ -355,41 +349,45 @@ function Page() {
       ))}
     </div>
   );
-  if (inThread) {
-    return (
-      <div style={{ height: "100vh", display: "flex", justifyContent: "flex-end", background: "var(--bg)" }}>
-        <aside
-          className="aside thread-drawer"
-          style={{
-            width: "min(440px, 100vw)",
-            flex: "none",
-            maxWidth: "100vw",
-            padding: 0,
-            display: "flex",
-            flexDirection: "column",
-          }}
-        >
-          <div className="drawer-head">
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <MessageSquare size={14} className="text-blue-500 shrink-0" />
-              <strong>Thread</strong>
-              <span className="lbl">3 replies</span>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
-              {trigger}
-              <Button size="icon" variant="ghost" aria-label="Copy thread link">
-                <Link2 size={13} />
-              </Button>
-              <Button size="icon" variant="ghost" aria-label="Close thread">
-                <X size={14} />
-              </Button>
-            </div>
+}
+
+function ThreadLayout() {
+  return (
+    <div style={{ height: "100vh", display: "flex", justifyContent: "flex-end", background: "var(--bg)" }}>
+      <aside
+        className="aside thread-drawer"
+        style={{
+          width: "min(440px, 100vw)",
+          flex: "none",
+          maxWidth: "100vw",
+          padding: 0,
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        <div className="drawer-head">
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <MessageSquare size={14} className="text-blue-500 shrink-0" />
+            <strong>Thread</strong>
+            <span className="lbl">3 replies</span>
           </div>
-          {feed}
-        </aside>
-      </div>
-    );
-  }
+          <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+            <Trigger />
+            <Button size="icon" variant="ghost" aria-label="Copy thread link">
+              <Link2 size={13} />
+            </Button>
+            <Button size="icon" variant="ghost" aria-label="Close thread">
+              <X size={14} />
+            </Button>
+          </div>
+        </div>
+        <Feed />
+      </aside>
+    </div>
+  );
+}
+
+function RoomLayout() {
   return (
     <div className="main" style={{ height: "100vh" }}>
       <header className="space-head head">
@@ -397,7 +395,7 @@ function Page() {
           <h1 className="space-title">Whole book review</h1>
         </div>
         <div className="space-head-acts">
-          {trigger}
+          <Trigger />
           <button type="button" className="head-icon-btn" aria-label="Room options">
             <MoreHorizontal size={16} />
           </button>
@@ -411,7 +409,7 @@ function Page() {
           </Button>
         </div>
       </header>
-      {feed}
+      <Feed />
       <div className="composer-wrap">
         <div
           style={{
@@ -429,6 +427,19 @@ function Page() {
       </div>
     </div>
   );
+}
+
+function Page() {
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
+    if (params.get("open") === "0") return;
+    const timer = window.setTimeout(
+      () => document.querySelector<HTMLElement>('[data-testid="conclave-swimlane-trigger"]')?.click(),
+      250,
+    );
+    return () => window.clearTimeout(timer);
+  }, []);
+  return inThread ? <ThreadLayout /> : <RoomLayout />;
 }
 
 createRoot(document.getElementById("root")!).render(

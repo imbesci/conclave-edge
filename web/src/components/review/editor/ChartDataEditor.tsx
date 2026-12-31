@@ -25,6 +25,68 @@ export type ChartDataEditorProps = {
   editorSave: ReturnType<typeof useEditorSave>;
   removeRow: (rowIdx: number) => void;
 };
+type ChartSeriesTableProps = {
+  chart: ChartSpec;
+  setChart: Dispatch<SetStateAction<ChartSpec>>;
+  addSeries: () => void;
+  removeSeries: (key: string) => void;
+};
+
+function ChartSeriesTable({ chart, setChart, addSeries, removeSeries }: ChartSeriesTableProps) {
+  return (
+    <div className="flex flex-col gap-2 border-b border-[var(--line)] p-3">
+      <div className="flex items-center justify-between">
+        <strong className="text-[12.5px]">Series</strong>
+        <Button size="sm" variant="outline" onClick={addSeries}>
+          <Plus size={12} />
+          Add series
+        </Button>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {chart.series.map((s, i) => (
+          <div key={s.key} className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label={`Color for ${s.label}`}
+              value={s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length]}
+              onChange={(e) => {
+                const color = e.target.value;
+                setChart((prev) => ({
+                  ...prev,
+                  series: prev.series.map((x) => (x.key === s.key ? { ...x, color } : x)),
+                }));
+              }}
+              className="size-7 cursor-pointer border-0 bg-transparent"
+            />
+            <input
+              className={`${INPUT_CLS} flex-1`}
+              value={s.label}
+              aria-label={`Name for series ${i + 1}`}
+              onChange={(e) => {
+                const label = e.target.value;
+                setChart((prev) => ({
+                  ...prev,
+                  series: prev.series.map((x) => (x.key === s.key ? { ...x, label } : x)),
+                }));
+              }}
+            />
+            {chart.series.length > 1 && (
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={`Remove ${s.label}`}
+                onClick={() => removeSeries(s.key)}
+              >
+                <Trash2 size={13} />
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ChartDataEditor({
   artifact,
   chart,
@@ -80,56 +142,7 @@ export function ChartDataEditor({
         </label>
       </div>
 
-      <div className="flex flex-col gap-2 border-b border-[var(--line)] p-3">
-        <div className="flex items-center justify-between">
-          <strong className="text-[12.5px]">Series</strong>
-          <Button size="sm" variant="outline" onClick={addSeries}>
-            <Plus size={12} />
-            Add series
-          </Button>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          {chart.series.map((s, i) => (
-            <div key={s.key} className="flex items-center gap-2">
-              <input
-                type="color"
-                aria-label={`Color for ${s.label}`}
-                value={s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length]}
-                onChange={(e) => {
-                  const color = e.target.value;
-                  setChart((prev) => ({
-                    ...prev,
-                    series: prev.series.map((x) => (x.key === s.key ? { ...x, color } : x)),
-                  }));
-                }}
-                className="size-7 cursor-pointer border-0 bg-transparent"
-              />
-              <input
-                className={`${INPUT_CLS} flex-1`}
-                value={s.label}
-                aria-label={`Name for series ${i + 1}`}
-                onChange={(e) => {
-                  const label = e.target.value;
-                  setChart((prev) => ({
-                    ...prev,
-                    series: prev.series.map((x) => (x.key === s.key ? { ...x, label } : x)),
-                  }));
-                }}
-              />
-              {chart.series.length > 1 && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={`Remove ${s.label}`}
-                  onClick={() => removeSeries(s.key)}
-                >
-                  <Trash2 size={13} />
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
+      <ChartSeriesTable chart={chart} setChart={setChart} addSeries={addSeries} removeSeries={removeSeries} />
 
       <DataPointsTable chart={chart} setChart={setChart} xKey={xKey} addRow={addRow} removeRow={removeRow} />
     </div>

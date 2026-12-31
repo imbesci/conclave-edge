@@ -40,6 +40,57 @@ type PageScreenProps = {
   setSharing: Dispatch<SetStateAction<boolean>>;
 };
 
+type PageHeaderProps = {
+  shareId: string | undefined;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  page: PageInfo | null;
+  version: number | null;
+  setVersion: Dispatch<SetStateAction<number | null>>;
+  title: string;
+  setSharing: Dispatch<SetStateAction<boolean>>;
+};
+
+function PageHeader({ shareId, navigate, page, version, setVersion, title, setSharing }: PageHeaderProps) {
+  return (
+    <header className="flex flex-none items-center gap-2 border-b border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5">
+      <Button
+        size="icon"
+        variant="ghost"
+        aria-label={shareId ? "Back to your inbox" : "All pages"}
+        onClick={() => navigate({ view: shareId ? "inbox" : "pages" })}
+      >
+        <ArrowLeft size={16} />
+      </Button>
+      <div className="flex min-w-0 flex-1 items-baseline gap-2">
+        <h1 className="truncate text-[14px] font-semibold text-[var(--text)]">{title}</h1>
+        {page && (
+          <span className="lbl shrink-0 max-sm:hidden">by {page.is_owner ? "you" : page.owner_name}</span>
+        )}
+      </div>
+      {page && (page.versions?.length ?? 0) > 1 && (
+        <select
+          aria-label="Version"
+          className="version-select max-w-[190px] shrink-0 max-sm:w-[74px]"
+          value={version ?? page.version}
+          onChange={(e) => setVersion(Number(e.target.value))}
+        >
+          {page.versions!.map((v) => (
+            <option key={v.version} value={v.version}>
+              v{v.version} · {dateTime(v.created_at)}
+            </option>
+          ))}
+        </select>
+      )}
+      {page?.is_owner && (
+        <Button size="sm" variant="accent" onClick={() => setSharing(true)}>
+          <Share2 size={13} />
+          Share
+        </Button>
+      )}
+    </header>
+  );
+}
+
 function PageScreen({
   shareId,
   navigate,
@@ -60,42 +111,15 @@ function PageScreen({
 }: PageScreenProps) {
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="page-view">
-      <header className="flex flex-none items-center gap-2 border-b border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5">
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label={shareId ? "Back to your inbox" : "All pages"}
-          onClick={() => navigate({ view: shareId ? "inbox" : "pages" })}
-        >
-          <ArrowLeft size={16} />
-        </Button>
-        <div className="flex min-w-0 flex-1 items-baseline gap-2">
-          <h1 className="truncate text-[14px] font-semibold text-[var(--text)]">{title}</h1>
-          {page && (
-            <span className="lbl shrink-0 max-sm:hidden">by {page.is_owner ? "you" : page.owner_name}</span>
-          )}
-        </div>
-        {page && (page.versions?.length ?? 0) > 1 && (
-          <select
-            aria-label="Version"
-            className="version-select max-w-[190px] shrink-0 max-sm:w-[74px]"
-            value={version ?? page.version}
-            onChange={(e) => setVersion(Number(e.target.value))}
-          >
-            {page.versions!.map((v) => (
-              <option key={v.version} value={v.version}>
-                v{v.version} · {dateTime(v.created_at)}
-              </option>
-            ))}
-          </select>
-        )}
-        {page?.is_owner && (
-          <Button size="sm" variant="accent" onClick={() => setSharing(true)}>
-            <Share2 size={13} />
-            Share
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        shareId={shareId}
+        navigate={navigate}
+        page={page}
+        version={version}
+        setVersion={setVersion}
+        title={title}
+        setSharing={setSharing}
+      />
 
       {checking && !problem && (
         <CheckBar

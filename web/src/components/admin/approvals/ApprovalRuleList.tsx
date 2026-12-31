@@ -54,6 +54,83 @@ type ApprovalRuleListProps = {
   openSimulatorFor: (p?: ApprovalPolicy) => void;
   ruleActions: ReturnType<typeof useRuleActions>;
 };
+type ApprovalRuleCardProps = {
+  openEdit: (p: ApprovalPolicy, duplicate?: boolean) => void;
+  openSimulatorFor: (p?: ApprovalPolicy) => void;
+  toggleEnabled: (p: ApprovalPolicy) => Promise<void>;
+  deletePolicy: (p: ApprovalPolicy) => Promise<void>;
+  p: ApprovalPolicy;
+  manageable: boolean;
+  isBusy: boolean;
+};
+
+function ApprovalRuleCard({
+  openEdit,
+  openSimulatorFor,
+  toggleEnabled,
+  deletePolicy,
+  p,
+  manageable,
+  isBusy,
+}: ApprovalRuleCardProps) {
+  return (
+    <AdminCardHeader
+      title={p.name}
+      badges={
+        <>
+          <span className={cn("state lbl", p.enabled && "is-ok")}>{p.enabled ? "Active" : "Paused"}</span>
+          <span className="lbl">
+            {[
+              `${p.owner_tier[0]!.toUpperCase()}${p.owner_tier.slice(1)} rule`,
+              p.division_id,
+              p.space_kind && `${p.space_kind} spaces only`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </>
+      }
+      subtitle={p.description || undefined}
+      actions={
+        <>
+          <Button
+            size="sm"
+            variant="ghost"
+            title="Test this rule in the policy simulator"
+            onClick={() => openSimulatorFor(p)}
+          >
+            Test
+          </Button>
+          {manageable && (
+            <>
+              <Button size="sm" variant="ghost" disabled={isBusy} onClick={() => void toggleEnabled(p)}>
+                {p.enabled ? "Pause" : "Enable"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => openEdit(p, false)}>
+                Edit
+              </Button>
+              <ConfirmDeleteAction
+                busy={isBusy}
+                onConfirm={() => deletePolicy(p)}
+                renderIdle={(arm) => (
+                  <Menu label={`More for ${p.name}`} align="end">
+                    <MenuItem icon={<Copy size={14} />} onClick={() => openEdit(p, true)}>
+                      Duplicate
+                    </MenuItem>
+                    <MenuItem icon={<Trash2 size={14} />} aria-label={`Delete ${p.name}`} onClick={arm}>
+                      Delete
+                    </MenuItem>
+                  </Menu>
+                )}
+              />
+            </>
+          )}
+        </>
+      }
+    />
+  );
+}
+
 export function ApprovalRuleList({
   isPlatform,
   isCompliance,
@@ -78,70 +155,14 @@ export function ApprovalRuleList({
         const argBadges = formatArgRulesBadges(p.arg_rules);
         return (
           <AdminCard key={p.policy_id} paused={!p.enabled}>
-            <AdminCardHeader
-              title={p.name}
-              badges={
-                <>
-                  <span className={cn("state lbl", p.enabled && "is-ok")}>
-                    {p.enabled ? "Active" : "Paused"}
-                  </span>
-                  <span className="lbl">
-                    {[
-                      `${p.owner_tier[0]!.toUpperCase()}${p.owner_tier.slice(1)} rule`,
-                      p.division_id,
-                      p.space_kind && `${p.space_kind} spaces only`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </>
-              }
-              subtitle={p.description || undefined}
-              actions={
-                <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    title="Test this rule in the policy simulator"
-                    onClick={() => openSimulatorFor(p)}
-                  >
-                    Test
-                  </Button>
-                  {manageable && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={isBusy}
-                        onClick={() => void toggleEnabled(p)}
-                      >
-                        {p.enabled ? "Pause" : "Enable"}
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => openEdit(p, false)}>
-                        Edit
-                      </Button>
-                      <ConfirmDeleteAction
-                        busy={isBusy}
-                        onConfirm={() => deletePolicy(p)}
-                        renderIdle={(arm) => (
-                          <Menu label={`More for ${p.name}`} align="end">
-                            <MenuItem icon={<Copy size={14} />} onClick={() => openEdit(p, true)}>
-                              Duplicate
-                            </MenuItem>
-                            <MenuItem
-                              icon={<Trash2 size={14} />}
-                              aria-label={`Delete ${p.name}`}
-                              onClick={arm}
-                            >
-                              Delete
-                            </MenuItem>
-                          </Menu>
-                        )}
-                      />
-                    </>
-                  )}
-                </>
-              }
+            <ApprovalRuleCard
+              openEdit={openEdit}
+              openSimulatorFor={openSimulatorFor}
+              toggleEnabled={toggleEnabled}
+              deletePolicy={deletePolicy}
+              p={p}
+              manageable={manageable}
+              isBusy={isBusy}
             />
             <AdminMetaGrid>
               <AdminMetaItem label="Tool">

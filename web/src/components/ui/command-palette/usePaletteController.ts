@@ -30,7 +30,7 @@ type UsePaletteControllerOptions = {
   setScopedSpace: Dispatch<SetStateAction<Space | null>>;
 };
 
-export function usePaletteController({
+function usePaletteSelection({
   open,
   onOpenChange,
   spaces,
@@ -51,7 +51,71 @@ export function usePaletteController({
   setQuery,
   scopedSpace,
   setScopedSpace,
-}: UsePaletteControllerOptions): {
+}: UsePaletteControllerOptions) {
+  const paletteSearch = usePaletteSearch({
+    open,
+    onOpenChange,
+    spaces,
+    recentSpaceIds,
+    inputRef,
+    searchSeqRef,
+    peopleSeqRef,
+    cbRef,
+    query,
+    setQuery,
+    scopedSpace,
+    setScopedSpace,
+    setSelectedKey,
+  });
+  const { response, searching, searchError, trimmed, activeFilter, filterSuggestions } = paletteSearch;
+  const entries = usePaletteEntries({
+    currentSpace,
+    hasAdminRole,
+    pendingApprovals,
+    isDark,
+    toggle,
+    features,
+    cbRef,
+    inputRef,
+    setQuery,
+    scopedSpace,
+    paletteSearch,
+  });
+  const paletteKeyboard = usePaletteKeyboard({
+    onOpenChange,
+    currentSpace,
+    query,
+    scopedSpace,
+    setScopedSpace,
+    selectedKey,
+    activeFilter,
+    filterSuggestions,
+    entries,
+  });
+  const dialogLayerProps = useDialogLayerProps({ aboveEvidence: true });
+  const noResults =
+    Boolean(trimmed) &&
+    !searching &&
+    !searchError &&
+    (response?.groups.length ?? 0) === 0 &&
+    entries.every((e) => e.group === "Actions");
+  const problemsBanner = !searchError && response?.problems.length ? response.problems.join(" ") : null;
+  const incompleteBanner =
+    !searchError && response?.incomplete
+      ? "Some sources took too long. Narrow your search for complete results."
+      : null;
+  return {
+    paletteSearch,
+    paletteKeyboard,
+    dialogLayerProps,
+    noResults,
+    problemsBanner,
+    incompleteBanner: incompleteBanner as
+      "Some sources took too long. Narrow your search for complete results." | null,
+  };
+}
+
+export function usePaletteController(options: UsePaletteControllerOptions): {
   searching: boolean;
   searchError: string | null;
   setRetryTick: Dispatch<SetStateAction<number>>;
@@ -72,67 +136,11 @@ export function usePaletteController({
   problemsBanner: string | null;
   incompleteBanner: "Some sources took too long. Narrow your search for complete results." | null;
 } {
-  const paletteSearch = usePaletteSearch({
-    open,
-    onOpenChange,
-    spaces,
-    recentSpaceIds,
-    inputRef,
-    searchSeqRef,
-    peopleSeqRef,
-    cbRef,
-    query,
-    setQuery,
-    scopedSpace,
-    setScopedSpace,
-    setSelectedKey,
-  });
-  const {
-    response,
-    searching,
-    searchError,
-    setRetryTick,
-    trimmed,
-    activeFilter,
-    filterSuggestions,
-    closeAnd,
-  } = paletteSearch;
-  const entries = usePaletteEntries({
-    currentSpace,
-    hasAdminRole,
-    pendingApprovals,
-    isDark,
-    toggle,
-    features,
-    cbRef,
-    inputRef,
-    setQuery,
-    scopedSpace,
-    paletteSearch,
-  });
-  const { activeKey, grouped, openHrefInNewTab, handleInputKeyDown } = usePaletteKeyboard({
-    onOpenChange,
-    currentSpace,
-    query,
-    scopedSpace,
-    setScopedSpace,
-    selectedKey,
-    activeFilter,
-    filterSuggestions,
-    entries,
-  });
-  const { modal, contentProps } = useDialogLayerProps({ aboveEvidence: true });
-  const noResults =
-    Boolean(trimmed) &&
-    !searching &&
-    !searchError &&
-    (response?.groups.length ?? 0) === 0 &&
-    entries.every((e) => e.group === "Actions");
-  const problemsBanner = !searchError && response?.problems.length ? response.problems.join(" ") : null;
-  const incompleteBanner =
-    !searchError && response?.incomplete
-      ? "Some sources took too long. Narrow your search for complete results."
-      : null;
+  const { paletteSearch, paletteKeyboard, dialogLayerProps, noResults, problemsBanner, incompleteBanner } =
+    usePaletteSelection(options);
+  const { searching, searchError, setRetryTick, trimmed, closeAnd } = paletteSearch;
+  const { activeKey, grouped, openHrefInNewTab, handleInputKeyDown } = paletteKeyboard;
+  const { modal, contentProps } = dialogLayerProps;
   return {
     searching,
     searchError,

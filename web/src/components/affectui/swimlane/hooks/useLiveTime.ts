@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useCardSettings } from "./useCardSettings";
 import { clampValue } from "../logic/clamp-value";
 import type { SwimlaneCardStatus } from "../swimlane-types";
@@ -20,47 +20,33 @@ type UseLiveTimeOptions = {
   cardSettings: ReturnType<typeof useCardSettings>;
   isExpanded: boolean;
 };
-export function useLiveTime({
+type UseLiveClockOptions = {
+  status: SwimlaneCardStatus;
+  currentTimeProp: number | undefined;
+  live: boolean;
+  loop: boolean;
+  isExpanded: boolean;
+  safeRate: number;
+  safeLoopStart: number;
+  totalDuration: number;
+  parsedStartMs: number | null;
+  liveTime: number;
+  setLiveTime: Dispatch<SetStateAction<number>>;
+};
+
+function useLiveClock({
   status,
   currentTimeProp,
-  startedAt,
   live,
   loop,
-  cardSettings,
   isExpanded,
-}: UseLiveTimeOptions) {
-  const { safeRate, safeLoopStart, totalDuration } = cardSettings;
-
-  const parsedStartMs = parseTimestampMs(startedAt);
-  const [liveTime, setLiveTime] = useState<number>(() => {
-    if (typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)) {
-      return Math.max(0, currentTimeProp);
-    }
-    if (status === "done") return totalDuration;
-    if (parsedStartMs !== null) {
-      return clampValue(((Date.now() - parsedStartMs) / 1000) * safeRate, 0, totalDuration);
-    }
-    return 0;
-  });
-  useEffect(() => {
-    if (typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)) {
-      setLiveTime(Math.max(0, currentTimeProp));
-      return;
-    }
-    if (status === "done") {
-      setLiveTime(totalDuration);
-      return;
-    }
-    if (parsedStartMs !== null) {
-      const elapsed = ((Date.now() - parsedStartMs) / 1000) * safeRate;
-      const span = Math.max(0.001, totalDuration - safeLoopStart);
-      const next =
-        loop && elapsed >= totalDuration
-          ? safeLoopStart + ((elapsed - safeLoopStart) % span)
-          : clampValue(elapsed, 0, totalDuration);
-      setLiveTime(next);
-    }
-  }, [currentTimeProp, status, totalDuration, parsedStartMs, safeRate, loop, safeLoopStart]);
+  safeRate,
+  safeLoopStart,
+  totalDuration,
+  parsedStartMs,
+  liveTime,
+  setLiveTime,
+}: UseLiveClockOptions) {
   const liveAnchorRef = useRef<{ wallMs: number; baseSec: number }>({
     wallMs: Date.now(),
     baseSec: liveTime,
@@ -121,5 +107,61 @@ export function useLiveTime({
     safeLoopStart,
     isExpanded,
   ]);
+}
+
+export function useLiveTime({
+  status,
+  currentTimeProp,
+  startedAt,
+  live,
+  loop,
+  cardSettings,
+  isExpanded,
+}: UseLiveTimeOptions) {
+  const { safeRate, safeLoopStart, totalDuration } = cardSettings;
+
+  const parsedStartMs = parseTimestampMs(startedAt);
+  const [liveTime, setLiveTime] = useState<number>(() => {
+    if (typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)) {
+      return Math.max(0, currentTimeProp);
+    }
+    if (status === "done") return totalDuration;
+    if (parsedStartMs !== null) {
+      return clampValue(((Date.now() - parsedStartMs) / 1000) * safeRate, 0, totalDuration);
+    }
+    return 0;
+  });
+  useEffect(() => {
+    if (typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)) {
+      setLiveTime(Math.max(0, currentTimeProp));
+      return;
+    }
+    if (status === "done") {
+      setLiveTime(totalDuration);
+      return;
+    }
+    if (parsedStartMs !== null) {
+      const elapsed = ((Date.now() - parsedStartMs) / 1000) * safeRate;
+      const span = Math.max(0.001, totalDuration - safeLoopStart);
+      const next =
+        loop && elapsed >= totalDuration
+          ? safeLoopStart + ((elapsed - safeLoopStart) % span)
+          : clampValue(elapsed, 0, totalDuration);
+      setLiveTime(next);
+    }
+  }, [currentTimeProp, status, totalDuration, parsedStartMs, safeRate, loop, safeLoopStart]);
+  useLiveClock({
+    status,
+    currentTimeProp,
+    live,
+    loop,
+    isExpanded,
+    safeRate,
+    safeLoopStart,
+    totalDuration,
+    parsedStartMs,
+    liveTime,
+    setLiveTime,
+  });
   return liveTime;
 }

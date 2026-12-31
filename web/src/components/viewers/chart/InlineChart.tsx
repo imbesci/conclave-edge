@@ -60,30 +60,12 @@ function ChartSelectBar({ onRequestComment, pickedAnchor, setPickedAnchor }: Cha
   );
 }
 
-export function InlineChart({
-  spec,
-  compact = false,
-  showExpand = false,
-  onExpand,
-  comments,
-  activeCommentId,
-  onRequestComment,
-  onClickCommentMark,
-  bare,
-}: InlineChartProps) {
-  const chart = useMemo(() => parseChartSpec(spec), [spec]);
-  const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
-  const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
-  const [pickedAnchor, setPickedAnchor] = useState<ChartAnchor | null>(null);
-  const chartData = useChartData({ comments, onRequestComment, chart, hiddenKeys, setPickedAnchor });
-  const { containerRef, openChartComments, seriesWithColors, xKey } = chartData;
-
-  if (!chart) return null;
-
-  const prefix = chart.valuePrefix ?? "";
-  const suffix = chart.valueSuffix ?? "";
-  const height = bare ?? (compact ? 235 : 310);
-
+function useChartActions(
+  chart: ChartSpec,
+  setHiddenKeys: Dispatch<SetStateAction<Set<string>>>,
+  seriesWithColors: { color: string; key: string; label: string }[],
+  xKey: string,
+) {
   const toggleSeries = (key: string) => {
     setHiddenKeys((prev) => {
       const next = new Set(prev);
@@ -113,6 +95,92 @@ export function InlineChart({
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
+  return { toggleSeries, exportCsv };
+}
+
+type ChartLegendProps = {
+  hiddenKeys: Set<string>;
+  seriesWithColors: { color: string; key: string; label: string }[];
+  toggleSeries: (key: string) => void;
+};
+
+function ChartLegend({ hiddenKeys, seriesWithColors, toggleSeries }: ChartLegendProps) {
+  return (
+    <div className="chart-legend" role="group" aria-label="Chart series">
+      {seriesWithColors.map((s) => (
+        <button
+          key={s.key}
+          className={cn("chart-legend-btn", hiddenKeys.has(s.key) && "hidden-series")}
+          type="button"
+          onClick={() => toggleSeries(s.key)}
+        >
+          <span className="chart-swatch" style={{ background: s.color }} />
+          <span>{s.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type ChartCommentListProps = {
+  activeCommentId: string | null | undefined;
+  onClickCommentMark: (commentId: string) => void;
+  openChartComments: ArtifactComment[];
+};
+
+function ChartCommentList({ activeCommentId, onClickCommentMark, openChartComments }: ChartCommentListProps) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+      {openChartComments.map((c) => (
+        <button
+          key={c.comment_id}
+          type="button"
+          className="review-anchor-pill is-clickable"
+          style={
+            activeCommentId === c.comment_id
+              ? {
+                  borderColor: "var(--brand-accent)",
+                  background: "var(--accent-bg)",
+                  color: "var(--brand-accent)",
+                }
+              : undefined
+          }
+          title={`${c.author_name || c.author}: ${c.body}`}
+          onClick={() => onClickCommentMark(c.comment_id)}
+        >
+          <MapPin size={10} />
+          {[c.anchor.series, c.anchor.point].filter((v) => v !== undefined && v !== "").join(", ") || "Chart"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function InlineChart({
+  spec,
+  compact = false,
+  showExpand = false,
+  onExpand,
+  comments,
+  activeCommentId,
+  onRequestComment,
+  onClickCommentMark,
+  bare,
+}: InlineChartProps) {
+  const chart = useMemo(() => parseChartSpec(spec), [spec]);
+  const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
+  const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
+  const [pickedAnchor, setPickedAnchor] = useState<ChartAnchor | null>(null);
+  const chartData = useChartData({ comments, onRequestComment, chart, hiddenKeys, setPickedAnchor });
+  const { containerRef, openChartComments, seriesWithColors, xKey } = chartData;
+
+  if (!chart) return null;
+
+  const prefix = chart.valuePrefix ?? "";
+  const suffix = chart.valueSuffix ?? "";
+  const height = bare ?? (compact ? 235 : 310);
+
+  const { toggleSeries, exportCsv } = useChartActions(chart, setHiddenKeys, seriesWithColors, xKey);
 
   const { downloadSvg, renderChartBody } = useChartBody({
     compact,
@@ -140,19 +208,11 @@ export function InlineChart({
       />
 
       {chart.type !== "waterfall" && chart.type !== "donut" && seriesWithColors.length > 1 && (
-        <div className="chart-legend" role="group" aria-label="Chart series">
-          {seriesWithColors.map((s) => (
-            <button
-              key={s.key}
-              className={cn("chart-legend-btn", hiddenKeys.has(s.key) && "hidden-series")}
-              type="button"
-              onClick={() => toggleSeries(s.key)}
-            >
-              <span className="chart-swatch" style={{ background: s.color }} />
-              <span>{s.label}</span>
-            </button>
-          ))}
-        </div>
+        <ChartLegend
+          hiddenKeys={hiddenKeys}
+          seriesWithColors={seriesWithColors}
+          toggleSeries={toggleSeries}
+        />
       )}
 
       {onRequestComment && pickedAnchor && (
@@ -164,30 +224,11 @@ export function InlineChart({
       )}
 
       {openChartComments.length > 0 && onClickCommentMark && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-          {openChartComments.map((c) => (
-            <button
-              key={c.comment_id}
-              type="button"
-              className="review-anchor-pill is-clickable"
-              style={
-                activeCommentId === c.comment_id
-                  ? {
-                      borderColor: "var(--brand-accent)",
-                      background: "var(--accent-bg)",
-                      color: "var(--brand-accent)",
-                    }
-                  : undefined
-              }
-              title={`${c.author_name || c.author}: ${c.body}`}
-              onClick={() => onClickCommentMark(c.comment_id)}
-            >
-              <MapPin size={10} />
-              {[c.anchor.series, c.anchor.point].filter((v) => v !== undefined && v !== "").join(", ") ||
-                "Chart"}
-            </button>
-          ))}
-        </div>
+        <ChartCommentList
+          activeCommentId={activeCommentId}
+          onClickCommentMark={onClickCommentMark}
+          openChartComments={openChartComments}
+        />
       )}
 
       {viewMode === "table" ? (

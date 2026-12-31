@@ -195,6 +195,118 @@ type ProofDrawerBodyProps = {
   pendingCount: number;
   spotlightTone: string;
 };
+type SpotlightSectionProps = {
+  spaceId: string;
+  closed: boolean | undefined;
+  message: Message;
+  activeClaim: VerifiedClaim;
+  reports: CitationReport[];
+  spotlightTone: string;
+  actions: ProofDrawerBodyProps["proofState"]["actions"];
+};
+
+function SpotlightSection({
+  spaceId,
+  closed,
+  message,
+  activeClaim,
+  reports,
+  spotlightTone,
+  actions,
+}: SpotlightSectionProps) {
+  return (
+    <ClaimSpotlight
+      spaceId={spaceId}
+      closed={closed}
+      message={message}
+      actions={actions}
+      activeClaim={activeClaim}
+      reports={reports}
+      spotlightTone={spotlightTone}
+    />
+  );
+}
+
+type ClaimsSectionProps = {
+  proofState: ProofDrawerBodyProps["proofState"];
+  flaggedClaims: VerifiedClaim[];
+  passingClaims: VerifiedClaim[];
+  activeClaim: VerifiedClaim | null;
+  selectClaim: (n: number) => void;
+  isWorking: boolean;
+};
+
+function ClaimsSection({
+  proofState,
+  flaggedClaims,
+  passingClaims,
+  activeClaim,
+  selectClaim,
+  isWorking,
+}: ClaimsSectionProps) {
+  return (
+    <VerifiedClaimsSection
+      proofState={proofState}
+      flaggedClaims={flaggedClaims}
+      passingClaims={passingClaims}
+      activeClaim={activeClaim}
+      selectClaim={selectClaim}
+      isWorking={isWorking}
+    />
+  );
+}
+
+type ClaimSectionsProps = {
+  proofState: ReturnType<typeof useProofState>;
+  flaggedClaims: VerifiedClaim[];
+  passingClaims: VerifiedClaim[];
+  waitingClaims: VerifiedClaim[];
+  activeClaim: VerifiedClaim | null;
+  selectClaim: (n: number) => void;
+  isWorking: boolean;
+};
+
+function ClaimSections({
+  proofState,
+  flaggedClaims,
+  passingClaims,
+  waitingClaims,
+  activeClaim,
+  selectClaim,
+  isWorking,
+}: ClaimSectionsProps) {
+  return (
+    <>
+      {flaggedClaims.length > 0 && (
+        <FlaggedClaimsSection
+          flaggedClaims={flaggedClaims}
+          activeClaim={activeClaim}
+          selectClaim={selectClaim}
+        />
+      )}
+
+      {waitingClaims.length > 0 && (
+        <PendingClaimsSection
+          waitingClaims={waitingClaims}
+          activeClaim={activeClaim}
+          selectClaim={selectClaim}
+        />
+      )}
+
+      {passingClaims.length > 0 && (
+        <ClaimsSection
+          proofState={proofState}
+          flaggedClaims={flaggedClaims}
+          passingClaims={passingClaims}
+          activeClaim={activeClaim}
+          selectClaim={selectClaim}
+          isWorking={isWorking}
+        />
+      )}
+    </>
+  );
+}
+
 export function ProofDrawerBody({
   onOpenArtifact,
   spaceId,
@@ -257,43 +369,26 @@ export function ProofDrawerBody({
       )}
 
       {activeClaim && (
-        <ClaimSpotlight
+        <SpotlightSection
           spaceId={spaceId}
           closed={closed}
           message={message}
-          actions={actions}
           activeClaim={activeClaim}
           reports={reports}
           spotlightTone={spotlightTone}
+          actions={actions}
         />
       )}
 
-      {flaggedClaims.length > 0 && (
-        <FlaggedClaimsSection
-          flaggedClaims={flaggedClaims}
-          activeClaim={activeClaim}
-          selectClaim={selectClaim}
-        />
-      )}
-
-      {waitingClaims.length > 0 && (
-        <PendingClaimsSection
-          waitingClaims={waitingClaims}
-          activeClaim={activeClaim}
-          selectClaim={selectClaim}
-        />
-      )}
-
-      {passingClaims.length > 0 && (
-        <VerifiedClaimsSection
-          proofState={proofState}
-          flaggedClaims={flaggedClaims}
-          passingClaims={passingClaims}
-          activeClaim={activeClaim}
-          selectClaim={selectClaim}
-          isWorking={isWorking}
-        />
-      )}
+      <ClaimSections
+        proofState={proofState}
+        flaggedClaims={flaggedClaims}
+        passingClaims={passingClaims}
+        waitingClaims={waitingClaims}
+        activeClaim={activeClaim}
+        selectClaim={selectClaim}
+        isWorking={isWorking}
+      />
 
       {state?.finished_at && passingClaims.length === 0 && <CheckedAtRow state={state} actions={actions} />}
     </>

@@ -19,13 +19,21 @@ type UseAnswerSourcesOptions = {
   text: string;
 };
 
-export function useAnswerSources({
+type UseAnswerCitationsOptions = {
+  message: Message;
+  files: Artifact[];
+  onInspectCitation: ((target: CitationTarget) => void) | undefined;
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  text: string;
+};
+
+function useAnswerCitations({
   message,
   files,
   onInspectCitation,
   onOpenArtifact,
   text,
-}: UseAnswerSourcesOptions) {
+}: UseAnswerCitationsOptions) {
   const sources: SourceCitation[] = Array.isArray(message.body?.sources) ? message.body.sources : [];
   const artifacts = useMemo<Artifact[]>(() => {
     const raw = Array.isArray(message.body?.artifacts) ? message.body.artifacts : [];
@@ -95,6 +103,37 @@ export function useAnswerSources({
     },
     [calculations, refOf],
   );
+  return {
+    artifacts,
+    citations,
+    outdatedFiles,
+    showCitations,
+    targetOf,
+    calculations,
+    openRun,
+    setOpenRun,
+    sourceRef,
+  };
+}
+
+export function useAnswerSources({
+  message,
+  files,
+  onInspectCitation,
+  onOpenArtifact,
+  text,
+}: UseAnswerSourcesOptions) {
+  const {
+    artifacts,
+    citations,
+    outdatedFiles,
+    showCitations,
+    targetOf,
+    calculations,
+    openRun,
+    setOpenRun,
+    sourceRef,
+  } = useAnswerCitations({ message, files, onInspectCitation, onOpenArtifact, text });
   const inlineCharts = useMemo(() => {
     const out: { id: string; spec: ChartSpec }[] = [];
     for (const a of artifacts) {

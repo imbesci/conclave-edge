@@ -31,6 +31,119 @@ type DivisionListProps = {
   setAdm: Dispatch<SetStateAction<{ rule: string[][]; mode: Mode }>>;
   setAdmPreview: Dispatch<SetStateAction<AdmissionPreview | null>>;
 };
+type DivisionCardHeaderProps = {
+  setEditDiv: Dispatch<SetStateAction<Division | null>>;
+  setCreateSpaceDiv: Dispatch<SetStateAction<Division | null>>;
+  firmStrict: boolean;
+  setDivForm: Dispatch<SetStateAction<DivisionForm>>;
+  setDivChanged: Dispatch<SetStateAction<boolean>>;
+  setSpaceForm: Dispatch<
+    SetStateAction<{ name: string; admission: string[][]; barriers: string[]; label_mode: Mode }>
+  >;
+  d: Division;
+  maySet: boolean;
+  mayMakeSpaces: boolean;
+};
+
+function DivisionCardHeader({
+  setEditDiv,
+  setCreateSpaceDiv,
+  firmStrict,
+  setDivForm,
+  setDivChanged,
+  setSpaceForm,
+  d,
+  maySet,
+  mayMakeSpaces,
+}: DivisionCardHeaderProps) {
+  return (
+    <AdminCardHeader
+      title={d.display_name}
+      badges={
+        <>
+          {d.label_mode === "strict" && <Badge variant="warning">Strict reading</Badge>}
+          {!d.allow_cross_division_rooms && <Badge variant="secondary">No rooms with other divisions</Badge>}
+        </>
+      }
+      actions={
+        (maySet || mayMakeSpaces) && (
+          <>
+            {mayMakeSpaces && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setCreateSpaceDiv(d);
+                  setSpaceForm({
+                    name: "",
+                    admission: d.group_ids[0] ? [[d.group_ids[0]]] : [],
+                    barriers: [],
+                    label_mode: firmStrict ? "strict" : d.label_mode,
+                  });
+                }}
+              >
+                <Plus size={12} /> New room
+              </Button>
+            )}
+            {maySet && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setEditDiv(d);
+                  setDivForm(divisionForm(d));
+                  setDivChanged(false);
+                }}
+              >
+                <Pencil size={12} /> Edit division
+              </Button>
+            )}
+          </>
+        )
+      }
+    />
+  );
+}
+
+type DivisionMetaGridProps = { servers: CatalogServer[] | null; d: Division };
+
+function DivisionMetaGrid({ servers, d }: DivisionMetaGridProps) {
+  return (
+    <AdminMetaGrid>
+      <AdminMetaItem label="Groups">
+        {d.group_ids.length ? (
+          d.group_ids.map((g) => (
+            <Badge key={g} variant="outline">
+              {g}
+            </Badge>
+          ))
+        ) : (
+          <span className="lbl">none</span>
+        )}
+      </AdminMetaItem>
+      <AdminMetaItem label="Tools">
+        <span>
+          {d.enabled_tools.length
+            ? servers
+              ? choiceInWords(
+                  servers,
+                  allowedList(servers, d.enabled_tools, () => {}),
+                  "on",
+                )
+              : "Only some"
+            : "All"}
+        </span>
+      </AdminMetaItem>
+      <AdminMetaItem label="Limits">
+        <span>
+          {tokensInWords(d.token_budget_per_task)} a run · {runsInWords(d.max_concurrent_tasks_per_room)} at
+          once in a room
+        </span>
+      </AdminMetaItem>
+    </AdminMetaGrid>
+  );
+}
+
 export function DivisionList({
   divisionSpaces,
   settingsIn,
@@ -55,85 +168,18 @@ export function DivisionList({
         const mayMakeSpaces = spacesIn.includes(d.division_id);
         return (
           <AdminCard key={d.division_id}>
-            <AdminCardHeader
-              title={d.display_name}
-              badges={
-                <>
-                  {d.label_mode === "strict" && <Badge variant="warning">Strict reading</Badge>}
-                  {!d.allow_cross_division_rooms && (
-                    <Badge variant="secondary">No rooms with other divisions</Badge>
-                  )}
-                </>
-              }
-              actions={
-                (maySet || mayMakeSpaces) && (
-                  <>
-                    {mayMakeSpaces && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setCreateSpaceDiv(d);
-                          setSpaceForm({
-                            name: "",
-                            admission: d.group_ids[0] ? [[d.group_ids[0]]] : [],
-                            barriers: [],
-                            label_mode: firmStrict ? "strict" : d.label_mode,
-                          });
-                        }}
-                      >
-                        <Plus size={12} /> New room
-                      </Button>
-                    )}
-                    {maySet && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setEditDiv(d);
-                          setDivForm(divisionForm(d));
-                          setDivChanged(false);
-                        }}
-                      >
-                        <Pencil size={12} /> Edit division
-                      </Button>
-                    )}
-                  </>
-                )
-              }
+            <DivisionCardHeader
+              setEditDiv={setEditDiv}
+              setCreateSpaceDiv={setCreateSpaceDiv}
+              firmStrict={firmStrict}
+              setDivForm={setDivForm}
+              setDivChanged={setDivChanged}
+              setSpaceForm={setSpaceForm}
+              d={d}
+              maySet={maySet}
+              mayMakeSpaces={mayMakeSpaces}
             />
-            <AdminMetaGrid>
-              <AdminMetaItem label="Groups">
-                {d.group_ids.length ? (
-                  d.group_ids.map((g) => (
-                    <Badge key={g} variant="outline">
-                      {g}
-                    </Badge>
-                  ))
-                ) : (
-                  <span className="lbl">none</span>
-                )}
-              </AdminMetaItem>
-              <AdminMetaItem label="Tools">
-                <span>
-                  {d.enabled_tools.length
-                    ? servers
-                      ? choiceInWords(
-                          servers,
-                          allowedList(servers, d.enabled_tools, () => {}),
-                          "on",
-                        )
-                      : "Only some"
-                    : "All"}
-                </span>
-              </AdminMetaItem>
-              <AdminMetaItem label="Limits">
-                <span>
-                  {tokensInWords(d.token_budget_per_task)} a run ·{" "}
-                  {runsInWords(d.max_concurrent_tasks_per_room)} at once in a room
-                </span>
-              </AdminMetaItem>
-            </AdminMetaGrid>
+            <DivisionMetaGrid servers={servers} d={d} />
             <div className="flex flex-col gap-[7px] border-t border-[var(--line)] pt-2.5">
               <div className="lbl font-semibold">Rooms ({spaces.length})</div>
               {spaces.length === 0 ? (

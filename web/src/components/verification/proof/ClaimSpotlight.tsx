@@ -22,6 +22,41 @@ type ClaimSpotlightProps = {
   spotlightTone: string;
 };
 
+type ClaimSpotlightHeaderProps = {
+  closed: boolean | undefined;
+  actions: ReturnType<typeof useVerificationActions>;
+  activeClaim: VerifiedClaim;
+};
+
+function ClaimSpotlightHeader({ closed, actions, activeClaim }: ClaimSpotlightHeaderProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge variant={activeClaim.waiting ? "outline" : verdictVariant(activeClaim.verdict)}>
+          {activeClaim.waiting ? "Checking…" : VERDICT_LABELS[activeClaim.verdict]}
+        </Badge>
+        {methodBadge(activeClaim) && (
+          <span className="text-[11px] font-medium text-[var(--muted-text)]">{methodBadge(activeClaim)}</span>
+        )}
+      </div>
+      {!closed && !activeClaim.waiting && (
+        <button
+          type="button"
+          className="verif-quiet-btn"
+          title="Report bad citation"
+          onClick={() => {
+            actions.setReportingClaim(actions.reportingClaim === activeClaim.n ? null : activeClaim.n);
+            actions.setReportReason("");
+          }}
+        >
+          <Flag size={11} />
+          Report
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function ClaimSpotlight({
   spaceId,
   closed,
@@ -36,32 +71,7 @@ export function ClaimSpotlight({
       className={cn("flex flex-col gap-[11px] rounded-xl border p-3", spotlightTone)}
       data-testid="conclave-proof-spotlight"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={activeClaim.waiting ? "outline" : verdictVariant(activeClaim.verdict)}>
-            {activeClaim.waiting ? "Checking…" : VERDICT_LABELS[activeClaim.verdict]}
-          </Badge>
-          {methodBadge(activeClaim) && (
-            <span className="text-[11px] font-medium text-[var(--muted-text)]">
-              {methodBadge(activeClaim)}
-            </span>
-          )}
-        </div>
-        {!closed && !activeClaim.waiting && (
-          <button
-            type="button"
-            className="verif-quiet-btn"
-            title="Report bad citation"
-            onClick={() => {
-              actions.setReportingClaim(actions.reportingClaim === activeClaim.n ? null : activeClaim.n);
-              actions.setReportReason("");
-            }}
-          >
-            <Flag size={11} />
-            Report
-          </button>
-        )}
-      </div>
+      <ClaimSpotlightHeader closed={closed} actions={actions} activeClaim={activeClaim} />
 
       <div className="flex flex-col gap-[5px]">
         <div className={BLOCK_LBL_CLS}>

@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import type { Message, Person, StreamDraft } from "@/lib/api";
 import { time } from "@/lib/format/times";
@@ -56,6 +64,57 @@ export function buildChatTurns(messages: readonly Message[], people: readonly Pe
   return turns;
 }
 
+function useTurnPreview(
+  turns: ChatTurnItem[],
+  tickRefs: RefObject<Map<string, HTMLButtonElement>>,
+  setHovered: Dispatch<SetStateAction<{ turnId: string; top: number } | null>>,
+  railRef: RefObject<HTMLDivElement | null>,
+) {
+  const showPreview = (turn: ChatTurnItem, el: HTMLElement) => {
+    const rail = railRef.current;
+    const stage = rail?.parentElement;
+    const railRect = rail?.getBoundingClientRect();
+    const btnRect = el.getBoundingClientRect();
+    const rawTop = railRect ? btnRect.top - railRect.top + btnRect.height / 2 : 0;
+    if (railRect && stage) {
+      const stageRect = stage.getBoundingClientRect();
+      const halfCard = 52;
+      const minTop = stageRect.top - railRect.top + halfCard;
+      const maxTop = stageRect.bottom - railRect.top - halfCard;
+      const clamped = maxTop >= minTop ? Math.max(minTop, Math.min(maxTop, rawTop)) : rawTop;
+      setHovered({ turnId: turn.id, top: clamped });
+      return;
+    }
+    setHovered({ turnId: turn.id, top: rawTop });
+  };
+  const focusTickAt = (nextIdx: number) => {
+    const target = turns[nextIdx];
+    if (!target) return;
+    const btn = tickRefs.current.get(target.id);
+    btn?.focus();
+    if (btn) showPreview(target, btn);
+  };
+  const handleTickKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      focusTickAt(Math.min(turns.length - 1, idx + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      focusTickAt(Math.max(0, idx - 1));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      focusTickAt(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      focusTickAt(turns.length - 1);
+    } else if (e.key === "Escape") {
+      setHovered(null);
+      e.currentTarget.blur();
+    }
+  };
+  return { showPreview, handleTickKeyDown };
+}
+
 export function ChatTurnRail({
   messages,
   drafts,
@@ -108,48 +167,7 @@ export function ChatTurnRail({
   if (turns.length < 2) return null;
   const effectiveActiveId =
     activeId && turns.some((t) => t.id === activeId) ? activeId : turns[turns.length - 1]!.id;
-  const showPreview = (turn: ChatTurnItem, el: HTMLElement) => {
-    const rail = railRef.current;
-    const stage = rail?.parentElement;
-    const railRect = rail?.getBoundingClientRect();
-    const btnRect = el.getBoundingClientRect();
-    const rawTop = railRect ? btnRect.top - railRect.top + btnRect.height / 2 : 0;
-    if (railRect && stage) {
-      const stageRect = stage.getBoundingClientRect();
-      const halfCard = 52;
-      const minTop = stageRect.top - railRect.top + halfCard;
-      const maxTop = stageRect.bottom - railRect.top - halfCard;
-      const clamped = maxTop >= minTop ? Math.max(minTop, Math.min(maxTop, rawTop)) : rawTop;
-      setHovered({ turnId: turn.id, top: clamped });
-      return;
-    }
-    setHovered({ turnId: turn.id, top: rawTop });
-  };
-  const focusTickAt = (nextIdx: number) => {
-    const target = turns[nextIdx];
-    if (!target) return;
-    const btn = tickRefs.current.get(target.id);
-    btn?.focus();
-    if (btn) showPreview(target, btn);
-  };
-  const handleTickKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      focusTickAt(Math.min(turns.length - 1, idx + 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      focusTickAt(Math.max(0, idx - 1));
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      focusTickAt(0);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      focusTickAt(turns.length - 1);
-    } else if (e.key === "Escape") {
-      setHovered(null);
-      e.currentTarget.blur();
-    }
-  };
+  const { showPreview, handleTickKeyDown } = useTurnPreview(turns, tickRefs, setHovered, railRef);
   return (
     <TurnRail
       onSelectTurn={onSelectTurn}

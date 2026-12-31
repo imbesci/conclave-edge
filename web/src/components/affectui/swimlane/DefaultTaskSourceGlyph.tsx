@@ -15,6 +15,45 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+function buildTaskGlyph(key: string) {
+  const iconProps = { size: 13.5, strokeWidth: 1.9, "aria-hidden": true as const, className: "shrink-0" };
+  let node: ReactNode;
+  if (
+    key === "snowflake" ||
+    key === "postgresql" ||
+    key === "postgres" ||
+    key === "sql" ||
+    key === "databricks"
+  ) {
+    node = <Database {...iconProps} />;
+  } else if (key === "excel" || key === "google-sheets" || key === "csv") {
+    node = <FileSpreadsheet {...iconProps} />;
+  } else if (key === "pdf" || key === "word" || key === "google-docs") {
+    node = <FileText {...iconProps} />;
+  } else if (key === "python" || key === "code") {
+    node = <FileCode2 {...iconProps} />;
+  } else if (key === "slack" || key === "teams") {
+    node = <MessageSquare {...iconProps} />;
+  } else if (key === "sharepoint" || key === "folder" || key === "google-drive") {
+    node = <Folder {...iconProps} />;
+  } else if (key === "sec") {
+    node = <Landmark {...iconProps} />;
+  } else if (key === "bloomberg") {
+    node = <BarChart3 {...iconProps} />;
+  } else if (key === "notion" || key === "confluence" || key === "wikipedia") {
+    node = <BookOpen {...iconProps} />;
+  } else if (key === "linear" || key === "jira") {
+    node = <Layers {...iconProps} />;
+  } else if (key === "sandbox" || key === "terminal") {
+    node = <Terminal {...iconProps} />;
+  } else if (key === "ai" || key === "agent") {
+    node = <Sparkles {...iconProps} />;
+  } else {
+    node = <Globe {...iconProps} />;
+  }
+  return node;
+}
+
 export function DefaultTaskSourceGlyph({ source, muted }: { source: string; muted: boolean }) {
   const key = source.trim().toLowerCase();
 
@@ -76,41 +115,7 @@ export function DefaultTaskSourceGlyph({ source, muted }: { source: string; mute
     );
   }
 
-  const iconProps = { size: 13.5, strokeWidth: 1.9, "aria-hidden": true as const, className: "shrink-0" };
-  let node: ReactNode;
-  if (
-    key === "snowflake" ||
-    key === "postgresql" ||
-    key === "postgres" ||
-    key === "sql" ||
-    key === "databricks"
-  ) {
-    node = <Database {...iconProps} />;
-  } else if (key === "excel" || key === "google-sheets" || key === "csv") {
-    node = <FileSpreadsheet {...iconProps} />;
-  } else if (key === "pdf" || key === "word" || key === "google-docs") {
-    node = <FileText {...iconProps} />;
-  } else if (key === "python" || key === "code") {
-    node = <FileCode2 {...iconProps} />;
-  } else if (key === "slack" || key === "teams") {
-    node = <MessageSquare {...iconProps} />;
-  } else if (key === "sharepoint" || key === "folder" || key === "google-drive") {
-    node = <Folder {...iconProps} />;
-  } else if (key === "sec") {
-    node = <Landmark {...iconProps} />;
-  } else if (key === "bloomberg") {
-    node = <BarChart3 {...iconProps} />;
-  } else if (key === "notion" || key === "confluence" || key === "wikipedia") {
-    node = <BookOpen {...iconProps} />;
-  } else if (key === "linear" || key === "jira") {
-    node = <Layers {...iconProps} />;
-  } else if (key === "sandbox" || key === "terminal") {
-    node = <Terminal {...iconProps} />;
-  } else if (key === "ai" || key === "agent") {
-    node = <Sparkles {...iconProps} />;
-  } else {
-    node = <Globe {...iconProps} />;
-  }
+  const node = buildTaskGlyph(key);
 
   return (
     <span className="inline-flex shrink-0 items-center" style={muted ? { opacity: 0.55 } : undefined}>

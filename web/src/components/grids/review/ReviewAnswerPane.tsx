@@ -1,5 +1,5 @@
 import type { PdfDocumentHandle, PdfSelection } from "@/components/review/pdf/pdf-document-types";
-import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/ArtifactDrawer";
+import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/artifact-drawer-props";
 import { pageOfWhere } from "@/lib/grids/grid-review";
 import type { GridDetail, GridRow, GridColumn } from "@/lib/grids/grid-types";
 import type { RefObject, Dispatch, SetStateAction } from "react";
@@ -130,38 +130,125 @@ type ReviewAnswerPaneProps = {
   fileHasAlert: boolean;
   activeAttentionIdx: number;
 };
-export function ReviewAnswerPane({
-  grid,
-  me,
-  rows,
-  onRowsUpdated,
-  onAskAgain,
-  openEvidence,
-  columns,
-  row,
-  column,
-  rowIdx,
-  reviewNavigation,
-  close,
-  reviewPanel,
-  placeKey,
-  setPassage,
-  shown,
-  useSelectionRef,
-  passageFound,
-  setPassageFound,
-  total,
-  done,
-  isPdf,
-  following,
-  fileChecked,
-  fileUnchecked,
-  fileAttentionCols,
-  fileHasAlert,
-  activeAttentionIdx,
-}: ReviewAnswerPaneProps) {
-  const { drawerRef, panelRef, goTo, filterMode, setFilterMode } = reviewNavigation;
-  const { listed, pdfRef, dragging, panelWidth, startDrag } = reviewPanel;
+type ReviewAnswerBodyProps = { props: ReviewAnswerPaneProps };
+
+function ReviewAnswerBody({ props }: ReviewAnswerBodyProps) {
+  const {
+    grid,
+    onRowsUpdated,
+    onAskAgain,
+    columns,
+    row,
+    column,
+    reviewNavigation,
+    close,
+    reviewPanel,
+    placeKey,
+    setPassage,
+    shown,
+    useSelectionRef,
+    passageFound,
+    isPdf,
+    following,
+    fileChecked,
+    fileUnchecked,
+    fileAttentionCols,
+    fileHasAlert,
+    activeAttentionIdx,
+  } = props;
+  const { panelRef, goTo, filterMode, setFilterMode } = reviewNavigation;
+  const { listed, panelWidth } = reviewPanel;
+  return (
+    <aside
+      ref={panelRef}
+      style={{ width: panelWidth }}
+      aria-label="Questions"
+      className="flex flex-col flex-none max-w-[60vw] min-h-0 bg-[var(--card)] border border-[var(--line)] rounded-2xl shadow-[var(--shadow-card)] overflow-hidden max-[820px]:flex-[1_1_56%] max-[820px]:!w-full max-[820px]:max-w-none max-[820px]:border-0 max-[820px]:border-t max-[820px]:border-[var(--line-strong)] max-[820px]:rounded-none max-[820px]:shadow-none max-[820px]:pb-[env(safe-area-inset-bottom)]"
+    >
+      <ReviewProgress
+        columns={columns}
+        row={row}
+        column={column}
+        reviewNavigation={reviewNavigation}
+        fileChecked={fileChecked}
+        fileUnchecked={fileUnchecked}
+        fileAttentionCols={fileAttentionCols}
+        fileHasAlert={fileHasAlert}
+      />
+
+      {fileAttentionCols.length > 0 && (
+        <ReviewStepper
+          columns={columns}
+          row={row}
+          column={column}
+          goTo={goTo}
+          fileAttentionCols={fileAttentionCols}
+          fileHasAlert={fileHasAlert}
+          activeAttentionIdx={activeAttentionIdx}
+        />
+      )}
+
+      {filterMode === "attention" && listed.length === 0 ? (
+        <div
+          className="flex-1 flex flex-col items-center justify-center gap-2 px-5 py-7 text-center text-[13px]"
+          role="status"
+        >
+          <CheckCircle2 size={18} className="text-[var(--ok)]" />
+          <strong>Nothing needs a look in this file</strong>
+          <span className="lbl">All flagged or low-confidence answers in {row.name} have been handled.</span>
+          <Button size="sm" variant="outline" onClick={() => setFilterMode("all")}>
+            Show all questions
+          </Button>
+        </div>
+      ) : (
+        <ReviewQuestionList
+          grid={grid}
+          onRowsUpdated={onRowsUpdated}
+          onAskAgain={onAskAgain}
+          columns={columns}
+          row={row}
+          column={column}
+          reviewNavigation={reviewNavigation}
+          close={close}
+          reviewPanel={reviewPanel}
+          placeKey={placeKey}
+          setPassage={setPassage}
+          shown={shown}
+          useSelectionRef={useSelectionRef}
+          passageFound={passageFound}
+          isPdf={isPdf}
+          following={following}
+        />
+      )}
+
+      <ReviewShortcuts isPdf={isPdf} />
+    </aside>
+  );
+}
+
+export function ReviewAnswerPane(props: ReviewAnswerPaneProps) {
+  const {
+    grid,
+    me,
+    rows,
+    openEvidence,
+    columns,
+    row,
+    column,
+    rowIdx,
+    reviewNavigation,
+    close,
+    reviewPanel,
+    placeKey,
+    shown,
+    useSelectionRef,
+    setPassageFound,
+    total,
+    done,
+    isPdf,
+  } = props;
+  const { drawerRef } = reviewNavigation;
+  const { pdfRef, dragging, startDrag } = reviewPanel;
 
   return (
     <section
@@ -209,72 +296,7 @@ export function ReviewAnswerPane({
           onPointerDown={startDrag}
         />
 
-        <aside
-          ref={panelRef}
-          style={{ width: panelWidth }}
-          aria-label="Questions"
-          className="flex flex-col flex-none max-w-[60vw] min-h-0 bg-[var(--card)] border border-[var(--line)] rounded-2xl shadow-[var(--shadow-card)] overflow-hidden max-[820px]:flex-[1_1_56%] max-[820px]:!w-full max-[820px]:max-w-none max-[820px]:border-0 max-[820px]:border-t max-[820px]:border-[var(--line-strong)] max-[820px]:rounded-none max-[820px]:shadow-none max-[820px]:pb-[env(safe-area-inset-bottom)]"
-        >
-          <ReviewProgress
-            columns={columns}
-            row={row}
-            column={column}
-            reviewNavigation={reviewNavigation}
-            fileChecked={fileChecked}
-            fileUnchecked={fileUnchecked}
-            fileAttentionCols={fileAttentionCols}
-            fileHasAlert={fileHasAlert}
-          />
-
-          {fileAttentionCols.length > 0 && (
-            <ReviewStepper
-              columns={columns}
-              row={row}
-              column={column}
-              goTo={goTo}
-              fileAttentionCols={fileAttentionCols}
-              fileHasAlert={fileHasAlert}
-              activeAttentionIdx={activeAttentionIdx}
-            />
-          )}
-
-          {filterMode === "attention" && listed.length === 0 ? (
-            <div
-              className="flex-1 flex flex-col items-center justify-center gap-2 px-5 py-7 text-center text-[13px]"
-              role="status"
-            >
-              <CheckCircle2 size={18} className="text-[var(--ok)]" />
-              <strong>Nothing needs a look in this file</strong>
-              <span className="lbl">
-                All flagged or low-confidence answers in {row.name} have been handled.
-              </span>
-              <Button size="sm" variant="outline" onClick={() => setFilterMode("all")}>
-                Show all questions
-              </Button>
-            </div>
-          ) : (
-            <ReviewQuestionList
-              grid={grid}
-              onRowsUpdated={onRowsUpdated}
-              onAskAgain={onAskAgain}
-              columns={columns}
-              row={row}
-              column={column}
-              reviewNavigation={reviewNavigation}
-              close={close}
-              reviewPanel={reviewPanel}
-              placeKey={placeKey}
-              setPassage={setPassage}
-              shown={shown}
-              useSelectionRef={useSelectionRef}
-              passageFound={passageFound}
-              isPdf={isPdf}
-              following={following}
-            />
-          )}
-
-          <ReviewShortcuts isPdf={isPdf} />
-        </aside>
+        <ReviewAnswerBody props={props} />
       </div>
     </section>
   );

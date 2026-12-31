@@ -20,39 +20,25 @@ type UseDiagramAgentOptions = {
   isOldVersion: boolean;
   canvasRef: RefObject<DiagramCanvasHandle | null>;
 };
-export function useDiagramAgent({
-  navigate,
-  shownIdRef,
+type UseAgentRequestOptions = {
+  detail: DiagramDetail | null;
+  titleDraft: string;
+  selectedElements: SelectedDiagramElement[];
+  comments: ArtifactComment[];
+  isOldVersion: boolean;
+  canvasRef: RefObject<DiagramCanvasHandle | null>;
+  setAgentOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function useAgentRequest({
   detail,
-  setDetail,
   titleDraft,
-  setTitleDraft,
-  setConflict,
   selectedElements,
   comments,
   isOldVersion,
   canvasRef,
-}: UseDiagramAgentOptions) {
-  const handleRemoteVersion = useCallback(
-    (ev: RemoteVersionEvent) => {
-      if (!detail) return;
-      if (ev.artifact_id === detail.diagram_id && ev.version === detail.version) return;
-      const who = ev.saved_by_name || ev.saved_by || "A collaborator";
-      toast.info(`${who} updated diagram to v${ev.version}${ev.save_note ? `: ${ev.save_note}` : ""}`);
-      void diagramsApi
-        .get(ev.artifact_id)
-        .then((fresh) => {
-          shownIdRef.current = fresh.diagram_id;
-          setDetail(fresh);
-          setTitleDraft(fresh.title);
-          setConflict(null);
-          navigate({ view: "diagram", diagramId: fresh.diagram_id }, true);
-        })
-        .catch(() => undefined);
-    },
-    [detail, navigate],
-  );
-  const [agentOpen, setAgentOpen] = useState(false);
+  setAgentOpen,
+}: UseAgentRequestOptions) {
   const [agentPrompt, setAgentPrompt] = useState("");
   const [agentBusy, setAgentBusy] = useState(false);
   const [scopeToSelection, setScopeToSelection] = useState(true);
@@ -109,6 +95,67 @@ export function useDiagramAgent({
       toast.error((err as Error).message || `Could not export ${fmt.toUpperCase()}.`);
     }
   };
+  return {
+    agentPrompt,
+    setAgentPrompt,
+    agentBusy,
+    scopeToSelection,
+    setScopeToSelection,
+    handleAskAgent,
+    handleExport,
+  };
+}
+
+export function useDiagramAgent({
+  navigate,
+  shownIdRef,
+  detail,
+  setDetail,
+  titleDraft,
+  setTitleDraft,
+  setConflict,
+  selectedElements,
+  comments,
+  isOldVersion,
+  canvasRef,
+}: UseDiagramAgentOptions) {
+  const handleRemoteVersion = useCallback(
+    (ev: RemoteVersionEvent) => {
+      if (!detail) return;
+      if (ev.artifact_id === detail.diagram_id && ev.version === detail.version) return;
+      const who = ev.saved_by_name || ev.saved_by || "A collaborator";
+      toast.info(`${who} updated diagram to v${ev.version}${ev.save_note ? `: ${ev.save_note}` : ""}`);
+      void diagramsApi
+        .get(ev.artifact_id)
+        .then((fresh) => {
+          shownIdRef.current = fresh.diagram_id;
+          setDetail(fresh);
+          setTitleDraft(fresh.title);
+          setConflict(null);
+          navigate({ view: "diagram", diagramId: fresh.diagram_id }, true);
+        })
+        .catch(() => undefined);
+    },
+    [detail, navigate],
+  );
+  const [agentOpen, setAgentOpen] = useState(false);
+  const {
+    agentPrompt,
+    setAgentPrompt,
+    agentBusy,
+    scopeToSelection,
+    setScopeToSelection,
+    handleAskAgent,
+    handleExport,
+  } = useAgentRequest({
+    detail,
+    titleDraft,
+    selectedElements,
+    comments,
+    isOldVersion,
+    canvasRef,
+    setAgentOpen,
+  });
   return {
     handleRemoteVersion,
     agentOpen,

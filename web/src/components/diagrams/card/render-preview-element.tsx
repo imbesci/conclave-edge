@@ -1,37 +1,16 @@
 import type { ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 
-export function renderPreviewElement(el: ExcalidrawElementLike) {
-  const stroke = typeof el.strokeColor === "string" ? el.strokeColor : "#334155";
-  const fill =
-    typeof el.backgroundColor === "string" && el.backgroundColor !== "transparent"
-      ? el.backgroundColor
-      : "none";
-  const x = Number(el.x || 0);
-  const y = Number(el.y || 0);
-  const w = Math.max(1, Number(el.width || 0));
-  const h = Math.max(1, Number(el.height || 0));
-  if (el.type === "frame") {
-    return (
-      <g key={el.id}>
-        <rect
-          x={x}
-          y={y}
-          width={w}
-          height={h}
-          rx={8}
-          fill="none"
-          stroke="#94a3b8"
-          strokeWidth={1.5}
-          strokeDasharray="6 4"
-        />
-        {typeof el.name === "string" && (
-          <text x={x + 8} y={y + 14} fontSize={11} fill="#64748b" fontFamily="system-ui, sans-serif">
-            {el.name.slice(0, 40)}
-          </text>
-        )}
-      </g>
-    );
-  }
+type RenderSketchShapeOptions = {
+  el: ExcalidrawElementLike;
+  stroke: string;
+  fill: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+function renderSketchShape({ el, stroke, fill, x, y, w, h }: RenderSketchShapeOptions) {
   if (el.type === "rectangle") {
     return (
       <rect key={el.id} x={x} y={y} width={w} height={h} rx={8} fill={fill} stroke={stroke} strokeWidth={2} />
@@ -103,4 +82,39 @@ export function renderPreviewElement(el: ExcalidrawElementLike) {
     );
   }
   return null;
+}
+
+export function renderPreviewElement(el: ExcalidrawElementLike) {
+  const stroke = typeof el.strokeColor === "string" ? el.strokeColor : "#334155";
+  const fill =
+    typeof el.backgroundColor === "string" && el.backgroundColor !== "transparent"
+      ? el.backgroundColor
+      : "none";
+  const x = Number(el.x || 0);
+  const y = Number(el.y || 0);
+  const w = Math.max(1, Number(el.width || 0));
+  const h = Math.max(1, Number(el.height || 0));
+  if (el.type === "frame") {
+    return (
+      <g key={el.id}>
+        <rect
+          x={x}
+          y={y}
+          width={w}
+          height={h}
+          rx={8}
+          fill="none"
+          stroke="#94a3b8"
+          strokeWidth={1.5}
+          strokeDasharray="6 4"
+        />
+        {typeof el.name === "string" && (
+          <text x={x + 8} y={y + 14} fontSize={11} fill="#64748b" fontFamily="system-ui, sans-serif">
+            {el.name.slice(0, 40)}
+          </text>
+        )}
+      </g>
+    );
+  }
+  return renderSketchShape({ el, stroke, fill, x, y, w, h });
 }

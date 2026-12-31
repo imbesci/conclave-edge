@@ -43,6 +43,119 @@ export type PlaceFlowNodesOptions = {
   rawEdges: ParsedFlowEdge[];
   byRank: Map<number, string[]>;
 };
+type PositionNodesOptions = {
+  dir: "LR" | "TD";
+  nodeMap: Map<string, ParsedFlowNode>;
+  groupTitles: Map<string, string>;
+  groupOrder: string[];
+  rawEdges: ParsedFlowEdge[];
+  dims: Map<string, { w: number; h: number; lines: string[] }>;
+  resolveStyle: (id: string) => NodeStyle | undefined;
+  sortedRanks: [number, string[]][];
+  nodes: FlowNode[];
+};
+
+type PlacedNodes = { nodeById: Map<string, FlowNode>; maxX: number; maxY: number };
+
+function placeNode(
+  { nodeMap, dims, resolveStyle, nodes }: PositionNodesOptions,
+  placed: PlacedNodes,
+  id: string,
+  at: { rank: number; lane: number; x: number; y: number },
+): FlowNode {
+  const meta = nodeMap.get(id)!;
+  const d = dims.get(id)!;
+  const style = resolveStyle(id);
+  const node: FlowNode = {
+    ...meta,
+    ...(style ? { style } : {}),
+    lines: d.lines,
+    rank: at.rank,
+    lane: at.lane,
+    x: at.x,
+    y: at.y,
+    w: d.w,
+    h: d.h,
+  };
+  nodes.push(node);
+  placed.nodeById.set(id, node);
+  placed.maxX = Math.max(placed.maxX, node.x + node.w);
+  placed.maxY = Math.max(placed.maxY, node.y + node.h);
+  return node;
+}
+
+function placeInColumns(options: PositionNodesOptions, placed: PlacedNodes) {
+  const { nodeMap, dims, sortedRanks } = options;
+  let x = 36;
+  for (const [rank, ids] of sortedRanks) {
+    const colW = Math.max(...ids.map((id) => dims.get(id)!.w), 176);
+    let y = 48;
+    let prevGroup: string | undefined;
+    ids.forEach((id, lane) => {
+      const { groupId } = nodeMap.get(id)!;
+      if (lane > 0 && groupId !== prevGroup) y += 38;
+      const node = placeNode(options, placed, id, { rank, lane, x, y });
+      prevGroup = groupId;
+      y += node.h + 22;
+    });
+    x += colW + 84;
+  }
+}
+
+function placeInRows(options: PositionNodesOptions, placed: PlacedNodes) {
+  const { nodeMap, dims, sortedRanks } = options;
+  let y = 48;
+  for (const [rank, ids] of sortedRanks) {
+    const rowH = Math.max(...ids.map((id) => dims.get(id)!.h), 48);
+    let x = 36;
+    let prevGroup: string | undefined;
+    ids.forEach((id, lane) => {
+      const { groupId } = nodeMap.get(id)!;
+      if (lane > 0 && groupId !== prevGroup) x += 36;
+      const node = placeNode(options, placed, id, { rank, lane, x, y });
+      prevGroup = groupId;
+      x += node.w + 28;
+    });
+    y += rowH + 68;
+  }
+}
+
+function frameGroups({ groupTitles, groupOrder, nodes }: PositionNodesOptions, placed: PlacedNodes) {
+  const groups: FlowGroup[] = [];
+  const groupById = new Map<string, FlowGroup>();
+  for (const gid of groupOrder) {
+    const gNodes = nodes.filter((n) => n.groupId === gid);
+    if (!gNodes.length) continue;
+    const gx1 = Math.min(...gNodes.map((n) => n.x)) - 14;
+    const gy1 = Math.min(...gNodes.map((n) => n.y)) - 28;
+    const gx2 = Math.max(...gNodes.map((n) => n.x + n.w)) + 14;
+    const gy2 = Math.max(...gNodes.map((n) => n.y + n.h)) + 14;
+    const grp: FlowGroup = {
+      id: gid,
+      title: groupTitles.get(gid) || gid,
+      x: gx1,
+      y: gy1,
+      w: gx2 - gx1,
+      h: gy2 - gy1,
+    };
+    groups.push(grp);
+    groupById.set(gid, grp);
+    placed.maxX = Math.max(placed.maxX, gx2);
+    placed.maxY = Math.max(placed.maxY, gy2);
+  }
+  return { groups, groupById };
+}
+
+function positionNodes(options: PositionNodesOptions) {
+  const { dir, rawEdges } = options;
+  const placed: PlacedNodes = { nodeById: new Map(), maxX: 0, maxY: 0 };
+  if (dir === "LR") placeInColumns(options, placed);
+  else placeInRows(options, placed);
+  const { groups, groupById } = frameGroups(options, placed);
+  const edges = buildEdges(dir, rawEdges, placed.nodeById, groupById);
+  return { maxX: placed.maxX, maxY: placed.maxY, groups, edges };
+}
+
 export function placeFlowNodes({
   dir,
   nodeMap,
@@ -74,102 +187,17 @@ export function placeFlowNodes({
 
   const sortedRanks = [...byRank.entries()].sort((a, b) => a[0] - b[0]);
   const nodes: FlowNode[] = [];
-  const nodeById = new Map<string, FlowNode>();
-  let maxX = 0;
-  let maxY = 0;
-
-  if (dir === "LR") {
-    let xCursor = 36;
-    for (const [rank, ids] of sortedRanks) {
-      const colW = Math.max(...ids.map((id) => dims.get(id)!.w), 176);
-      let yCursor = 48;
-      let prevGroup: string | undefined;
-      ids.forEach((id, lane) => {
-        const meta = nodeMap.get(id)!;
-        const d = dims.get(id)!;
-        if (lane > 0 && meta.groupId !== prevGroup) {
-          yCursor += 38;
-        }
-        const style = resolveStyle(id);
-        const node: FlowNode = {
-          ...meta,
-          ...(style ? { style } : {}),
-          lines: d.lines,
-          rank,
-          lane,
-          x: xCursor,
-          y: yCursor,
-          w: d.w,
-          h: d.h,
-        };
-        nodes.push(node);
-        nodeById.set(id, node);
-        prevGroup = meta.groupId;
-        yCursor += d.h + 22;
-        maxX = Math.max(maxX, node.x + node.w);
-        maxY = Math.max(maxY, node.y + node.h);
-      });
-      xCursor += colW + 84;
-    }
-  } else {
-    let yCursor = 48;
-    for (const [rank, ids] of sortedRanks) {
-      const rowH = Math.max(...ids.map((id) => dims.get(id)!.h), 48);
-      let xCursor = 36;
-      let prevGroup: string | undefined;
-      ids.forEach((id, lane) => {
-        const meta = nodeMap.get(id)!;
-        const d = dims.get(id)!;
-        if (lane > 0 && meta.groupId !== prevGroup) {
-          xCursor += 36;
-        }
-        const style = resolveStyle(id);
-        const node: FlowNode = {
-          ...meta,
-          ...(style ? { style } : {}),
-          lines: d.lines,
-          rank,
-          lane,
-          x: xCursor,
-          y: yCursor,
-          w: d.w,
-          h: d.h,
-        };
-        nodes.push(node);
-        nodeById.set(id, node);
-        prevGroup = meta.groupId;
-        xCursor += d.w + 28;
-        maxX = Math.max(maxX, node.x + node.w);
-        maxY = Math.max(maxY, node.y + node.h);
-      });
-      yCursor += rowH + 68;
-    }
-  }
-
-  const groups: FlowGroup[] = [];
-  const groupById = new Map<string, FlowGroup>();
-  for (const gid of groupOrder) {
-    const gNodes = nodes.filter((n) => n.groupId === gid);
-    if (!gNodes.length) continue;
-    const gx1 = Math.min(...gNodes.map((n) => n.x)) - 14;
-    const gy1 = Math.min(...gNodes.map((n) => n.y)) - 28;
-    const gx2 = Math.max(...gNodes.map((n) => n.x + n.w)) + 14;
-    const gy2 = Math.max(...gNodes.map((n) => n.y + n.h)) + 14;
-    const grp: FlowGroup = {
-      id: gid,
-      title: groupTitles.get(gid) || gid,
-      x: gx1,
-      y: gy1,
-      w: gx2 - gx1,
-      h: gy2 - gy1,
-    };
-    groups.push(grp);
-    groupById.set(gid, grp);
-    maxX = Math.max(maxX, gx2);
-    maxY = Math.max(maxY, gy2);
-  }
-
-  const edges = buildEdges(dir, rawEdges, nodeById, groupById);
+  const { maxX, maxY, groups, edges } = positionNodes({
+    dir,
+    nodeMap,
+    groupTitles,
+    groupOrder,
+    rawEdges,
+    dims,
+    resolveStyle,
+    sortedRanks,
+    nodes,
+  });
 
   return {
     kind: "flow",

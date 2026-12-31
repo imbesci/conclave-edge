@@ -23,46 +23,45 @@ type UseComposerPopoversOptions = {
   steerMode: "steer" | "follow_up";
   activeMode: string;
 };
-export function useComposerPopovers({
+type UseComposerPopoverFocusOptions = {
+  activeTaskId: string | null | undefined;
+  isCompact: boolean;
+  isPersonal: boolean;
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
+  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  setToolsOpen: Dispatch<SetStateAction<boolean>>;
+  setModeOpen: Dispatch<SetStateAction<boolean>>;
+  setSuggestIdx: Dispatch<SetStateAction<number>>;
+  effectiveAudience: {
+    to: AudienceMode;
+    role: ReviewRole | null;
+    triggeredByMention: boolean;
+    mentions: string[];
+  };
+  willAskAgent: boolean;
+  steerMode: "steer" | "follow_up";
+  activeMode: string;
+};
+
+type UsePopoverOpeningOptions = {
+  activeTaskId: string | null | undefined;
+  isCompact: boolean;
+  isPersonal: boolean;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  willAskAgent: boolean;
+  steerMode: "steer" | "follow_up";
+};
+
+function usePopoverOpening({
   activeTaskId,
   isCompact,
   isPersonal,
-  draft,
-  setDraft,
-  setSuggest,
   textareaRef,
-  setToolsOpen,
-  setModeOpen,
-  setSuggestIdx,
-  effectiveAudience,
   willAskAgent,
   steerMode,
-  activeMode,
-}: UseComposerPopoversOptions): {
-  openedByTouchRef: RefObject<boolean>;
-  skipFocusRestoreRef: RefObject<boolean>;
-  handlePopoverOpenChange: (setter: (open: boolean) => void) => (next: boolean) => void;
-  handlePopoverOpenAutoFocus: (e: Event) => void;
-  handlePopoverCloseAutoFocus: (e: Event) => void;
-  placeholder:
-    | "Queue a follow-up…"
-    | "Steer the agent…"
-    | "Ask anything…"
-    | "Message teammates…"
-    | "Queue a follow-up for after this run…"
-    | "Steer the live agent…"
-    | "Ask anything, / for skills, or # for files…"
-    | "Ask the agent, / for skills, or # for files…"
-    | "Message teammates, or @agent to ask…";
-  openSlashSkills: () => void;
-  audienceStatus: string;
-} {
-  useEffect(() => {
-    if (!willAskAgent) {
-      setToolsOpen(false);
-      setModeOpen(false);
-    }
-  }, [willAskAgent]);
+}: UsePopoverOpeningOptions) {
   const hadTextareaFocusRef = useRef(false);
   const openedByTouchRef = useRef(false);
   const skipFocusRestoreRef = useRef(false);
@@ -108,6 +107,48 @@ export function useComposerPopovers({
         : willAskAgent
           ? "Ask the agent, / for skills, or # for files…"
           : "Message teammates, or @agent to ask…";
+  return {
+    openedByTouchRef,
+    skipFocusRestoreRef,
+    handlePopoverOpenChange,
+    handlePopoverOpenAutoFocus,
+    handlePopoverCloseAutoFocus,
+    placeholder: placeholder as
+      | "Queue a follow-up…"
+      | "Steer the agent…"
+      | "Ask anything…"
+      | "Message teammates…"
+      | "Queue a follow-up for after this run…"
+      | "Steer the live agent…"
+      | "Ask anything, / for skills, or # for files…"
+      | "Ask the agent, / for skills, or # for files…"
+      | "Message teammates, or @agent to ask…",
+  };
+}
+
+function usePopoverHandlers({
+  activeTaskId,
+  isCompact,
+  isPersonal,
+  draft,
+  setDraft,
+  setSuggest,
+  textareaRef,
+  setSuggestIdx,
+  effectiveAudience,
+  willAskAgent,
+  steerMode,
+  activeMode,
+}: UseComposerPopoverFocusOptions) {
+  const {
+    openedByTouchRef,
+    skipFocusRestoreRef,
+    handlePopoverOpenChange,
+    handlePopoverOpenAutoFocus,
+    handlePopoverCloseAutoFocus,
+    placeholder,
+  } = usePopoverOpening({ activeTaskId, isCompact, isPersonal, textareaRef, willAskAgent, steerMode });
+
   const openSlashSkills = () => {
     const trimmed = draft.trim();
     if (trimmed === "/") {
@@ -146,6 +187,135 @@ export function useComposerPopovers({
     }
     return "Messaging teammates — the agent won't answer";
   }, [effectiveAudience, willAskAgent, activeMode]);
+  return {
+    openedByTouchRef,
+    skipFocusRestoreRef,
+    handlePopoverOpenChange,
+    handlePopoverOpenAutoFocus,
+    handlePopoverCloseAutoFocus,
+    placeholder: placeholder as
+      | "Queue a follow-up…"
+      | "Steer the agent…"
+      | "Ask anything…"
+      | "Message teammates…"
+      | "Queue a follow-up for after this run…"
+      | "Steer the live agent…"
+      | "Ask anything, / for skills, or # for files…"
+      | "Ask the agent, / for skills, or # for files…"
+      | "Message teammates, or @agent to ask…",
+    openSlashSkills,
+    audienceStatus,
+  };
+}
+
+function useComposerPopoverFocus(options: UseComposerPopoverFocusOptions): {
+  openedByTouchRef: RefObject<boolean>;
+  skipFocusRestoreRef: RefObject<boolean>;
+  handlePopoverOpenChange: (setter: (open: boolean) => void) => (next: boolean) => void;
+  handlePopoverOpenAutoFocus: (e: Event) => void;
+  handlePopoverCloseAutoFocus: (e: Event) => void;
+  placeholder:
+    | "Queue a follow-up…"
+    | "Steer the agent…"
+    | "Ask anything…"
+    | "Message teammates…"
+    | "Queue a follow-up for after this run…"
+    | "Steer the live agent…"
+    | "Ask anything, / for skills, or # for files…"
+    | "Ask the agent, / for skills, or # for files…"
+    | "Message teammates, or @agent to ask…";
+  openSlashSkills: () => void;
+  audienceStatus: string;
+} {
+  const { setToolsOpen, setModeOpen, willAskAgent } = options;
+  useEffect(() => {
+    if (!willAskAgent) {
+      setToolsOpen(false);
+      setModeOpen(false);
+    }
+  }, [willAskAgent]);
+  const {
+    openedByTouchRef,
+    skipFocusRestoreRef,
+    handlePopoverOpenChange,
+    handlePopoverOpenAutoFocus,
+    handlePopoverCloseAutoFocus,
+    placeholder,
+    openSlashSkills,
+    audienceStatus,
+  } = usePopoverHandlers(options);
+
+  return {
+    openedByTouchRef,
+    skipFocusRestoreRef,
+    handlePopoverOpenChange,
+    handlePopoverOpenAutoFocus,
+    handlePopoverCloseAutoFocus,
+    placeholder,
+    openSlashSkills,
+    audienceStatus,
+  };
+}
+
+export function useComposerPopovers({
+  activeTaskId,
+  isCompact,
+  isPersonal,
+  draft,
+  setDraft,
+  setSuggest,
+  textareaRef,
+  setToolsOpen,
+  setModeOpen,
+  setSuggestIdx,
+  effectiveAudience,
+  willAskAgent,
+  steerMode,
+  activeMode,
+}: UseComposerPopoversOptions): {
+  openedByTouchRef: RefObject<boolean>;
+  skipFocusRestoreRef: RefObject<boolean>;
+  handlePopoverOpenChange: (setter: (open: boolean) => void) => (next: boolean) => void;
+  handlePopoverOpenAutoFocus: (e: Event) => void;
+  handlePopoverCloseAutoFocus: (e: Event) => void;
+  placeholder:
+    | "Queue a follow-up…"
+    | "Steer the agent…"
+    | "Ask anything…"
+    | "Message teammates…"
+    | "Queue a follow-up for after this run…"
+    | "Steer the live agent…"
+    | "Ask anything, / for skills, or # for files…"
+    | "Ask the agent, / for skills, or # for files…"
+    | "Message teammates, or @agent to ask…";
+  openSlashSkills: () => void;
+  audienceStatus: string;
+} {
+  const {
+    openedByTouchRef,
+    skipFocusRestoreRef,
+    handlePopoverOpenChange,
+    handlePopoverOpenAutoFocus,
+    handlePopoverCloseAutoFocus,
+    placeholder,
+    openSlashSkills,
+    audienceStatus,
+  } = useComposerPopoverFocus({
+    activeTaskId,
+    isCompact,
+    isPersonal,
+    draft,
+    setDraft,
+    setSuggest,
+    textareaRef,
+    setToolsOpen,
+    setModeOpen,
+    setSuggestIdx,
+    effectiveAudience,
+    willAskAgent,
+    steerMode,
+    activeMode,
+  });
   return {
     openedByTouchRef,
     skipFocusRestoreRef,

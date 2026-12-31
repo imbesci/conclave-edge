@@ -2,7 +2,7 @@ import { Spinner } from "@/components/affectui/spinner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { SendCheckPanel } from "@/components/verification/send-check/SendCheckPanel";
-import { type Approval, api } from "@/lib/api";
+import { type Approval, type ApprovalStage, api } from "@/lib/api";
 import { ApiError } from "@/lib/http/request";
 import { cn } from "@/lib/utils";
 import { formatApprovalAction, stageWords } from "@/lib/format/stages";
@@ -143,19 +143,113 @@ export function ApprovalDecisionForm({
     </div>
   );
 }
-export function ApprovalCard({
-  approval,
-  compact = false,
-  canDecide = true,
-  paused = false,
-  onDecided,
-}: {
+type ApprovalCardProps = {
   approval: Approval;
   compact?: boolean;
   canDecide?: boolean;
   paused?: boolean;
   onDecided?: (updated: Approval) => void;
-}) {
+};
+
+type WaitingNoticeProps = { compact: boolean; waitsFor: string };
+
+function WaitingNotice({ compact, waitsFor }: WaitingNoticeProps) {
+  return (
+    <div
+      className={cn("approval-card", compact && "is-compact")}
+      data-testid="conclave-approval-waiting"
+      style={{ fontSize: 13 }}
+    >
+      <span className="lbl">
+        {waitsFor ? `Waiting for ${waitsFor} to answer` : "No longer waiting for an answer"}
+      </span>
+    </div>
+  );
+}
+
+type ApprovalSendCheckProps = {
+  approval: Approval;
+  isPending: boolean;
+  setSendCheckBlocked: Dispatch<SetStateAction<boolean>>;
+};
+
+function ApprovalSendCheck({ approval, isPending, setSendCheckBlocked }: ApprovalSendCheckProps) {
+  return (
+    <SendCheckPanel
+      kind="approval"
+      subjectId={approval.approval_id}
+      spaceId={approval.space_id}
+      tool={approval.tool}
+      isPending={isPending}
+      onBlockingChange={setSendCheckBlocked}
+    />
+  );
+}
+
+type ApprovalStageRailProps = { approval: Approval; isPending: boolean; stages: ApprovalStage[] };
+
+function ApprovalStageRail({ approval, isPending, stages }: ApprovalStageRailProps) {
+  return (
+    <div className="approval-stage-rail">
+      {stages.map((st, idx) => {
+        const ok = st.status === "approved";
+        const bad = st.status === "denied" || st.status === "declined";
+        const cur = !ok && !bad && idx === (approval.current_stage ?? 0);
+        return (
+          <Badge
+            key={idx}
+            live={cur && isPending}
+            variant={ok ? "success" : bad ? "destructive" : cur ? "warning" : "outline"}
+          >
+            {ok && <CheckCircle2 size={10} />}
+            Stage {idx + 1}: {stageWords(st)}
+            {st.status ? ` · ${st.status}` : ""}
+            {st.reason ? ` — "${st.reason}"` : ""}
+          </Badge>
+        );
+      })}
+    </div>
+  );
+}
+
+type PayloadSectionProps = {
+  props: ApprovalCardProps;
+  title: string;
+  showDecision: boolean;
+  approvalDecision: ReturnType<typeof useApprovalDecision>;
+  setPreviewOpen: Dispatch<SetStateAction<boolean>>;
+  sendCheckBlocked: boolean;
+  blockTitle: "Must pass source verification before approving" | undefined;
+};
+
+function PayloadSection({
+  props,
+  title,
+  showDecision,
+  approvalDecision,
+  setPreviewOpen,
+  sendCheckBlocked,
+  blockTitle,
+}: PayloadSectionProps) {
+  const { approval, paused = false } = props;
+  const { busy, decide } = approvalDecision;
+  return (
+    <ApprovalPayloadDetails
+      approval={approval}
+      paused={paused}
+      title={title}
+      showDecision={showDecision}
+      busy={busy}
+      decide={decide}
+      setPreviewOpen={setPreviewOpen}
+      sendCheckBlocked={sendCheckBlocked}
+      blockTitle={blockTitle}
+    />
+  );
+}
+
+export function ApprovalCard(props: ApprovalCardProps) {
+  const { approval, compact = false, canDecide = true, paused = false, onDecided } = props;
   const [localReason, setLocalReason] = useState<string | null | undefined>(approval.decision_reason);
   const [localStatus, setLocalStatus] = useState(approval.status);
   useEffect(() => {
@@ -171,22 +265,11 @@ export function ApprovalCard({
     { fields: [string, string][]; text: string; link?: { label: string; href: string } } | undefined;
   const confirming = Boolean(confirm) && (approval.current_stage ?? 0) === 0;
   const approvalDecision = useApprovalDecision(approval, onDecided, setLocalReason, setLocalStatus);
-  const { busy, decide } = approvalDecision;
   const [previewOpen, setPreviewOpen] = useState(false);
   const [sendCheckBlocked, setSendCheckBlocked] = useState(false);
   if (approval.summary?.scoped) {
     const waitsFor = approval.summary.waiting_for ? String(approval.summary.waiting_for) : "";
-    return (
-      <div
-        className={cn("approval-card", compact && "is-compact")}
-        data-testid="conclave-approval-waiting"
-        style={{ fontSize: 13 }}
-      >
-        <span className="lbl">
-          {waitsFor ? `Waiting for ${waitsFor} to answer` : "No longer waiting for an answer"}
-        </span>
-      </div>
-    );
+    return <WaitingNotice compact={compact} waitsFor={waitsFor} />;
   }
   const isApproved = localStatus === "approved";
   const isRejected = localStatus === "denied" || localStatus === "declined" || localStatus === "expired";
@@ -220,13 +303,10 @@ export function ApprovalCard({
         <div style={{ fontSize: 13, marginTop: 6, color: "var(--soft)" }}>{String(detailText)}</div>
       )}
 
-      <SendCheckPanel
-        kind="approval"
-        subjectId={approval.approval_id}
-        spaceId={approval.space_id}
-        tool={approval.tool}
+      <ApprovalSendCheck
+        approval={approval}
         isPending={isPending}
-        onBlockingChange={setSendCheckBlocked}
+        setSendCheckBlocked={setSendCheckBlocked}
       />
 
       {localReason && localStatus && !isPending && (
@@ -235,27 +315,7 @@ export function ApprovalCard({
         </div>
       )}
 
-      {stages.length > 1 && (
-        <div className="approval-stage-rail">
-          {stages.map((st, idx) => {
-            const ok = st.status === "approved";
-            const bad = st.status === "denied" || st.status === "declined";
-            const cur = !ok && !bad && idx === (approval.current_stage ?? 0);
-            return (
-              <Badge
-                key={idx}
-                live={cur && isPending}
-                variant={ok ? "success" : bad ? "destructive" : cur ? "warning" : "outline"}
-              >
-                {ok && <CheckCircle2 size={10} />}
-                Stage {idx + 1}: {stageWords(st)}
-                {st.status ? ` · ${st.status}` : ""}
-                {st.reason ? ` — "${st.reason}"` : ""}
-              </Badge>
-            );
-          })}
-        </div>
-      )}
+      {stages.length > 1 && <ApprovalStageRail approval={approval} isPending={isPending} stages={stages} />}
 
       {showDecision && (
         <ApprovalDecisionForm
@@ -268,13 +328,11 @@ export function ApprovalCard({
       )}
 
       {previewOpen && (
-        <ApprovalPayloadDetails
-          approval={approval}
-          paused={paused}
+        <PayloadSection
+          props={props}
           title={title}
           showDecision={showDecision}
-          busy={busy}
-          decide={decide}
+          approvalDecision={approvalDecision}
           setPreviewOpen={setPreviewOpen}
           sendCheckBlocked={sendCheckBlocked}
           blockTitle={blockTitle}

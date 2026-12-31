@@ -12,9 +12,9 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type ReactElement, useMemo, useState } from "react";
 
-import type { Space } from "@/lib/api";
+import type { Person, Space } from "@/lib/api";
 import { useFeatures } from "@/lib/account/feature-flags";
 import { formatBadgeCount } from "@/lib/notifications/notifications-api";
 import type { AppRoute } from "@/lib/navigation/route-types";
@@ -70,6 +70,112 @@ const PLACES: {
   },
 ];
 
+type SidebarDrawerProps = {
+  p: SidebarProps;
+  me: Person;
+  route: AppRoute;
+  visiblePlaces: {
+    route: AppRoute;
+    label: string;
+    icon: LucideIcon;
+    views: AppRoute["view"][];
+    flag?: string;
+    anyFlags?: { flag: string; route: AppRoute }[];
+  }[];
+  otherNotifications: number;
+  waiting: number;
+  homeRoute: AppRoute;
+  chatAndSpaceLists: ReactElement;
+};
+
+function SidebarDrawer({
+  p,
+  me,
+  route,
+  visiblePlaces,
+  otherNotifications,
+  waiting,
+  homeRoute,
+  chatAndSpaceLists,
+}: SidebarDrawerProps) {
+  return (
+    <nav
+      ref={p.navRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal={true}
+      className={cn("nav mobile-open", p.resizing && "sidebar-resizing")}
+      aria-label="Workspace navigation"
+    >
+      <div className="nav-top">
+        <div className="nav-brand-row">
+          <button
+            type="button"
+            className="nav-brand"
+            aria-label="Conclave home"
+            onClick={() => p.onNavigate(homeRoute)}
+          >
+            <span className="brand-mark sm">
+              <Sparkles size={13} />
+            </span>
+            <strong>Conclave</strong>
+          </button>
+          <button type="button" className="icon-tiny" aria-label="Close navigation" onClick={p.onCloseMobile}>
+            <X size={16} />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="ri"
+          data-testid="sidebar-search-btn"
+          title="Search or run a command (⌘K)"
+          aria-label="Search everything"
+          onClick={p.onSearch}
+        >
+          <Search size={15} />
+          <span className="ri-lbl">Search</span>
+        </button>
+        {visiblePlaces.map((place) => {
+          const on = place.views.includes(route.view);
+          const count = place.label === "Inbox" ? waiting : 0;
+          return (
+            <button
+              key={place.label}
+              type="button"
+              className={cn("ri", on && "on")}
+              aria-current={on ? "page" : undefined}
+              onMouseEnter={() => p.onHoverPlace(place.route.view)}
+              onMouseLeave={p.onHoverEnd}
+              onClick={() => p.onNavigate(place.route)}
+            >
+              <place.icon size={15} />
+              <span className="ri-lbl">{place.label}</span>
+              {count > 0 && (
+                <span
+                  className={cn("ri-badge", p.approvals > 0 ? "warn" : "mention")}
+                  title={[
+                    p.approvals && `${p.approvals} to approve`,
+                    otherNotifications && `${otherNotifications} unread`,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                >
+                  {formatBadgeCount(waiting, p.unreadCap)}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {chatAndSpaceLists}
+
+      <AccountMenu {...p} rail={false} me={me} />
+    </nav>
+  );
+}
+
 export function Sidebar(p: SidebarProps) {
   const { me, route, spaces, activeSpaceId } = p;
   const features = useFeatures();
@@ -114,85 +220,16 @@ export function Sidebar(p: SidebarProps) {
   const { otherNotifications, waiting, homeRoute, chatAndSpaceLists } = sidebarContent;
   if (p.mobileOpen) {
     return (
-      <nav
-        ref={p.navRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal={true}
-        className={cn("nav mobile-open", p.resizing && "sidebar-resizing")}
-        aria-label="Workspace navigation"
-      >
-        <div className="nav-top">
-          <div className="nav-brand-row">
-            <button
-              type="button"
-              className="nav-brand"
-              aria-label="Conclave home"
-              onClick={() => p.onNavigate(homeRoute)}
-            >
-              <span className="brand-mark sm">
-                <Sparkles size={13} />
-              </span>
-              <strong>Conclave</strong>
-            </button>
-            <button
-              type="button"
-              className="icon-tiny"
-              aria-label="Close navigation"
-              onClick={p.onCloseMobile}
-            >
-              <X size={16} />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className="ri"
-            data-testid="sidebar-search-btn"
-            title="Search or run a command (⌘K)"
-            aria-label="Search everything"
-            onClick={p.onSearch}
-          >
-            <Search size={15} />
-            <span className="ri-lbl">Search</span>
-          </button>
-          {visiblePlaces.map((place) => {
-            const on = place.views.includes(route.view);
-            const count = place.label === "Inbox" ? waiting : 0;
-            return (
-              <button
-                key={place.label}
-                type="button"
-                className={cn("ri", on && "on")}
-                aria-current={on ? "page" : undefined}
-                onMouseEnter={() => p.onHoverPlace(place.route.view)}
-                onMouseLeave={p.onHoverEnd}
-                onClick={() => p.onNavigate(place.route)}
-              >
-                <place.icon size={15} />
-                <span className="ri-lbl">{place.label}</span>
-                {count > 0 && (
-                  <span
-                    className={cn("ri-badge", p.approvals > 0 ? "warn" : "mention")}
-                    title={[
-                      p.approvals && `${p.approvals} to approve`,
-                      otherNotifications && `${otherNotifications} unread`,
-                    ]
-                      .filter(Boolean)
-                      .join(", ")}
-                  >
-                    {formatBadgeCount(waiting, p.unreadCap)}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {chatAndSpaceLists}
-
-        <AccountMenu {...p} rail={false} me={me} />
-      </nav>
+      <SidebarDrawer
+        p={p}
+        me={me}
+        route={route}
+        visiblePlaces={visiblePlaces}
+        otherNotifications={otherNotifications}
+        waiting={waiting}
+        homeRoute={homeRoute}
+        chatAndSpaceLists={chatAndSpaceLists}
+      />
     );
   }
   return (

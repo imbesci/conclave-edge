@@ -1,24 +1,18 @@
 import { type Space, type Division, type Skill, api } from "@/lib/api";
 import { confirmDialog } from "@/lib/interface/confirm";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 import { EMPTY_FORM } from "./skills-constants";
 
-export function useSkillEditor(
-  adminDivisions: string[],
-  memberSpaces: Space[],
-  divisions: Division[],
-  load: () => Promise<void>,
-) {
-  const [editModal, setEditModal] = useState<{ editing?: Skill } | null>(null);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const openCreate = () => {
-    setForm({
-      ...EMPTY_FORM,
-      division_id: adminDivisions[0] ?? divisions[0]?.division_id ?? "",
-    });
-    setEditModal({});
-  };
+type UseSkillSavingOptions = {
+  load: () => Promise<void>;
+  editModal: { editing?: Skill } | null;
+  setEditModal: Dispatch<SetStateAction<{ editing?: Skill } | null>>;
+  form: typeof EMPTY_FORM;
+  setForm: Dispatch<SetStateAction<typeof EMPTY_FORM>>;
+};
+
+function useSkillSaving({ load, editModal, setEditModal, form, setForm }: UseSkillSavingOptions) {
   const openEdit = (sk: Skill) => {
     setForm({
       slug: sk.slug,
@@ -88,6 +82,31 @@ export function useSkillEditor(
       toast.error((err as Error).message || "Could not delete skill");
     }
   };
+  return { openEdit, saving, saveSkill, deleteSkill };
+}
+
+export function useSkillEditor(
+  adminDivisions: string[],
+  memberSpaces: Space[],
+  divisions: Division[],
+  load: () => Promise<void>,
+) {
+  const [editModal, setEditModal] = useState<{ editing?: Skill } | null>(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const openCreate = () => {
+    setForm({
+      ...EMPTY_FORM,
+      division_id: adminDivisions[0] ?? divisions[0]?.division_id ?? "",
+    });
+    setEditModal({});
+  };
+  const { openEdit, saving, saveSkill, deleteSkill } = useSkillSaving({
+    load,
+    editModal,
+    setEditModal,
+    form,
+    setForm,
+  });
   const spacesFor = (sk: Skill) =>
     memberSpaces.filter(
       (s) =>

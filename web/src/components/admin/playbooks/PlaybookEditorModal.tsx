@@ -26,6 +26,55 @@ export type PlaybookEditorModalProps = {
   saving: boolean;
   savePlaybook: (e: React.FormEvent) => Promise<void>;
 };
+type ScheduleDiffAlertingProps = {
+  form: typeof EMPTY_PLAYBOOK;
+  setForm: Dispatch<SetStateAction<typeof EMPTY_PLAYBOOK>>;
+};
+
+function ScheduleDiffAlerting({ form, setForm }: ScheduleDiffAlertingProps) {
+  return (
+    <AdminFieldset title="Schedule & Diff Alerting">
+      <div className="flex flex-wrap gap-[5px]">
+        {CRON_PRESETS.map((pr) => (
+          <AdminToggleChip
+            key={pr.label}
+            selected={form.schedule_cron === pr.cron}
+            onClick={() =>
+              setForm((f) => ({ ...f, schedule_cron: pr.cron, schedule_enabled: Boolean(pr.cron) }))
+            }
+          >
+            {pr.label}
+          </AdminToggleChip>
+        ))}
+      </div>
+      <div className="form-row-3">
+        <AdminField label="Cron expression">
+          <input
+            value={form.schedule_cron}
+            onChange={(e) => setForm((f) => ({ ...f, schedule_cron: e.target.value }))}
+            placeholder="30 7 * * 1-5"
+          />
+        </AdminField>
+        <AdminField label="Timezone">
+          <input
+            value={form.schedule_timezone}
+            onChange={(e) => setForm((f) => ({ ...f, schedule_timezone: e.target.value }))}
+          />
+        </AdminField>
+        <AdminField label="Alert threshold (%)">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={form.diff_threshold_pct}
+            onChange={(e) => setForm((f) => ({ ...f, diff_threshold_pct: Number(e.target.value) || 0 }))}
+          />
+        </AdminField>
+      </div>
+    </AdminFieldset>
+  );
+}
+
 export function PlaybookEditorModal({
   divisions,
   isPlatform,
@@ -91,45 +140,7 @@ export function PlaybookEditorModal({
         form={form}
         setForm={setForm}
       />
-      <AdminFieldset title="Schedule & Diff Alerting">
-        <div className="flex flex-wrap gap-[5px]">
-          {CRON_PRESETS.map((pr) => (
-            <AdminToggleChip
-              key={pr.label}
-              selected={form.schedule_cron === pr.cron}
-              onClick={() =>
-                setForm((f) => ({ ...f, schedule_cron: pr.cron, schedule_enabled: Boolean(pr.cron) }))
-              }
-            >
-              {pr.label}
-            </AdminToggleChip>
-          ))}
-        </div>
-        <div className="form-row-3">
-          <AdminField label="Cron expression">
-            <input
-              value={form.schedule_cron}
-              onChange={(e) => setForm((f) => ({ ...f, schedule_cron: e.target.value }))}
-              placeholder="30 7 * * 1-5"
-            />
-          </AdminField>
-          <AdminField label="Timezone">
-            <input
-              value={form.schedule_timezone}
-              onChange={(e) => setForm((f) => ({ ...f, schedule_timezone: e.target.value }))}
-            />
-          </AdminField>
-          <AdminField label="Alert threshold (%)">
-            <input
-              type="number"
-              min={0}
-              max={100}
-              value={form.diff_threshold_pct}
-              onChange={(e) => setForm((f) => ({ ...f, diff_threshold_pct: Number(e.target.value) || 0 }))}
-            />
-          </AdminField>
-        </div>
-      </AdminFieldset>
+      <ScheduleDiffAlerting form={form} setForm={setForm} />
       <AdminField label="Prompt template *">
         <textarea
           className="field-area"

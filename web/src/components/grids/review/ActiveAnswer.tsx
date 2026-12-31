@@ -8,26 +8,7 @@ import { AnswerBodyPane } from "./AnswerBodyPane";
 import type { Passage } from "./grid-review-types";
 import { useAnswerEditing } from "./hooks/useAnswerEditing";
 
-export function ActiveAnswer({
-  placeKey,
-  grid,
-  row,
-  column,
-  isPdf,
-  filterMode,
-  passage,
-  passageFound,
-  following,
-  actionsRef,
-  useSelectionRef,
-  onPassage,
-  onFind,
-  onRowsUpdated,
-  onAskAgain,
-  onNext,
-  onNextFile,
-  onDone,
-}: {
+type ActiveAnswerProps = {
   placeKey: string;
   grid: GridDetail;
   row: GridRow;
@@ -46,7 +27,24 @@ export function ActiveAnswer({
   onNext: () => void;
   onNextFile: () => void;
   onDone: () => void;
-}) {
+};
+
+function useActiveAnswerState({
+  placeKey,
+  grid,
+  row,
+  column,
+  filterMode,
+  following,
+  actionsRef,
+  useSelectionRef,
+  onPassage,
+  onRowsUpdated,
+  onAskAgain,
+  onNext,
+  onNextFile,
+  onDone,
+}: ActiveAnswerProps) {
   const cell = row.cells[column.column_id];
   const state = useCellAnswer({
     gridId: grid.grid_id,
@@ -58,7 +56,6 @@ export function ActiveAnswer({
     onAskAgain,
     quiet: true,
   });
-  const { detail, loading, error } = state;
   const answerEditing = useAnswerEditing({
     placeKey,
     grid,
@@ -74,6 +71,14 @@ export function ActiveAnswer({
     onDone,
     state,
   });
+  return { state, answerEditing };
+}
+
+export function ActiveAnswer(props: ActiveAnswerProps) {
+  const { placeKey, grid, column, isPdf, passage, passageFound, following, onPassage, onFind, onDone } =
+    props;
+  const { state, answerEditing } = useActiveAnswerState(props);
+  const { detail, loading, error } = state;
   const { answer, evidence, boxRef, checked } = answerEditing;
   const [showNotes, setShowNotes] = useState(false);
   const [showHistory, setShowHistory] = useState(false);

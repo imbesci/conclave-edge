@@ -204,6 +204,21 @@ def _decode_xmp_to_utf8(raw_xmp: bytes) -> bytes | None:
     return out
 
 
+def _record_pair(
+    enabled_map: dict[str, bool], name_map: dict[str, str], extras: list[str], prop_name: str, val: str
+) -> None:
+    m = _MSIP_PROP_RE.match(prop_name)
+    if m:
+        guid = m.group(1).strip("{}").lower()
+        field = m.group(2).lower()
+        if field == "enabled":
+            enabled_map[guid] = val.lower() in ("true", "1", "yes")
+        elif field == "name" and val:
+            name_map[guid] = val
+    elif prop_name.casefold() == "sensitivity" and val:
+        extras.append(val)
+
+
 def _parse_xmp_msip_linear(
     raw_xmp: bytes, enabled_map: dict[str, bool], name_map: dict[str, str], extras: list[str]
 ) -> bool:
@@ -242,18 +257,6 @@ def _parse_xmp_msip_linear(
     def _forbid_dtd(*_a: Any) -> None:
         raise ValueError("DTD forbidden in PDF XMP")
 
-    def _record_pair(prop_name: str, val: str) -> None:
-        m = _MSIP_PROP_RE.match(prop_name)
-        if m:
-            guid = m.group(1).strip("{}").lower()
-            field = m.group(2).lower()
-            if field == "enabled":
-                enabled_map[guid] = val.lower() in ("true", "1", "yes")
-            elif field == "name" and val:
-                name_map[guid] = val
-        elif prop_name.casefold() == "sensitivity" and val:
-            extras.append(val)
-
     def _start(name: str, attrs: dict[str, str]) -> None:
         nonlocal elements, cur_tag_match, cur_is_sens
         elements += 1
@@ -261,7 +264,7 @@ def _parse_xmp_msip_linear(
             raise ValueError("XMP element limit exceeded")
         for ak, av in attrs.items():
             local_ak = ak.rsplit(":", 1)[-1].strip()
-            _record_pair(local_ak, (av or "").strip())
+            _record_pair(enabled_map, name_map, extras, local_ak, (av or "").strip())
         local = name.rsplit(":", 1)[-1].strip()
         m = _MSIP_PROP_RE.match(local)
         cur_text.clear()

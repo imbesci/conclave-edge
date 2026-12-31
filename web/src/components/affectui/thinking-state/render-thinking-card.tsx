@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import { ChevronDown } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import type { ReactNode, JSX } from "react";
+import type { ReactNode, JSX, Dispatch, SetStateAction } from "react";
 import { StepRow } from "./StepRow";
 import type {
   ThinkingStep,
@@ -80,6 +80,87 @@ type RenderThinkingCardOptions = {
   resolvedTitle: string;
   thinkingHeader: ReturnType<typeof useThinkingHeader>;
 };
+type ThinkingCardBodyProps = {
+  steps: ThinkingStep[];
+  variant: ThinkingStateVariant;
+  onSourceClick: ((source: ThinkingSource, step: ThinkingStep) => void) | undefined;
+  children: ReactNode;
+  bodyId: string;
+  reducedMotion: boolean;
+  maxVisibleSources: number;
+  hasSteps: boolean;
+  hasBody: boolean;
+  open: boolean;
+  bodyAnimating: boolean;
+  setBodyAnimating: Dispatch<SetStateAction<boolean>>;
+};
+
+function ThinkingCardBody({
+  steps,
+  variant,
+  onSourceClick,
+  children,
+  bodyId,
+  reducedMotion,
+  maxVisibleSources,
+  hasSteps,
+  hasBody,
+  open,
+  bodyAnimating,
+  setBodyAnimating,
+}: ThinkingCardBodyProps) {
+  return (
+    <AnimatePresence initial={false}>
+      {open && hasBody && (
+        <motion.div
+          id={bodyId}
+          key="thinking-timeline"
+          initial={reducedMotion ? false : { height: 0, opacity: 0 }}
+          animate={{ height: "auto", opacity: 1 }}
+          exit={reducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          onAnimationStart={() => setBodyAnimating(true)}
+          onAnimationComplete={() => setBodyAnimating(false)}
+          style={{ overflow: bodyAnimating ? "hidden" : "visible" }}
+        >
+          <div
+            className={cn(
+              "pt-[16px] pb-1",
+              variant === "panel" && "mt-2.5 border-t border-border/70 pt-3.5 dark:border-white/[0.07]",
+            )}
+          >
+            {hasSteps && (
+              <ol className="m-0 list-none p-0">
+                {steps.map((step, index) => {
+                  const next = steps[index + 1];
+                  const nextHasLargeMarker = Boolean(
+                    next &&
+                    (next.icon ||
+                      next.kind === "search" ||
+                      (next.kind === undefined && (next.sources?.length ?? 0) > 0)),
+                  );
+                  return (
+                    <StepRow
+                      key={step.id}
+                      step={step}
+                      isLast={index === steps.length - 1}
+                      nextHasLargeMarker={nextHasLargeMarker}
+                      maxVisibleSources={maxVisibleSources}
+                      onSourceClick={onSourceClick}
+                      reducedMotion={reducedMotion}
+                    />
+                  );
+                })}
+              </ol>
+            )}
+            {children && <div className={cn(hasSteps && "mt-3")}>{children}</div>}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 export function renderThinkingCard({
   steps,
   announce,
@@ -132,54 +213,20 @@ export function renderThinkingCard({
         headerContent={headerContent}
       />
 
-      <AnimatePresence initial={false}>
-        {open && hasBody && (
-          <motion.div
-            id={bodyId}
-            key="thinking-timeline"
-            initial={reducedMotion ? false : { height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={reducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            onAnimationStart={() => setBodyAnimating(true)}
-            onAnimationComplete={() => setBodyAnimating(false)}
-            style={{ overflow: bodyAnimating ? "hidden" : "visible" }}
-          >
-            <div
-              className={cn(
-                "pt-[16px] pb-1",
-                variant === "panel" && "mt-2.5 border-t border-border/70 pt-3.5 dark:border-white/[0.07]",
-              )}
-            >
-              {hasSteps && (
-                <ol className="m-0 list-none p-0">
-                  {steps.map((step, index) => {
-                    const next = steps[index + 1];
-                    const nextHasLargeMarker = Boolean(
-                      next &&
-                      (next.icon ||
-                        next.kind === "search" ||
-                        (next.kind === undefined && (next.sources?.length ?? 0) > 0)),
-                    );
-                    return (
-                      <StepRow
-                        key={step.id}
-                        step={step}
-                        isLast={index === steps.length - 1}
-                        nextHasLargeMarker={nextHasLargeMarker}
-                        maxVisibleSources={maxVisibleSources}
-                        onSourceClick={onSourceClick}
-                        reducedMotion={reducedMotion}
-                      />
-                    );
-                  })}
-                </ol>
-              )}
-              {children && <div className={cn(hasSteps && "mt-3")}>{children}</div>}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <ThinkingCardBody
+        steps={steps}
+        variant={variant}
+        onSourceClick={onSourceClick}
+        children={children}
+        bodyId={bodyId}
+        reducedMotion={reducedMotion}
+        maxVisibleSources={maxVisibleSources}
+        hasSteps={hasSteps}
+        hasBody={hasBody}
+        open={open}
+        bodyAnimating={bodyAnimating}
+        setBodyAnimating={setBodyAnimating}
+      />
     </div>
   );
 }

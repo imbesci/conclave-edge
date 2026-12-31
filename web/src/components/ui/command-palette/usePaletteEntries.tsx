@@ -21,7 +21,12 @@ import { Tag } from "./CommandTag";
 import type { CommandPaletteProps, Entry } from "./command-palette-types";
 import type { FeatureFlagMap } from "@/lib/account/feature-flags";
 import { FEATURE_NAV } from "@/lib/account/features";
-import { stripFilterTokens, applyFilterSuggestion } from "@/lib/search/filter-suggestions";
+import {
+  stripFilterTokens,
+  applyFilterSuggestion,
+  type ActiveFilterToken,
+  type FilterSuggestion,
+} from "@/lib/search/filter-suggestions";
 import { usePaletteSearch } from "./usePaletteSearch";
 import { addSearchHitEntries } from "./add-search-hit-entries";
 
@@ -74,19 +79,201 @@ type UsePaletteEntriesOptions = {
   scopedSpace: Space | null;
   paletteSearch: ReturnType<typeof usePaletteSearch>;
 };
-export function usePaletteEntries({
-  currentSpace,
-  hasAdminRole,
+type Cmd = {
+  id: string;
+  label: string;
+  kw: string;
+  meta?: string;
+  pill?: string;
+  href?: string;
+  icon: ReactNode;
+  run: () => void;
+};
+
+function startingCommands({
   pendingApprovals,
-  isDark,
-  toggle,
-  features,
   cbRef,
-  inputRef,
-  setQuery,
   scopedSpace,
   paletteSearch,
-}: UsePaletteEntriesOptions) {
+}: UsePaletteEntriesOptions): Cmd[] {
+  const { trimmed, closeAnd } = paletteSearch;
+  return [
+    {
+      id: "new-personal",
+      label: "New personal agent session",
+      kw: "new personal session chat agent workspace",
+      meta: "Private workspace",
+      icon: <Sparkles size={14} />,
+      run: () => closeAnd(() => cbRef.current.onNewPersonal()),
+    },
+    {
+      id: "new-room",
+      label: "Start a shared space",
+      kw: "new room shared space create invite",
+      meta: "Invite teammates",
+      href: routePath({ view: "new-room" }),
+      icon: <Plus size={14} />,
+      run: () => closeAnd(() => cbRef.current.onNewRoom()),
+    },
+    {
+      id: "open-search",
+      label: "Open full search page",
+      kw: "search all filters results history",
+      meta: "Filters & sort",
+      href: routePath({ view: "search" }),
+      icon: <Search size={14} />,
+      run: () =>
+        closeAnd(() =>
+          cbRef.current.onOpenSearchPage({ q: trimmed, spaceId: scopedSpace?.space_id ?? null }),
+        ),
+    },
+    {
+      id: "inbox",
+      label: "Open Inbox & approvals",
+      kw: "inbox approvals notifications mentions",
+      pill: pendingApprovals > 0 ? `${pendingApprovals} pending` : undefined,
+      href: routePath({ view: "inbox" }),
+      icon: <Inbox size={14} />,
+      run: () => closeAnd(() => cbRef.current.onOpenInbox()),
+    },
+  ];
+}
+
+function featureCommands({ features, cbRef, paletteSearch }: UsePaletteEntriesOptions): Cmd[] {
+  const { closeAnd } = paletteSearch;
+  return [
+    ...(features["skills"] !== false
+      ? [
+          {
+            id: "skills",
+            label: "Skills",
+            kw: "skills templates slash commands prompts",
+            meta: "Slash commands",
+            href: routePath({ view: "skills" }),
+            icon: <Wand2 size={14} />,
+            run: () => closeAnd(() => cbRef.current.onOpenSkills()),
+          },
+        ]
+      : []),
+    ...FEATURE_NAV.filter((f) => f.ready && (!f.flag || features[f.flag] !== false)).map((f) => ({
+      id: `feature:${f.label.toLowerCase()}`,
+      label: f.label,
+      kw: `${f.label.toLowerCase()} ${f.views.join(" ")}`,
+      href: routePath(f.route),
+      icon: <f.icon size={14} />,
+      run: () => closeAnd(() => cbRef.current.onNavigate(f.route)),
+    })),
+  ];
+}
+
+function settingsCommands({
+  hasAdminRole,
+  isDark,
+  toggle,
+  cbRef,
+  paletteSearch,
+}: UsePaletteEntriesOptions): Cmd[] {
+  const { closeAnd } = paletteSearch;
+  return [
+    {
+      id: "compliance",
+      label: "Compliance",
+      kw: "compliance barriers wall crossings releases audit",
+      meta: "Governance",
+      href: routePath({ view: "compliance" }),
+      icon: <Shield size={14} />,
+      run: () => closeAnd(() => cbRef.current.onOpenCompliance()),
+    },
+    ...(hasAdminRole
+      ? [
+          {
+            id: "admin",
+            label: "Admin",
+            kw: "admin policy config playbooks divisions",
+            meta: "Rules & playbooks",
+            href: routePath({ view: "admin", tab: "approvals" }),
+            icon: <SlidersHorizontal size={14} />,
+            run: () => closeAnd(() => cbRef.current.onOpenAdmin()),
+          },
+        ]
+      : []),
+    {
+      id: "preferences",
+      label: "Open Preferences",
+      kw: "preferences settings theme density model keyboard defaults",
+      href: routePath({ view: "preferences" }),
+      icon: <Settings size={14} />,
+      run: () => closeAnd(() => cbRef.current.onNavigate({ view: "preferences" })),
+    },
+    {
+      id: "theme",
+      label: `Switch to ${isDark ? "light" : "dark"} mode`,
+      kw: "theme dark light appearance color mode",
+      icon: isDark ? <Sun size={14} /> : <Moon size={14} />,
+      run: () => closeAnd(toggle),
+    },
+  ];
+}
+
+function buildPaletteCommands(options: UsePaletteEntriesOptions) {
+  return [...startingCommands(options), ...featureCommands(options), ...settingsCommands(options)];
+}
+
+function startCommands(
+  options: UsePaletteEntriesOptions,
+  activeFilter: ActiveFilterToken | null,
+  filterSuggestions: FilterSuggestion[],
+  out: Entry[],
+) {
+  const { inputRef, setQuery } = options;
+  if (activeFilter && filterSuggestions.length > 0) {
+    for (const sug of filterSuggestions) {
+      out.push({
+        key: `suggest:${sug.key}`,
+        group: `Filter by ${activeFilter.op}`,
+        icon: <Search size={14} />,
+        title: sug.label,
+        right: sug.detail,
+        run: () => {
+          setQuery((prev) => applyFilterSuggestion(prev, activeFilter, sug.insertValue));
+          inputRef.current?.focus();
+        },
+      });
+    }
+  }
+
+  const cmds = buildPaletteCommands(options);
+
+  const pushCmd = (c: Cmd) =>
+    out.push({
+      key: `cmd:${c.id}`,
+      group: "Commands",
+      href: c.href,
+      icon: c.icon,
+      title: c.label,
+      right: (
+        <>
+          {c.pill && <Tag label={c.pill} tone="warn" />}
+          {c.meta && <span>{c.meta}</span>}
+        </>
+      ),
+      run: c.run,
+    });
+  return { cmds, pushCmd };
+}
+
+export function usePaletteEntries(options: UsePaletteEntriesOptions) {
+  const {
+    currentSpace,
+    hasAdminRole,
+    pendingApprovals,
+    isDark,
+    toggle,
+    features,
+    cbRef,
+    scopedSpace,
+    paletteSearch,
+  } = options;
   const { response, trimmed, activeFilter, filterSuggestions, closeAnd, memberSpaces, recentSpaces } =
     paletteSearch;
 
@@ -95,146 +282,7 @@ export function usePaletteEntries({
   const entries: Entry[] = useMemo(() => {
     const out: Entry[] = [];
 
-    if (activeFilter && filterSuggestions.length > 0) {
-      for (const sug of filterSuggestions) {
-        out.push({
-          key: `suggest:${sug.key}`,
-          group: `Filter by ${activeFilter.op}`,
-          icon: <Search size={14} />,
-          title: sug.label,
-          right: sug.detail,
-          run: () => {
-            setQuery((prev) => applyFilterSuggestion(prev, activeFilter, sug.insertValue));
-            inputRef.current?.focus();
-          },
-        });
-      }
-    }
-
-    type Cmd = {
-      id: string;
-      label: string;
-      kw: string;
-      meta?: string;
-      pill?: string;
-      href?: string;
-      icon: ReactNode;
-      run: () => void;
-    };
-    const cmds: Cmd[] = [
-      {
-        id: "new-personal",
-        label: "New personal agent session",
-        kw: "new personal session chat agent workspace",
-        meta: "Private workspace",
-        icon: <Sparkles size={14} />,
-        run: () => closeAnd(() => cbRef.current.onNewPersonal()),
-      },
-      {
-        id: "new-room",
-        label: "Start a shared space",
-        kw: "new room shared space create invite",
-        meta: "Invite teammates",
-        href: routePath({ view: "new-room" }),
-        icon: <Plus size={14} />,
-        run: () => closeAnd(() => cbRef.current.onNewRoom()),
-      },
-      {
-        id: "open-search",
-        label: "Open full search page",
-        kw: "search all filters results history",
-        meta: "Filters & sort",
-        href: routePath({ view: "search" }),
-        icon: <Search size={14} />,
-        run: () =>
-          closeAnd(() =>
-            cbRef.current.onOpenSearchPage({ q: trimmed, spaceId: scopedSpace?.space_id ?? null }),
-          ),
-      },
-      {
-        id: "inbox",
-        label: "Open Inbox & approvals",
-        kw: "inbox approvals notifications mentions",
-        pill: pendingApprovals > 0 ? `${pendingApprovals} pending` : undefined,
-        href: routePath({ view: "inbox" }),
-        icon: <Inbox size={14} />,
-        run: () => closeAnd(() => cbRef.current.onOpenInbox()),
-      },
-      ...(features["skills"] !== false
-        ? [
-            {
-              id: "skills",
-              label: "Skills",
-              kw: "skills templates slash commands prompts",
-              meta: "Slash commands",
-              href: routePath({ view: "skills" }),
-              icon: <Wand2 size={14} />,
-              run: () => closeAnd(() => cbRef.current.onOpenSkills()),
-            },
-          ]
-        : []),
-      ...FEATURE_NAV.filter((f) => f.ready && (!f.flag || features[f.flag] !== false)).map((f) => ({
-        id: `feature:${f.label.toLowerCase()}`,
-        label: f.label,
-        kw: `${f.label.toLowerCase()} ${f.views.join(" ")}`,
-        href: routePath(f.route),
-        icon: <f.icon size={14} />,
-        run: () => closeAnd(() => cbRef.current.onNavigate(f.route)),
-      })),
-      {
-        id: "compliance",
-        label: "Compliance",
-        kw: "compliance barriers wall crossings releases audit",
-        meta: "Governance",
-        href: routePath({ view: "compliance" }),
-        icon: <Shield size={14} />,
-        run: () => closeAnd(() => cbRef.current.onOpenCompliance()),
-      },
-      ...(hasAdminRole
-        ? [
-            {
-              id: "admin",
-              label: "Admin",
-              kw: "admin policy config playbooks divisions",
-              meta: "Rules & playbooks",
-              href: routePath({ view: "admin", tab: "approvals" }),
-              icon: <SlidersHorizontal size={14} />,
-              run: () => closeAnd(() => cbRef.current.onOpenAdmin()),
-            },
-          ]
-        : []),
-      {
-        id: "preferences",
-        label: "Open Preferences",
-        kw: "preferences settings theme density model keyboard defaults",
-        href: routePath({ view: "preferences" }),
-        icon: <Settings size={14} />,
-        run: () => closeAnd(() => cbRef.current.onNavigate({ view: "preferences" })),
-      },
-      {
-        id: "theme",
-        label: `Switch to ${isDark ? "light" : "dark"} mode`,
-        kw: "theme dark light appearance color mode",
-        icon: isDark ? <Sun size={14} /> : <Moon size={14} />,
-        run: () => closeAnd(toggle),
-      },
-    ];
-
-    const pushCmd = (c: Cmd) =>
-      out.push({
-        key: `cmd:${c.id}`,
-        group: "Commands",
-        href: c.href,
-        icon: c.icon,
-        title: c.label,
-        right: (
-          <>
-            {c.pill && <Tag label={c.pill} tone="warn" />}
-            {c.meta && <span>{c.meta}</span>}
-          </>
-        ),
-        run: c.run,
-      });
+    const { cmds, pushCmd } = startCommands(options, activeFilter, filterSuggestions, out);
 
     const pushSpace = buildPushSpace(cbRef, closeAnd, out);
 

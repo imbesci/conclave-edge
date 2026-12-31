@@ -1,35 +1,28 @@
 import { confirmDialog } from "@/lib/interface/confirm";
 import { type FeatureFlagItem, featureFlagsApi } from "@/lib/account/feature-flags";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
-export function useKillSwitches(
-  onApprovalsChanged: (() => void) | undefined,
-  reloadAll: () => Promise<void>,
+type UseFeatureSwitchesOptions = {
+  onApprovalsChanged: (() => void) | undefined;
+  reloadAll: () => Promise<void>;
   runBusy: (
     key: string,
     fn: () => Promise<void>,
     errMsg: string,
     onStale?: () => Promise<void> | void,
-  ) => Promise<void>,
-) {
-  const executeKillSwitch = (f: FeatureFlagItem, nextKilled: boolean, reason: string) =>
-    runBusy(
-      f.feature_key,
-      async () => {
-        const res = await featureFlagsApi.kill(f.feature_key, nextKilled, reason);
-        toast.success(
-          res.applied
-            ? nextKilled
-              ? `Kill switch activated for ${f.display_name}`
-              : `Kill switch lifted for ${f.display_name}`
-            : `Submitted approval request to lift kill switch for ${f.display_name}`,
-        );
-        await reloadAll();
-      },
-      "Could not toggle kill switch",
-    );
-  const [killModal, setKillModal] = useState<FeatureFlagItem | null>(null);
+  ) => Promise<void>;
+  executeKillSwitch: (f: FeatureFlagItem, nextKilled: boolean, reason: string) => Promise<void>;
+  setKillModal: Dispatch<SetStateAction<FeatureFlagItem | null>>;
+};
+
+function useFeatureSwitches({
+  onApprovalsChanged,
+  reloadAll,
+  runBusy,
+  executeKillSwitch,
+  setKillModal,
+}: UseFeatureSwitchesOptions) {
   const toggleKillSwitch = async (f: FeatureFlagItem) => {
     if (!f.kill_switched) return setKillModal(f);
     const ok = await confirmDialog({
@@ -95,6 +88,43 @@ export function useKillSwitches(
     await reloadAll();
     onApprovalsChanged?.();
   };
+  return { toggleKillSwitch, quickToggleGlobal, removeRule, refreshStaleApproval };
+}
+
+export function useKillSwitches(
+  onApprovalsChanged: (() => void) | undefined,
+  reloadAll: () => Promise<void>,
+  runBusy: (
+    key: string,
+    fn: () => Promise<void>,
+    errMsg: string,
+    onStale?: () => Promise<void> | void,
+  ) => Promise<void>,
+) {
+  const executeKillSwitch = (f: FeatureFlagItem, nextKilled: boolean, reason: string) =>
+    runBusy(
+      f.feature_key,
+      async () => {
+        const res = await featureFlagsApi.kill(f.feature_key, nextKilled, reason);
+        toast.success(
+          res.applied
+            ? nextKilled
+              ? `Kill switch activated for ${f.display_name}`
+              : `Kill switch lifted for ${f.display_name}`
+            : `Submitted approval request to lift kill switch for ${f.display_name}`,
+        );
+        await reloadAll();
+      },
+      "Could not toggle kill switch",
+    );
+  const [killModal, setKillModal] = useState<FeatureFlagItem | null>(null);
+  const { toggleKillSwitch, quickToggleGlobal, removeRule, refreshStaleApproval } = useFeatureSwitches({
+    onApprovalsChanged,
+    reloadAll,
+    runBusy,
+    executeKillSwitch,
+    setKillModal,
+  });
   return {
     executeKillSwitch,
     killModal,

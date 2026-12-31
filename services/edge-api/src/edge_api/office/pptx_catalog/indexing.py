@@ -18,6 +18,50 @@ from edge_api.office.pptx_catalog.layout_reading import _read_layouts, _read_mas
 from edge_api.office.pptx_catalog.limits import _ICON_MAX_EMU, _ICON_SHEET_KEYWORDS, _NS_OREL, _NS_P, _NS_REL
 
 
+def _read_icons_and_samples(parts, entry_sizes, slide_w, slide_h, layout_by_part, ordered_slides: list[str]):
+    icons: list[dict[str, Any]] = []
+    used_icon_ids: set[str] = set()
+    sample_slides: list[dict[str, Any]] = []
+    max_w = min(_ICON_MAX_EMU, int(slide_w * 0.32))
+    max_h = min(_ICON_MAX_EMU, int(slide_h * 0.35))
+
+    for s_idx, spath in enumerate(ordered_slides[:120]):
+        try:
+            sroot = _parse_xml(parts[spath])
+        except Exception:
+            continue
+        sp_tree = sroot.find(f"{{{_NS_P}}}cSld/{{{_NS_P}}}spTree")
+        if sp_tree is None:
+            continue
+
+        slide_heading = _extract_slide_heading(sroot)
+        slide_rels = _rel_map_for_slide(parts, spath)
+
+        title_hints_icons = any(kw in slide_heading.lower() for kw in _ICON_SHEET_KEYWORDS)
+        candidates: list[dict[str, Any]] = []
+        captions: list[tuple[int, int, int, int, str]] = []
+
+        _collect_icon_candidates(
+            entry_sizes, slide_w, max_w, max_h, spath, sp_tree, slide_rels, candidates, captions
+        )
+
+        _record_slide_icons(
+            parts,
+            layout_by_part,
+            icons,
+            used_icon_ids,
+            sample_slides,
+            s_idx,
+            spath,
+            sp_tree,
+            slide_heading,
+            title_hints_icons,
+            candidates,
+            captions,
+        )
+    return icons, sample_slides
+
+
 def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, Any]:
     """Validate and index a corporate `.pptx`/`.potx` slide pack from disk into a compact catalog JSON dict."""
     parts, entry_sizes = _load_bounded_zip(path)
@@ -80,46 +124,9 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
         if rid in pres_rels and pres_rels[rid][1] in parts:
             ordered_slides.append(pres_rels[rid][1])
 
-    icons: list[dict[str, Any]] = []
-    used_icon_ids: set[str] = set()
-    sample_slides: list[dict[str, Any]] = []
-    max_w = min(_ICON_MAX_EMU, int(slide_w * 0.32))
-    max_h = min(_ICON_MAX_EMU, int(slide_h * 0.35))
-
-    for s_idx, spath in enumerate(ordered_slides[:120]):
-        try:
-            sroot = _parse_xml(parts[spath])
-        except Exception:
-            continue
-        sp_tree = sroot.find(f"{{{_NS_P}}}cSld/{{{_NS_P}}}spTree")
-        if sp_tree is None:
-            continue
-
-        slide_heading = _extract_slide_heading(sroot)
-        slide_rels = _rel_map_for_slide(parts, spath)
-
-        title_hints_icons = any(kw in slide_heading.lower() for kw in _ICON_SHEET_KEYWORDS)
-        candidates: list[dict[str, Any]] = []
-        captions: list[tuple[int, int, int, int, str]] = []
-
-        _collect_icon_candidates(
-            entry_sizes, slide_w, max_w, max_h, spath, sp_tree, slide_rels, candidates, captions
-        )
-
-        _record_slide_icons(
-            parts,
-            layout_by_part,
-            icons,
-            used_icon_ids,
-            sample_slides,
-            s_idx,
-            spath,
-            sp_tree,
-            slide_heading,
-            title_hints_icons,
-            candidates,
-            captions,
-        )
+    icons, sample_slides = _read_icons_and_samples(
+        parts, entry_sizes, slide_w, slide_h, layout_by_part, ordered_slides
+    )
 
     icon_categories = list(dict.fromkeys(ic["category"] for ic in icons if ic.get("category")))[:16]
     return {

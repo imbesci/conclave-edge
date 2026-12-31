@@ -1,4 +1,4 @@
-import { ApiError, type Message, type StreamDraft } from "@/lib/api";
+import { ApiError, type SpaceTaskSummary, type Message, type StreamDraft } from "@/lib/api";
 import { removeSent, roomDraftKey } from "@/lib/rooms/drafts";
 import {
   removeRoomPendingSend,
@@ -112,19 +112,175 @@ function dropFailedSteer(
     return { ...prev, [targetTaskId]: { ...cur, steers: remainingSteers } };
   });
 }
-export function useSteering({
-  spaceId,
+type KeepFailedSteerOptions = {
+  me: string;
+  targetSpaceId: string;
+  targetTaskId: string;
+  text: string;
+  mode: "steer" | "follow_up";
+  fallback: SteerFallbackPayload;
+  retryEntry: PendingRoomSend | undefined;
+  err: unknown;
+};
+
+function keepFailedSteer({
   me,
-  room,
-  newerCursorRef,
-  scrollToBottom,
+  targetSpaceId,
+  targetTaskId,
+  text,
+  mode,
+  fallback,
+  retryEntry,
+  err,
+}: KeepFailedSteerOptions) {
+  const msg = (err as Error).message || "Could not steer run";
+  const failedEntry: PendingRoomSend = retryEntry ?? {
+    clientId: nextClientId("opt"),
+    me,
+    spaceId: targetSpaceId,
+    kind: "steer",
+    steerMode: mode,
+    steerTaskId: targetTaskId,
+    text,
+    to: fallback.to,
+    asAgent: true,
+    role: fallback.role,
+    files: [],
+    stagedArtifacts: fallback.stagedArtifacts,
+    existingArtifactIds: fallback.stagedArtifacts.map((a) => a.artifact_id),
+    attachmentLabels: [],
+    checkAnswer: fallback.checkAnswer,
+    skillMatch: fallback.skillMatch,
+    createdAt: new Date().toISOString(),
+    preExistingIds: new Set(),
+    status: "failed",
+    error: msg,
+  };
+  failRoomPendingSend(failedEntry, msg);
+}
+
+type FallBackToSendOptions = {
+  options: UseSteeringOptions;
+  messagesRef: RefObject<Message[]>;
+  targetSpaceId: string;
+  text: string;
+  fallback: SteerFallbackPayload;
+  retryEntry: PendingRoomSend | undefined;
+};
+
+function fallBackToSend({
+  options,
+  messagesRef,
+  targetSpaceId,
+  text,
+  fallback,
+  retryEntry,
+}: FallBackToSendOptions) {
+  const { me, newerCursorRef, scrollToBottom, lastSpaceIdRef, jumpToLatest, runOptimisticSend } = options;
+  const entry = createSteerEntry({
+    me,
+    messagesRef,
+    lastSpaceIdRef,
+    targetSpaceId,
+    text,
+    fallback,
+    retryEntry,
+  });
+  if (lastSpaceIdRef.current === targetSpaceId) {
+    if (newerCursorRef.current !== null) void jumpToLatest();
+    else scrollToBottom(true);
+  }
+  void runOptimisticSend(entry);
+}
+
+type ShowPendingSteerOptions = {
+  options: UseSteeringOptions;
+  setStreams: Dispatch<SetStateAction<Record<string, StreamDraft>>>;
+  targetSpaceId: string;
+  targetTaskId: string;
+  text: string;
+  mode: "steer" | "follow_up";
+  tempSteerId: string;
+};
+
+function showPendingSteer({
+  options,
+  setStreams,
+  targetSpaceId,
+  targetTaskId,
+  text,
+  mode,
+  tempSteerId,
+}: ShowPendingSteerOptions) {
+  const { me, scrollToBottom, lastSpaceIdRef } = options;
+  if (lastSpaceIdRef.current === targetSpaceId) {
+    setStreams((prev) =>
+      reduceStreamEvent(prev, {
+        type: "stream",
+        kind: "steer",
+        task_id: targetTaskId,
+        space_id: targetSpaceId,
+        steer_id: tempSteerId,
+        author: me,
+        text,
+        mode,
+        applied: false,
+      }),
+    );
+    scrollToBottom(true);
+  }
+}
+
+type ClearEndedRunOptions = {
+  me: string;
+  lastSpaceIdRef: RefObject<string>;
+  refreshTasks: (sid: string) => void;
+  setStreams: Dispatch<SetStateAction<Record<string, StreamDraft>>>;
+  setTasks: Dispatch<SetStateAction<SpaceTaskSummary[]>>;
+  targetSpaceId: string;
+  targetTaskId: string;
+  sendFallbackToTargetSpace: () => void;
+};
+
+function clearEndedRun({
+  me,
   lastSpaceIdRef,
   refreshTasks,
-  jumpToLatest,
-  activeTaskId,
-  dispatchSteerRef,
-  runOptimisticSend,
-}: UseSteeringOptions) {
+  setStreams,
+  setTasks,
+  targetSpaceId,
+  targetTaskId,
+  sendFallbackToTargetSpace,
+}: ClearEndedRunOptions) {
+  clearRecentRoomTask(me, targetSpaceId, targetTaskId);
+  if (lastSpaceIdRef.current === targetSpaceId) {
+    setStreams((prev) =>
+      reduceStreamEvent(prev, {
+        type: "stream",
+        kind: "clear",
+        task_id: targetTaskId,
+        space_id: targetSpaceId,
+      }),
+    );
+    setTasks((prev) => prev.filter((t) => t.task_id !== targetTaskId));
+    refreshTasks(targetSpaceId);
+  }
+  sendFallbackToTargetSpace();
+}
+
+export function useSteering(options: UseSteeringOptions) {
+  const {
+    spaceId,
+    me,
+    room,
+    scrollToBottom,
+    lastSpaceIdRef,
+    refreshTasks,
+    jumpToLatest,
+    activeTaskId,
+    dispatchSteerRef,
+    runOptimisticSend,
+  } = options;
   const { messagesRef, setStreams, streamsRef, setTasks } = room;
 
   const dispatchSteer = useCallback(
@@ -137,20 +293,7 @@ export function useSteering({
       retryEntry?: PendingRoomSend,
     ) => {
       const sendFallbackToTargetSpace = () => {
-        const entry = createSteerEntry({
-          me,
-          messagesRef,
-          lastSpaceIdRef,
-          targetSpaceId,
-          text,
-          fallback,
-          retryEntry,
-        });
-        if (lastSpaceIdRef.current === targetSpaceId) {
-          if (newerCursorRef.current !== null) void jumpToLatest();
-          else scrollToBottom(true);
-        }
-        void runOptimisticSend(entry);
+        fallBackToSend({ options, messagesRef, targetSpaceId, text, fallback, retryEntry });
       };
 
       if (!targetTaskId) {
@@ -160,22 +303,7 @@ export function useSteering({
 
       const tempSteerId = nextClientId("opt_steer");
       const hadStreamBefore = Boolean(streamsRef.current[targetTaskId]);
-      if (lastSpaceIdRef.current === targetSpaceId) {
-        setStreams((prev) =>
-          reduceStreamEvent(prev, {
-            type: "stream",
-            kind: "steer",
-            task_id: targetTaskId,
-            space_id: targetSpaceId,
-            steer_id: tempSteerId,
-            author: me,
-            text,
-            mode,
-            applied: false,
-          }),
-        );
-        scrollToBottom(true);
-      }
+      showPendingSteer({ options, setStreams, targetSpaceId, targetTaskId, text, mode, tempSteerId });
 
       try {
         await sendSteer({
@@ -194,46 +322,19 @@ export function useSteering({
           dropFailedSteer(setStreams, targetTaskId, tempSteerId, hadStreamBefore);
         }
         if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
-          clearRecentRoomTask(me, targetSpaceId, targetTaskId);
-          if (lastSpaceIdRef.current === targetSpaceId) {
-            setStreams((prev) =>
-              reduceStreamEvent(prev, {
-                type: "stream",
-                kind: "clear",
-                task_id: targetTaskId,
-                space_id: targetSpaceId,
-              }),
-            );
-            setTasks((prev) => prev.filter((t) => t.task_id !== targetTaskId));
-            refreshTasks(targetSpaceId);
-          }
-          sendFallbackToTargetSpace();
+          clearEndedRun({
+            me,
+            lastSpaceIdRef,
+            refreshTasks,
+            setStreams,
+            setTasks,
+            targetSpaceId,
+            targetTaskId,
+            sendFallbackToTargetSpace,
+          });
           return;
         }
-        const msg = (err as Error).message || "Could not steer run";
-        const failedEntry: PendingRoomSend = retryEntry ?? {
-          clientId: nextClientId("opt"),
-          me,
-          spaceId: targetSpaceId,
-          kind: "steer",
-          steerMode: mode,
-          steerTaskId: targetTaskId,
-          text,
-          to: fallback.to,
-          asAgent: true,
-          role: fallback.role,
-          files: [],
-          stagedArtifacts: fallback.stagedArtifacts,
-          existingArtifactIds: fallback.stagedArtifacts.map((a) => a.artifact_id),
-          attachmentLabels: [],
-          checkAnswer: fallback.checkAnswer,
-          skillMatch: fallback.skillMatch,
-          createdAt: new Date().toISOString(),
-          preExistingIds: new Set(),
-          status: "failed",
-          error: msg,
-        };
-        failRoomPendingSend(failedEntry, msg);
+        keepFailedSteer({ me, targetSpaceId, targetTaskId, text, mode, fallback, retryEntry, err });
       }
     },
     [jumpToLatest, me, refreshTasks, runOptimisticSend, scrollToBottom],

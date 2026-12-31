@@ -201,31 +201,145 @@ type ArtifactPreviewBodyProps = {
   setScopeDiagramSelection: Dispatch<SetStateAction<boolean>>;
   mermaidRef: RefObject<MermaidDiagramHandle | null>;
 };
-export function ArtifactPreviewBody({
-  spaceId,
-  initialPage,
-  highlight,
-  onVersionSaved,
-  closed,
+type TextPreviewProps = {
+  canInlineVisuals: boolean;
+  textContent: string;
+  comments: ArtifactComment[];
+  chartSpec: ChartSpec | undefined;
+  onRequestComment: ((anchor: ReviewAnchor) => void) | undefined;
+  handleClickCommentMark: (commentId: string) => void;
+  selectedCommentId: string | null;
+};
+
+function TextPreview({
   canInlineVisuals,
-  canDiagrams,
   textContent,
-  setSelectedDiagramElements,
-  embeddedDiagramRef,
-  focusAnchor,
-  drawerPreview,
-  artifact,
-  versions,
-  chunks,
   comments,
-  mode,
   chartSpec,
-  handleSwitchVersion,
   onRequestComment,
   handleClickCommentMark,
-  setScopeDiagramSelection,
-  mermaidRef,
-}: ArtifactPreviewBodyProps) {
+  selectedCommentId,
+}: TextPreviewProps) {
+  return (
+    <div style={{ padding: 14 }}>
+      {canInlineVisuals && chartSpec ? (
+        <InlineChart
+          spec={chartSpec}
+          comments={comments}
+          activeCommentId={selectedCommentId}
+          onRequestComment={onRequestComment}
+          onClickCommentMark={handleClickCommentMark}
+        />
+      ) : (
+        <pre className="mono">{textContent}</pre>
+      )}
+    </div>
+  );
+}
+
+type DiagramPreviewProps = { props: ArtifactPreviewBodyProps };
+
+function DiagramPreview({ props }: DiagramPreviewProps) {
+  const {
+    onVersionSaved,
+    closed,
+    textContent,
+    setSelectedDiagramElements,
+    embeddedDiagramRef,
+    artifact,
+    versions,
+    handleSwitchVersion,
+    setScopeDiagramSelection,
+  } = props;
+  return (
+    <ArtifactDiagramPanel
+      onVersionSaved={onVersionSaved}
+      closed={closed}
+      textContent={textContent}
+      setSelectedDiagramElements={setSelectedDiagramElements}
+      embeddedDiagramRef={embeddedDiagramRef}
+      artifact={artifact}
+      versions={versions}
+      handleSwitchVersion={handleSwitchVersion}
+      setScopeDiagramSelection={setScopeDiagramSelection}
+    />
+  );
+}
+
+type TextReviewProps = { props: ArtifactPreviewBodyProps; mode: "text" | "markdown" | "csv" | "json" };
+
+function TextReview({ props, mode }: TextReviewProps) {
+  const {
+    highlight,
+    textContent,
+    focusAnchor,
+    artifact,
+    comments,
+    onRequestComment,
+    handleClickCommentMark,
+    drawerPreview,
+  } = props;
+  const { selectedCommentId, showWordsInstead } = drawerPreview;
+  return (
+    <TextReviewViewer
+      mode={mode}
+      content={textContent}
+      comments={comments}
+      selectedCommentId={selectedCommentId}
+      focusAnchor={focusAnchor}
+      highlight={mode === "markdown" && highlight ? findable(highlight) : highlight}
+      onQuoteMissing={() => showWordsInstead(artifact)}
+      onRequestComment={onRequestComment}
+      onClickCommentMark={handleClickCommentMark}
+    />
+  );
+}
+
+type PdfReviewProps = { props: ArtifactPreviewBodyProps; showWordsInstead: (art: Artifact) => void };
+
+function PdfReview({ props, showWordsInstead }: PdfReviewProps) {
+  const {
+    spaceId,
+    initialPage,
+    highlight,
+    focusAnchor,
+    artifact,
+    comments,
+    onRequestComment,
+    handleClickCommentMark,
+  } = props;
+  return (
+    <PdfReviewViewer
+      blobUrl={api.artifactContentUrl(artifact.artifact_id)}
+      spaceId={spaceId}
+      artifactId={artifact.artifact_id}
+      initialPage={initialPage}
+      highlight={highlight && findable(highlight)}
+      onQuoteMissing={() => showWordsInstead(artifact)}
+      comments={comments}
+      focusAnchor={focusAnchor}
+      onRequestComment={onRequestComment}
+      onClickCommentMark={handleClickCommentMark}
+    />
+  );
+}
+
+export function ArtifactPreviewBody(props: ArtifactPreviewBodyProps) {
+  const {
+    canInlineVisuals,
+    canDiagrams,
+    textContent,
+    focusAnchor,
+    drawerPreview,
+    artifact,
+    chunks,
+    comments,
+    mode,
+    chartSpec,
+    onRequestComment,
+    handleClickCommentMark,
+    mermaidRef,
+  } = props;
   const { blobUrl, selectedCommentId, showWordsInstead, contentLoading } = drawerPreview;
 
   return (
@@ -236,32 +350,18 @@ export function ArtifactPreviewBody({
           <span>Loading preview…</span>
         </div>
       ) : mode === "chart" ? (
-        <div style={{ padding: 14 }}>
-          {canInlineVisuals && chartSpec ? (
-            <InlineChart
-              spec={chartSpec}
-              comments={comments}
-              activeCommentId={selectedCommentId}
-              onRequestComment={onRequestComment}
-              onClickCommentMark={handleClickCommentMark}
-            />
-          ) : (
-            <pre className="mono">{textContent}</pre>
-          )}
-        </div>
+        <TextPreview
+          canInlineVisuals={canInlineVisuals}
+          textContent={textContent}
+          comments={comments}
+          chartSpec={chartSpec}
+          onRequestComment={onRequestComment}
+          handleClickCommentMark={handleClickCommentMark}
+          selectedCommentId={selectedCommentId}
+        />
       ) : mode === "diagram" ? (
         canDiagrams ? (
-          <ArtifactDiagramPanel
-            onVersionSaved={onVersionSaved}
-            closed={closed}
-            textContent={textContent}
-            setSelectedDiagramElements={setSelectedDiagramElements}
-            embeddedDiagramRef={embeddedDiagramRef}
-            artifact={artifact}
-            versions={versions}
-            handleSwitchVersion={handleSwitchVersion}
-            setScopeDiagramSelection={setScopeDiagramSelection}
-          />
+          <DiagramPreview props={props} />
         ) : (
           <pre className="mono" style={{ padding: 14 }}>
             {textContent}
@@ -286,30 +386,9 @@ export function ArtifactPreviewBody({
           handleClickCommentMark={handleClickCommentMark}
         />
       ) : mode === "markdown" || mode === "text" || mode === "json" || mode === "csv" ? (
-        <TextReviewViewer
-          mode={mode}
-          content={textContent}
-          comments={comments}
-          selectedCommentId={selectedCommentId}
-          focusAnchor={focusAnchor}
-          highlight={mode === "markdown" && highlight ? findable(highlight) : highlight}
-          onQuoteMissing={() => showWordsInstead(artifact)}
-          onRequestComment={onRequestComment}
-          onClickCommentMark={handleClickCommentMark}
-        />
+        <TextReview props={props} mode={mode} />
       ) : mode === "pdf" ? (
-        <PdfReviewViewer
-          blobUrl={api.artifactContentUrl(artifact.artifact_id)}
-          spaceId={spaceId}
-          artifactId={artifact.artifact_id}
-          initialPage={initialPage}
-          highlight={highlight && findable(highlight)}
-          onQuoteMissing={() => showWordsInstead(artifact)}
-          comments={comments}
-          focusAnchor={focusAnchor}
-          onRequestComment={onRequestComment}
-          onClickCommentMark={handleClickCommentMark}
-        />
+        <PdfReview props={props} showWordsInstead={showWordsInstead} />
       ) : mode === "image" && blobUrl ? (
         <ImagePreview blobUrl={blobUrl} artifact={artifact} />
       ) : chunks.length > 0 ? (

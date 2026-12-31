@@ -18,6 +18,58 @@ type AnswerCardProps = {
   showReasonsUpfront: boolean;
   reasons: string[];
 };
+type AnswerCheckNoticeProps = { detail: GridCellDetail };
+
+function AnswerCheckNotice({ detail }: AnswerCheckNoticeProps) {
+  return (
+    <div
+      className={cn(
+        "flex gap-2 px-[11px] py-[9px] border rounded-[9px] text-[12.5px] leading-[1.45]",
+        detail.flag === "check" || detail.error
+          ? "border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]"
+          : "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]",
+      )}
+    >
+      {detail.flag === "check" || detail.error ? (
+        <AlertTriangle size={13} className="flex-none mt-[3px]" />
+      ) : (
+        <Flag size={13} className="flex-none mt-[3px]" />
+      )}
+      <span>{detail.error || detail.flag_reason || "Flagged for review"}</span>
+    </div>
+  );
+}
+
+type AnswerDetailsToggleProps = {
+  showNotes: boolean;
+  setShowNotes: Dispatch<SetStateAction<boolean>>;
+  proof: CellProofInfo;
+  reasons: string[];
+};
+
+function AnswerDetailsToggle({ showNotes, setShowNotes, proof, reasons }: AnswerDetailsToggleProps) {
+  return (
+    <div>
+      <button
+        type="button"
+        className="inline-flex items-center gap-[5px] py-0.5 border-0 bg-transparent text-[var(--muted-text)] font-[inherit] text-[11.5px] font-semibold cursor-pointer hover:text-[var(--text)]"
+        aria-expanded={showNotes}
+        onClick={() => setShowNotes((v) => !v)}
+      >
+        {showNotes ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        {proof.tone === "verified" ? "Why verified" : "Check notes"} ({reasons.length})
+      </button>
+      {showNotes && (
+        <ul className="mt-1.5 mb-0 pl-4 list-disc text-[var(--muted-text)] text-[12.5px] leading-normal">
+          {reasons.map((r, i) => (
+            <li key={i}>{r}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function AnswerCard({
   column,
   state,
@@ -69,23 +121,7 @@ export function AnswerCard({
 
       <p className="m-0 text-[12.5px] leading-[1.48] text-[var(--muted-text)]">{column.question}</p>
 
-      {(detail.flag || detail.error) && (
-        <div
-          className={cn(
-            "flex gap-2 px-[11px] py-[9px] border rounded-[9px] text-[12.5px] leading-[1.45]",
-            detail.flag === "check" || detail.error
-              ? "border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]"
-              : "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]",
-          )}
-        >
-          {detail.flag === "check" || detail.error ? (
-            <AlertTriangle size={13} className="flex-none mt-[3px]" />
-          ) : (
-            <Flag size={13} className="flex-none mt-[3px]" />
-          )}
-          <span>{detail.error || detail.flag_reason || "Flagged for review"}</span>
-        </div>
-      )}
+      {(detail.flag || detail.error) && <AnswerCheckNotice detail={detail} />}
       {detail.file.state === "failed" && (
         <div className="flex gap-2 px-[11px] py-[9px] border rounded-[9px] text-[12.5px] leading-[1.45] border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]">
           <AlertTriangle size={13} className="flex-none mt-[3px]" />
@@ -110,24 +146,12 @@ export function AnswerCard({
             ))}
           </ul>
         ) : (
-          <div>
-            <button
-              type="button"
-              className="inline-flex items-center gap-[5px] py-0.5 border-0 bg-transparent text-[var(--muted-text)] font-[inherit] text-[11.5px] font-semibold cursor-pointer hover:text-[var(--text)]"
-              aria-expanded={showNotes}
-              onClick={() => setShowNotes((v) => !v)}
-            >
-              {showNotes ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              {proof.tone === "verified" ? "Why verified" : "Check notes"} ({reasons.length})
-            </button>
-            {showNotes && (
-              <ul className="mt-1.5 mb-0 pl-4 list-disc text-[var(--muted-text)] text-[12.5px] leading-normal">
-                {reasons.map((r, i) => (
-                  <li key={i}>{r}</li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <AnswerDetailsToggle
+            showNotes={showNotes}
+            setShowNotes={setShowNotes}
+            proof={proof}
+            reasons={reasons}
+          />
         ))}
     </div>
   );

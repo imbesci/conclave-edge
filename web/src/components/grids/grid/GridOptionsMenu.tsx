@@ -23,6 +23,47 @@ type GridOptionsMenuProps = {
   canSaveExport: boolean;
 };
 
+type AskAgainItemsProps = {
+  handleAskAgain: (opts: {
+    row_ids?: string[];
+    column_ids?: string[];
+    only?: "all" | "failed" | "flagged" | "not_stated";
+    replace_corrections?: boolean;
+  }) => Promise<void>;
+};
+
+function AskAgainItems({ handleAskAgain }: AskAgainItemsProps) {
+  return (
+    <>
+      <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "failed" })}>
+        Ask failed cells again
+      </MenuItem>
+      <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "flagged" })}>
+        Ask flagged cells again
+      </MenuItem>
+      <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "not_stated" })}>
+        Ask “Not stated” cells again
+      </MenuItem>
+      <MenuItem
+        icon={<RefreshCw size={14} />}
+        onClick={async () => {
+          if (
+            await confirmDialog({
+              title: "Ask every cell in this grid again?",
+              body: "Cells a person corrected are kept.",
+              confirm: "Ask again",
+            })
+          ) {
+            void handleAskAgain({ only: "all" });
+          }
+        }}
+      >
+        Ask all cells again
+      </MenuItem>
+    </>
+  );
+}
+
 export function GridOptionsMenu({
   navigate,
   setAddFilesOpen,
@@ -82,38 +123,7 @@ export function GridOptionsMenu({
       >
         {exporting ? "Exporting…" : canSaveExport ? "Export Excel" : "Download Excel"}
       </MenuItem>
-      {grid.can_ask && (
-        <>
-          <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "failed" })}>
-            Ask failed cells again
-          </MenuItem>
-          <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "flagged" })}>
-            Ask flagged cells again
-          </MenuItem>
-          <MenuItem
-            icon={<RefreshCw size={14} />}
-            onClick={() => void handleAskAgain({ only: "not_stated" })}
-          >
-            Ask “Not stated” cells again
-          </MenuItem>
-          <MenuItem
-            icon={<RefreshCw size={14} />}
-            onClick={async () => {
-              if (
-                await confirmDialog({
-                  title: "Ask every cell in this grid again?",
-                  body: "Cells a person corrected are kept.",
-                  confirm: "Ask again",
-                })
-              ) {
-                void handleAskAgain({ only: "all" });
-              }
-            }}
-          >
-            Ask all cells again
-          </MenuItem>
-        </>
-      )}
+      {grid.can_ask && <AskAgainItems handleAskAgain={handleAskAgain} />}
       <MenuItem
         icon={<ExternalLink size={14} />}
         onClick={() => navigate({ view: "space", spaceId: grid.space_id })}

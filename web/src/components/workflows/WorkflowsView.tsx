@@ -1,5 +1,5 @@
 import { Plus, RefreshCw } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useMemo, useState } from "react";
 
 import { type Person, type Space, type WorkflowAgent } from "@/lib/api";
 import { can, divisionsWith } from "@/lib/account/access";
@@ -98,38 +98,74 @@ function WorkflowSectionTabs({ workflowData }: WorkflowSectionTabsProps) {
   );
 }
 
-export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: WorkflowsViewProps) {
-  const isPlatformAdmin = can(me, "automations.manage");
-  const adminDivisions = useMemo(() => new Set(divisionsWith(me, "automations.manage")), [me]);
-  const canManageAdmin = isPlatformAdmin || adminDivisions.size > 0;
-  const spaceName = (id?: string | null) => spaces.find((s) => s.space_id === id)?.name || id || "";
-  const [editing, setEditing] = useState<WorkflowAgent | null>(null);
-  const [wfModalOpen, setWfModalOpen] = useState(false);
-  const [wfForm, setWfForm] = useState(EMPTY_WORKFLOW);
-  const openNewWorkflow = () => {
-    if (editing) setWfForm(EMPTY_WORKFLOW);
-    setEditing(null);
-    setWfModalOpen(true);
+type WorkflowsPageProps = {
+  props: WorkflowsViewProps;
+  isPlatformAdmin: boolean;
+  canManageAdmin: boolean;
+  spaceName: (id?: string | null) => string;
+  editing: WorkflowAgent | null;
+  wfModalOpen: boolean;
+  setWfModalOpen: Dispatch<SetStateAction<boolean>>;
+  wfForm: {
+    name: string;
+    description: string;
+    scope: WorkflowAgent["scope"];
+    space_id: string;
+    division_id: string;
+    instructions: string;
+    write_policy: WorkflowAgent["write_policy"];
+    approver_mode: WorkflowAgent["approver_mode"];
+    output_mode: WorkflowAgent["output_mode"];
+    cron_expr: string;
+    timezone: string;
+    event_pattern: string;
+    source_filter: string;
+    debounce_seconds: number;
   };
-  const openEditWorkflow = (wf: WorkflowAgent) => {
-    setWfForm(formOf(wf));
-    setEditing(wf);
-    setWfModalOpen(true);
-  };
-  const sourceForm = useSourceForm(spaces, isPlatformAdmin, adminDivisions);
+  setWfForm: Dispatch<
+    SetStateAction<{
+      name: string;
+      description: string;
+      scope: WorkflowAgent["scope"];
+      space_id: string;
+      division_id: string;
+      instructions: string;
+      write_policy: WorkflowAgent["write_policy"];
+      approver_mode: WorkflowAgent["approver_mode"];
+      output_mode: WorkflowAgent["output_mode"];
+      cron_expr: string;
+      timezone: string;
+      event_pattern: string;
+      source_filter: string;
+      debounce_seconds: number;
+    }>
+  >;
+  openNewWorkflow: () => void;
+  openEditWorkflow: (wf: WorkflowAgent) => void;
+  sourceForm: ReturnType<typeof useSourceForm>;
+  workflowData: ReturnType<typeof useWorkflowData>;
+  workflowActions: ReturnType<typeof useWorkflowActions>;
+};
+
+function WorkflowsPage({
+  props,
+  isPlatformAdmin,
+  canManageAdmin,
+  spaceName,
+  editing,
+  wfModalOpen,
+  setWfModalOpen,
+  wfForm,
+  setWfForm,
+  openNewWorkflow,
+  openEditWorkflow,
+  sourceForm,
+  workflowData,
+  workflowActions,
+}: WorkflowsPageProps) {
+  const { spaces, focusWorkflowId, onOpenSpace } = props;
   const { openNewSourceModal, memberSpaces, divisionSpaces } = sourceForm;
-  const workflowData = useWorkflowData(me, focusWorkflowId);
   const { tab, activeAgents, templates, openInspect } = workflowData;
-  const workflowActions = useWorkflowActions({
-    onOpenSpace,
-    isPlatformAdmin,
-    setWfModalOpen,
-    wfForm,
-    setWfForm,
-    editing,
-    sourceForm,
-    workflowData,
-  });
   const {
     busyId,
     handleInstantiate,
@@ -206,5 +242,56 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
         handleCreateSource={handleCreateSource}
       />
     </Page>
+  );
+}
+
+export function WorkflowsView(props: WorkflowsViewProps) {
+  const { me, spaces, focusWorkflowId, onOpenSpace } = props;
+  const isPlatformAdmin = can(me, "automations.manage");
+  const adminDivisions = useMemo(() => new Set(divisionsWith(me, "automations.manage")), [me]);
+  const canManageAdmin = isPlatformAdmin || adminDivisions.size > 0;
+  const spaceName = (id?: string | null) => spaces.find((s) => s.space_id === id)?.name || id || "";
+  const [editing, setEditing] = useState<WorkflowAgent | null>(null);
+  const [wfModalOpen, setWfModalOpen] = useState(false);
+  const [wfForm, setWfForm] = useState(EMPTY_WORKFLOW);
+  const openNewWorkflow = () => {
+    if (editing) setWfForm(EMPTY_WORKFLOW);
+    setEditing(null);
+    setWfModalOpen(true);
+  };
+  const openEditWorkflow = (wf: WorkflowAgent) => {
+    setWfForm(formOf(wf));
+    setEditing(wf);
+    setWfModalOpen(true);
+  };
+  const sourceForm = useSourceForm(spaces, isPlatformAdmin, adminDivisions);
+  const workflowData = useWorkflowData(me, focusWorkflowId);
+  const workflowActions = useWorkflowActions({
+    onOpenSpace,
+    isPlatformAdmin,
+    setWfModalOpen,
+    wfForm,
+    setWfForm,
+    editing,
+    sourceForm,
+    workflowData,
+  });
+  return (
+    <WorkflowsPage
+      props={props}
+      isPlatformAdmin={isPlatformAdmin}
+      canManageAdmin={canManageAdmin}
+      spaceName={spaceName}
+      editing={editing}
+      wfModalOpen={wfModalOpen}
+      setWfModalOpen={setWfModalOpen}
+      wfForm={wfForm}
+      setWfForm={setWfForm}
+      openNewWorkflow={openNewWorkflow}
+      openEditWorkflow={openEditWorkflow}
+      sourceForm={sourceForm}
+      workflowData={workflowData}
+      workflowActions={workflowActions}
+    />
   );
 }

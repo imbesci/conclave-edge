@@ -19,6 +19,93 @@ type MemoryDetailBodyProps = {
   nonPersonalSpaces: Space[];
   detailDerived: boolean;
 };
+type MemoryDetailActionsProps = {
+  divisions: { division_id: string; display_name: string }[];
+  detail: MemoryDetail;
+  setEditing: Dispatch<SetStateAction<boolean>>;
+  setShareOpen: Dispatch<SetStateAction<boolean>>;
+  setPublishOpen: Dispatch<SetStateAction<boolean>>;
+  promotingPersonal: boolean;
+  handlePromoteSessionToPersonal: (d: MemoryDetail) => Promise<void>;
+  handleConfirmCandidate: (m: GovernedMemory) => Promise<void>;
+  handleDelete: (m: GovernedMemory) => Promise<void>;
+  setPublishKind: Dispatch<SetStateAction<"publish_division" | "publish_space" | "upgrade_room_directive">>;
+  setPublishTargetId: Dispatch<SetStateAction<string>>;
+  nonPersonalSpaces: Space[];
+};
+
+function MemoryDetailActions({
+  divisions,
+  detail,
+  setEditing,
+  setShareOpen,
+  setPublishOpen,
+  promotingPersonal,
+  handlePromoteSessionToPersonal,
+  handleConfirmCandidate,
+  handleDelete,
+  setPublishKind,
+  setPublishTargetId,
+  nonPersonalSpaces,
+}: MemoryDetailActionsProps) {
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {detail.can_edit && (
+        <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+          <Pencil size={12} /> Edit
+        </Button>
+      )}
+      {detail.status === "candidate" && detail.can_edit && (
+        <Button size="sm" variant="accent" onClick={() => void handleConfirmCandidate(detail)}>
+          <Check size={12} /> Save across sessions
+        </Button>
+      )}
+      {detail.scope === "session" &&
+        detail.status === "active" &&
+        detail.can_edit &&
+        detail.label_ids.length === 0 &&
+        !detail.untrusted && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={promotingPersonal}
+            onClick={() => void handlePromoteSessionToPersonal(detail)}
+          >
+            <ArrowUpRight size={12} /> {promotingPersonal ? "Saving…" : "Save to Personal"}
+          </Button>
+        )}
+      {detail.scope === "personal" && detail.status === "active" && detail.can_edit && (
+        <Button size="sm" variant="outline" onClick={() => setShareOpen((v) => !v)}>
+          <Share2 size={12} /> Share
+        </Button>
+      )}
+      {detail.status === "active" && detail.can_edit && detail.scope !== "division" && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setPublishKind(
+              detail.scope === "space" && detail.authority === "data"
+                ? "upgrade_room_directive"
+                : "publish_division",
+            );
+            setPublishTargetId(divisions[0]?.division_id ?? nonPersonalSpaces[0]?.space_id ?? "");
+            setPublishOpen((v) => !v);
+          }}
+        >
+          <Upload size={12} />{" "}
+          {detail.scope === "space" ? "Upgrade / Publish" : "Publish to Space / Division"}
+        </Button>
+      )}
+      {detail.can_delete && (
+        <Button size="sm" variant="destructive" onClick={() => void handleDelete(detail)}>
+          <Trash2 size={12} /> Delete
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function MemoryDetailBody({
   divisions,
   detail,
@@ -72,60 +159,20 @@ export function MemoryDetailBody({
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {detail.can_edit && (
-          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-            <Pencil size={12} /> Edit
-          </Button>
-        )}
-        {detail.status === "candidate" && detail.can_edit && (
-          <Button size="sm" variant="accent" onClick={() => void handleConfirmCandidate(detail)}>
-            <Check size={12} /> Save across sessions
-          </Button>
-        )}
-        {detail.scope === "session" &&
-          detail.status === "active" &&
-          detail.can_edit &&
-          detail.label_ids.length === 0 &&
-          !detail.untrusted && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={promotingPersonal}
-              onClick={() => void handlePromoteSessionToPersonal(detail)}
-            >
-              <ArrowUpRight size={12} /> {promotingPersonal ? "Saving…" : "Save to Personal"}
-            </Button>
-          )}
-        {detail.scope === "personal" && detail.status === "active" && detail.can_edit && (
-          <Button size="sm" variant="outline" onClick={() => setShareOpen((v) => !v)}>
-            <Share2 size={12} /> Share
-          </Button>
-        )}
-        {detail.status === "active" && detail.can_edit && detail.scope !== "division" && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setPublishKind(
-                detail.scope === "space" && detail.authority === "data"
-                  ? "upgrade_room_directive"
-                  : "publish_division",
-              );
-              setPublishTargetId(divisions[0]?.division_id ?? nonPersonalSpaces[0]?.space_id ?? "");
-              setPublishOpen((v) => !v);
-            }}
-          >
-            <Upload size={12} />{" "}
-            {detail.scope === "space" ? "Upgrade / Publish" : "Publish to Space / Division"}
-          </Button>
-        )}
-        {detail.can_delete && (
-          <Button size="sm" variant="destructive" onClick={() => void handleDelete(detail)}>
-            <Trash2 size={12} /> Delete
-          </Button>
-        )}
-      </div>
+      <MemoryDetailActions
+        divisions={divisions}
+        detail={detail}
+        setEditing={setEditing}
+        setShareOpen={setShareOpen}
+        setPublishOpen={setPublishOpen}
+        promotingPersonal={promotingPersonal}
+        handlePromoteSessionToPersonal={handlePromoteSessionToPersonal}
+        handleConfirmCandidate={handleConfirmCandidate}
+        handleDelete={handleDelete}
+        setPublishKind={setPublishKind}
+        setPublishTargetId={setPublishTargetId}
+        nonPersonalSpaces={nonPersonalSpaces}
+      />
     </>
   );
 }

@@ -3,6 +3,51 @@ import { memoryScopeMeta, isTitleDerivedFromBody } from "@/lib/memories/memory-t
 import { type EligibleMemoryItem } from "@/lib/memories/memory-types";
 import { Lock } from "lucide-react";
 
+type MemoryCardHeaderProps = {
+  item: EligibleMemoryItem;
+  onEdit: (memoryId: string) => void;
+  showRecallBadges: boolean;
+  scope: { label: string; hint: string; variant: "accent" | "secondary" | "outline" };
+};
+
+function MemoryCardHeader({ item, onEdit, showRecallBadges, scope }: MemoryCardHeaderProps) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: 8,
+        paddingTop: 8,
+        borderTop: "1px solid color-mix(in srgb, var(--line) 70%, transparent)",
+      }}
+    >
+      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+        <Badge variant={scope.variant} title={scope.hint}>
+          {scope.label}
+        </Badge>
+        <Badge variant={item.authority === "directive" ? "success" : "secondary"}>
+          {item.authority === "directive" ? "Directive" : "Reference"}
+        </Badge>
+        {showRecallBadges && item.predicted_push && <Badge variant="success">Matches draft</Badge>}
+        {showRecallBadges && item.has_labels && (
+          <Badge variant="warning">
+            <Lock size={10} /> Pull only
+          </Badge>
+        )}
+      </div>
+      <button
+        type="button"
+        className="link-btn"
+        style={{ fontSize: 12, fontWeight: 500, flexShrink: 0 }}
+        onClick={() => onEdit(item.memory_id)}
+      >
+        Edit
+      </button>
+    </div>
+  );
+}
+
 export function MemoryCard({
   item,
   onEdit,
@@ -67,39 +112,7 @@ export function MemoryCard({
         </div>
       )}
 
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: 8,
-          paddingTop: 8,
-          borderTop: "1px solid color-mix(in srgb, var(--line) 70%, transparent)",
-        }}
-      >
-        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-          <Badge variant={scope.variant} title={scope.hint}>
-            {scope.label}
-          </Badge>
-          <Badge variant={item.authority === "directive" ? "success" : "secondary"}>
-            {item.authority === "directive" ? "Directive" : "Reference"}
-          </Badge>
-          {showRecallBadges && item.predicted_push && <Badge variant="success">Matches draft</Badge>}
-          {showRecallBadges && item.has_labels && (
-            <Badge variant="warning">
-              <Lock size={10} /> Pull only
-            </Badge>
-          )}
-        </div>
-        <button
-          type="button"
-          className="link-btn"
-          style={{ fontSize: 12, fontWeight: 500, flexShrink: 0 }}
-          onClick={() => onEdit(item.memory_id)}
-        >
-          Edit
-        </button>
-      </div>
+      <MemoryCardHeader item={item} onEdit={onEdit} showRecallBadges={showRecallBadges} scope={scope} />
     </div>
   );
 }

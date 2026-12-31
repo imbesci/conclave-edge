@@ -16,16 +16,21 @@ type MemoryPreflightDrawerProps = {
   onManageMemories: (memoryId?: string) => void;
 };
 
-export function MemoryPreflightDrawer({
-  open = true,
+type UseEligibleMemoriesOptions = {
+  open: boolean;
+  spaceId: string;
+  threadRootId: string | undefined;
+  onClose: () => void;
+  effectivePrompt: string | undefined;
+};
+
+function useEligibleMemories({
+  open,
   spaceId,
   threadRootId,
-  prompt,
-  draftText,
   onClose,
-  onManageMemories,
-}: MemoryPreflightDrawerProps) {
-  const effectivePrompt = (prompt ?? draftText ?? "").trim() || undefined;
+  effectivePrompt,
+}: UseEligibleMemoriesOptions) {
   const [data, setData] = useState<EligibleMemoriesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +94,26 @@ export function MemoryPreflightDrawer({
       previouslyFocused?.focus();
     };
   }, [open, onClose]);
+  return { data, loading, error, panelRef };
+}
+
+export function MemoryPreflightDrawer({
+  open = true,
+  spaceId,
+  threadRootId,
+  prompt,
+  draftText,
+  onClose,
+  onManageMemories,
+}: MemoryPreflightDrawerProps) {
+  const effectivePrompt = (prompt ?? draftText ?? "").trim() || undefined;
+  const { data, loading, error, panelRef } = useEligibleMemories({
+    open,
+    spaceId,
+    threadRootId,
+    onClose,
+    effectivePrompt,
+  });
   const [exclusionsOpen, setExclusionsOpen] = useState(false);
   if (!open) return null;
   const drawerContent = (

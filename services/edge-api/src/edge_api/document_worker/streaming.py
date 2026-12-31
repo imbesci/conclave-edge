@@ -26,49 +26,16 @@ if TYPE_CHECKING:
 log = logging.getLogger("conclave.edge.doc_worker")
 
 
-async def extract_file_streaming_isolated(
-    path: Path,
-    filename: str,
-    *,
-    kind: str | None = None,
-    on_batch: Callable[[int, list[dict[str, Any]], int, list[dict[str, Any]]], Awaitable[None]] | None = None,
-    batch_size: int = 50,
-    max_sections: int = 50_000,
-    leave_scans: bool = False,
-    timeout: float | None = None,
+async def _run_extraction(
+    on_batch: Callable[[int, list[dict[str, Any]], int, list[dict[str, Any]]], Awaitable[None]] | None,
+    worker_budget,
+    req_payload,
+    sem,
+    proc: asyncio.subprocess.Process | None,
+    stderr_task: asyncio.Task[tuple[bytes, bool]] | None,
 ) -> ExtractSummary:
-    """Run ``extract_file_streaming`` inside an isolated subprocess, delivering JSONL batches asynchronously.
-
-    Time spent inside ``on_batch`` (posting batches to core) is NOT charged to the worker deadline, and any error
-    raised by ``on_batch`` (including ``TimeoutError``) propagates unchanged so transient core faults never delete files.
-    """
-    from edge_api.uploads import csv_text
     from edge_api.uploads.models import ExtractSummary
 
-    worker_budget = _default_stream_timeout() if timeout is None else float(timeout)
-    cpu_budget = max(int(worker_budget) * 2, 120)
-    req_payload = json.dumps(
-        {
-            "op": "extract_file_streaming",
-            "cpu": cpu_budget,
-            "clamp_as": False,
-            "args": {
-                "path": str(path),
-                "filename": filename,
-                "kind": kind,
-                "batch_size": int(batch_size),
-                "max_sections": int(max_sections),
-                "leave_scans": bool(leave_scans),
-                "max_csv_rows": int(csv_text.MAX_CSV_ROWS),
-            },
-        },
-        separators=(",", ":"),
-    ).encode("utf-8")
-
-    sem = _loop_sem(background=True)
-    await _acquire_slot(sem, wait_timeout=None)
-    proc: asyncio.subprocess.Process | None = None
-    stderr_task: asyncio.Task[tuple[bytes, bool]] | None = None
     try:
         proc = await asyncio.create_subprocess_exec(
             sys.executable,
@@ -157,3 +124,48 @@ async def extract_file_streaming_isolated(
             with contextlib.suppress(BaseException):
                 await stderr_task
         sem.release()
+
+
+async def extract_file_streaming_isolated(
+    path: Path,
+    filename: str,
+    *,
+    kind: str | None = None,
+    on_batch: Callable[[int, list[dict[str, Any]], int, list[dict[str, Any]]], Awaitable[None]] | None = None,
+    batch_size: int = 50,
+    max_sections: int = 50_000,
+    leave_scans: bool = False,
+    timeout: float | None = None,
+) -> ExtractSummary:
+    """Run ``extract_file_streaming`` inside an isolated subprocess, delivering JSONL batches asynchronously.
+
+    Time spent inside ``on_batch`` (posting batches to core) is NOT charged to the worker deadline, and any error
+    raised by ``on_batch`` (including ``TimeoutError``) propagates unchanged so transient core faults never delete files.
+    """
+    from edge_api.uploads import csv_text
+
+    worker_budget = _default_stream_timeout() if timeout is None else float(timeout)
+    cpu_budget = max(int(worker_budget) * 2, 120)
+    req_payload = json.dumps(
+        {
+            "op": "extract_file_streaming",
+            "cpu": cpu_budget,
+            "clamp_as": False,
+            "args": {
+                "path": str(path),
+                "filename": filename,
+                "kind": kind,
+                "batch_size": int(batch_size),
+                "max_sections": int(max_sections),
+                "leave_scans": bool(leave_scans),
+                "max_csv_rows": int(csv_text.MAX_CSV_ROWS),
+            },
+        },
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+    sem = _loop_sem(background=True)
+    await _acquire_slot(sem, wait_timeout=None)
+    proc: asyncio.subprocess.Process | None = None
+    stderr_task: asyncio.Task[tuple[bytes, bool]] | None = None
+    return await _run_extraction(on_batch, worker_budget, req_payload, sem, proc, stderr_task)

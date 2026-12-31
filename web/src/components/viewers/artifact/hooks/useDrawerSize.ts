@@ -1,5 +1,5 @@
 import { typingInField } from "@/lib/format/typing-in-field";
-import { useRef, useCallback, useState, useEffect } from "react";
+import { useRef, useCallback, useState, useEffect, type RefObject } from "react";
 import { MIN_WIDTH, DEFAULT_WIDTH } from "../drawer-width";
 
 export const WIDTH_STORAGE_KEY = "conclave.artifactWidth";
@@ -13,23 +13,12 @@ export function readInitialWidth(panel: boolean): number {
     ? Math.max(DEFAULT_WIDTH, Math.min(1100, Math.round(window.innerWidth * 0.62)))
     : DEFAULT_WIDTH;
 }
-export function useDrawerSize(
+function useDrawerResize(
   layout: "split" | "panel" | "embedded",
   onFullChange: ((full: boolean) => void) | undefined,
+  drawerRef: RefObject<HTMLElement | null>,
+  computeBounds: () => { maxW: number; shouldOverlay: boolean },
 ) {
-  const drawerRef = useRef<HTMLElement>(null);
-  const computeBounds = useCallback(() => {
-    if (layout === "panel") return { maxW: Math.max(320, window.innerWidth), shouldOverlay: false };
-    const shellW =
-      drawerRef.current?.parentElement?.clientWidth ||
-      Math.max(320, window.innerWidth - (window.innerWidth > 960 ? 244 : 0));
-    const minChatW = 360;
-    const shouldOverlay = window.innerWidth <= 960 || shellW < MIN_WIDTH + minChatW;
-    const maxW = shouldOverlay
-      ? Math.max(MIN_WIDTH, Math.min(960, window.innerWidth))
-      : Math.max(MIN_WIDTH, Math.min(1200, shellW - minChatW));
-    return { maxW, shouldOverlay };
-  }, [layout]);
   const [drawerWidth, setDrawerWidth] = useState<number>(() => readInitialWidth(layout === "panel"));
   const [maxDrawerWidth, setMaxDrawerWidth] = useState<number>(1100);
   const persistWidth = useCallback(
@@ -106,6 +95,28 @@ export function useDrawerSize(
       window.removeEventListener("keydown", onKey, true);
     };
   }, [full, layout]);
+  return { drawerWidth, maxDrawerWidth, persistWidth, overlayMode, resizing, startResize, full, setFull };
+}
+
+export function useDrawerSize(
+  layout: "split" | "panel" | "embedded",
+  onFullChange: ((full: boolean) => void) | undefined,
+) {
+  const drawerRef = useRef<HTMLElement>(null);
+  const computeBounds = useCallback(() => {
+    if (layout === "panel") return { maxW: Math.max(320, window.innerWidth), shouldOverlay: false };
+    const shellW =
+      drawerRef.current?.parentElement?.clientWidth ||
+      Math.max(320, window.innerWidth - (window.innerWidth > 960 ? 244 : 0));
+    const minChatW = 360;
+    const shouldOverlay = window.innerWidth <= 960 || shellW < MIN_WIDTH + minChatW;
+    const maxW = shouldOverlay
+      ? Math.max(MIN_WIDTH, Math.min(960, window.innerWidth))
+      : Math.max(MIN_WIDTH, Math.min(1200, shellW - minChatW));
+    return { maxW, shouldOverlay };
+  }, [layout]);
+  const { drawerWidth, maxDrawerWidth, persistWidth, overlayMode, resizing, startResize, full, setFull } =
+    useDrawerResize(layout, onFullChange, drawerRef, computeBounds);
   return {
     drawerRef,
     computeBounds,

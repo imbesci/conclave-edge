@@ -13,16 +13,21 @@ type UseTimelinePanOptions = {
   setScrollLeft: Dispatch<SetStateAction<number>>;
   dragScrollTargetRef: RefObject<number | null>;
 };
-export function useTimelinePan({
+type UseAxisPanOptions = {
+  fitToWidth: boolean;
+  autoFollowPlayhead: boolean;
+  viewportRef: RefObject<HTMLDivElement | null>;
+  targetFollowScrollRef: RefObject<number>;
+  timelineRefs: ReturnType<typeof useTimelineRefs>;
+};
+
+function useAxisPan({
   fitToWidth,
   autoFollowPlayhead,
   viewportRef,
-  maxScrollLeftRef,
   targetFollowScrollRef,
   timelineRefs,
-  setScrollLeft,
-  dragScrollTargetRef,
-}: UseTimelinePanOptions) {
+}: UseAxisPanOptions) {
   const {
     syncAxisScrollLeft,
     detachWindowDragListeners,
@@ -76,6 +81,36 @@ export function useTimelinePan({
     },
     [detachWindowDragListeners, autoFollowPlayhead, fitToWidth],
   );
+  return {
+    syncAxisScrollLeft,
+    detachWindowDragListeners,
+    setUserPanned,
+    setIsPanning,
+    dragRef,
+    suppressPillClickRef,
+    finishPanDrag,
+  };
+}
+
+export function useTimelinePan({
+  fitToWidth,
+  autoFollowPlayhead,
+  viewportRef,
+  maxScrollLeftRef,
+  targetFollowScrollRef,
+  timelineRefs,
+  setScrollLeft,
+  dragScrollTargetRef,
+}: UseTimelinePanOptions) {
+  const {
+    syncAxisScrollLeft,
+    detachWindowDragListeners,
+    setUserPanned,
+    setIsPanning,
+    dragRef,
+    suppressPillClickRef,
+    finishPanDrag,
+  } = useAxisPan({ fitToWidth, autoFollowPlayhead, viewportRef, targetFollowScrollRef, timelineRefs });
   const applyPanMove = useCallback(
     (clientX: number, buttons: number, pointerId: number) => {
       const drag = dragRef.current;

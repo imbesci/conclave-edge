@@ -15,56 +15,27 @@ type UseMonitorDraftOptions = {
   setDraftBusy: Dispatch<SetStateAction<boolean>>;
   setDraftError: Dispatch<SetStateAction<string>>;
 };
-export function useMonitorDraft({
-  open,
-  me,
+type UseDraftRequestsOptions = {
+  setForm: Dispatch<SetStateAction<FormState>>;
+  userTouchedRef: RefObject<boolean>;
+  setDraft: Dispatch<SetStateAction<MonitorDraft | null>>;
+  setDraftBusy: Dispatch<SetStateAction<boolean>>;
+  setDraftError: Dispatch<SetStateAction<string>>;
+  pollTimerRef: RefObject<number | undefined>;
+  stopPolling: () => void;
+  draftRunRef: RefObject<number>;
+};
+
+function useDraftRequests({
   setForm,
   userTouchedRef,
-  spaceId,
   setDraft,
   setDraftBusy,
   setDraftError,
-}: UseMonitorDraftOptions) {
-  const [spacePeople, setSpacePeople] = useState<Person[]>([]);
-  useEffect(() => {
-    if (!open || !spaceId) return;
-    let alive = true;
-    void api
-      .space(spaceId)
-      .then((detail) => {
-        if (!alive) return;
-        const people = detail.people ?? [];
-        setSpacePeople(people);
-        const validIds = new Set(people.map((p) => p.principal_id));
-        setForm((prev) => {
-          const kept = prev.tellPeople.filter((id) => validIds.has(id));
-          const tellPeople =
-            kept.length > 0 ? kept : validIds.has(me) ? [me] : people[0] ? [people[0].principal_id] : [];
-          return { ...prev, tellPeople };
-        });
-      })
-      .catch(() => {
-        if (alive) setSpacePeople([]);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [open, spaceId, me]);
-  const pollTimerRef = useRef<number | undefined>(undefined);
-  const stopPolling = () => {
-    if (pollTimerRef.current !== undefined) {
-      window.clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = undefined;
-    }
-  };
-  const draftRunRef = useRef(0);
-  useEffect(
-    () => () => {
-      draftRunRef.current += 1;
-      stopPolling();
-    },
-    [open],
-  );
+  pollTimerRef,
+  stopPolling,
+  draftRunRef,
+}: UseDraftRequestsOptions) {
   const applyProposal = (p: MonitorDraftProposal) => {
     setForm((prev) => ({
       ...prev,
@@ -152,5 +123,68 @@ export function useMonitorDraft({
       );
     }
   };
+  return { applyProposal, runDraft };
+}
+
+export function useMonitorDraft({
+  open,
+  me,
+  setForm,
+  userTouchedRef,
+  spaceId,
+  setDraft,
+  setDraftBusy,
+  setDraftError,
+}: UseMonitorDraftOptions) {
+  const [spacePeople, setSpacePeople] = useState<Person[]>([]);
+  useEffect(() => {
+    if (!open || !spaceId) return;
+    let alive = true;
+    void api
+      .space(spaceId)
+      .then((detail) => {
+        if (!alive) return;
+        const people = detail.people ?? [];
+        setSpacePeople(people);
+        const validIds = new Set(people.map((p) => p.principal_id));
+        setForm((prev) => {
+          const kept = prev.tellPeople.filter((id) => validIds.has(id));
+          const tellPeople =
+            kept.length > 0 ? kept : validIds.has(me) ? [me] : people[0] ? [people[0].principal_id] : [];
+          return { ...prev, tellPeople };
+        });
+      })
+      .catch(() => {
+        if (alive) setSpacePeople([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, spaceId, me]);
+  const pollTimerRef = useRef<number | undefined>(undefined);
+  const stopPolling = () => {
+    if (pollTimerRef.current !== undefined) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = undefined;
+    }
+  };
+  const draftRunRef = useRef(0);
+  useEffect(
+    () => () => {
+      draftRunRef.current += 1;
+      stopPolling();
+    },
+    [open],
+  );
+  const { applyProposal, runDraft } = useDraftRequests({
+    setForm,
+    userTouchedRef,
+    setDraft,
+    setDraftBusy,
+    setDraftError,
+    pollTimerRef,
+    stopPolling,
+    draftRunRef,
+  });
   return { spacePeople, stopPolling, draftRunRef, applyProposal, runDraft };
 }

@@ -11,6 +11,32 @@ from chat_adapter.teams.text import plain_text
 
 
 class ActivityHandling:
+    async def _handle_card_or_message(
+        self, activity: dict[str, Any], event: dict[str, Any], raw_conv_id: str, event_id: str
+    ) -> dict[str, Any]:
+        val = activity.get("value")
+        if isinstance(val, dict) and val.get("action") == "approval_decide":
+            event = {
+                **event,
+                "type": "decide",
+                "approval_id": str(val.get("approval_id") or ""),
+                "allow": bool(val.get("allow")),
+            }
+        else:
+            event = {**event, "text": plain_text(activity, self.bot_name)[:12_000]}
+
+        res = await self.core.send_event("teams", event)
+        reply_to_id = str(activity.get("replyToId") or "")
+        for reply in res.get("replies") or []:
+            await self._send_activity_reply(
+                service_url=event["service_url"],
+                raw_conv_id=raw_conv_id,
+                activity_id=event_id,
+                reply_to_id=reply_to_id,
+                reply=reply,
+            )
+        return {}
+
     async def _handle_known_activity(
         self, activity, service_url, atype, raw_conv_id, scope, workspace_id, conversation_id, thread_ref
     ) -> dict[str, Any]:
@@ -77,50 +103,19 @@ class ActivityHandling:
         if not user_id or not event_id:
             return {}
 
-        seen_id = f"{conversation_id}:{event_id}"[-300:]
-        val = activity.get("value")
-        if isinstance(val, dict) and val.get("action") == "approval_decide":
-            event = {
-                "event_id": seen_id,
-                "type": "decide",
-                "workspace_id": workspace_id,
-                "user_id": user_id,
-                "user_name": user_name,
-                "scope": scope,
-                "conversation_id": conversation_id,
-                "thread_ref": thread_ref,
-                "service_url": service_url,
-                "service_url_verified": True,
-                "approval_id": str(val.get("approval_id") or ""),
-                "allow": bool(val.get("allow")),
-            }
-        else:
-            cleaned = plain_text(activity, self.bot_name)
-            event = {
-                "event_id": seen_id,
-                "type": "message",
-                "workspace_id": workspace_id,
-                "user_id": user_id,
-                "user_name": user_name,
-                "scope": scope,
-                "conversation_id": conversation_id,
-                "thread_ref": thread_ref,
-                "service_url": service_url,
-                "service_url_verified": True,
-                "text": cleaned[:12_000],
-            }
-
-        res = await self.core.send_event("teams", event)
-        reply_to_id = str(activity.get("replyToId") or "")
-        for reply in res.get("replies") or []:
-            await self._send_activity_reply(
-                service_url=service_url,
-                raw_conv_id=raw_conv_id,
-                activity_id=event_id,
-                reply_to_id=reply_to_id,
-                reply=reply,
-            )
-        return {}
+        event = {
+            "event_id": f"{conversation_id}:{event_id}"[-300:],
+            "type": "message",
+            "workspace_id": workspace_id,
+            "user_id": user_id,
+            "user_name": user_name,
+            "scope": scope,
+            "conversation_id": conversation_id,
+            "thread_ref": thread_ref,
+            "service_url": service_url,
+            "service_url_verified": True,
+        }
+        return await self._handle_card_or_message(activity, event, raw_conv_id, event_id)
 
     async def handle_activity_http(self, raw_body: bytes, authorization: str | None) -> dict[str, Any]:
         if not self.configured():

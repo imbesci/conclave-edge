@@ -11,15 +11,23 @@ type UseRuleEditorOptions = {
   setForm: Dispatch<SetStateAction<PolicyFormState>>;
   setModalOpen: Dispatch<SetStateAction<boolean>>;
 };
-export function useRuleEditor({
+type UseRuleEditorStateOptions = {
+  divisions: Division[];
+  isPlatform: boolean;
+  adminDivisions: string[];
+  defaultTier: PolicyFormState["owner_tier"];
+  setForm: Dispatch<SetStateAction<PolicyFormState>>;
+  setModalOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function useRuleEditorState({
   divisions,
   isPlatform,
   adminDivisions,
-  exampleOf,
   defaultTier,
   setForm,
   setModalOpen,
-}: UseRuleEditorOptions) {
+}: UseRuleEditorStateOptions) {
   const [editing, setEditing] = useState<ApprovalPolicy | null>(null);
   const openCreate = () => {
     setEditing(null);
@@ -93,6 +101,20 @@ export function useRuleEditor({
     matched_policies: { policy_id: string; name: string; owner_tier: string }[];
     stages: { role: string; division_id?: string; role_id?: string }[];
   } | null>(null);
+  return { editing, openCreate, openEdit, simOpen, setSimOpen, sim, setSim, simResult, setSimResult };
+}
+
+export function useRuleEditor({
+  divisions,
+  isPlatform,
+  adminDivisions,
+  exampleOf,
+  defaultTier,
+  setForm,
+  setModalOpen,
+}: UseRuleEditorOptions) {
+  const { editing, openCreate, openEdit, simOpen, setSimOpen, sim, setSim, simResult, setSimResult } =
+    useRuleEditorState({ divisions, isPlatform, adminDivisions, defaultTier, setForm, setModalOpen });
   const openSimulatorFor = (p?: ApprovalPolicy) => {
     setSimResult(null);
     if (p) {

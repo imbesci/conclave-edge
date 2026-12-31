@@ -22,6 +22,148 @@ type UseUnreadRefreshOptions = {
   unreadSeqRef: RefObject<{ asked: number; shown: number }>;
   setSummary: Dispatch<SetStateAction<UnreadSummary>>;
 };
+type UseRefreshOnEventsOptions = {
+  reauthOverlay: boolean;
+  callbacksRef: RefObject<UnreadCallbacks>;
+  principalId: string;
+  unreadSeqRef: RefObject<{ asked: number; shown: number }>;
+  setSummary: Dispatch<SetStateAction<UnreadSummary>>;
+  applySummary: (next: UnreadSummary) => void;
+  refreshUnread: () => Promise<void>;
+  hydratedAlertsRef: RefObject<boolean>;
+  seenAlertsRef: RefObject<Set<string>>;
+  checkUrgentToasts: (seedOnly: boolean) => Promise<void>;
+  probeTimesRef: RefObject<number[]>;
+  setLiveVersion: Dispatch<SetStateAction<number>>;
+  liveRef: RefObject<MeLiveHandle | null>;
+};
+
+function startUnreadChecks(
+  {
+    callbacksRef,
+    unreadSeqRef,
+    applySummary,
+    refreshUnread,
+    hydratedAlertsRef,
+    seenAlertsRef,
+    checkUrgentToasts,
+    probeTimesRef,
+    setLiveVersion,
+    liveRef,
+  }: UseRefreshOnEventsOptions,
+  liveConnectedRef: RefObject<boolean>,
+) {
+  unreadSeqRef.current.asked += 1;
+  unreadSeqRef.current.shown = unreadSeqRef.current.asked;
+  seenAlertsRef.current.clear();
+  hydratedAlertsRef.current = false;
+
+  const setupTimer = window.setTimeout(() => {
+    void checkUrgentToasts(true);
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) {
+        void notificationsApi.saveSettings({ time_zone: tz, only_if_unset: true }).catch(() => undefined);
+      }
+    } catch {}
+  }, 1500);
+
+  const handle = liveMe((u) => {
+    if (u.connected !== undefined) {
+      liveConnectedRef.current = u.connected;
+      return;
+    }
+    if (u.closedCode === 4401) {
+      const now = Date.now();
+      probeTimesRef.current = probeTimesRef.current.filter((t) => now - t < 10000);
+      if (probeTimesRef.current.length >= 2) {
+        callbacksRef.current.onAuthExpired();
+        return;
+      }
+      probeTimesRef.current.push(now);
+      void api
+        .me()
+        .then(() => handle.reconnect())
+        .catch(() => callbacksRef.current.onAuthExpired());
+      return;
+    }
+    if (u.closedCode === 4403) {
+      callbacksRef.current.onAuthExpired();
+      return;
+    }
+    if (u.reconnected) {
+      void refreshUnread();
+      callbacksRef.current.onPendingChanged?.();
+      callbacksRef.current.onFeaturesChanged?.(undefined);
+      setLiveVersion((v) => v + 1);
+      return;
+    }
+    if (u.unread) {
+      applySummary(u.unread);
+    } else if (u.what?.length) {
+      void refreshUnread();
+    }
+    const what = u.what ?? [];
+    if (what.includes("features") || u.features) {
+      callbacksRef.current.onFeaturesChanged?.(u.features);
+    }
+    if (what.includes("rooms") || what.includes("all")) {
+      callbacksRef.current.onRoomsChanged();
+    }
+    if (["pending", "notifications", "features", "all"].some((w) => what.includes(w))) {
+      callbacksRef.current.onPendingChanged?.();
+    }
+    if (what.includes("notifications") || what.includes("read") || what.includes("all")) {
+      setLiveVersion((v) => v + 1);
+    }
+    if (what.includes("notifications")) {
+      void checkUrgentToasts(false);
+    }
+  });
+
+  liveRef.current = handle;
+  return { setupTimer, handle };
+}
+
+function useRefreshOnEvents(options: UseRefreshOnEventsOptions) {
+  const {
+    reauthOverlay,
+    principalId,
+    unreadSeqRef,
+    setSummary,
+    applySummary,
+    refreshUnread,
+    hydratedAlertsRef,
+    seenAlertsRef,
+    checkUrgentToasts,
+    liveRef,
+  } = options;
+  const liveConnectedRef = useRef(false);
+  useEffect(() => {
+    if (!principalId || reauthOverlay) {
+      liveRef.current?.close();
+      liveRef.current = null;
+      if (!principalId) {
+        unreadSeqRef.current = { asked: 0, shown: 0 };
+        setSummary({ rooms: [], notifications: 0, approval_notifications: 0, cap: 100 });
+        seenAlertsRef.current.clear();
+        hydratedAlertsRef.current = false;
+      }
+      return;
+    }
+
+    const { setupTimer, handle } = startUnreadChecks(options, liveConnectedRef);
+
+    return () => {
+      window.clearTimeout(setupTimer);
+      handle.close();
+      liveConnectedRef.current = false;
+      if (liveRef.current === handle) liveRef.current = null;
+    };
+  }, [principalId, reauthOverlay, applySummary, refreshUnread, checkUrgentToasts]);
+  return liveConnectedRef;
+}
+
 export function useUnreadRefresh({
   reauthOverlay,
   callbacksRef,
@@ -84,95 +226,20 @@ export function useUnreadRefresh({
   const probeTimesRef = useRef<number[]>([]);
   const [liveVersion, setLiveVersion] = useState(0);
   const liveRef = useRef<MeLiveHandle | null>(null);
-  const liveConnectedRef = useRef(false);
-  useEffect(() => {
-    if (!principalId || reauthOverlay) {
-      liveRef.current?.close();
-      liveRef.current = null;
-      if (!principalId) {
-        unreadSeqRef.current = { asked: 0, shown: 0 };
-        setSummary({ rooms: [], notifications: 0, approval_notifications: 0, cap: 100 });
-        seenAlertsRef.current.clear();
-        hydratedAlertsRef.current = false;
-      }
-      return;
-    }
-
-    unreadSeqRef.current.asked += 1;
-    unreadSeqRef.current.shown = unreadSeqRef.current.asked;
-    seenAlertsRef.current.clear();
-    hydratedAlertsRef.current = false;
-
-    const setupTimer = window.setTimeout(() => {
-      void checkUrgentToasts(true);
-      try {
-        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        if (tz) {
-          void notificationsApi.saveSettings({ time_zone: tz, only_if_unset: true }).catch(() => undefined);
-        }
-      } catch {}
-    }, 1500);
-
-    const handle = liveMe((u) => {
-      if (u.connected !== undefined) {
-        liveConnectedRef.current = u.connected;
-        return;
-      }
-      if (u.closedCode === 4401) {
-        const now = Date.now();
-        probeTimesRef.current = probeTimesRef.current.filter((t) => now - t < 10000);
-        if (probeTimesRef.current.length >= 2) {
-          callbacksRef.current.onAuthExpired();
-          return;
-        }
-        probeTimesRef.current.push(now);
-        void api
-          .me()
-          .then(() => handle.reconnect())
-          .catch(() => callbacksRef.current.onAuthExpired());
-        return;
-      }
-      if (u.closedCode === 4403) {
-        callbacksRef.current.onAuthExpired();
-        return;
-      }
-      if (u.reconnected) {
-        void refreshUnread();
-        callbacksRef.current.onPendingChanged?.();
-        callbacksRef.current.onFeaturesChanged?.(undefined);
-        setLiveVersion((v) => v + 1);
-        return;
-      }
-      if (u.unread) {
-        applySummary(u.unread);
-      } else if (u.what?.length) {
-        void refreshUnread();
-      }
-      const what = u.what ?? [];
-      if (what.includes("features") || u.features) {
-        callbacksRef.current.onFeaturesChanged?.(u.features);
-      }
-      if (what.includes("rooms") || what.includes("all")) {
-        callbacksRef.current.onRoomsChanged();
-      }
-      if (["pending", "notifications", "features", "all"].some((w) => what.includes(w))) {
-        callbacksRef.current.onPendingChanged?.();
-      }
-      if (what.includes("notifications") || what.includes("read") || what.includes("all")) {
-        setLiveVersion((v) => v + 1);
-      }
-      if (what.includes("notifications")) {
-        void checkUrgentToasts(false);
-      }
-    });
-
-    liveRef.current = handle;
-    return () => {
-      window.clearTimeout(setupTimer);
-      handle.close();
-      liveConnectedRef.current = false;
-      if (liveRef.current === handle) liveRef.current = null;
-    };
-  }, [principalId, reauthOverlay, applySummary, refreshUnread, checkUrgentToasts]);
+  const liveConnectedRef = useRefreshOnEvents({
+    reauthOverlay,
+    callbacksRef,
+    principalId,
+    unreadSeqRef,
+    setSummary,
+    applySummary,
+    refreshUnread,
+    hydratedAlertsRef,
+    seenAlertsRef,
+    checkUrgentToasts,
+    probeTimesRef,
+    setLiveVersion,
+    liveRef,
+  });
   return { refreshUnread, liveVersion, liveRef, liveConnectedRef };
 }

@@ -1,20 +1,9 @@
-import type { InboxMention } from "@/lib/api/types/inbox";
-import { ExternalLink, Inbox } from "lucide-react";
+import type { InboxData, InboxMention } from "@/lib/api/types/inbox";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
-import { type InboxAlert } from "@/lib/api";
-import { type FeatureChangeRequest } from "@/lib/account/feature-flags";
-import type { PageShare } from "@/lib/pages/pages-api";
-import { type CalculatorPromotion } from "@/lib/calculators/library-types";
-import {
-  type MemoryChangeRequest,
-  type MemoryGraduationReady,
-  type MemoryShare,
-} from "@/lib/memories/memory-types";
+import type { InboxAlert } from "@/lib/api";
 import { dateTime } from "@/lib/format/times";
 import type { AgentQuestion } from "@/lib/questions/question-types";
-import { QuestionCard } from "../space/question/QuestionCard";
-import { Button } from "../ui/Button";
 import { CitationDrawer, type CitationTarget } from "../viewers/citation/CitationDrawer";
 import { DiffDrawer } from "../viewers/diff/DiffDrawer";
 import { type DiffRequest } from "../viewers/diff/diff-types";
@@ -23,9 +12,12 @@ import { Page } from "../ui/Page";
 import type { InboxFilter } from "./inbox-types";
 import { useInboxData } from "./useInboxData";
 import { InboxFilters } from "./InboxFilters";
-import { InboxLoadProblem } from "./InboxLoadProblem";
 import { ApprovalsSection } from "./ApprovalsSection";
 import { Row } from "./Row";
+import { QuestionsSection } from "./QuestionsSection";
+import { AlertsSection } from "./AlertsSection";
+import { InboxNotices } from "./InboxNotices";
+import { readInboxLists } from "./read-inbox-lists";
 
 type InboxViewProps = {
   focusApprovalId?: string;
@@ -34,133 +26,6 @@ type InboxViewProps = {
   onApprovalsChanged?: () => void;
   onNotificationsChanged?: () => void;
 };
-
-type QuestionsSectionProps = {
-  onOpenSpace: (spaceId: string) => void;
-  onApprovalsChanged: (() => void) | undefined;
-  onNotificationsChanged: (() => void) | undefined;
-  setQuestions: (change: (questions: AgentQuestion[]) => AgentQuestion[]) => void;
-  settling: boolean;
-  questions: AgentQuestion[];
-  filter: "all" | "questions";
-};
-
-function QuestionsSection({
-  onOpenSpace,
-  onApprovalsChanged,
-  onNotificationsChanged,
-  setQuestions,
-  settling,
-  questions,
-  filter,
-}: QuestionsSectionProps) {
-  return (
-    <section className="inbox-section">
-      {filter === "all" && <h2 className="page-sec-title">To answer</h2>}
-      <div className="inbox-stack">
-        {questions.map((q) => (
-          <div key={q.question_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <QuestionCard
-              question={q}
-              paused={settling}
-              onAnswered={(now) => {
-                setQuestions((list) =>
-                  list.map((x) => (x.question_id === now.question_id ? { ...x, ...now } : x)),
-                );
-                if (onApprovalsChanged) onApprovalsChanged();
-                else onNotificationsChanged?.();
-              }}
-            />
-            {q.space_id && (
-              <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <button
-                  type="button"
-                  className="link-btn is-icon-link"
-                  onClick={() => onOpenSpace(q.space_id!)}
-                >
-                  Open {q.space_name || "space"} <ExternalLink size={11} />
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-type AlertsSectionProps = {
-  onOpenSpace: (spaceId: string) => void;
-  alerts: InboxAlert[];
-  filter: "all" | "alerts";
-  setDiffReq: Dispatch<SetStateAction<DiffRequest | null>>;
-  setLineageId: Dispatch<SetStateAction<string | null>>;
-};
-
-function AlertsSection({ onOpenSpace, alerts, filter, setDiffReq, setLineageId }: AlertsSectionProps) {
-  return (
-    <section className="inbox-section">
-      {filter === "all" && <h2 className="page-sec-title">Alerts</h2>}
-      <div className="row-list">
-        {alerts.map((al) => (
-          <Row
-            key={al.run_id}
-            title={al.playbook_name}
-            meta={[al.space_name, dateTime(al.completed_at)]}
-            note={al.diff?.reasons?.join(", ")}
-            text={al.text}
-            onOpen={() => onOpenSpace(al.space_id)}
-          >
-            {al.previous_run_id && (
-              <Button
-                size="sm"
-                variant="ghost"
-                title="Compare with the run before"
-                onClick={() =>
-                  setDiffReq({
-                    kind: "playbook_runs",
-                    playbookId: al.playbook_id,
-                    leftRunId: al.previous_run_id!,
-                    rightRunId: al.run_id,
-                  })
-                }
-              >
-                What changed
-              </Button>
-            )}
-            {al.message_id && <MadeButton onClick={() => setLineageId(al.message_id!)} />}
-          </Row>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-type InboxTruncatedNoteProps = {
-  settledNotice: string;
-  setSettledNotice: Dispatch<SetStateAction<string | null>>;
-};
-
-function InboxTruncatedNote({ settledNotice, setSettledNotice }: InboxTruncatedNoteProps) {
-  return (
-    <div
-      className="safe-note"
-      role="status"
-      style={{
-        marginBottom: 14,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 10,
-      }}
-    >
-      <span>{settledNotice}</span>
-      <Button size="sm" variant="ghost" onClick={() => setSettledNotice(null)}>
-        Dismiss
-      </Button>
-    </div>
-  );
-}
 
 type MentionsSectionProps = {
   onOpenSpace: (spaceId: string) => void;
@@ -187,37 +52,145 @@ function MentionsSection({ onOpenSpace, mentions, filter }: MentionsSectionProps
   );
 }
 
-export function InboxView({
-  focusApprovalId,
+type InboxFilterBarProps = {
+  alerts: InboxAlert[];
+  mentions: InboxMention[];
+  approvalTotal: number;
+  openQuestions: number;
+  totalCount: number;
+  filter: InboxFilter;
+  setFilter: Dispatch<SetStateAction<InboxFilter>>;
+};
+
+function InboxFilterBar({
+  alerts,
+  mentions,
+  approvalTotal,
+  openQuestions,
+  totalCount,
+  filter,
+  setFilter,
+}: InboxFilterBarProps) {
+  return (
+    <InboxFilters
+      alerts={alerts}
+      mentions={mentions}
+      approvalTotal={approvalTotal}
+      openQuestions={openQuestions}
+      totalCount={totalCount}
+      filter={filter}
+      setFilter={setFilter}
+    />
+  );
+}
+
+type InboxApprovalsProps = {
+  props: InboxViewProps;
+  inboxData: {
+    data: InboxData | undefined;
+    setQuestions: (change: (questions: AgentQuestion[]) => AgentQuestion[]) => void;
+    loading: boolean;
+    loadFailed: boolean;
+    newCount: number;
+    setNewCount: Dispatch<SetStateAction<number>>;
+    settling: boolean;
+    load: () => Promise<void>;
+    settledNotice: string | null;
+    setSettledNotice: Dispatch<SetStateAction<string | null>>;
+  };
+  filter: "approvals" | "all";
+  inboxLists: ReturnType<typeof readInboxLists>;
+};
+
+function InboxApprovals({ props, inboxData, filter, inboxLists }: InboxApprovalsProps) {
+  const {
+    approvals,
+    featureRequests,
+    calculatorPromotions,
+    pageShares,
+    widgetShares,
+    memoryChangeRequests,
+    memorySharesPending,
+    memoryGraduationReady,
+  } = inboxLists;
+  const { onOpenSpace, onApprovalsChanged } = props;
+  return (
+    <ApprovalsSection
+      onOpenSpace={onOpenSpace}
+      onApprovalsChanged={onApprovalsChanged}
+      inboxData={inboxData}
+      approvals={approvals}
+      featureRequests={featureRequests}
+      calculatorPromotions={calculatorPromotions}
+      pageShares={pageShares}
+      widgetShares={widgetShares}
+      memoryChangeRequests={memoryChangeRequests}
+      memorySharesPending={memorySharesPending}
+      memoryGraduationReady={memoryGraduationReady}
+      filter={filter}
+    />
+  );
+}
+
+type InboxQuestionsProps = {
+  onOpenSpace: (spaceId: string) => void;
+  onApprovalsChanged: (() => void) | undefined;
+  onNotificationsChanged: (() => void) | undefined;
+  setQuestions: (change: (questions: AgentQuestion[]) => AgentQuestion[]) => void;
+  settling: boolean;
+  questions: AgentQuestion[];
+  filter: "all" | "questions";
+};
+
+function InboxQuestions({
   onOpenSpace,
   onApprovalsChanged,
   onNotificationsChanged,
-}: InboxViewProps) {
+  setQuestions,
+  settling,
+  questions,
+  filter,
+}: InboxQuestionsProps) {
+  return (
+    <QuestionsSection
+      onOpenSpace={onOpenSpace}
+      onApprovalsChanged={onApprovalsChanged}
+      onNotificationsChanged={onNotificationsChanged}
+      setQuestions={setQuestions}
+      settling={settling}
+      questions={questions}
+      filter={filter}
+    />
+  );
+}
+
+type InboxDiffProps = {
+  setCitation: Dispatch<SetStateAction<CitationTarget | null>>;
+  diffReq: DiffRequest;
+  setDiffReq: Dispatch<SetStateAction<DiffRequest | null>>;
+};
+
+function InboxDiff({ setCitation, diffReq, setDiffReq }: InboxDiffProps) {
+  return (
+    <DiffDrawer
+      request={diffReq}
+      onClose={() => setDiffReq(null)}
+      onInspectCitation={(t) => {
+        setDiffReq(null);
+        setCitation({ source: t.source, messageId: t.messageId, taskId: t.taskId });
+      }}
+    />
+  );
+}
+
+export function InboxView(props: InboxViewProps) {
+  const { focusApprovalId, onOpenSpace, onApprovalsChanged, onNotificationsChanged } = props;
   const inboxData = useInboxData(focusApprovalId, onNotificationsChanged);
   const { data, setQuestions, loading, loadFailed, settling, load, settledNotice, setSettledNotice } =
     inboxData;
-  const approvals = data?.approvals ?? [];
-  const featureRequests: FeatureChangeRequest[] = data?.feature_requests ?? [];
-  const calculatorPromotions: CalculatorPromotion[] = data?.calculator_promotions ?? [];
-  const pageShares: PageShare[] = data?.page_shares ?? [];
-  const widgetShares = data?.widget_shares ?? [];
-  const memoryChangeRequests: MemoryChangeRequest[] = data?.memory_change_requests ?? [];
-  const memorySharesPending: MemoryShare[] = data?.memory_shares_pending ?? [];
-  const memoryGraduationReady: MemoryGraduationReady[] = data?.memory_graduation_ready ?? [];
-  const alerts: InboxAlert[] = data?.alerts ?? [];
-  const mentions = data?.mentions ?? [];
-  const approvalTotal =
-    approvals.length +
-    featureRequests.length +
-    calculatorPromotions.length +
-    pageShares.length +
-    widgetShares.length +
-    memoryChangeRequests.length +
-    memorySharesPending.length +
-    memoryGraduationReady.length;
-  const questions = data?.questions ?? [];
-  const openQuestions = questions.filter((q) => q.status === "pending").length;
-  const totalCount = approvalTotal + questions.length + alerts.length + mentions.length;
+  const inboxLists = readInboxLists(data);
+  const { alerts, mentions, approvalTotal, questions, openQuestions, totalCount } = inboxLists;
+
   const [filter, setFilter] = useState<InboxFilter>("all");
   const showApprovals = filter === "all" || filter === "approvals";
   const showQuestions = filter === "all" || filter === "questions";
@@ -229,7 +202,7 @@ export function InboxView({
   return (
     <Page hub="inbox">
       {totalCount > 0 && (
-        <InboxFilters
+        <InboxFilterBar
           alerts={alerts}
           mentions={mentions}
           approvalTotal={approvalTotal}
@@ -240,41 +213,22 @@ export function InboxView({
         />
       )}
 
-      {settledNotice && (
-        <InboxTruncatedNote settledNotice={settledNotice} setSettledNotice={setSettledNotice} />
-      )}
-
-      {loading && !data && <div className="lbl">Loading inbox…</div>}
-
-      {loadFailed && <InboxLoadProblem data={data} load={load} />}
-
-      {!loading && data && totalCount === 0 && (
-        <div className="page-empty">
-          <Inbox size={22} />
-          <h2>All caught up</h2>
-          <p>Approvals, questions, alerts, and mentions show up here.</p>
-        </div>
-      )}
+      <InboxNotices
+        data={data}
+        loading={loading}
+        loadFailed={loadFailed}
+        load={load}
+        settledNotice={settledNotice}
+        setSettledNotice={setSettledNotice}
+        totalCount={totalCount}
+      />
 
       {showApprovals && approvalTotal > 0 && (
-        <ApprovalsSection
-          onOpenSpace={onOpenSpace}
-          onApprovalsChanged={onApprovalsChanged}
-          inboxData={inboxData}
-          approvals={approvals}
-          featureRequests={featureRequests}
-          calculatorPromotions={calculatorPromotions}
-          pageShares={pageShares}
-          widgetShares={widgetShares}
-          memoryChangeRequests={memoryChangeRequests}
-          memorySharesPending={memorySharesPending}
-          memoryGraduationReady={memoryGraduationReady}
-          filter={filter}
-        />
+        <InboxApprovals props={props} inboxData={inboxData} filter={filter} inboxLists={inboxLists} />
       )}
 
       {showQuestions && questions.length > 0 && (
-        <QuestionsSection
+        <InboxQuestions
           onOpenSpace={onOpenSpace}
           onApprovalsChanged={onApprovalsChanged}
           onNotificationsChanged={onNotificationsChanged}
@@ -300,25 +254,8 @@ export function InboxView({
       )}
 
       {citation && <CitationDrawer target={citation} onClose={() => setCitation(null)} />}
-      {diffReq && (
-        <DiffDrawer
-          request={diffReq}
-          onClose={() => setDiffReq(null)}
-          onInspectCitation={(t) => {
-            setDiffReq(null);
-            setCitation({ source: t.source, messageId: t.messageId, taskId: t.taskId });
-          }}
-        />
-      )}
+      {diffReq && <InboxDiff setCitation={setCitation} diffReq={diffReq} setDiffReq={setDiffReq} />}
       {lineageId && <LineageModal messageId={lineageId} onClose={() => setLineageId(null)} />}
     </Page>
-  );
-}
-
-function MadeButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button size="sm" variant="ghost" title="See the sources and steps behind it" onClick={onClick}>
-      How it was made
-    </Button>
   );
 }

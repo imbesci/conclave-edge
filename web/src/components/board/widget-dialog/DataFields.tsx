@@ -87,50 +87,37 @@ function FigureFields({ form, change, numbers, ops, metrics, setMetric, next }: 
   );
 }
 
-export function DataFields({
-  form,
-  change,
-  sources,
-}: {
+type DataFieldOptionsProps = {
   form: WidgetForm;
   change: (patch: Partial<WidgetForm>) => void;
   sources: WidgetSources;
-}) {
-  const here = sources.fields.filter((f) => f.kinds.includes(form.kind));
-  const numbers = here.filter((f) => f.type === "number");
-  const texts = here.filter((f) => f.type === "text");
-  const ops = OPS.filter(
-    (o) => o.op === "count" || (o.op === "used" ? form.kind === "exposure" : numbers.length > 0),
-  );
-  const metrics = form.block === "table" ? form.metrics : form.metrics.slice(0, 1);
-  const taken = new Set(metrics.map(metricKey));
+  here: SourceField[];
+  numbers: SourceField[];
+  texts: SourceField[];
+  ops: { op: Metric["op"]; label: string; prefix: string }[];
+  metrics: Metric[];
+  taken: Set<string>;
+  setBlock: (block: Block) => void;
+  setKind: (kind: string) => void;
+  setMetric: (i: number, m: Metric) => void;
+  next: Metric | undefined;
+};
 
-  const setBlock = (block: Block) => {
-    const needsSplit = block === "bar" || block === "donut" || block === "table";
-    change({
-      block,
-      split: needsSplit ? form.split || texts[0]?.field || "" : block === "line" ? "" : form.split,
-    });
-  };
-  const setKind = (kind: string) => {
-    const fields = sources.fields.filter((f) => f.kinds.includes(kind));
-    const number = fields.find((f) => f.type === "number");
-    change({
-      kind,
-      metrics: [number ? { op: "sum", field: number.field } : { op: "count", field: "" }],
-      split:
-        fields.some((f) => f.field === form.split) || !form.split
-          ? form.split
-          : (fields.find((f) => f.type === "text")?.field ?? ""),
-      filters: form.filters.filter((x) => fields.some((f) => f.field === x.field)),
-    });
-  };
-  const setMetric = (i: number, m: Metric) => change({ metrics: metrics.map((x, at) => (at === i ? m : x)) });
-  const next = [
-    ...numbers.map((f): Metric => ({ op: "sum", field: f.field })),
-    { op: "count", field: "" } as Metric,
-  ].find((m) => !taken.has(metricKey(m)));
-
+function DataFieldOptions({
+  form,
+  change,
+  sources,
+  here,
+  numbers,
+  texts,
+  ops,
+  metrics,
+  taken,
+  setBlock,
+  setKind,
+  setMetric,
+  next,
+}: DataFieldOptionsProps) {
   return (
     <>
       <div className="field">
@@ -189,5 +176,68 @@ export function DataFields({
       )}
       <RowLimitFields form={form} change={change} here={here} texts={texts} />
     </>
+  );
+}
+
+export function DataFields({
+  form,
+  change,
+  sources,
+}: {
+  form: WidgetForm;
+  change: (patch: Partial<WidgetForm>) => void;
+  sources: WidgetSources;
+}) {
+  const here = sources.fields.filter((f) => f.kinds.includes(form.kind));
+  const numbers = here.filter((f) => f.type === "number");
+  const texts = here.filter((f) => f.type === "text");
+  const ops = OPS.filter(
+    (o) => o.op === "count" || (o.op === "used" ? form.kind === "exposure" : numbers.length > 0),
+  );
+  const metrics = form.block === "table" ? form.metrics : form.metrics.slice(0, 1);
+  const taken = new Set(metrics.map(metricKey));
+
+  const setBlock = (block: Block) => {
+    const needsSplit = block === "bar" || block === "donut" || block === "table";
+    change({
+      block,
+      split: needsSplit ? form.split || texts[0]?.field || "" : block === "line" ? "" : form.split,
+    });
+  };
+  const setKind = (kind: string) => {
+    const fields = sources.fields.filter((f) => f.kinds.includes(kind));
+    const number = fields.find((f) => f.type === "number");
+    change({
+      kind,
+      metrics: [number ? { op: "sum", field: number.field } : { op: "count", field: "" }],
+      split:
+        fields.some((f) => f.field === form.split) || !form.split
+          ? form.split
+          : (fields.find((f) => f.type === "text")?.field ?? ""),
+      filters: form.filters.filter((x) => fields.some((f) => f.field === x.field)),
+    });
+  };
+  const setMetric = (i: number, m: Metric) => change({ metrics: metrics.map((x, at) => (at === i ? m : x)) });
+  const next = [
+    ...numbers.map((f): Metric => ({ op: "sum", field: f.field })),
+    { op: "count", field: "" } as Metric,
+  ].find((m) => !taken.has(metricKey(m)));
+
+  return (
+    <DataFieldOptions
+      form={form}
+      change={change}
+      sources={sources}
+      here={here}
+      numbers={numbers}
+      texts={texts}
+      ops={ops}
+      metrics={metrics}
+      taken={taken}
+      setBlock={setBlock}
+      setKind={setKind}
+      setMetric={setMetric}
+      next={next}
+    />
   );
 }

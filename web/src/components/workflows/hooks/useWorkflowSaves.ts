@@ -1,4 +1,4 @@
-import { api, type WorkflowAgent } from "@/lib/api";
+import { api, type Space, type WorkflowAgent } from "@/lib/api";
 import { formOf, triggersOf } from "../workflows-helpers";
 import { EMPTY_WORKFLOW, type WorkflowForm } from "../workflows-types";
 import { useSourceForm } from "./useSourceForm";
@@ -34,19 +34,27 @@ type UseWorkflowSavesOptions = {
   wfSaving: boolean;
   setWfSaving: Dispatch<SetStateAction<boolean>>;
 };
-export function useWorkflowSaves({
-  isPlatformAdmin,
+type UseSaveWorkflowOptions = {
+  setWfModalOpen: Dispatch<SetStateAction<boolean>>;
+  wfForm: typeof EMPTY_WORKFLOW;
+  setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
+  editing: WorkflowAgent | null;
+  loadAll: () => Promise<void>;
+  wfSaving: boolean;
+  setWfSaving: Dispatch<SetStateAction<boolean>>;
+  divisionSpaces: Space[];
+};
+
+function useSaveWorkflow({
   setWfModalOpen,
   wfForm,
   setWfForm,
   editing,
-  sourceForm,
   loadAll,
   wfSaving,
   setWfSaving,
-}: UseWorkflowSavesOptions) {
-  const { defaultAdminDiv, srcForm, setSrcModalOpen, divisionSpaces } = sourceForm;
-
+  divisionSpaces,
+}: UseSaveWorkflowOptions) {
   const handleSaveWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wfForm.name.trim() || wfSaving) return;
@@ -96,6 +104,32 @@ export function useWorkflowSaves({
       setWfSaving(false);
     }
   };
+  return handleSaveWorkflow;
+}
+
+export function useWorkflowSaves({
+  isPlatformAdmin,
+  setWfModalOpen,
+  wfForm,
+  setWfForm,
+  editing,
+  sourceForm,
+  loadAll,
+  wfSaving,
+  setWfSaving,
+}: UseWorkflowSavesOptions) {
+  const { defaultAdminDiv, srcForm, setSrcModalOpen, divisionSpaces } = sourceForm;
+
+  const handleSaveWorkflow = useSaveWorkflow({
+    setWfModalOpen,
+    wfForm,
+    setWfForm,
+    editing,
+    loadAll,
+    wfSaving,
+    setWfSaving,
+    divisionSpaces,
+  });
   const [srcSaving, setSrcSaving] = useState(false);
   const handleCreateSource = async (e: React.FormEvent) => {
     e.preventDefault();

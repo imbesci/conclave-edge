@@ -35,32 +35,31 @@ type UseCalculatorResultsOptions = {
   setTryValues: Dispatch<SetStateAction<Values>>;
   opened: RefObject<number>;
 };
-export function useCalculatorResults({
+type UseServerValidationOptions = {
+  setWork: Dispatch<SetStateAction<Work>>;
+  doc: ScenarioDocument;
+  tests: CalculatorTestCase[];
+  loading: boolean;
+  failed: string;
+  setValidation: Dispatch<SetStateAction<CalculatorValidateResult | null>>;
+  lastValid: CalculatorValidateResult | null;
+  setLastValid: Dispatch<SetStateAction<CalculatorValidateResult | null>>;
+  tryValues: Values;
+  setTryValues: Dispatch<SetStateAction<Values>>;
+};
+
+function useServerValidation({
   setWork,
   doc,
   tests,
-  dirty,
   loading,
   failed,
-  validation,
   setValidation,
   lastValid,
   setLastValid,
   tryValues,
   setTryValues,
-  opened,
-}: UseCalculatorResultsOptions) {
-  useEffect(
-    () => () => {
-      opened.current += 1;
-    },
-    [],
-  );
-  useEffect(
-    () =>
-      registerUnsavedSource(() => (dirty.current ? "This calculator has changes that are not saved." : null)),
-    [],
-  );
+}: UseServerValidationOptions) {
   const [validating, setValidating] = useState(false);
   const validateSeq = useRef(0);
   useEffect(() => {
@@ -134,6 +133,47 @@ export function useCalculatorResults({
     },
     [run],
   );
+  return { validating, engine, results, valueOf, failureOf };
+}
+
+export function useCalculatorResults({
+  setWork,
+  doc,
+  tests,
+  dirty,
+  loading,
+  failed,
+  validation,
+  setValidation,
+  lastValid,
+  setLastValid,
+  tryValues,
+  setTryValues,
+  opened,
+}: UseCalculatorResultsOptions) {
+  useEffect(
+    () => () => {
+      opened.current += 1;
+    },
+    [],
+  );
+  useEffect(
+    () =>
+      registerUnsavedSource(() => (dirty.current ? "This calculator has changes that are not saved." : null)),
+    [],
+  );
+  const { validating, engine, results, valueOf, failureOf } = useServerValidation({
+    setWork,
+    doc,
+    tests,
+    loading,
+    failed,
+    setValidation,
+    lastValid,
+    setLastValid,
+    tryValues,
+    setTryValues,
+  });
   const issues = useMemo(
     () => placeIssues(validation?.valid === false ? validation.problems : [], doc),
     [validation, doc],

@@ -1,5 +1,5 @@
 import { Sliders } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { type Division, type Space } from "@/lib/api";
@@ -114,51 +114,57 @@ function FeatureFilterBar({ featureFilters }: FeatureFilterBarProps) {
   );
 }
 
-export function AdminFeaturesTab({
-  divisions,
-  spaces,
-  onChanged,
-  onApprovalsChanged,
-}: AdminFeaturesTabProps) {
-  const [catalog, setCatalog] = useState<FeatureCatalogResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const load = useCallback(async () => {
-    try {
-      setCatalog(await featureFlagsApi.catalog());
-    } catch (err) {
-      toast.error((err as Error).message || "Could not load feature flags");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => void load(), [load]);
-  const reloadAll = useCallback(async () => {
-    await load();
-    onChanged?.();
-  }, [load, onChanged]);
-  const featureFilters = useFeatureFilters(catalog, reloadAll);
-  const { busyKey, runBusy, filteredFeatures, pendingRequests, recentRequests, setFirmPrivateRoomPolicy } =
+type FeatureSettingsProps = {
+  props: AdminFeaturesTabProps;
+  catalog: FeatureCatalogResponse;
+  reloadAll: () => Promise<void>;
+  featureFilters: ReturnType<typeof useFeatureFilters>;
+  killSwitches: ReturnType<typeof useKillSwitches>;
+  decideRequest: (req: FeatureChangeRequest, allow: boolean) => Promise<void>;
+  ruleModal: FeatureFlagItem | null;
+  setRuleModal: Dispatch<SetStateAction<FeatureFlagItem | null>>;
+  govModal: FeatureFlagItem | null;
+  setGovModal: Dispatch<SetStateAction<FeatureFlagItem | null>>;
+};
+
+type FeatureChangeHistoryProps = { recentRequests: FeatureChangeRequest[] };
+
+function FeatureChangeHistory({ recentRequests }: FeatureChangeHistoryProps) {
+  return (
+    <AdminDetailsBox summary={`Recent feature change history (${recentRequests.length})`}>
+      <div className="mt-2 flex flex-col gap-1.5">
+        {recentRequests.map((r) => (
+          <div key={r.request_id} className="flex flex-wrap justify-between gap-2">
+            <span>
+              <strong>{r.feature_name || r.feature_key}</strong> — {summarizeRequest(r)}
+              {r.reverted_at ? " (reverted)" : ""}
+            </span>
+            <span className="lbl">
+              {r.status} · {r.requested_by} · {dateTime(r.created_at)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </AdminDetailsBox>
+  );
+}
+
+function FeatureSettings({
+  props,
+  catalog,
+  reloadAll,
+  featureFilters,
+  killSwitches,
+  decideRequest,
+  ruleModal,
+  setRuleModal,
+  govModal,
+  setGovModal,
+}: FeatureSettingsProps) {
+  const { divisions, spaces, onApprovalsChanged } = props;
+  const { busyKey, filteredFeatures, pendingRequests, recentRequests, setFirmPrivateRoomPolicy } =
     featureFilters;
-  const killSwitches = useKillSwitches(onApprovalsChanged, reloadAll, runBusy);
   const { executeKillSwitch, killModal, setKillModal, refreshStaleApproval } = killSwitches;
-  const decideRequest = (req: FeatureChangeRequest, allow: boolean) =>
-    runBusy(
-      req.request_id,
-      async () => {
-        const res = await featureFlagsApi.decideRequest(req.request_id, allow);
-        if (!allow) toast.success("Request declined");
-        else if (res.applied) toast.success(`Approved & applied to ${req.feature_name || req.feature_key}`);
-        else toast.success("Stage approved — advanced to next approver");
-        await reloadAll();
-        onApprovalsChanged?.();
-      },
-      "Could not record decision",
-      refreshStaleApproval,
-    );
-  const [ruleModal, setRuleModal] = useState<FeatureFlagItem | null>(null);
-  const [govModal, setGovModal] = useState<FeatureFlagItem | null>(null);
-  if (loading && !catalog) return <div className="lbl">Loading feature flags…</div>;
-  if (!catalog) return <div className="alert-box">Could not load feature flag catalog.</div>;
   return (
     <div className="flex flex-col gap-4" data-testid="admin-features-tab">
       <PrivateRoomPolicyCard
@@ -188,23 +194,7 @@ export function AdminFeaturesTab({
         setGovModal={setGovModal}
       />
 
-      {recentRequests.length > 0 && (
-        <AdminDetailsBox summary={`Recent feature change history (${recentRequests.length})`}>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {recentRequests.map((r) => (
-              <div key={r.request_id} className="flex flex-wrap justify-between gap-2">
-                <span>
-                  <strong>{r.feature_name || r.feature_key}</strong> — {summarizeRequest(r)}
-                  {r.reverted_at ? " (reverted)" : ""}
-                </span>
-                <span className="lbl">
-                  {r.status} · {r.requested_by} · {dateTime(r.created_at)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </AdminDetailsBox>
-      )}
+      {recentRequests.length > 0 && <FeatureChangeHistory recentRequests={recentRequests} />}
 
       {ruleModal && (
         <RuleRequestModal
@@ -243,5 +233,61 @@ export function AdminFeaturesTab({
         />
       )}
     </div>
+  );
+}
+
+export function AdminFeaturesTab(props: AdminFeaturesTabProps) {
+  const { onChanged, onApprovalsChanged } = props;
+  const [catalog, setCatalog] = useState<FeatureCatalogResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    try {
+      setCatalog(await featureFlagsApi.catalog());
+    } catch (err) {
+      toast.error((err as Error).message || "Could not load feature flags");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+  const reloadAll = useCallback(async () => {
+    await load();
+    onChanged?.();
+  }, [load, onChanged]);
+  const featureFilters = useFeatureFilters(catalog, reloadAll);
+  const { runBusy } = featureFilters;
+  const killSwitches = useKillSwitches(onApprovalsChanged, reloadAll, runBusy);
+  const { refreshStaleApproval } = killSwitches;
+  const decideRequest = (req: FeatureChangeRequest, allow: boolean) =>
+    runBusy(
+      req.request_id,
+      async () => {
+        const res = await featureFlagsApi.decideRequest(req.request_id, allow);
+        if (!allow) toast.success("Request declined");
+        else if (res.applied) toast.success(`Approved & applied to ${req.feature_name || req.feature_key}`);
+        else toast.success("Stage approved — advanced to next approver");
+        await reloadAll();
+        onApprovalsChanged?.();
+      },
+      "Could not record decision",
+      refreshStaleApproval,
+    );
+  const [ruleModal, setRuleModal] = useState<FeatureFlagItem | null>(null);
+  const [govModal, setGovModal] = useState<FeatureFlagItem | null>(null);
+  if (loading && !catalog) return <div className="lbl">Loading feature flags…</div>;
+  if (!catalog) return <div className="alert-box">Could not load feature flag catalog.</div>;
+  return (
+    <FeatureSettings
+      props={props}
+      catalog={catalog}
+      reloadAll={reloadAll}
+      featureFilters={featureFilters}
+      killSwitches={killSwitches}
+      decideRequest={decideRequest}
+      ruleModal={ruleModal}
+      setRuleModal={setRuleModal}
+      govModal={govModal}
+      setGovModal={setGovModal}
+    />
   );
 }

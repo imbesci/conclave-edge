@@ -18,6 +18,86 @@ type LineageGraphViewProps = {
   selectedNode: { [k: string]: any; id: string; kind: string; title: string } | undefined;
 };
 
+type LineageGroupsProps = {
+  graph: LineageGraph;
+  grouped: {
+    kind: string;
+    label: string;
+    nodes: { [k: string]: any; id: string; kind: string; title: string }[];
+  }[];
+};
+
+function LineageGroups({ graph, grouped }: LineageGroupsProps) {
+  return (
+    <>
+      {grouped.map((group) => (
+        <div
+          key={group.kind}
+          style={{
+            border: "1px solid var(--line)",
+            borderRadius: 10,
+            padding: "12px 14px",
+            background: "var(--panel)",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 12,
+              fontWeight: 600,
+              color: "var(--muted-text)",
+              marginBottom: 8,
+            }}
+          >
+            {group.label}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {group.nodes.map((n) => (
+              <div
+                key={n.id}
+                className="row"
+                style={{ margin: 0, justifyContent: "space-between", flexWrap: "wrap" }}
+              >
+                <span>
+                  <b>{n.title}</b>
+                </span>
+                {n["label"] ? (
+                  <span className="mono" style={{ fontSize: 11 }}>
+                    all={n["label"].all_of.join(",") || "∅"} any=
+                    {n["label"].any_of.join(",") || "∅"}
+                  </span>
+                ) : n["requested_by"] ? (
+                  <span className="lbl">by {n["requested_by"]}</span>
+                ) : n["approver"] ? (
+                  <span className="lbl">approver: {n["approver"]}</span>
+                ) : n["session_id"] || n["sandbox_id"] ? (
+                  <span className="mono" style={{ fontSize: 11 }}>
+                    {n["session_id"] ?? n["sandbox_id"]}
+                  </span>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+
+      {graph.edges.length > 0 && (
+        <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}>
+          <div className="lbl" style={{ fontWeight: 600, marginBottom: 6 }}>
+            Flow edges
+          </div>
+          <div className="mono" style={{ fontSize: 12, lineHeight: 1.6 }}>
+            {graph.edges.map((e, i) => (
+              <div key={i}>
+                {e.from} —[{e.relation}]→ {e.to}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function LineageGraphView({
   isDark,
   graph,
@@ -72,72 +152,7 @@ export function LineageGraphView({
           )}
         </>
       ) : (
-        <>
-          {grouped.map((group) => (
-            <div
-              key={group.kind}
-              style={{
-                border: "1px solid var(--line)",
-                borderRadius: 10,
-                padding: "12px 14px",
-                background: "var(--panel)",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: "var(--muted-text)",
-                  marginBottom: 8,
-                }}
-              >
-                {group.label}
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {group.nodes.map((n) => (
-                  <div
-                    key={n.id}
-                    className="row"
-                    style={{ margin: 0, justifyContent: "space-between", flexWrap: "wrap" }}
-                  >
-                    <span>
-                      <b>{n.title}</b>
-                    </span>
-                    {n["label"] ? (
-                      <span className="mono" style={{ fontSize: 11 }}>
-                        all={n["label"].all_of.join(",") || "∅"} any=
-                        {n["label"].any_of.join(",") || "∅"}
-                      </span>
-                    ) : n["requested_by"] ? (
-                      <span className="lbl">by {n["requested_by"]}</span>
-                    ) : n["approver"] ? (
-                      <span className="lbl">approver: {n["approver"]}</span>
-                    ) : n["session_id"] || n["sandbox_id"] ? (
-                      <span className="mono" style={{ fontSize: 11 }}>
-                        {n["session_id"] ?? n["sandbox_id"]}
-                      </span>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-
-          {graph.edges.length > 0 && (
-            <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}>
-              <div className="lbl" style={{ fontWeight: 600, marginBottom: 6 }}>
-                Flow edges
-              </div>
-              <div className="mono" style={{ fontSize: 12, lineHeight: 1.6 }}>
-                {graph.edges.map((e, i) => (
-                  <div key={i}>
-                    {e.from} —[{e.relation}]→ {e.to}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </>
+        <LineageGroups graph={graph} grouped={grouped} />
       )}
     </>
   );

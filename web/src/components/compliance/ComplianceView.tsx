@@ -1,83 +1,23 @@
-import { RefreshCw, Shield } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
-import {
-  getCachedCompliance,
-  type AuditEventRow,
-  type Person,
-  type ReleaseRequest,
-  type TokenMintRow,
-} from "@/lib/api";
+import { getCachedCompliance, type WallCrossing, type Person, type ReleaseRequest } from "@/lib/api";
 import { can } from "@/lib/account/access";
 import { useFeature } from "@/lib/account/feature-flags";
 import { Button } from "../ui/Button";
 import { ClosedRooms } from "../rooms/ClosedRooms";
 import { LineageModal } from "../viewers/lineage/LineageModal";
-import { Page, Tabs } from "../ui/Page";
-import type { ExplorerSubTab } from "./compliance-types";
+import { Page } from "../ui/Page";
 import { useComplianceData } from "./hooks/useComplianceData";
-import { useEntitlementExplorer } from "./hooks/useEntitlementExplorer";
 import { useNewWallForm } from "./hooks/useNewWallForm";
 import { useComplianceActions } from "./hooks/useComplianceActions";
 import { CrossingsList } from "./CrossingsList";
-import { ReleaseCard } from "./ReleaseCard";
 import { AuditExportsPanel } from "./AuditExportsPanel";
-import { AccessExplorerPanel } from "./AccessExplorerPanel";
 import { WallsPanel } from "./WallsPanel";
-
-type ComplianceTabsProps = {
-  me: Person;
-  canRedactedReleases: boolean;
-  managesWalls: boolean;
-  seesAudit: boolean;
-  complianceData: ReturnType<typeof useComplianceData>;
-  pendingCrossings: number;
-  pendingReleases: number;
-};
-
-function ComplianceTabs({
-  me,
-  canRedactedReleases,
-  managesWalls,
-  seesAudit,
-  complianceData,
-  pendingCrossings,
-  pendingReleases,
-}: ComplianceTabsProps) {
-  const { tab, setTab, loaded } = complianceData;
-
-  return (
-    <Tabs
-      label="Compliance sections"
-      value={tab}
-      onChange={setTab}
-      items={[
-        {
-          id: "crossings",
-          label: "Wall-crossings",
-          count: loaded.crossings ? pendingCrossings : undefined,
-        },
-        ...(canRedactedReleases
-          ? [
-              {
-                id: "releases" as const,
-                label: "Redacted releases",
-                count: loaded.releases ? pendingReleases : undefined,
-              },
-            ]
-          : []),
-        ...(managesWalls ? [{ id: "walls" as const, label: "Ethical walls" }] : []),
-        ...(can(me, "rooms.hold") ? [{ id: "closed" as const, label: "Closed rooms" }] : []),
-        ...(seesAudit
-          ? ([
-              { id: "explorer", label: "Investigate" },
-              { id: "audit", label: "Audit exports" },
-            ] as const)
-          : []),
-      ]}
-    />
-  );
-}
+import { ComplianceTabBar } from "./ComplianceTabs";
+import { ReleasesList } from "./ReleasesList";
+import { useAccessExplorer } from "./hooks/useAccessExplorer";
+import { AccessExplorerSection } from "./AccessExplorerSection";
 
 type ComplianceLoadProblemProps = { failed: string[]; load: () => Promise<void> };
 
@@ -124,7 +64,36 @@ function CrossingStatusFilter({ statusFilter, setStatusFilter }: CrossingStatusF
   );
 }
 
-type ReleasesListProps = {
+type CrossingsSectionProps = {
+  managesWalls: boolean;
+  loaded: { crossings: boolean; releases: boolean; exports: boolean; walls: boolean };
+  failed: string[];
+  decideCrossing: (id: string, allow: boolean) => Promise<void>;
+  revokeCrossing: (id: string) => Promise<void>;
+  visibleCrossings: WallCrossing[];
+};
+
+function CrossingsSection({
+  managesWalls,
+  loaded,
+  failed,
+  decideCrossing,
+  revokeCrossing,
+  visibleCrossings,
+}: CrossingsSectionProps) {
+  return (
+    <CrossingsList
+      managesWalls={managesWalls}
+      loaded={loaded}
+      failed={failed}
+      decideCrossing={decideCrossing}
+      revokeCrossing={revokeCrossing}
+      visibleCrossings={visibleCrossings}
+    />
+  );
+}
+
+type ReleasesSectionProps = {
   decidesReleases: boolean;
   loaded: { crossings: boolean; releases: boolean; exports: boolean; walls: boolean };
   failed: string[];
@@ -135,7 +104,7 @@ type ReleasesListProps = {
   setLineageMsgId: Dispatch<SetStateAction<string | null>>;
 };
 
-function ReleasesList({
+function ReleasesSection({
   decidesReleases,
   loaded,
   failed,
@@ -144,30 +113,18 @@ function ReleasesList({
   blockedReleases,
   setBlockedReleases,
   setLineageMsgId,
-}: ReleasesListProps) {
+}: ReleasesSectionProps) {
   return (
-    <div className="inbox-stack">
-      {!loaded.releases ? (
-        <div className="lbl">{failed.length > 0 ? "Not loaded." : "Loading…"}</div>
-      ) : visibleReleases.length === 0 ? (
-        <div className="page-empty">
-          <Shield size={22} />
-          <h2>No redacted release requests</h2>
-        </div>
-      ) : (
-        visibleReleases.map((r) => (
-          <ReleaseCard
-            key={r.release_id}
-            decidesReleases={decidesReleases}
-            decideRelease={decideRelease}
-            setLineageMsgId={setLineageMsgId}
-            blockedReleases={blockedReleases}
-            setBlockedReleases={setBlockedReleases}
-            r={r}
-          />
-        ))
-      )}
-    </div>
+    <ReleasesList
+      decidesReleases={decidesReleases}
+      loaded={loaded}
+      failed={failed}
+      decideRelease={decideRelease}
+      visibleReleases={visibleReleases}
+      blockedReleases={blockedReleases}
+      setBlockedReleases={setBlockedReleases}
+      setLineageMsgId={setLineageMsgId}
+    />
   );
 }
 
@@ -179,37 +136,8 @@ export function ComplianceView({ me }: { me: Person }) {
   const seesAudit = can(me, "audit.view");
   const complianceData = useComplianceData(canRedactedReleases, cached, managesWalls, seesAudit);
   const { tab, crossings, releases, exportsList, walls, loaded, failed, load } = complianceData;
-  const [mintTool, setMintTool] = useState("");
-  const [explorerSub, setExplorerSub] = useState<ExplorerSubTab>("events");
-  const [explorerBusy, setExplorerBusy] = useState(false);
-  const [auditEvents, setAuditEvents] = useState<AuditEventRow[]>([]);
-  const [auditStreams, setAuditStreams] = useState<string[]>([]);
-  const [evStream, setEvStream] = useState("");
-  const [evOp, setEvOp] = useState("");
-  const [evQuery, setEvQuery] = useState("");
-  const [mints, setMints] = useState<TokenMintRow[]>([]);
-  const [mintSummary, setMintSummary] = useState<{ allowed: number; denied: number }>({
-    allowed: 0,
-    denied: 0,
-  });
-  const [mintDecision, setMintDecision] = useState("");
-  const entitlementExplorer = useEntitlementExplorer({
-    seesAudit,
-    tab,
-    load,
-    explorerSub,
-    setExplorerBusy,
-    setAuditEvents,
-    setAuditStreams,
-    evStream,
-    evOp,
-    evQuery,
-    setMints,
-    setMintSummary,
-    mintDecision,
-    mintTool,
-  });
-  const { loadExplorer } = entitlementExplorer;
+  const accessExplorer = useAccessExplorer(seesAudit, complianceData);
+
   const newWallForm = useNewWallForm(load);
 
   const complianceActions = useComplianceActions(load);
@@ -227,7 +155,7 @@ export function ComplianceView({ me }: { me: Person }) {
     <Page
       title="Compliance"
       tabs={
-        <ComplianceTabs
+        <ComplianceTabBar
           me={me}
           canRedactedReleases={canRedactedReleases}
           managesWalls={managesWalls}
@@ -245,7 +173,7 @@ export function ComplianceView({ me }: { me: Person }) {
       )}
 
       {tab === "crossings" && (
-        <CrossingsList
+        <CrossingsSection
           managesWalls={managesWalls}
           loaded={loaded}
           failed={failed}
@@ -256,7 +184,7 @@ export function ComplianceView({ me }: { me: Person }) {
       )}
 
       {tab === "releases" && canRedactedReleases && (
-        <ReleasesList
+        <ReleasesSection
           decidesReleases={decidesReleases}
           loaded={loaded}
           failed={failed}
@@ -272,29 +200,7 @@ export function ComplianceView({ me }: { me: Person }) {
         <AuditExportsPanel exportsList={exportsList} complianceActions={complianceActions} />
       )}
 
-      {tab === "explorer" && seesAudit && (
-        <AccessExplorerPanel
-          mintTool={mintTool}
-          setMintTool={setMintTool}
-          explorerSub={explorerSub}
-          setExplorerSub={setExplorerSub}
-          explorerBusy={explorerBusy}
-          auditEvents={auditEvents}
-          auditStreams={auditStreams}
-          evStream={evStream}
-          setEvStream={setEvStream}
-          evOp={evOp}
-          setEvOp={setEvOp}
-          evQuery={evQuery}
-          setEvQuery={setEvQuery}
-          mints={mints}
-          mintSummary={mintSummary}
-          mintDecision={mintDecision}
-          setMintDecision={setMintDecision}
-          entitlementExplorer={entitlementExplorer}
-          loadExplorer={loadExplorer}
-        />
-      )}
+      {tab === "explorer" && seesAudit && <AccessExplorerSection accessExplorer={accessExplorer} />}
 
       {tab === "walls" && managesWalls && (
         <WallsPanel walls={walls} newWallForm={newWallForm} removeWall={removeWall} />

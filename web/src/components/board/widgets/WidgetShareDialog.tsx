@@ -106,17 +106,22 @@ function ShareKindSection({
   );
 }
 
-export function WidgetShareDialog({
-  widget,
-  me,
-  onClose,
-}: {
-  widget: Widget;
-  me: string;
-  onClose: () => void;
-}) {
-  const [shares, setShares] = useState<WidgetShare[] | null>(null);
-  const [problem, setProblem] = useState("");
+function useWidgetSharing(
+  widget: Widget,
+  setShares: Dispatch<SetStateAction<WidgetShare[] | null>>,
+  setProblem: Dispatch<SetStateAction<string>>,
+): {
+  busy: boolean;
+  kind: "layout" | "connected";
+  setKind: Dispatch<SetStateAction<"layout" | "connected">>;
+  picked: ShareTarget[];
+  setPicked: Dispatch<SetStateAction<ShareTarget[]>>;
+  reason: string;
+  setReason: Dispatch<SetStateAction<string>>;
+  share: () => Promise<void>;
+  end: (s: WidgetShare) => Promise<void>;
+  copy: (s: WidgetShare) => Promise<string | number>;
+} {
   const load = useCallback(async () => {
     try {
       setShares(await widgetsApi.shares(widget.widget_id));
@@ -176,6 +181,25 @@ export function WidgetShareDialog({
       () => toast.success("Link copied"),
       () => toast.error("Could not copy the link."),
     );
+  return { busy, kind, setKind, picked, setPicked, reason, setReason, share, end, copy };
+}
+
+export function WidgetShareDialog({
+  widget,
+  me,
+  onClose,
+}: {
+  widget: Widget;
+  me: string;
+  onClose: () => void;
+}) {
+  const [shares, setShares] = useState<WidgetShare[] | null>(null);
+  const [problem, setProblem] = useState("");
+  const { busy, kind, setKind, picked, setPicked, reason, setReason, share, end, copy } = useWidgetSharing(
+    widget,
+    setShares,
+    setProblem,
+  );
   const current = (shares ?? []).filter((s) => s.status === "pending" || s.status === "approved");
   const past = (shares ?? []).filter((s) => s.status === "declined" || s.status === "expired").slice(0, 3);
   const waiting = kind === "connected" && current.some((s) => s.status === "pending");

@@ -1,6 +1,6 @@
 import type { DrawerTab } from "@/components/viewers/artifact/artifact-types";
 import type { ArtifactDetail } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
+import type { ArtifactReview, ReviewAnchor } from "@/lib/review/review-types";
 import { startVisibleInterval } from "@/lib/interface/visibility-poll";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useEffect } from "react";
 import { useArtifactContent } from "./useArtifactContent";
@@ -35,6 +35,25 @@ type UseDrawerPreviewOptions = {
   setOfficeAlive: Dispatch<SetStateAction<boolean>>;
   setDirectEditorAlive: Dispatch<SetStateAction<boolean>>;
 };
+
+function useReviewPolling(
+  refreshComments: () => Promise<void>,
+  reviews: ArtifactReview[],
+  refreshReviews: () => Promise<void>,
+) {
+  const pollMs = reviews.some((r) => r.status === "running" || r.status === "applying")
+    ? 2000
+    : reviews.some((r) => r.status === "ready")
+      ? 20000
+      : 0;
+  useEffect(() => {
+    if (!pollMs) return;
+    return startVisibleInterval(() => {
+      void refreshReviews();
+      void refreshComments();
+    }, pollMs);
+  }, [pollMs, refreshReviews, refreshComments]);
+}
 
 export function useDrawerPreview({
   spaceId,
@@ -117,18 +136,7 @@ export function useDrawerPreview({
     void refreshCommentsRef.current();
     void refreshReviewsRef.current();
   }, [liveRefreshTick]);
-  const pollMs = reviews.some((r) => r.status === "running" || r.status === "applying")
-    ? 2000
-    : reviews.some((r) => r.status === "ready")
-      ? 20000
-      : 0;
-  useEffect(() => {
-    if (!pollMs) return;
-    return startVisibleInterval(() => {
-      void refreshReviews();
-      void refreshComments();
-    }, pollMs);
-  }, [pollMs, refreshReviews, refreshComments]);
+  useReviewPolling(refreshComments, reviews, refreshReviews);
   return {
     textInexact,
     blobUrl,

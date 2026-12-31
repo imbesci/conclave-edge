@@ -1,9 +1,49 @@
-import type { GridRow, GridColumn } from "@/lib/grids/grid-types";
+import type { GridRow, GridColumn, GridCellBrief } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { Check, Flag, Loader2 } from "lucide-react";
 import { CONF_DOT } from "../shared/grid-styles";
 import { cellProof } from "./grid-helpers";
 import { COL_WIDTH, SOURCE_CHIP } from "./grid-types";
+
+type GridCellValueProps = { col: GridColumn; cell: GridCellBrief; isCheckFlag: boolean };
+
+function GridCellValue({ col, cell, isCheckFlag }: GridCellValueProps) {
+  return (
+    <div className="flex items-center justify-between gap-1.5 min-w-0">
+      {cell?.stated !== undefined ? (
+        <span
+          className={cn(
+            "text-[12.5px] truncate min-w-0 flex-1",
+            cell.stated === false ? "text-[var(--muted-text)] italic" : "text-[var(--text)]",
+            col.answer_type === "number" && cell.stated && "tabular-nums font-medium",
+          )}
+        >
+          {cell.text}
+        </span>
+      ) : cell?.state === "running" ? (
+        <span className="text-[12.5px] text-[var(--muted-text)] italic truncate min-w-0 flex-1 inline-flex items-center gap-1">
+          <Loader2 size={11} className="animate-spin" /> Reading…
+        </span>
+      ) : cell?.state === "failed" ? (
+        <span className="text-[11.5px] text-[var(--alert-ink)] truncate min-w-0 flex-1">
+          {cell.error || "Failed"}
+        </span>
+      ) : (
+        <span className="text-[12.5px] text-[var(--muted-text)] italic truncate min-w-0 flex-1">
+          {cell?.state === "queued" ? "Queued" : cell?.state === "cancelled" ? "Stopped" : "—"}
+        </span>
+      )}
+      {cell?.flag && (
+        <Flag
+          size={11}
+          role="img"
+          className={cn("shrink-0", isCheckFlag ? "text-[var(--alert-ink)]" : "text-[var(--warn-ink)]")}
+          aria-label={cell.flag_reason || "Flagged"}
+        />
+      )}
+    </div>
+  );
+}
 
 export function GridDataCell({
   row,
@@ -40,39 +80,7 @@ export function GridDataCell({
       title={cell?.flag_reason || cell?.error || cell?.text || tip}
       onClick={onSelect}
     >
-      <div className="flex items-center justify-between gap-1.5 min-w-0">
-        {cell?.stated !== undefined ? (
-          <span
-            className={cn(
-              "text-[12.5px] truncate min-w-0 flex-1",
-              cell.stated === false ? "text-[var(--muted-text)] italic" : "text-[var(--text)]",
-              col.answer_type === "number" && cell.stated && "tabular-nums font-medium",
-            )}
-          >
-            {cell.text}
-          </span>
-        ) : cell?.state === "running" ? (
-          <span className="text-[12.5px] text-[var(--muted-text)] italic truncate min-w-0 flex-1 inline-flex items-center gap-1">
-            <Loader2 size={11} className="animate-spin" /> Reading…
-          </span>
-        ) : cell?.state === "failed" ? (
-          <span className="text-[11.5px] text-[var(--alert-ink)] truncate min-w-0 flex-1">
-            {cell.error || "Failed"}
-          </span>
-        ) : (
-          <span className="text-[12.5px] text-[var(--muted-text)] italic truncate min-w-0 flex-1">
-            {cell?.state === "queued" ? "Queued" : cell?.state === "cancelled" ? "Stopped" : "—"}
-          </span>
-        )}
-        {cell?.flag && (
-          <Flag
-            size={11}
-            role="img"
-            className={cn("shrink-0", isCheckFlag ? "text-[var(--alert-ink)]" : "text-[var(--warn-ink)]")}
-            aria-label={cell.flag_reason || "Flagged"}
-          />
-        )}
-      </div>
+      <GridCellValue col={col} cell={cell} isCheckFlag={isCheckFlag} />
 
       {cell && (cell.where || proof?.shortLabel) && (
         <div className="flex items-center justify-between gap-1.5 min-w-0 text-[11px] text-[var(--muted-text)]">

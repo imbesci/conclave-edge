@@ -25,6 +25,135 @@ type SearchFilterBarProps = {
   memberSpaces: Space[];
   searchController: ReturnType<typeof useSearchController>;
 };
+type SearchFilterControlsProps = {
+  me: Person;
+  setFilter: <K extends keyof SearchFilters>(key: K, value: SearchFilters[K]) => void;
+  spaceId: string;
+  personId: string;
+  afterDate: string;
+  beforeDate: string;
+  sort: "best" | "newest";
+  peopleOptions: SearchPersonSuggestion[];
+  memberSpaces: Space[];
+  clearAllFilters: () => void;
+  hasActiveFilters: boolean;
+};
+
+type PersonFilterProps = {
+  me: Person;
+  setFilter: <K extends keyof SearchFilters>(key: K, value: SearchFilters[K]) => void;
+  personId: string;
+  peopleOptions: SearchPersonSuggestion[];
+};
+
+function PersonFilter({ me, setFilter, personId, peopleOptions }: PersonFilterProps) {
+  return (
+    <label className={FIELD_CLS}>
+      <select
+        aria-label="Filter by author"
+        className={CTRL_CLS}
+        value={personId}
+        onChange={(e) => setFilter("personId", e.target.value)}
+      >
+        <option value="">Anyone</option>
+        <option value="agent">Agents</option>
+        <option value={me.principal_id}>You ({me.display_name})</option>
+        {peopleOptions
+          .filter((p) => p.principal_id !== me.principal_id)
+          .map((p) => (
+            <option key={p.principal_id} value={p.principal_id}>
+              {p.display_name}
+            </option>
+          ))}
+        {personId &&
+          personId !== "agent" &&
+          personId !== me.principal_id &&
+          !peopleOptions.some((p) => p.principal_id === personId) && (
+            <option value={personId}>{personId}</option>
+          )}
+      </select>
+    </label>
+  );
+}
+
+function SearchFilterControls({
+  me,
+  setFilter,
+  spaceId,
+  personId,
+  afterDate,
+  beforeDate,
+  sort,
+  peopleOptions,
+  memberSpaces,
+  clearAllFilters,
+  hasActiveFilters,
+}: SearchFilterControlsProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-2.5 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2">
+      <label className={FIELD_CLS}>
+        <select
+          aria-label="Filter by space"
+          className={CTRL_CLS}
+          value={spaceId}
+          onChange={(e) => setFilter("spaceId", e.target.value)}
+        >
+          <option value="">All spaces</option>
+          {memberSpaces.map((s) => (
+            <option key={s.space_id} value={s.space_id}>
+              {s.name}
+              {s.archived_at ? (s.closed ? " (Closed)" : " (Archived)") : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <PersonFilter me={me} setFilter={setFilter} personId={personId} peopleOptions={peopleOptions} />
+
+      <label className={FIELD_CLS}>
+        <span>After</span>
+        <input
+          type="date"
+          aria-label="After date"
+          className={CTRL_CLS}
+          value={afterDate}
+          onChange={(e) => setFilter("after", e.target.value)}
+        />
+      </label>
+
+      <label className={FIELD_CLS}>
+        <span>Before</span>
+        <input
+          type="date"
+          aria-label="Before date"
+          className={CTRL_CLS}
+          value={beforeDate}
+          onChange={(e) => setFilter("before", e.target.value)}
+        />
+      </label>
+
+      <label className={FIELD_CLS}>
+        <select
+          aria-label="Sort results"
+          className={CTRL_CLS}
+          value={sort}
+          onChange={(e) => setFilter("sort", e.target.value as "best" | "newest")}
+        >
+          <option value="best">Best match</option>
+          <option value="newest">Newest first</option>
+        </select>
+      </label>
+
+      {hasActiveFilters && (
+        <Button size="sm" variant="ghost" onClick={clearAllFilters}>
+          <RotateCcw size={12} />
+          Clear filters
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function SearchFilterBar({
   me,
   setFilter,
@@ -69,91 +198,19 @@ export function SearchFilterBar({
         })}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2">
-        <label className={FIELD_CLS}>
-          <select
-            aria-label="Filter by space"
-            className={CTRL_CLS}
-            value={spaceId}
-            onChange={(e) => setFilter("spaceId", e.target.value)}
-          >
-            <option value="">All spaces</option>
-            {memberSpaces.map((s) => (
-              <option key={s.space_id} value={s.space_id}>
-                {s.name}
-                {s.archived_at ? (s.closed ? " (Closed)" : " (Archived)") : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className={FIELD_CLS}>
-          <select
-            aria-label="Filter by author"
-            className={CTRL_CLS}
-            value={personId}
-            onChange={(e) => setFilter("personId", e.target.value)}
-          >
-            <option value="">Anyone</option>
-            <option value="agent">Agents</option>
-            <option value={me.principal_id}>You ({me.display_name})</option>
-            {peopleOptions
-              .filter((p) => p.principal_id !== me.principal_id)
-              .map((p) => (
-                <option key={p.principal_id} value={p.principal_id}>
-                  {p.display_name}
-                </option>
-              ))}
-            {personId &&
-              personId !== "agent" &&
-              personId !== me.principal_id &&
-              !peopleOptions.some((p) => p.principal_id === personId) && (
-                <option value={personId}>{personId}</option>
-              )}
-          </select>
-        </label>
-
-        <label className={FIELD_CLS}>
-          <span>After</span>
-          <input
-            type="date"
-            aria-label="After date"
-            className={CTRL_CLS}
-            value={afterDate}
-            onChange={(e) => setFilter("after", e.target.value)}
-          />
-        </label>
-
-        <label className={FIELD_CLS}>
-          <span>Before</span>
-          <input
-            type="date"
-            aria-label="Before date"
-            className={CTRL_CLS}
-            value={beforeDate}
-            onChange={(e) => setFilter("before", e.target.value)}
-          />
-        </label>
-
-        <label className={FIELD_CLS}>
-          <select
-            aria-label="Sort results"
-            className={CTRL_CLS}
-            value={sort}
-            onChange={(e) => setFilter("sort", e.target.value as "best" | "newest")}
-          >
-            <option value="best">Best match</option>
-            <option value="newest">Newest first</option>
-          </select>
-        </label>
-
-        {hasActiveFilters && (
-          <Button size="sm" variant="ghost" onClick={clearAllFilters}>
-            <RotateCcw size={12} />
-            Clear filters
-          </Button>
-        )}
-      </div>
+      <SearchFilterControls
+        me={me}
+        setFilter={setFilter}
+        spaceId={spaceId}
+        personId={personId}
+        afterDate={afterDate}
+        beforeDate={beforeDate}
+        sort={sort}
+        peopleOptions={peopleOptions}
+        memberSpaces={memberSpaces}
+        clearAllFilters={clearAllFilters}
+        hasActiveFilters={hasActiveFilters}
+      />
 
       {appliedFilters.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">

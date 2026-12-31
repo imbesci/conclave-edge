@@ -69,11 +69,8 @@ async function load({ calcId, scenarioId, fromCalcId }: BuilderSource): Promise<
   };
 }
 
-export function useCalculatorDraft(
-  source: BuilderSource,
-  navigate: (route: AppRoute, replace?: boolean) => void,
-) {
-  const { calcId, scenarioId, fromCalcId } = source;
+function useDraftDocument(source: BuilderSource) {
+  const { scenarioId } = source;
   const [calc, setCalc] = useState<LibraryCalculatorDetail | null>(null);
   const mode: BuilderMode = scenarioId
     ? "room"
@@ -83,7 +80,6 @@ export function useCalculatorDraft(
         ? "copy"
         : "new";
   const [work, setWork] = useState<Work>(() => ({ doc: starterDocument(), tests: [], following: new Set() }));
-  const { doc, tests } = work;
   const [savedSig, setSavedSig] = useState("");
   const [details, setDetails] = useState<Details>(NO_DETAILS);
   const isDirty = Boolean(savedSig) && signature(work, details) !== savedSig;
@@ -109,6 +105,63 @@ export function useCalculatorDraft(
   const [lastValid, setLastValid] = useState<CalculatorValidateResult | null>(null);
   const [tryValues, setTryValues] = useState<Values>({});
   const opened = useRef(0);
+  return {
+    calc,
+    setCalc,
+    mode,
+    work,
+    setWork,
+    setSavedSig,
+    details,
+    setDetails,
+    isDirty,
+    dirty,
+    saving,
+    setSaving,
+    slugTouched,
+    roomVersion,
+    loadedCalc,
+    adopt,
+    savesRunning,
+    loading,
+    setLoading,
+    failed,
+    setFailed,
+    validation,
+    setValidation,
+    lastValid,
+    setLastValid,
+    tryValues,
+    setTryValues,
+    opened,
+  };
+}
+
+function useDraftLoading(source: BuilderSource) {
+  const draftDocument = useDraftDocument(source);
+  const {
+    work,
+    setWork,
+    setSavedSig,
+    dirty,
+    setSaving,
+    loadedCalc,
+    adopt,
+    savesRunning,
+    loading,
+    setLoading,
+    failed,
+    setFailed,
+    validation,
+    setValidation,
+    lastValid,
+    setLastValid,
+    tryValues,
+    setTryValues,
+    opened,
+  } = draftDocument;
+  const { calcId, scenarioId, fromCalcId } = source;
+  const { doc, tests } = work;
   useEffect(() => {
     if (calcId && loadedCalc.current === calcId) return;
     let alive = true;
@@ -132,7 +185,7 @@ export function useCalculatorDraft(
       alive = false;
     };
   }, [calcId, scenarioId, fromCalcId, adopt]);
-  const { validating, engine, results, valueOf, failureOf, issues } = useCalculatorResults({
+  const calculatorResults = useCalculatorResults({
     setWork,
     doc,
     tests,
@@ -156,9 +209,52 @@ export function useCalculatorDraft(
     () => new Set(validation?.per_period ?? lastValid?.per_period ?? []),
     [validation, lastValid],
   );
+  return { draftDocument, scenarioId, calculatorResults, notes, reads, perPeriod };
+}
+
+export function useCalculatorDraft(
+  source: BuilderSource,
+  navigate: (route: AppRoute, replace?: boolean) => void,
+) {
+  const { draftDocument, scenarioId, calculatorResults, notes, reads, perPeriod } = useDraftLoading(source);
+  const {
+    calc,
+    setCalc,
+    mode,
+    work,
+    setWork,
+    setSavedSig,
+    details,
+    setDetails,
+    isDirty,
+    dirty,
+    saving,
+    setSaving,
+    slugTouched,
+    roomVersion,
+    loadedCalc,
+    savesRunning,
+    loading,
+    failed,
+    validation,
+    tryValues,
+    setTryValues,
+    opened,
+  } = draftDocument;
+  const { doc, tests } = work;
+  const { validating, engine, results, valueOf, failureOf, issues } = calculatorResults;
   const change = useCallback((fn: (draft: Draft) => Draft) => setWork((w) => ({ ...w, ...fn(w) })), []);
   const { changeDoc, changeTests, replaceDoc, setTitle, patchDetails, add, settleName, rename, stored } =
-    useCalculatorEdits({ setCalc, work, setWork, doc, setDetails, setSavedSig, loadedCalc, slugTouched });
+    useCalculatorEdits({
+      setCalc,
+      work,
+      setWork,
+      doc,
+      setDetails,
+      setSavedSig,
+      loadedCalc,
+      slugTouched,
+    });
   const { savePersonal, saveRoom, refreshCalc } = useCalculatorSaves({
     navigate,
     scenarioId,

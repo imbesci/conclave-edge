@@ -24,6 +24,58 @@ type ModelPickerPanelProps = {
   pickModel: (modelId: string | null) => void;
 };
 
+type ModelOptionListProps = {
+  catalog: ModelsCatalog;
+  pref: ThreadModelPref;
+  grouped: [string, ModelOption[]][];
+  pickModel: (modelId: string | null) => void;
+};
+
+function ModelOptionList({ catalog, pref, grouped, pickModel }: ModelOptionListProps) {
+  return (
+    <div className="model-pop-list">
+      <button
+        type="button"
+        className={cn("model-pop-item model-opt", !pref.modelId && "is-on")}
+        onClick={() => pickModel(null)}
+      >
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 500 }}>Default</div>
+          <div className="lbl truncate">{formatModelShortName(catalog.default_model, catalog)}</div>
+        </div>
+        {!pref.modelId && <Check size={14} className="text-blue-500 shrink-0" />}
+      </button>
+
+      {grouped.map(([groupName, models]) => (
+        <div key={groupName} className="model-pop-group">
+          <div className="model-pop-glabel">{groupName}</div>
+          {models.map((m) => {
+            const selected = pref.modelId === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                className={cn("model-pop-item model-opt", selected && "is-on")}
+                onClick={() => pickModel(m.id)}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontWeight: 500 }}>{m.name}</span>
+                    {m.id === catalog.default_model && <span className="model-mini-badge">Default</span>}
+                    {m.reasoning && <span className="model-mini-badge">Reasoning</span>}
+                  </div>
+                  {m.note && <div className="lbl truncate">{m.note}</div>}
+                </div>
+                {selected && <Check size={14} className="text-blue-500 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ModelPickerPanel({
   catalog,
   pref,
@@ -106,46 +158,7 @@ export function ModelPickerPanel({
           </div>
         )}
 
-        <div className="model-pop-list">
-          <button
-            type="button"
-            className={cn("model-pop-item model-opt", !pref.modelId && "is-on")}
-            onClick={() => pickModel(null)}
-          >
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 500 }}>Default</div>
-              <div className="lbl truncate">{formatModelShortName(catalog.default_model, catalog)}</div>
-            </div>
-            {!pref.modelId && <Check size={14} className="text-blue-500 shrink-0" />}
-          </button>
-
-          {grouped.map(([groupName, models]) => (
-            <div key={groupName} className="model-pop-group">
-              <div className="model-pop-glabel">{groupName}</div>
-              {models.map((m) => {
-                const selected = pref.modelId === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={cn("model-pop-item model-opt", selected && "is-on")}
-                    onClick={() => pickModel(m.id)}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <span style={{ fontWeight: 500 }}>{m.name}</span>
-                        {m.id === catalog.default_model && <span className="model-mini-badge">Default</span>}
-                        {m.reasoning && <span className="model-mini-badge">Reasoning</span>}
-                      </div>
-                      {m.note && <div className="lbl truncate">{m.note}</div>}
-                    </div>
-                    {selected && <Check size={14} className="text-blue-500 shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
+        <ModelOptionList catalog={catalog} pref={pref} grouped={grouped} pickModel={pickModel} />
       </Popover.Content>
     </Popover.Portal>
   );

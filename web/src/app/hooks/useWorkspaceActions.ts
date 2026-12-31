@@ -23,32 +23,31 @@ type UseWorkspaceActionsOptions = {
   unread: ReturnType<typeof useUnread>;
 };
 
-export function useWorkspaceActions({
+type UseChatStartingOptions = {
+  spaceViewRef: RefObject<SpaceViewHandle | null>;
+  lastSpaceIdRef: RefObject<string | null>;
+  route: AppRoute;
+  spaces: Space[];
+  setPendingPrompt: Dispatch<
+    SetStateAction<{ id: number; text: string; skill?: Skill; send?: boolean } | null>
+  >;
+  showArchived: boolean;
+  activeSpaceId: string | null;
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  refreshSpaces: (archived?: boolean, withPending?: boolean) => Promise<Space[] | null>;
+};
+
+function useChatStarting({
   spaceViewRef,
   lastSpaceIdRef,
   route,
   spaces,
-  setSearchDraft,
   setPendingPrompt,
   showArchived,
   activeSpaceId,
   navigate,
   refreshSpaces,
-  unread,
-}: UseWorkspaceActionsOptions) {
-  const handleInboxApprovalsChanged = useCallback(() => {
-    void refreshSpaces(showArchived);
-    void unread.refreshUnread();
-  }, [refreshSpaces, showArchived, unread.refreshUnread]);
-
-  const handleOpenSearchPage = useCallback(
-    ({ q, spaceId }: { q: string; spaceId?: string | null }) => {
-      setSearchDraft((prev) => ({ q, opened: prev.opened + 1 }));
-      navigate({ view: "search", initialSpaceId: spaceId ?? undefined });
-    },
-    [navigate],
-  );
-
+}: UseChatStartingOptions) {
   const handleAskAgent = useCallback(
     (prompt: string) => {
       const clean = prompt.trim();
@@ -126,6 +125,58 @@ export function useWorkspaceActions({
       toast.error((err as Error).message || "Could not update session");
     }
   };
+  return {
+    handleAskAgent,
+    handleAskInNewChat,
+    handleNewPersonalSession,
+    handleRenameSession,
+    handleArchiveSession,
+  };
+}
+
+export function useWorkspaceActions({
+  spaceViewRef,
+  lastSpaceIdRef,
+  route,
+  spaces,
+  setSearchDraft,
+  setPendingPrompt,
+  showArchived,
+  activeSpaceId,
+  navigate,
+  refreshSpaces,
+  unread,
+}: UseWorkspaceActionsOptions) {
+  const handleInboxApprovalsChanged = useCallback(() => {
+    void refreshSpaces(showArchived);
+    void unread.refreshUnread();
+  }, [refreshSpaces, showArchived, unread.refreshUnread]);
+
+  const handleOpenSearchPage = useCallback(
+    ({ q, spaceId }: { q: string; spaceId?: string | null }) => {
+      setSearchDraft((prev) => ({ q, opened: prev.opened + 1 }));
+      navigate({ view: "search", initialSpaceId: spaceId ?? undefined });
+    },
+    [navigate],
+  );
+
+  const {
+    handleAskAgent,
+    handleAskInNewChat,
+    handleNewPersonalSession,
+    handleRenameSession,
+    handleArchiveSession,
+  } = useChatStarting({
+    spaceViewRef,
+    lastSpaceIdRef,
+    route,
+    spaces,
+    setPendingPrompt,
+    showArchived,
+    activeSpaceId,
+    navigate,
+    refreshSpaces,
+  });
   return {
     handleInboxApprovalsChanged,
     handleOpenSearchPage,

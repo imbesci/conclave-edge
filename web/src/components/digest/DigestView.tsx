@@ -6,12 +6,55 @@ import { Page } from "../ui/Page";
 import type { DigestTab } from "./digest-types";
 import { DigestItems } from "./DigestItems";
 import { useDigestItems } from "./useDigestItems";
+import type { Dispatch, SetStateAction } from "react";
 
 type DigestViewProps = {
   me: Person;
   onAskAgent: (prompt: string) => void;
   onOpenWorkflows: () => void;
 };
+
+type DigestFiltersProps = {
+  sensitivity: number;
+  tab: DigestTab;
+  setTab: Dispatch<SetStateAction<DigestTab>>;
+  handleSensitivityChange: (next: number) => void;
+};
+
+function DigestFilters({ sensitivity, tab, setTab, handleSensitivityChange }: DigestFiltersProps) {
+  return (
+    <div className="page-filters">
+      <div className="seg" role="group" aria-label="Which items">
+        {(["active", "saved", "dismissed", "all"] as DigestTab[]).map((t) => (
+          <button
+            key={t}
+            type="button"
+            className={tab === t ? "on" : undefined}
+            aria-pressed={tab === t}
+            onClick={() => setTab(t)}
+          >
+            {t === "active" ? "New" : t === "saved" ? "Saved" : t === "dismissed" ? "Dismissed" : "All"}
+          </button>
+        ))}
+      </div>
+      {tab === "active" && (
+        <label className="at-end digest-dial" title="Items scored below this are left out">
+          <span>At least {sensitivity}% relevant</span>
+          <input
+            type="range"
+            aria-label="Relevance sensitivity"
+            min={0}
+            max={100}
+            step={5}
+            value={sensitivity}
+            style={{ "--at": `${sensitivity}%` } as React.CSSProperties}
+            onChange={(e) => handleSensitivityChange(Number(e.target.value))}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
 
 export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps) {
   const digestItems = useDigestItems(me);
@@ -46,36 +89,12 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
         </>
       }
     >
-      <div className="page-filters">
-        <div className="seg" role="group" aria-label="Which items">
-          {(["active", "saved", "dismissed", "all"] as DigestTab[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={tab === t ? "on" : undefined}
-              aria-pressed={tab === t}
-              onClick={() => setTab(t)}
-            >
-              {t === "active" ? "New" : t === "saved" ? "Saved" : t === "dismissed" ? "Dismissed" : "All"}
-            </button>
-          ))}
-        </div>
-        {tab === "active" && (
-          <label className="at-end digest-dial" title="Items scored below this are left out">
-            <span>At least {sensitivity}% relevant</span>
-            <input
-              type="range"
-              aria-label="Relevance sensitivity"
-              min={0}
-              max={100}
-              step={5}
-              value={sensitivity}
-              style={{ "--at": `${sensitivity}%` } as React.CSSProperties}
-              onChange={(e) => handleSensitivityChange(Number(e.target.value))}
-            />
-          </label>
-        )}
-      </div>
+      <DigestFilters
+        sensitivity={sensitivity}
+        tab={tab}
+        setTab={setTab}
+        handleSensitivityChange={handleSensitivityChange}
+      />
       {tab === "active" && items.length > 0 && suppressed > 0 && (
         <button
           type="button"

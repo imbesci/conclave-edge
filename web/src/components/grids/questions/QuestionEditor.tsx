@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { RULES_BY_TYPE } from "@/lib/grids/flag-rules";
 import { type AnswerType, type FlagRule, type FlagRuleWhen, type GridQuestion } from "@/lib/grids/grid-types";
@@ -16,39 +16,73 @@ type SingleQuestionFormProps = {
   onCancel?: () => void;
 };
 
-export function SingleQuestionForm({
+type QuestionFormProps = {
+  value: GridQuestion;
+  onChange: (next: GridQuestion) => void;
+  lockTypeAndUnit: boolean;
+  submitLabel: string | undefined;
+  onSubmit: (() => void) | undefined;
+  onCancel: (() => void) | undefined;
+  rules: { value: FlagRuleWhen; label: string; needsValue: boolean }[];
+  activeRule: FlagRule | null;
+  selectedRuleMeta: { value: FlagRuleWhen; label: string; needsValue: boolean } | null | undefined;
+  setType: (nextType: AnswerType) => void;
+  setRuleWhen: (whenStr: string) => void;
+  optionsText: string;
+  setOptionsText: Dispatch<SetStateAction<string>>;
+};
+
+type ChoicesFieldProps = {
+  value: GridQuestion;
+  onChange: (next: GridQuestion) => void;
+  optionsText: string;
+  setOptionsText: Dispatch<SetStateAction<string>>;
+};
+
+function ChoicesField({ value, onChange, optionsText, setOptionsText }: ChoicesFieldProps) {
+  return (
+    <div>
+      <label className="lbl block mb-1">Allowed choices (one per line, at least two)</label>
+      <textarea
+        className={GRID_TEXTAREA}
+        rows={3}
+        value={optionsText}
+        placeholder={"Always tested\nSpringing\nNone"}
+        onChange={(e) => {
+          const raw = e.target.value;
+          setOptionsText(raw);
+          onChange({
+            ...value,
+            options: [
+              ...new Set(
+                raw
+                  .split(/\r?\n/)
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+              ),
+            ].slice(0, 20),
+          });
+        }}
+      />
+    </div>
+  );
+}
+
+function QuestionForm({
   value,
   onChange,
-  lockTypeAndUnit = false,
+  lockTypeAndUnit,
   submitLabel,
   onSubmit,
   onCancel,
-}: SingleQuestionFormProps) {
-  const rules = RULES_BY_TYPE[value.answer_type];
-  const activeRule = value.flag_rule;
-  const selectedRuleMeta = activeRule ? rules.find((r) => r.value === activeRule.when) : null;
-  const setType = (nextType: AnswerType) => {
-    const validWhens = new Set(RULES_BY_TYPE[nextType].map((r) => r.value));
-    onChange({
-      ...value,
-      answer_type: nextType,
-      unit: nextType === "number" ? value.unit : "",
-      options: nextType === "choice" ? value.options : [],
-      flag_rule: activeRule && validWhens.has(activeRule.when) ? activeRule : null,
-    });
-  };
-  const setRuleWhen = (whenStr: string) => {
-    if (!whenStr) return onChange({ ...value, flag_rule: null });
-    const when = whenStr as FlagRuleWhen;
-    const def = rules.find((r) => r.value === when);
-    const next: FlagRule = {
-      when,
-      value: def?.needsValue ? activeRule?.value || (value.answer_type === "yes_no" ? "Yes" : "") : "",
-      note: activeRule?.note || "",
-    };
-    onChange({ ...value, flag_rule: next });
-  };
-  const [optionsText, setOptionsText] = useState(value.options.join("\n"));
+  rules,
+  activeRule,
+  selectedRuleMeta,
+  setType,
+  setRuleWhen,
+  optionsText,
+  setOptionsText,
+}: QuestionFormProps) {
   return (
     <div className="rounded-[10px] border border-[var(--line)] bg-[var(--surface-subtle)] p-3 flex flex-col gap-2.5">
       <QuestionTitleFields
@@ -71,30 +105,12 @@ export function SingleQuestionForm({
       </div>
 
       {value.answer_type === "choice" && (
-        <div>
-          <label className="lbl block mb-1">Allowed choices (one per line, at least two)</label>
-          <textarea
-            className={GRID_TEXTAREA}
-            rows={3}
-            value={optionsText}
-            placeholder={"Always tested\nSpringing\nNone"}
-            onChange={(e) => {
-              const raw = e.target.value;
-              setOptionsText(raw);
-              onChange({
-                ...value,
-                options: [
-                  ...new Set(
-                    raw
-                      .split(/\r?\n/)
-                      .map((s) => s.trim())
-                      .filter(Boolean),
-                  ),
-                ].slice(0, 20),
-              });
-            }}
-          />
-        </div>
+        <ChoicesField
+          value={value}
+          onChange={onChange}
+          optionsText={optionsText}
+          setOptionsText={setOptionsText}
+        />
       )}
 
       <div>
@@ -141,5 +157,57 @@ export function SingleQuestionForm({
         </div>
       )}
     </div>
+  );
+}
+
+export function SingleQuestionForm({
+  value,
+  onChange,
+  lockTypeAndUnit = false,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: SingleQuestionFormProps) {
+  const rules = RULES_BY_TYPE[value.answer_type];
+  const activeRule = value.flag_rule;
+  const selectedRuleMeta = activeRule ? rules.find((r) => r.value === activeRule.when) : null;
+  const setType = (nextType: AnswerType) => {
+    const validWhens = new Set(RULES_BY_TYPE[nextType].map((r) => r.value));
+    onChange({
+      ...value,
+      answer_type: nextType,
+      unit: nextType === "number" ? value.unit : "",
+      options: nextType === "choice" ? value.options : [],
+      flag_rule: activeRule && validWhens.has(activeRule.when) ? activeRule : null,
+    });
+  };
+  const setRuleWhen = (whenStr: string) => {
+    if (!whenStr) return onChange({ ...value, flag_rule: null });
+    const when = whenStr as FlagRuleWhen;
+    const def = rules.find((r) => r.value === when);
+    const next: FlagRule = {
+      when,
+      value: def?.needsValue ? activeRule?.value || (value.answer_type === "yes_no" ? "Yes" : "") : "",
+      note: activeRule?.note || "",
+    };
+    onChange({ ...value, flag_rule: next });
+  };
+  const [optionsText, setOptionsText] = useState(value.options.join("\n"));
+  return (
+    <QuestionForm
+      value={value}
+      onChange={onChange}
+      lockTypeAndUnit={lockTypeAndUnit}
+      submitLabel={submitLabel}
+      onSubmit={onSubmit}
+      onCancel={onCancel}
+      rules={rules}
+      activeRule={activeRule}
+      selectedRuleMeta={selectedRuleMeta}
+      setType={setType}
+      setRuleWhen={setRuleWhen}
+      optionsText={optionsText}
+      setOptionsText={setOptionsText}
+    />
   );
 }

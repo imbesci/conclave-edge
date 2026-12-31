@@ -96,66 +96,7 @@ class TokenChecks:
             self._jwks_fetched_at = time.monotonic()
             return self._jwks_keys
 
-    async def _verify_entra_jwt(self, token: str) -> _VerifiedJwt:
-        if not token or len(token) > _MAX_TOKEN_BYTES:
-            raise HTTPException(401, "invalid sign-in")
-        tok_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        now_mono = time.monotonic()
-        cached_jwt = self._jwt_cache.get(tok_hash)
-        if cached_jwt is not None:
-            exp_mono, verified_hit = cached_jwt
-            if now_mono < exp_mono and time.time() < float(verified_hit.token_exp) + float(
-                self.entra_clock_skew
-            ):
-                self._jwt_cache.move_to_end(tok_hash)
-                self._stats["jwt_cache_hits"] += 1
-                return verified_hit
-            self._jwt_cache.pop(tok_hash, None)
-
-        try:
-            head = jwt.get_unverified_header(token)
-        except jwt.PyJWTError as exc:
-            raise HTTPException(401, "invalid sign-in") from exc
-        if not isinstance(head, dict):
-            raise HTTPException(401, "invalid sign-in")
-        if head.get("alg") not in _ENTRA_ALGS:
-            raise HTTPException(401, "unsupported sign-in algorithm")
-        kid = head.get("kid")
-        if not isinstance(kid, str) or not _KID_RE.fullmatch(kid):
-            raise HTTPException(401, "invalid sign-in key id")
-
-        key = (await self._load_jwks(force=False)).get(kid) or (await self._load_jwks(force=True)).get(kid)
-        if key is None:
-            raise HTTPException(401, "unknown sign-in key id")
-
-        try:
-            claims = jwt.decode(
-                token,
-                key,
-                algorithms=list(_ENTRA_ALGS),
-                audience=self.entra_audiences,
-                issuer=self.entra_issuers,
-                leeway=self.entra_clock_skew,
-                options={"require": ["exp", "iat", "iss", "aud", "sub"]},
-            )
-        except jwt.PyJWTError as exc:
-            raise HTTPException(401, "invalid sign-in") from exc
-
-        tid = claims.get("tid")
-        if not isinstance(tid, str) or tid.strip() != self.entra_tenant_id:
-            raise HTTPException(401, "sign-in tenant not allowed")
-        if str(claims.get("idtyp") or "").strip().lower() == "app":
-            raise HTTPException(403, "application-only tokens cannot sign in as a human user")
-
-        ext_oid = str(claims.get("oid") or "").strip()
-        if not ext_oid or len(ext_oid) > 120:
-            raise HTTPException(401, "missing Entra object id (oid) in sign-in")
-
-        raw_who_str = str(
-            claims.get(self.claim) or claims.get("preferred_username") or claims.get("upn") or ""
-        ).strip()
-        if not raw_who_str:
-            raise HTTPException(403, "human user identity claim missing from sign-in token")
+    def _identity_from_claims(self, tok_hash, claims, ext_oid, raw_who_str) -> _VerifiedJwt:
         principal_id, norm_upn = self._principal_of(raw_who_str)
         display_name = str(claims.get("name") or principal_id).strip()[:160] or principal_id
         token_iat, token_exp = int(claims["iat"]), int(claims["exp"])
@@ -244,6 +185,68 @@ class TokenChecks:
                 self._jwt_cache[tok_hash] = (time.monotonic() + jwt_ttl, verified)
                 self._jwt_cache.move_to_end(tok_hash)
         return verified
+
+    async def _verify_entra_jwt(self, token: str) -> _VerifiedJwt:
+        if not token or len(token) > _MAX_TOKEN_BYTES:
+            raise HTTPException(401, "invalid sign-in")
+        tok_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now_mono = time.monotonic()
+        cached_jwt = self._jwt_cache.get(tok_hash)
+        if cached_jwt is not None:
+            exp_mono, verified_hit = cached_jwt
+            if now_mono < exp_mono and time.time() < float(verified_hit.token_exp) + float(
+                self.entra_clock_skew
+            ):
+                self._jwt_cache.move_to_end(tok_hash)
+                self._stats["jwt_cache_hits"] += 1
+                return verified_hit
+            self._jwt_cache.pop(tok_hash, None)
+
+        try:
+            head = jwt.get_unverified_header(token)
+        except jwt.PyJWTError as exc:
+            raise HTTPException(401, "invalid sign-in") from exc
+        if not isinstance(head, dict):
+            raise HTTPException(401, "invalid sign-in")
+        if head.get("alg") not in _ENTRA_ALGS:
+            raise HTTPException(401, "unsupported sign-in algorithm")
+        kid = head.get("kid")
+        if not isinstance(kid, str) or not _KID_RE.fullmatch(kid):
+            raise HTTPException(401, "invalid sign-in key id")
+
+        key = (await self._load_jwks(force=False)).get(kid) or (await self._load_jwks(force=True)).get(kid)
+        if key is None:
+            raise HTTPException(401, "unknown sign-in key id")
+
+        try:
+            claims = jwt.decode(
+                token,
+                key,
+                algorithms=list(_ENTRA_ALGS),
+                audience=self.entra_audiences,
+                issuer=self.entra_issuers,
+                leeway=self.entra_clock_skew,
+                options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+            )
+        except jwt.PyJWTError as exc:
+            raise HTTPException(401, "invalid sign-in") from exc
+
+        tid = claims.get("tid")
+        if not isinstance(tid, str) or tid.strip() != self.entra_tenant_id:
+            raise HTTPException(401, "sign-in tenant not allowed")
+        if str(claims.get("idtyp") or "").strip().lower() == "app":
+            raise HTTPException(403, "application-only tokens cannot sign in as a human user")
+
+        ext_oid = str(claims.get("oid") or "").strip()
+        if not ext_oid or len(ext_oid) > 120:
+            raise HTTPException(401, "missing Entra object id (oid) in sign-in")
+
+        raw_who_str = str(
+            claims.get(self.claim) or claims.get("preferred_username") or claims.get("upn") or ""
+        ).strip()
+        if not raw_who_str:
+            raise HTTPException(403, "human user identity claim missing from sign-in token")
+        return self._identity_from_claims(tok_hash, claims, ext_oid, raw_who_str)
 
     async def verify_entra(self, token: str, headers) -> EntraIdentity:
         """Direct token + group verification helper (resolves groups immediately without L2 cache)."""

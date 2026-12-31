@@ -264,6 +264,172 @@ function CaptureCompactAndThemes() {
   );
 }
 
+function FanOutPanel() {
+  return (
+    <div className="rounded-3xl border border-black/[0.06] bg-[#f7f7f9] p-6 flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+          5-Lane Fan-Out / Fan-In · Parallel Workstreams
+        </span>
+        <span className="rounded-full bg-zinc-200/80 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
+          5 lanes · 7 handoffs
+        </span>
+      </div>
+      <AgentSwimlaneCard
+        title="Project Atlas IC Memo"
+        subtitle="5 workstreams · parallel diligence"
+        icon={<Layers size={16} />}
+        iconTone="indigo"
+        lanes={DILIGENCE_LANES}
+        tasks={DILIGENCE_TASKS}
+        handoffs={DILIGENCE_HANDOFFS}
+        currentTime={15.2}
+        totalDuration={31}
+        priority="high"
+        onMenuClick={NOOP}
+        tickInterval={5}
+        theme="light"
+      />
+    </div>
+  );
+}
+
+const RECOVERY_METRICS = [
+  {
+    id: "cost",
+    label: "Cost",
+    icon: <Coins size={15} className="text-amber-400" />,
+    value: "$0.38",
+  },
+  {
+    id: "tokens",
+    label: "Tokens",
+    icon: <Cpu size={15} className="text-zinc-400" />,
+    value: "34.2k",
+  },
+  {
+    id: "runtime",
+    label: "Runtime",
+    isRuntime: true,
+    icon: <Terminal size={15} className="text-blue-400" />,
+    value: "17 s",
+  },
+  {
+    id: "guard",
+    label: "Policy",
+    icon: <ShieldCheck size={15} className="text-emerald-400" />,
+    value: "Safe",
+  },
+];
+
+function RecoveryPanel() {
+  return (
+    <div className="dark rounded-3xl border border-white/[0.07] bg-[#16161a] p-6 flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+          Error Recovery &amp; Custom Metrics
+        </span>
+        <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium text-zinc-300">
+          custom footer
+        </span>
+      </div>
+      <AgentSwimlaneCard
+        title="Prod Schema Migration"
+        icon={<AlertTriangle size={16} />}
+        iconTone="rose"
+        lanes={RECOVERY_LANES}
+        tasks={RECOVERY_TASKS}
+        handoffs={RECOVERY_HANDOFFS}
+        currentTime={17.6}
+        totalDuration={23}
+        status="running"
+        progressVariant="tone"
+        onMenuClick={NOOP}
+        tickInterval={5}
+        theme="dark"
+        metrics={RECOVERY_METRICS}
+      />
+
+      <AgentSwimlaneCard
+        title="Project Atlas IC Memo"
+        icon={<Layers size={16} />}
+        iconTone="indigo"
+        lanes={DILIGENCE_LANES}
+        tasks={DILIGENCE_TASKS}
+        handoffs={DILIGENCE_HANDOFFS}
+        currentTime={15.2}
+        totalDuration={31}
+        defaultExpanded={false}
+        maxCompactAvatars={3}
+        onMenuClick={NOOP}
+        theme="dark"
+      />
+    </div>
+  );
+}
+
+function FittedSnapshotPanel() {
+  return (
+    <div className="rounded-3xl border border-black/[0.06] bg-[#f7f7f9] p-6 flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+          Completed · Fit-to-Width Snapshot
+        </span>
+        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+          fitToWidth · 100%
+        </span>
+      </div>
+      <AgentSwimlaneCard
+        title="10-K Comps Extraction"
+        icon={<CheckCircle2 size={16} />}
+        iconTone="emerald"
+        status="done"
+        lanes={SNAPSHOT_LANES}
+        tasks={SNAPSHOT_TASKS}
+        handoffs={SNAPSHOT_HANDOFFS}
+        currentTime={22.0}
+        totalDuration={22}
+        fitToWidth
+        showPlayhead={false}
+        priority="medium"
+        variant="flat"
+        onMenuClick={NOOP}
+        theme="light"
+      />
+    </div>
+  );
+}
+
+function SubtlePanel() {
+  return (
+    <div className="dark rounded-3xl border border-white/[0.07] bg-[#16161a] p-6 flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+          Footerless Subtle Variant
+        </span>
+        <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium text-zinc-300">
+          showFooter=false
+        </span>
+      </div>
+      <AgentSwimlaneCard
+        title="Pricing Page"
+        icon={<Sparkles size={16} />}
+        iconTone="purple"
+        lanes={PRICING_LANES}
+        tasks={PRICING_TASKS}
+        handoffs={PRICING_HANDOFFS}
+        currentTime={19.6}
+        totalDuration={PRICING_DURATION}
+        showFooter={false}
+        variant="subtle"
+        onMenuClick={NOOP}
+        tickInterval={5}
+        theme="dark"
+      />
+    </div>
+  );
+}
+
 function CaptureAllFormsShowcase() {
   useEffect(() => {
     document.documentElement.classList.remove("dark");
@@ -272,153 +438,13 @@ function CaptureAllFormsShowcase() {
   return (
     <div className="min-h-screen w-full bg-[#f4f3ef] p-10 flex items-center justify-center">
       <div className="w-[1020px] grid grid-cols-2 gap-6 items-start">
-        <div className="rounded-3xl border border-black/[0.06] bg-[#f7f7f9] p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              5-Lane Fan-Out / Fan-In · Parallel Workstreams
-            </span>
-            <span className="rounded-full bg-zinc-200/80 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
-              5 lanes · 7 handoffs
-            </span>
-          </div>
-          <AgentSwimlaneCard
-            title="Project Atlas IC Memo"
-            subtitle="5 workstreams · parallel diligence"
-            icon={<Layers size={16} />}
-            iconTone="indigo"
-            lanes={DILIGENCE_LANES}
-            tasks={DILIGENCE_TASKS}
-            handoffs={DILIGENCE_HANDOFFS}
-            currentTime={15.2}
-            totalDuration={31}
-            priority="high"
-            onMenuClick={NOOP}
-            tickInterval={5}
-            theme="light"
-          />
-        </div>
+        <FanOutPanel />
 
-        <div className="dark rounded-3xl border border-white/[0.07] bg-[#16161a] p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Error Recovery &amp; Custom Metrics
-            </span>
-            <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium text-zinc-300">
-              custom footer
-            </span>
-          </div>
-          <AgentSwimlaneCard
-            title="Prod Schema Migration"
-            icon={<AlertTriangle size={16} />}
-            iconTone="rose"
-            lanes={RECOVERY_LANES}
-            tasks={RECOVERY_TASKS}
-            handoffs={RECOVERY_HANDOFFS}
-            currentTime={17.6}
-            totalDuration={23}
-            status="running"
-            progressVariant="tone"
-            onMenuClick={NOOP}
-            tickInterval={5}
-            theme="dark"
-            metrics={[
-              {
-                id: "cost",
-                label: "Cost",
-                icon: <Coins size={15} className="text-amber-400" />,
-                value: "$0.38",
-              },
-              {
-                id: "tokens",
-                label: "Tokens",
-                icon: <Cpu size={15} className="text-zinc-400" />,
-                value: "34.2k",
-              },
-              {
-                id: "runtime",
-                label: "Runtime",
-                isRuntime: true,
-                icon: <Terminal size={15} className="text-blue-400" />,
-                value: "17 s",
-              },
-              {
-                id: "guard",
-                label: "Policy",
-                icon: <ShieldCheck size={15} className="text-emerald-400" />,
-                value: "Safe",
-              },
-            ]}
-          />
+        <RecoveryPanel />
 
-          <AgentSwimlaneCard
-            title="Project Atlas IC Memo"
-            icon={<Layers size={16} />}
-            iconTone="indigo"
-            lanes={DILIGENCE_LANES}
-            tasks={DILIGENCE_TASKS}
-            handoffs={DILIGENCE_HANDOFFS}
-            currentTime={15.2}
-            totalDuration={31}
-            defaultExpanded={false}
-            maxCompactAvatars={3}
-            onMenuClick={NOOP}
-            theme="dark"
-          />
-        </div>
+        <FittedSnapshotPanel />
 
-        <div className="rounded-3xl border border-black/[0.06] bg-[#f7f7f9] p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              Completed · Fit-to-Width Snapshot
-            </span>
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-              fitToWidth · 100%
-            </span>
-          </div>
-          <AgentSwimlaneCard
-            title="10-K Comps Extraction"
-            icon={<CheckCircle2 size={16} />}
-            iconTone="emerald"
-            status="done"
-            lanes={SNAPSHOT_LANES}
-            tasks={SNAPSHOT_TASKS}
-            handoffs={SNAPSHOT_HANDOFFS}
-            currentTime={22.0}
-            totalDuration={22}
-            fitToWidth
-            showPlayhead={false}
-            priority="medium"
-            variant="flat"
-            onMenuClick={NOOP}
-            theme="light"
-          />
-        </div>
-
-        <div className="dark rounded-3xl border border-white/[0.07] bg-[#16161a] p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Footerless Subtle Variant
-            </span>
-            <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium text-zinc-300">
-              showFooter=false
-            </span>
-          </div>
-          <AgentSwimlaneCard
-            title="Pricing Page"
-            icon={<Sparkles size={16} />}
-            iconTone="purple"
-            lanes={PRICING_LANES}
-            tasks={PRICING_TASKS}
-            handoffs={PRICING_HANDOFFS}
-            currentTime={19.6}
-            totalDuration={PRICING_DURATION}
-            showFooter={false}
-            variant="subtle"
-            onMenuClick={NOOP}
-            tickInterval={5}
-            theme="dark"
-          />
-        </div>
+        <SubtlePanel />
       </div>
     </div>
   );
@@ -550,7 +576,9 @@ function CaptureMorphDemo() {
   );
 }
 
-function InteractivePlayground() {
+type Playback = ReturnType<typeof usePlayback>;
+
+function usePlayback() {
   const [dark, setDark] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [expanded, setExpanded] = useState(true);
@@ -579,6 +607,169 @@ function InteractivePlayground() {
     return () => window.cancelAnimationFrame(raf);
   }, [playing, speed]);
 
+  return {
+    dark,
+    setDark,
+    playing,
+    setPlaying,
+    expanded,
+    setExpanded,
+    currentTime,
+    setCurrentTime,
+    speed,
+    setSpeed,
+    lastEvent,
+    setLastEvent,
+  };
+}
+
+function PlaybackButtons({ playback }: { playback: Playback }) {
+  const { dark, setDark, playing, setPlaying, expanded, setExpanded, setCurrentTime, speed, setSpeed } =
+    playback;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className="btn small" onClick={() => setPlaying((p) => !p)}>
+        {playing ? <Pause size={13} /> : <Play size={13} />}
+        {playing ? "Pause" : "Play"}
+      </button>
+      <button
+        type="button"
+        className="btn small"
+        onClick={() => {
+          setCurrentTime(0);
+          setPlaying(true);
+        }}
+      >
+        <RotateCcw size={13} />
+        Restart
+      </button>
+      <button
+        type="button"
+        className="btn small"
+        onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1))}
+      >
+        {speed}x
+      </button>
+      <button type="button" className="btn small" onClick={() => setExpanded((e) => !e)}>
+        {expanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+        {expanded ? "Collapse" : "Expand"}
+      </button>
+      <button type="button" className="btn small" onClick={() => setDark((d) => !d)}>
+        {dark ? <Sun size={13} /> : <Moon size={13} />}
+        {dark ? "Light" : "Dark"}
+      </button>
+    </div>
+  );
+}
+
+function PlayheadSlider({ playback }: { playback: Playback }) {
+  const { currentTime, setCurrentTime, setPlaying, lastEvent } = playback;
+  return (
+    <div className="flex items-center gap-4 rounded-xl border border-border bg-card/70 px-4 py-3">
+      <span className="text-[12px] font-medium text-muted-foreground shrink-0">
+        Playhead: <span className="tabular-nums text-foreground">{currentTime.toFixed(1)}s</span> /{" "}
+        {PRICING_DURATION}s
+      </span>
+      <input
+        type="range"
+        min={0}
+        max={PRICING_DURATION}
+        step={0.1}
+        value={currentTime}
+        onChange={(e) => {
+          setPlaying(false);
+          setCurrentTime(Number(e.target.value));
+        }}
+        className="flex-1 accent-blue-600"
+      />
+      {lastEvent && (
+        <span className="text-[12px] text-muted-foreground truncate max-w-[240px]">
+          Event: <strong className="font-medium text-foreground">{lastEvent}</strong>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ReferenceExample({ playback }: { playback: Playback }) {
+  const { playing, setPlaying, expanded, setExpanded, currentTime, setCurrentTime, setLastEvent } = playback;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+        Reference Layout · Click header to morph, drag timeline, scrub axis
+      </div>
+      <div className="max-w-[440px]">
+        <AgentSwimlaneCard
+          title="Pricing Page"
+          lanes={PRICING_LANES}
+          tasks={PRICING_TASKS}
+          handoffs={PRICING_HANDOFFS}
+          currentTime={currentTime}
+          totalDuration={PRICING_DURATION}
+          priority="urgent"
+          expanded={expanded}
+          onExpandedChange={setExpanded}
+          scrubbable
+          onSeek={(t) => {
+            setPlaying(false);
+            setCurrentTime(t);
+          }}
+          onTaskClick={(task) => setLastEvent(`Clicked task "${task.label}"`)}
+          onLaneClick={(lane) => setLastEvent(`Clicked lane "${lane.name}"`)}
+          menuItems={[
+            {
+              id: "toggle",
+              label: expanded ? "Compact view" : "Expand swimlanes",
+              onSelect: () => setExpanded((e) => !e),
+            },
+            {
+              id: "play",
+              label: playing ? "Pause playback" : "Resume playback",
+              onSelect: () => setPlaying((p) => !p),
+            },
+            {
+              id: "reset",
+              label: "Restart timeline",
+              onSelect: () => setCurrentTime(0),
+            },
+          ]}
+          tickInterval={5}
+        />
+      </div>
+    </div>
+  );
+}
+
+function FanOutExample({ playback }: { playback: Playback }) {
+  const { currentTime, setLastEvent } = playback;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+        5-Lane Fan-Out / Fan-In Workflow
+      </div>
+      <div className="max-w-[460px]">
+        <AgentSwimlaneCard
+          title="Project Atlas IC Memo"
+          icon={<Layers size={16} />}
+          iconTone="indigo"
+          lanes={DILIGENCE_LANES}
+          tasks={DILIGENCE_TASKS}
+          handoffs={DILIGENCE_HANDOFFS}
+          currentTime={(currentTime / PRICING_DURATION) * 30.5}
+          totalDuration={31}
+          priority="high"
+          maxCompactAvatars={3}
+          tickInterval={5}
+          onTaskClick={(task) => setLastEvent(`Clicked "${task.label}"`)}
+        />
+      </div>
+    </div>
+  );
+}
+
+function InteractivePlayground() {
+  const playback = usePlayback();
+
   return (
     <div className="min-h-screen w-full bg-background text-foreground px-6 py-10">
       <div className="mx-auto max-w-5xl flex flex-col gap-8">
@@ -592,130 +783,15 @@ function InteractivePlayground() {
               shared-element morphing, and custom metrics.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="btn small" onClick={() => setPlaying((p) => !p)}>
-              {playing ? <Pause size={13} /> : <Play size={13} />}
-              {playing ? "Pause" : "Play"}
-            </button>
-            <button
-              type="button"
-              className="btn small"
-              onClick={() => {
-                setCurrentTime(0);
-                setPlaying(true);
-              }}
-            >
-              <RotateCcw size={13} />
-              Restart
-            </button>
-            <button
-              type="button"
-              className="btn small"
-              onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1))}
-            >
-              {speed}x
-            </button>
-            <button type="button" className="btn small" onClick={() => setExpanded((e) => !e)}>
-              {expanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-              {expanded ? "Collapse" : "Expand"}
-            </button>
-            <button type="button" className="btn small" onClick={() => setDark((d) => !d)}>
-              {dark ? <Sun size={13} /> : <Moon size={13} />}
-              {dark ? "Light" : "Dark"}
-            </button>
-          </div>
+          <PlaybackButtons playback={playback} />
         </header>
 
-        <div className="flex items-center gap-4 rounded-xl border border-border bg-card/70 px-4 py-3">
-          <span className="text-[12px] font-medium text-muted-foreground shrink-0">
-            Playhead: <span className="tabular-nums text-foreground">{currentTime.toFixed(1)}s</span> /{" "}
-            {PRICING_DURATION}s
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={PRICING_DURATION}
-            step={0.1}
-            value={currentTime}
-            onChange={(e) => {
-              setPlaying(false);
-              setCurrentTime(Number(e.target.value));
-            }}
-            className="flex-1 accent-blue-600"
-          />
-          {lastEvent && (
-            <span className="text-[12px] text-muted-foreground truncate max-w-[240px]">
-              Event: <strong className="font-medium text-foreground">{lastEvent}</strong>
-            </span>
-          )}
-        </div>
+        <PlayheadSlider playback={playback} />
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-2 items-start">
-          <div className="flex flex-col gap-3">
-            <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Reference Layout · Click header to morph, drag timeline, scrub axis
-            </div>
-            <div className="max-w-[440px]">
-              <AgentSwimlaneCard
-                title="Pricing Page"
-                lanes={PRICING_LANES}
-                tasks={PRICING_TASKS}
-                handoffs={PRICING_HANDOFFS}
-                currentTime={currentTime}
-                totalDuration={PRICING_DURATION}
-                priority="urgent"
-                expanded={expanded}
-                onExpandedChange={setExpanded}
-                scrubbable
-                onSeek={(t) => {
-                  setPlaying(false);
-                  setCurrentTime(t);
-                }}
-                onTaskClick={(task) => setLastEvent(`Clicked task "${task.label}"`)}
-                onLaneClick={(lane) => setLastEvent(`Clicked lane "${lane.name}"`)}
-                menuItems={[
-                  {
-                    id: "toggle",
-                    label: expanded ? "Compact view" : "Expand swimlanes",
-                    onSelect: () => setExpanded((e) => !e),
-                  },
-                  {
-                    id: "play",
-                    label: playing ? "Pause playback" : "Resume playback",
-                    onSelect: () => setPlaying((p) => !p),
-                  },
-                  {
-                    id: "reset",
-                    label: "Restart timeline",
-                    onSelect: () => setCurrentTime(0),
-                  },
-                ]}
-                tickInterval={5}
-              />
-            </div>
-          </div>
+          <ReferenceExample playback={playback} />
 
-          <div className="flex flex-col gap-3">
-            <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-              5-Lane Fan-Out / Fan-In Workflow
-            </div>
-            <div className="max-w-[460px]">
-              <AgentSwimlaneCard
-                title="Project Atlas IC Memo"
-                icon={<Layers size={16} />}
-                iconTone="indigo"
-                lanes={DILIGENCE_LANES}
-                tasks={DILIGENCE_TASKS}
-                handoffs={DILIGENCE_HANDOFFS}
-                currentTime={(currentTime / PRICING_DURATION) * 30.5}
-                totalDuration={31}
-                priority="high"
-                maxCompactAvatars={3}
-                tickInterval={5}
-                onTaskClick={(task) => setLastEvent(`Clicked "${task.label}"`)}
-              />
-            </div>
-          </div>
+          <FanOutExample playback={playback} />
         </div>
       </div>
     </div>

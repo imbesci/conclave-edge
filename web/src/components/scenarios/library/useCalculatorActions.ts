@@ -9,31 +9,11 @@ import { type ScenarioSummary } from "@/lib/calculators/scenario-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
-export function useCalculatorActions(
+function useCalculatorCommands(
   navigate: (route: AppRoute, replace?: boolean) => void,
   onApprovalsChanged: (() => void) | undefined,
   loadAll: () => void,
-  setTogglingId: Dispatch<SetStateAction<string | null>>,
 ) {
-  const stopRequiring = async (calc: LibraryCalculatorSummary) => {
-    const ok = await confirmDialog({
-      title: `Stop requiring "${calc.title}"?`,
-      body: `Agents can then work out ${calc.required_for?.join(", ")} another way, and answers are no longer marked. Requiring it again needs approval.`,
-      confirm: "Stop requiring",
-      danger: true,
-    });
-    if (!ok) return;
-    setTogglingId(calc.calc_id);
-    try {
-      await calculatorLibraryApi.patch(calc.calc_id, { required_for: [] });
-      toast.success(`"${calc.title}" is no longer required`);
-      loadAll();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not change it.");
-    } finally {
-      setTogglingId(null);
-    }
-  };
   const forkToPersonal = async (calc: LibraryCalculatorSummary) => {
     try {
       const created = await calculatorLibraryApi.create({
@@ -104,6 +84,36 @@ export function useCalculatorActions(
       toast.error((err as Error).message || "Could not cancel promotion request.");
     }
   };
+  return { forkToPersonal, archivePersonal, removingId, removeRoomScenario, withdrawPromotion };
+}
+
+export function useCalculatorActions(
+  navigate: (route: AppRoute, replace?: boolean) => void,
+  onApprovalsChanged: (() => void) | undefined,
+  loadAll: () => void,
+  setTogglingId: Dispatch<SetStateAction<string | null>>,
+) {
+  const stopRequiring = async (calc: LibraryCalculatorSummary) => {
+    const ok = await confirmDialog({
+      title: `Stop requiring "${calc.title}"?`,
+      body: `Agents can then work out ${calc.required_for?.join(", ")} another way, and answers are no longer marked. Requiring it again needs approval.`,
+      confirm: "Stop requiring",
+      danger: true,
+    });
+    if (!ok) return;
+    setTogglingId(calc.calc_id);
+    try {
+      await calculatorLibraryApi.patch(calc.calc_id, { required_for: [] });
+      toast.success(`"${calc.title}" is no longer required`);
+      loadAll();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not change it.");
+    } finally {
+      setTogglingId(null);
+    }
+  };
+  const { forkToPersonal, archivePersonal, removingId, removeRoomScenario, withdrawPromotion } =
+    useCalculatorCommands(navigate, onApprovalsChanged, loadAll);
   return {
     stopRequiring,
     forkToPersonal,

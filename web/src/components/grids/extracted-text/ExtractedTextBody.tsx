@@ -105,39 +105,114 @@ type ExtractedTextBodyProps = {
   textNavigation: ReturnType<typeof useTextNavigation>;
   maxPage: number | undefined;
 };
-export function ExtractedTextBody({
-  mode,
-  onRequestComment,
-  chunks,
-  win,
-  loading,
-  error,
-  loadWindow,
-  findInput,
-  setFindInput,
-  pageInput,
-  setPageInput,
-  textFind,
-  textNavigation,
-  maxPage,
-}: ExtractedTextBodyProps) {
+type ExtractedTextToolsProps = { props: ExtractedTextBodyProps };
+
+function ExtractedTextTools({ props }: ExtractedTextToolsProps) {
+  const { win, loading, findInput, setFindInput, pageInput, setPageInput, maxPage, textNavigation } = props;
+  const { handleJumpPage, handleFind } = textNavigation;
+  return (
+    <ExtractedTextToolbar
+      win={win}
+      loading={loading}
+      pageInput={pageInput}
+      setPageInput={setPageInput}
+      findInput={findInput}
+      setFindInput={setFindInput}
+      handleJumpPage={handleJumpPage}
+      handleFind={handleFind}
+      maxPage={maxPage}
+    />
+  );
+}
+
+type ReadingNoticeProps = {
+  win: FileTextWindow;
+  loadWindow: (
+    opts?: { page?: number; from_ord?: number; find?: string },
+    fallbackOrd?: number | null,
+  ) => Promise<void>;
+};
+
+function ReadingNotice({ win, loadWindow }: ReadingNoticeProps) {
+  return (
+    <div className="safe-note flex items-center justify-between gap-2">
+      <span className="inline-flex items-center gap-1.5">
+        <Loader2 size={13} className="animate-spin" />
+        {win.state === "waiting"
+          ? "Waiting to read text from this file…"
+          : `Reading text from this file…${win.pages_read ? ` (${win.pages_read.toLocaleString()} pages read)` : ""}`}
+      </span>
+      <Button size="sm" variant="ghost" onClick={() => void loadWindow({})}>
+        <RefreshCw size={12} /> Refresh
+      </Button>
+    </div>
+  );
+}
+
+type ReadFailedNoticeProps = { win: FileTextWindow; retrying: boolean; handleReadAgain: () => Promise<void> };
+
+function ReadFailedNotice({ win, retrying, handleReadAgain }: ReadFailedNoticeProps) {
+  return (
+    <div className="alert-box flex items-center justify-between gap-2 flex-wrap">
+      <span>
+        <AlertTriangle size={13} className="inline mr-[5px] align-[-2px]" />
+        Couldn&apos;t read this file: {win.error || "The file could not be read."}
+      </span>
+      <Button size="sm" variant="outline" disabled={retrying} onClick={() => void handleReadAgain()}>
+        <RefreshCw size={12} /> {retrying ? "Queuing…" : "Read again"}
+      </Button>
+    </div>
+  );
+}
+
+type EarlierSectionsProps = {
+  loadingMore: "after" | "before" | null;
+  loadEdge: (dir: "before" | "after") => Promise<void>;
+};
+
+function EarlierSections({ loadingMore, loadEdge }: EarlierSectionsProps) {
+  return (
+    <div className="flex justify-center">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={loadingMore !== null}
+        onClick={() => void loadEdge("before")}
+      >
+        {loadingMore === "before" ? "Loading…" : "Load earlier sections"}
+      </Button>
+    </div>
+  );
+}
+
+type LaterSectionsProps = {
+  loadingMore: "after" | "before" | null;
+  loadEdge: (dir: "before" | "after") => Promise<void>;
+};
+
+function LaterSections({ loadingMore, loadEdge }: LaterSectionsProps) {
+  return (
+    <div className="flex justify-center">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={loadingMore !== null}
+        onClick={() => void loadEdge("after")}
+      >
+        {loadingMore === "after" ? "Loading…" : "Load more sections"}
+      </Button>
+    </div>
+  );
+}
+
+export function ExtractedTextBody(props: ExtractedTextBodyProps) {
+  const { mode, onRequestComment, chunks, win, loading, error, loadWindow, textFind, textNavigation } = props;
   const { activeFind, matchIdx, activeHighlight, targetChunkId, targetRef } = textFind;
-  const { retrying, handleJumpPage, handleFind, jumpToMatch, loadingMore, loadEdge, handleReadAgain } =
-    textNavigation;
+  const { retrying, jumpToMatch, loadingMore, loadEdge, handleReadAgain } = textNavigation;
 
   return (
     <div className="p-3.5 flex flex-col gap-2.5">
-      <ExtractedTextToolbar
-        win={win}
-        loading={loading}
-        pageInput={pageInput}
-        setPageInput={setPageInput}
-        findInput={findInput}
-        setFindInput={setFindInput}
-        handleJumpPage={handleJumpPage}
-        handleFind={handleFind}
-        maxPage={maxPage}
-      />
+      <ExtractedTextTools props={props} />
 
       {activeFind && win && (
         <MatchCounter win={win} activeFind={activeFind} matchIdx={matchIdx} jumpToMatch={jumpToMatch} />
@@ -146,29 +221,11 @@ export function ExtractedTextBody({
       {error && <div className="alert-box">{error}</div>}
 
       {win && (win.state === "waiting" || win.state === "reading") && (
-        <div className="safe-note flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5">
-            <Loader2 size={13} className="animate-spin" />
-            {win.state === "waiting"
-              ? "Waiting to read text from this file…"
-              : `Reading text from this file…${win.pages_read ? ` (${win.pages_read.toLocaleString()} pages read)` : ""}`}
-          </span>
-          <Button size="sm" variant="ghost" onClick={() => void loadWindow({})}>
-            <RefreshCw size={12} /> Refresh
-          </Button>
-        </div>
+        <ReadingNotice win={win} loadWindow={loadWindow} />
       )}
 
       {win && win.state === "failed" && (
-        <div className="alert-box flex items-center justify-between gap-2 flex-wrap">
-          <span>
-            <AlertTriangle size={13} className="inline mr-[5px] align-[-2px]" />
-            Couldn&apos;t read this file: {win.error || "The file could not be read."}
-          </span>
-          <Button size="sm" variant="outline" disabled={retrying} onClick={() => void handleReadAgain()}>
-            <RefreshCw size={12} /> {retrying ? "Queuing…" : "Read again"}
-          </Button>
-        </div>
+        <ReadFailedNotice win={win} retrying={retrying} handleReadAgain={handleReadAgain} />
       )}
 
       {win && win.state === "no_text" && (
@@ -187,18 +244,7 @@ export function ExtractedTextBody({
         </div>
       )}
 
-      {win?.has_before && (
-        <div className="flex justify-center">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={loadingMore !== null}
-            onClick={() => void loadEdge("before")}
-          >
-            {loadingMore === "before" ? "Loading…" : "Load earlier sections"}
-          </Button>
-        </div>
-      )}
+      {win?.has_before && <EarlierSections loadingMore={loadingMore} loadEdge={loadEdge} />}
 
       {loading && chunks.length === 0 ? (
         <div className="lbl flex items-center gap-1.5 py-3">
@@ -221,18 +267,7 @@ export function ExtractedTextBody({
         })
       )}
 
-      {win?.has_after && (
-        <div className="flex justify-center">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={loadingMore !== null}
-            onClick={() => void loadEdge("after")}
-          >
-            {loadingMore === "after" ? "Loading…" : "Load more sections"}
-          </Button>
-        </div>
-      )}
+      {win?.has_after && <LaterSections loadingMore={loadingMore} loadEdge={loadEdge} />}
 
       {!loading && chunks.length === 0 && win?.state === "ready" && (
         <div className="lbl">No extracted text sections available for this file.</div>

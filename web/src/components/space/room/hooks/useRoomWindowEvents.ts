@@ -4,6 +4,8 @@ import type { SpaceComposerHandle } from "../../composer/composer-types";
 import { useRoomPanelClosing } from "./useRoomPanelClosing";
 import { usePanelState } from "./usePanelState";
 import { useRoomLoading } from "./useRoomLoading";
+import type { ActiveArtifact } from "../room-types";
+import type { Message } from "@/lib/api";
 
 type UseRoomWindowEventsOptions = {
   initialArtifactId: string | undefined;
@@ -18,36 +20,29 @@ type UseRoomWindowEventsOptions = {
   mobileAsideOpen: boolean;
   setMobileAsideOpen: Dispatch<SetStateAction<boolean>>;
 };
-export function useRoomWindowEvents({
+type UseOpenArtifactFromLinkOptions = {
+  initialArtifactId: string | undefined;
+  initialArtifactPage: number | undefined;
+  initialArtifactHighlight: string | undefined;
+  initialArtifactCommentId: string | undefined;
+  initialArtifactReviewId: string | undefined;
+  setMobileAsideOpen: Dispatch<SetStateAction<boolean>>;
+  setActiveArtifact: Dispatch<SetStateAction<ActiveArtifact | null>>;
+  activeArtifactRef: RefObject<ActiveArtifact | null>;
+  returnThreadRef: RefObject<Message | null>;
+};
+
+function useOpenArtifactFromLink({
   initialArtifactId,
   initialArtifactPage,
   initialArtifactHighlight,
   initialArtifactCommentId,
   initialArtifactReviewId,
-  panels,
-  composerRef,
-  roomLoading,
-  roomPanelClosing,
-  mobileAsideOpen,
   setMobileAsideOpen,
-}: UseRoomWindowEventsOptions) {
-  const { setActiveArtifact, shareMessage, setShareMessage } = roomLoading;
-  const { activeArtifactRef, closeProof, closeCitation } = roomPanelClosing;
-
-  const {
-    threadRoot,
-    setThreadRoot,
-    citationTarget,
-    proofTarget,
-    lineageReq,
-    divergeMessage,
-    setDivergeMessage,
-    inviteOpen,
-    diffReq,
-    diverging,
-    returnThreadRef,
-  } = panels;
-
+  setActiveArtifact,
+  activeArtifactRef,
+  returnThreadRef,
+}: UseOpenArtifactFromLinkOptions) {
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const commentId = initialArtifactCommentId ?? urlParams.get("comment");
@@ -92,6 +87,47 @@ export function useRoomWindowEvents({
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
+}
+
+function useRoomKeyboard({
+  initialArtifactId,
+  initialArtifactPage,
+  initialArtifactHighlight,
+  initialArtifactCommentId,
+  initialArtifactReviewId,
+  composerRef,
+  mobileAsideOpen,
+  setMobileAsideOpen,
+  roomLoading,
+  roomPanelClosing,
+  panels,
+}: UseRoomWindowEventsOptions) {
+  const {
+    threadRoot,
+    setThreadRoot,
+    citationTarget,
+    proofTarget,
+    lineageReq,
+    divergeMessage,
+    setDivergeMessage,
+    inviteOpen,
+    diffReq,
+    diverging,
+    returnThreadRef,
+  } = panels;
+  const { setActiveArtifact, shareMessage, setShareMessage } = roomLoading;
+  const { activeArtifactRef, closeProof, closeCitation } = roomPanelClosing;
+  useOpenArtifactFromLink({
+    initialArtifactId,
+    initialArtifactPage,
+    initialArtifactHighlight,
+    initialArtifactCommentId,
+    initialArtifactReviewId,
+    setMobileAsideOpen,
+    setActiveArtifact,
+    activeArtifactRef,
+    returnThreadRef,
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -150,4 +186,8 @@ export function useRoomWindowEvents({
     threadRoot,
     mobileAsideOpen,
   ]);
+}
+
+export function useRoomWindowEvents(options: UseRoomWindowEventsOptions) {
+  useRoomKeyboard(options);
 }

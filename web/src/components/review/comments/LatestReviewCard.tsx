@@ -37,6 +37,87 @@ type LatestReviewCardProps = {
   applyCommentsState: ReturnType<typeof useApplyComments>;
   latestRunning: boolean;
 };
+type LatestReviewHeaderProps = {
+  me: string;
+  artifact: Artifact;
+  onOpenVersion: (artifactId: string) => void;
+  onCompareVersions: ((pair: { leftId: string; rightId: string }) => void) | undefined;
+  closed: boolean | undefined;
+  latestReview: ArtifactReview;
+  latestRunning: boolean;
+  cancellingId: string | null;
+  cancelReview: (reviewId: string) => Promise<void>;
+  reapplyReview: (reviewId: string) => Promise<void>;
+};
+
+function LatestReviewHeader({
+  me,
+  artifact,
+  onOpenVersion,
+  onCompareVersions,
+  closed,
+  latestReview,
+  latestRunning,
+  cancellingId,
+  cancelReview,
+  reapplyReview,
+}: LatestReviewHeaderProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-1.5">
+        {latestRunning ? (
+          <Loader2 size={13} className="animate-spin text-blue-500" />
+        ) : (
+          <Sparkles size={13} className="text-[var(--brand-accent)]" />
+        )}
+        <strong className="text-[12.5px]">{reviewHeadline(latestReview)}</strong>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {latestRunning && latestReview.requested_by === me && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={cancellingId === latestReview.review_id}
+            onClick={() => void cancelReview(latestReview.review_id)}
+          >
+            <Square size={11} />
+            {cancellingId === latestReview.review_id ? "Stopping…" : "Stop"}
+          </Button>
+        )}
+        {latestReview.status === "stale" && !closed && (
+          <Button size="sm" variant="accent" onClick={() => void reapplyReview(latestReview.review_id)}>
+            Apply to latest version
+          </Button>
+        )}
+        {latestReview.status === "done" && latestReview.new_artifact_id && (
+          <>
+            {latestReview.new_artifact_id !== artifact.artifact_id && (
+              <Button size="sm" variant="accent" onClick={() => onOpenVersion(latestReview.new_artifact_id!)}>
+                Open v{latestReview.new_version ?? ""}
+              </Button>
+            )}
+            {onCompareVersions && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  onCompareVersions({
+                    leftId: latestReview.artifact_id,
+                    rightId: latestReview.new_artifact_id!,
+                  })
+                }
+              >
+                <GitCompare size={12} />
+                Compare
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function LatestReviewCard({
   me,
   artifact,
@@ -59,62 +140,18 @@ export function LatestReviewCard({
       )}
       data-testid="review-status-card"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          {latestRunning ? (
-            <Loader2 size={13} className="animate-spin text-blue-500" />
-          ) : (
-            <Sparkles size={13} className="text-[var(--brand-accent)]" />
-          )}
-          <strong className="text-[12.5px]">{reviewHeadline(latestReview)}</strong>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {latestRunning && latestReview.requested_by === me && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={cancellingId === latestReview.review_id}
-              onClick={() => void cancelReview(latestReview.review_id)}
-            >
-              <Square size={11} />
-              {cancellingId === latestReview.review_id ? "Stopping…" : "Stop"}
-            </Button>
-          )}
-          {latestReview.status === "stale" && !closed && (
-            <Button size="sm" variant="accent" onClick={() => void reapplyReview(latestReview.review_id)}>
-              Apply to latest version
-            </Button>
-          )}
-          {latestReview.status === "done" && latestReview.new_artifact_id && (
-            <>
-              {latestReview.new_artifact_id !== artifact.artifact_id && (
-                <Button
-                  size="sm"
-                  variant="accent"
-                  onClick={() => onOpenVersion(latestReview.new_artifact_id!)}
-                >
-                  Open v{latestReview.new_version ?? ""}
-                </Button>
-              )}
-              {onCompareVersions && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    onCompareVersions({
-                      leftId: latestReview.artifact_id,
-                      rightId: latestReview.new_artifact_id!,
-                    })
-                  }
-                >
-                  <GitCompare size={12} />
-                  Compare
-                </Button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
+      <LatestReviewHeader
+        me={me}
+        artifact={artifact}
+        onOpenVersion={onOpenVersion}
+        onCompareVersions={onCompareVersions}
+        closed={closed}
+        latestReview={latestReview}
+        latestRunning={latestRunning}
+        cancellingId={cancellingId}
+        cancelReview={cancelReview}
+        reapplyReview={reapplyReview}
+      />
 
       {latestReview.error && (
         <div className="text-[12.5px] text-[var(--alert-ink)]">{latestReview.error}</div>

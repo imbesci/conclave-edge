@@ -59,6 +59,56 @@ function StepResultFields({ b, step, result }: StepResultFieldsProps) {
     </div>
   );
 }
+type StepEditorFooterProps = {
+  index: number;
+  b: Builder;
+  item: ItemRef;
+  step: ScenarioFormulaDoc;
+  readers: ScenarioFormulaDoc[];
+  move: (to: number) => void;
+  open: (name: string) => void;
+};
+
+function StepEditorFooter({ index, b, item, step, readers, move, open }: StepEditorFooterProps) {
+  return (
+    <EditorFoot item={item}>
+      {readers.length > 0 && (
+        <span className="inline-flex flex-wrap items-center gap-1">
+          Used by
+          {readers.map((r) => (
+            <button key={r.name} type="button" className="cb-chip is-step" onClick={() => open(r.name)}>
+              {r.label}
+            </button>
+          ))}
+        </span>
+      )}
+      {namesUsed(step.formula).length === 0 && step.formula.trim() !== "" && <span>Reads nothing else</span>}
+      <span className="inline-flex items-center">
+        <Button
+          size="icon"
+          variant="ghost"
+          className="!h-7 !w-7"
+          aria-label="Move up"
+          disabled={index === 0}
+          onClick={() => move(index - 1)}
+        >
+          <ArrowUp size={13} />
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="!h-7 !w-7"
+          aria-label="Move down"
+          disabled={index === b.doc.formulas.length - 1}
+          onClick={() => move(index + 1)}
+        >
+          <ArrowDown size={13} />
+        </Button>
+      </span>
+    </EditorFoot>
+  );
+}
+
 export function StepEditor({ index }: { index: number }) {
   const b = useBuilder();
   const item: ItemRef = { kind: "step", index };
@@ -134,43 +184,15 @@ export function StepEditor({ index }: { index: number }) {
 
       <StepResultFields b={b} step={step} result={result} />
 
-      <EditorFoot item={item}>
-        {readers.length > 0 && (
-          <span className="inline-flex flex-wrap items-center gap-1">
-            Used by
-            {readers.map((r) => (
-              <button key={r.name} type="button" className="cb-chip is-step" onClick={() => open(r.name)}>
-                {r.label}
-              </button>
-            ))}
-          </span>
-        )}
-        {namesUsed(step.formula).length === 0 && step.formula.trim() !== "" && (
-          <span>Reads nothing else</span>
-        )}
-        <span className="inline-flex items-center">
-          <Button
-            size="icon"
-            variant="ghost"
-            className="!h-7 !w-7"
-            aria-label="Move up"
-            disabled={index === 0}
-            onClick={() => move(index - 1)}
-          >
-            <ArrowUp size={13} />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="!h-7 !w-7"
-            aria-label="Move down"
-            disabled={index === b.doc.formulas.length - 1}
-            onClick={() => move(index + 1)}
-          >
-            <ArrowDown size={13} />
-          </Button>
-        </span>
-      </EditorFoot>
+      <StepEditorFooter
+        index={index}
+        b={b}
+        item={item}
+        step={step}
+        readers={readers}
+        move={move}
+        open={open}
+      />
     </div>
   );
 }

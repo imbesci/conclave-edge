@@ -24,17 +24,19 @@ type UseThreadAudienceOptions = {
   draftKey: string;
   setText: Dispatch<SetStateAction<string>>;
 };
-export function useThreadAudience({
-  spaceId,
-  me,
-  spaceKind,
-  rootMessage,
-  people,
-  onTypingChange,
-  isPersonal,
-  draftKey,
-  setText,
-}: UseThreadAudienceOptions): {
+type UseAudienceChoiceOptions = {
+  spaceId: string;
+  me: string;
+  spaceKind: "personal" | "private" | "division" | undefined;
+  rootMessage: Message;
+  people: Person[];
+  onTypingChange: ((typing: boolean) => void) | undefined;
+  isPersonal: boolean;
+  draftKey: string;
+  setText: Dispatch<SetStateAction<string>>;
+};
+
+function useAudienceChoice(options: UseAudienceChoiceOptions): {
   mountedRef: RefObject<boolean>;
   rootText: string;
   rootAuthorName: string;
@@ -45,6 +47,8 @@ export function useThreadAudience({
   scrollRef: RefObject<HTMLDivElement | null>;
   scrollToBottom: () => void;
 } {
+  const { spaceId, me, spaceKind, rootMessage, people, onTypingChange, isPersonal, draftKey, setText } =
+    options;
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -114,6 +118,61 @@ export function useThreadAudience({
       if (el) el.scrollTop = el.scrollHeight;
     });
   }, []);
+  return {
+    mountedRef,
+    rootText,
+    rootAuthorName,
+    audience,
+    setAudience,
+    chooseAudience,
+    signalTyping,
+    scrollRef,
+    scrollToBottom,
+  };
+}
+
+export function useThreadAudience({
+  spaceId,
+  me,
+  spaceKind,
+  rootMessage,
+  people,
+  onTypingChange,
+  isPersonal,
+  draftKey,
+  setText,
+}: UseThreadAudienceOptions): {
+  mountedRef: RefObject<boolean>;
+  rootText: string;
+  rootAuthorName: string;
+  audience: AudienceMode;
+  setAudience: Dispatch<SetStateAction<AudienceMode>>;
+  chooseAudience: (next: AudienceMode) => void;
+  signalTyping: (active: boolean) => void;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  scrollToBottom: () => void;
+} {
+  const {
+    mountedRef,
+    rootText,
+    rootAuthorName,
+    audience,
+    setAudience,
+    chooseAudience,
+    signalTyping,
+    scrollRef,
+    scrollToBottom,
+  } = useAudienceChoice({
+    spaceId,
+    me,
+    spaceKind,
+    rootMessage,
+    people,
+    onTypingChange,
+    isPersonal,
+    draftKey,
+    setText,
+  });
   return {
     mountedRef,
     rootText,

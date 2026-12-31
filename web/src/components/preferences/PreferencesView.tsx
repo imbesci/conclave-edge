@@ -1,9 +1,10 @@
 import { Check } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
   api,
+  type UserPreferences,
   type ModelsCatalog,
   type Person,
   type ThemePreference,
@@ -25,15 +26,25 @@ type PreferencesViewProps = {
   onOpenNotifications: () => void;
 };
 
-export function PreferencesView({ me, modelsCatalog, onOpenNotifications }: PreferencesViewProps) {
-  const { preference: themePref, setPreference: setThemePref } = useTheme();
-  const { preferences, loaded, updatePreferences } = useUserPreferences();
-  const canModelPicker = useFeature("model_picker");
-  const canCustomConnectors = useFeature("custom_connectors");
-  const showAgentSteps = useShowAgentSteps();
-  const showCitations = useShowCitations();
-  const hasBoard = useFeature("board");
-  const [connections, setConnections] = useState<UserConnectorConnection[]>([]);
+type UsePreferenceSavingOptions = {
+  me: Person;
+  modelsCatalog: ModelsCatalog | undefined;
+  setThemePref: (next: ThemePreference) => void;
+  preferences: UserPreferences;
+  updatePreferences: (patch: UserPreferencesPatch) => Promise<UserPreferences | null>;
+  canCustomConnectors: boolean;
+  setConnections: Dispatch<SetStateAction<UserConnectorConnection[]>>;
+};
+
+function usePreferenceSaving({
+  me,
+  modelsCatalog,
+  setThemePref,
+  preferences,
+  updatePreferences,
+  canCustomConnectors,
+  setConnections,
+}: UsePreferenceSavingOptions) {
   const loadConnections = useCallback(() => {
     if (!canCustomConnectors) {
       setConnections([]);
@@ -104,6 +115,49 @@ export function PreferencesView({ me, modelsCatalog, onOpenNotifications }: Pref
     setSavedFlag(true);
     window.setTimeout(() => setSavedFlag(false), 1800);
   };
+  return {
+    tokenInputs,
+    setTokenInputs,
+    connBusy,
+    handleSaveToken,
+    handleDisconnect,
+    modelChoices,
+    savingKey,
+    savedFlag,
+    persist,
+    handleThemePick,
+  };
+}
+
+export function PreferencesView({ me, modelsCatalog, onOpenNotifications }: PreferencesViewProps) {
+  const { preference: themePref, setPreference: setThemePref } = useTheme();
+  const { preferences, loaded, updatePreferences } = useUserPreferences();
+  const canModelPicker = useFeature("model_picker");
+  const canCustomConnectors = useFeature("custom_connectors");
+  const showAgentSteps = useShowAgentSteps();
+  const showCitations = useShowCitations();
+  const hasBoard = useFeature("board");
+  const [connections, setConnections] = useState<UserConnectorConnection[]>([]);
+  const {
+    tokenInputs,
+    setTokenInputs,
+    connBusy,
+    handleSaveToken,
+    handleDisconnect,
+    modelChoices,
+    savingKey,
+    savedFlag,
+    persist,
+    handleThemePick,
+  } = usePreferenceSaving({
+    me,
+    modelsCatalog,
+    setThemePref,
+    preferences,
+    updatePreferences,
+    canCustomConnectors,
+    setConnections,
+  });
   return (
     <Page
       title="Preferences"

@@ -51,31 +51,75 @@ function tokens(text: string): Token[] {
   return out;
 }
 
-export function parse(text: string): Node {
-  const toks = tokens(text.trim().replace(/^=/, ""));
+function tokenReader(toks: Token[]) {
   let i = 0;
   let nodes = 0;
   let depth = 0;
   const isOp = (...ops: string[]) => toks[i]?.kind === "op" && ops.includes(toks[i]!.v as string);
-  const isWord = (w: string) => toks[i]?.kind === "name" && toks[i]!.v === w;
-  const made = <T extends Node>(n: T): T => {
-    if (++nodes > MAX_NODES) throw new Error("the formula is too long");
-    return n;
+  return {
+    isOp,
+    isWord: (w: string) => toks[i]?.kind === "name" && toks[i]!.v === w,
+    take: () => toks[i++],
+    left: () => i < toks.length,
+    made: <T extends Node>(n: T): T => {
+      if (++nodes > MAX_NODES) throw new Error("the formula is too long");
+      return n;
+    },
+    deeper: <T>(f: () => T): T => {
+      if (++depth > MAX_DEPTH) throw new Error("the formula is nested too deeply");
+      const out = f();
+      depth--;
+      return out;
+    },
+    close: () => {
+      if (!isOp(")")) throw new Error("a bracket is missing");
+      i++;
+    },
   };
-  const deeper = <T>(f: () => T): T => {
-    if (++depth > MAX_DEPTH) throw new Error("the formula is nested too deeply");
-    const out = f();
-    depth--;
-    return out;
-  };
-  const close = () => {
-    if (!isOp(")")) throw new Error("a bracket is missing");
-    i++;
-  };
+}
+type TokenReader = ReturnType<typeof tokenReader>;
+
+function parseCall(reader: TokenReader, fn: string, expression: () => Node): Node {
+  const { isOp, take, made, close } = reader;
+  if (!FUNCTIONS.has(fn)) throw new Error(`there is no function ${fn}`);
+  take();
+  const args: Node[] = [];
+  if (!isOp(")")) {
+    args.push(expression());
+    while (isOp(",")) {
+      take();
+      args.push(expression());
+    }
+  }
+  close();
+  return made({ k: "call", fn, args });
+}
+
+function parseAtom(reader: TokenReader, expression: () => Node): Node {
+  const { isOp, take, made, close } = reader;
+  const t = take();
+  if (!t) throw new Error("the formula ends too early");
+  if (t.kind === "num") return made({ k: "num", v: t.v });
+  if (t.kind === "text") return made({ k: "text", v: t.v });
+  if (t.kind === "op") {
+    if (t.v !== "(") throw new Error(`didn't expect ${t.v}`);
+    const inner = expression();
+    close();
+    return inner;
+  }
+  if (isOp("(")) return parseCall(reader, t.v, expression);
+  if (t.v === "true" || t.v === "false") return made({ k: "bool", v: t.v === "true" });
+  if (t.v === "period" || t.v === "periods") return made({ k: t.v });
+  return made({ k: "name", v: t.v });
+}
+
+export function parse(text: string): Node {
+  const reader = tokenReader(tokens(text.trim().replace(/^=/, "")));
+  const { isOp, isWord, take, made, deeper } = reader;
   const either = (word: string, next: () => Node) => (): Node => {
     let left = next();
     while (isWord(word)) {
-      i++;
+      take();
       left = made({ k: "call", fn: word, args: [left, next()] });
     }
     return left;
@@ -83,52 +127,23 @@ export function parse(text: string): Node {
   const chain = (ops: string[], next: () => Node) => (): Node => {
     let left = next();
     while (isOp(...ops)) {
-      const op = toks[i++]!.v as string;
+      const op = take()!.v as string;
       left = made({ k: "op", op, a: left, b: next() });
     }
     return left;
   };
-  const atom = (): Node => {
-    const t = toks[i++];
-    if (!t) throw new Error("the formula ends too early");
-    if (t.kind === "num") return made({ k: "num", v: t.v });
-    if (t.kind === "text") return made({ k: "text", v: t.v });
-    if (t.kind === "op") {
-      if (t.v !== "(") throw new Error(`didn't expect ${t.v}`);
-      const inner = expression();
-      close();
-      return inner;
-    }
-    if (isOp("(")) {
-      if (!FUNCTIONS.has(t.v)) throw new Error(`there is no function ${t.v}`);
-      i++;
-      const args: Node[] = [];
-      if (!isOp(")")) {
-        args.push(expression());
-        while (isOp(",")) {
-          i++;
-          args.push(expression());
-        }
-      }
-      close();
-      return made({ k: "call", fn: t.v, args });
-    }
-    if (t.v === "true" || t.v === "false") return made({ k: "bool", v: t.v === "true" });
-    if (t.v === "period" || t.v === "periods") return made({ k: t.v });
-    return made({ k: "name", v: t.v });
-  };
   const power = (): Node => {
-    const base = atom();
+    const base = parseAtom(reader, expression);
     if (!isOp("^")) return base;
-    i++;
+    take();
     const minus = isOp("-");
-    if (minus) i++;
-    const exponent = atom();
+    if (minus) take();
+    const exponent = parseAtom(reader, expression);
     return made({ k: "op", op: "^", a: base, b: minus ? made({ k: "neg", a: exponent }) : exponent });
   };
   const signed = (): Node => {
     if (!isOp("-", "+")) return power();
-    const minus = toks[i++]!.v === "-";
+    const minus = take()!.v === "-";
     const inner = deeper(signed);
     return minus ? made({ k: "neg", a: inner }) : inner;
   };
@@ -136,12 +151,12 @@ export function parse(text: string): Node {
   const comparison = (): Node => {
     const left = addition();
     if (!isOp(...COMPARE)) return left;
-    const op = toks[i++]!.v as string;
+    const op = take()!.v as string;
     return made({ k: "op", op, a: left, b: addition() });
   };
   const negation = (): Node => {
     if (!isWord("not")) return comparison();
-    i++;
+    take();
     return made({ k: "call", fn: "not", args: [deeper(negation)] });
   };
   const disjunction = either("or", either("and", negation));
@@ -149,6 +164,6 @@ export function parse(text: string): Node {
     return deeper(disjunction);
   }
   const tree = expression();
-  if (i < toks.length) throw new Error("the formula has something left over");
+  if (reader.left()) throw new Error("the formula has something left over");
   return tree;
 }

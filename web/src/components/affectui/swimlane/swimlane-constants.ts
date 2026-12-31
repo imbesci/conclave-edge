@@ -1,6 +1,7 @@
 import type { AgentGlyphPreset, SwimlaneLabels, SwimlaneTone } from "./swimlane-types";
 
 export const MIN_TASK_WIDTH = 28;
+export const RIGHT_END_PAD = 64;
 export const AXIS_HEIGHT = 26;
 export const PILL_HEIGHT = 32;
 export const LEFT_ORIGIN_PAD = 26;
@@ -44,4 +45,10 @@ export const AGENT_GLYPH_MATRICES: Record<AgentGlyphPreset, readonly boolean[]> 
   grid: [true, true, true, true, true, true, true, true, true],
   bars: [true, false, true, true, true, true, true, false, true],
   spark: [false, true, true, true, true, false, true, false, true],
+};
+export const MORPH_SPRING = {
+  type: "spring" as const,
+  stiffness: 350,
+  damping: 33,
+  mass: 0.88,
 };

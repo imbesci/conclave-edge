@@ -127,6 +127,131 @@ type NewSlidePackFieldsProps = {
   setWhenToUse: Dispatch<SetStateAction<string>>;
   newSlidePack: ReturnType<typeof useNewSlidePack>;
 };
+type SlugFieldProps = {
+  slug: string;
+  setSlug: Dispatch<SetStateAction<string>>;
+  setSlugEdited: Dispatch<SetStateAction<boolean>>;
+};
+
+function SlugField({ slug, setSlug, setSlugEdited }: SlugFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+      <span>Slug (used by agents) *</span>
+      <input
+        required
+        className="inp font-mono"
+        placeholder="e.g. acme-master"
+        value={slug}
+        onChange={(e) => {
+          setSlugEdited(true);
+          setSlug(e.target.value.toLowerCase());
+        }}
+      />
+    </label>
+  );
+}
+
+type ScopeFieldProps = {
+  spaces: Space[];
+  res: SlidePacksListResponse | null;
+  scope: SlidePackScope;
+  setScope: Dispatch<SetStateAction<SlidePackScope>>;
+};
+
+function ScopeField({ spaces, res, scope, setScope }: ScopeFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+      <span>Scope *</span>
+      <select className="inp" value={scope} onChange={(e) => setScope(e.target.value as SlidePackScope)}>
+        {res?.can_manage_global && <option value="global">Firm-wide (Global)</option>}
+        {(res?.manageable_divisions.length ?? 0) > 0 && <option value="division">Division</option>}
+        {(res?.manageable_groups.length ?? 0) > 0 && <option value="group">Group</option>}
+        {spaces.length > 0 && <option value="space">Specific Space</option>}
+      </select>
+    </label>
+  );
+}
+
+type WhenToUseFieldProps = { whenToUse: string; setWhenToUse: Dispatch<SetStateAction<string>> };
+
+function WhenToUseField({ whenToUse, setWhenToUse }: WhenToUseFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)] sm:col-span-2">
+      <span>When agents should pick this pack</span>
+      <input
+        className="inp"
+        placeholder="e.g. Default for external client pitches and quarterly board updates"
+        value={whenToUse}
+        onChange={(e) => setWhenToUse(e.target.value)}
+      />
+    </label>
+  );
+}
+
+type BrandNameFieldProps = { brandName: string; setBrandName: Dispatch<SetStateAction<string>> };
+
+function BrandNameField({ brandName, setBrandName }: BrandNameFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+      <span>Brand name (optional)</span>
+      <input
+        className="inp"
+        placeholder="e.g. Acme Capital"
+        value={brandName}
+        onChange={(e) => setBrandName(e.target.value)}
+      />
+    </label>
+  );
+}
+
+type FooterFieldProps = { footerText: string; setFooterText: Dispatch<SetStateAction<string>> };
+
+function FooterField({ footerText, setFooterText }: FooterFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+      <span>Default slide footer (optional)</span>
+      <input
+        className="inp"
+        placeholder="e.g. ACME CAPITAL — CONFIDENTIAL"
+        value={footerText}
+        onChange={(e) => setFooterText(e.target.value)}
+      />
+    </label>
+  );
+}
+
+type TemplateFieldProps = { setTemplateFile: Dispatch<SetStateAction<File | null>> };
+
+function TemplateField({ setTemplateFile }: TemplateFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)] sm:col-span-2">
+      <span>PowerPoint template (.pptx or .potx) *</span>
+      <input
+        type="file"
+        required
+        accept=".pptx,.potx"
+        onChange={(e) => setTemplateFile(e.target.files?.[0] ?? null)}
+      />
+    </label>
+  );
+}
+
+type FontsFieldProps = { setFontFiles: Dispatch<SetStateAction<File[]>> };
+
+function FontsField({ setFontFiles }: FontsFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+      <span>Custom chart fonts (.ttf / .otf, up to 4, optional)</span>
+      <input
+        type="file"
+        multiple
+        accept=".ttf,.otf"
+        onChange={(e) => setFontFiles(Array.from(e.target.files ?? []).slice(0, 4))}
+      />
+    </label>
+  );
+}
+
 export function NewSlidePackFields({
   spaces,
   groupId,
@@ -164,29 +289,9 @@ export function NewSlidePackFields({
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <PackNameField name={name} setName={setName} setSlug={setSlug} slugEdited={slugEdited} />
-      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-        <span>Slug (used by agents) *</span>
-        <input
-          required
-          className="inp font-mono"
-          placeholder="e.g. acme-master"
-          value={slug}
-          onChange={(e) => {
-            setSlugEdited(true);
-            setSlug(e.target.value.toLowerCase());
-          }}
-        />
-      </label>
+      <SlugField slug={slug} setSlug={setSlug} setSlugEdited={setSlugEdited} />
 
-      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-        <span>Scope *</span>
-        <select className="inp" value={scope} onChange={(e) => setScope(e.target.value as SlidePackScope)}>
-          {res?.can_manage_global && <option value="global">Firm-wide (Global)</option>}
-          {(res?.manageable_divisions.length ?? 0) > 0 && <option value="division">Division</option>}
-          {(res?.manageable_groups.length ?? 0) > 0 && <option value="group">Group</option>}
-          {spaces.length > 0 && <option value="space">Specific Space</option>}
-        </select>
-      </label>
+      <ScopeField spaces={spaces} res={res} scope={scope} setScope={setScope} />
 
       {scope === "division" && (
         <PackDivisionField res={res} divisionId={divisionId} setDivisionId={setDivisionId} />
@@ -196,44 +301,12 @@ export function NewSlidePackFields({
 
       {scope === "space" && <PackSpaceField spaces={spaces} spaceId={spaceId} setSpaceId={setSpaceId} />}
 
-      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)] sm:col-span-2">
-        <span>When agents should pick this pack</span>
-        <input
-          className="inp"
-          placeholder="e.g. Default for external client pitches and quarterly board updates"
-          value={whenToUse}
-          onChange={(e) => setWhenToUse(e.target.value)}
-        />
-      </label>
+      <WhenToUseField whenToUse={whenToUse} setWhenToUse={setWhenToUse} />
 
-      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-        <span>Brand name (optional)</span>
-        <input
-          className="inp"
-          placeholder="e.g. Acme Capital"
-          value={brandName}
-          onChange={(e) => setBrandName(e.target.value)}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-        <span>Default slide footer (optional)</span>
-        <input
-          className="inp"
-          placeholder="e.g. ACME CAPITAL — CONFIDENTIAL"
-          value={footerText}
-          onChange={(e) => setFooterText(e.target.value)}
-        />
-      </label>
+      <BrandNameField brandName={brandName} setBrandName={setBrandName} />
+      <FooterField footerText={footerText} setFooterText={setFooterText} />
 
-      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)] sm:col-span-2">
-        <span>PowerPoint template (.pptx or .potx) *</span>
-        <input
-          type="file"
-          required
-          accept=".pptx,.potx"
-          onChange={(e) => setTemplateFile(e.target.files?.[0] ?? null)}
-        />
-      </label>
+      <TemplateField setTemplateFile={setTemplateFile} />
 
       <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
         <span>Light-background logo (.png / .jpg, optional)</span>
@@ -253,15 +326,7 @@ export function NewSlidePackFields({
       </label>
 
       <LogoPlacementField logoPosition={logoPosition} setLogoPosition={setLogoPosition} />
-      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-        <span>Custom chart fonts (.ttf / .otf, up to 4, optional)</span>
-        <input
-          type="file"
-          multiple
-          accept=".ttf,.otf"
-          onChange={(e) => setFontFiles(Array.from(e.target.files ?? []).slice(0, 4))}
-        />
-      </label>
+      <FontsField setFontFiles={setFontFiles} />
     </div>
   );
 }

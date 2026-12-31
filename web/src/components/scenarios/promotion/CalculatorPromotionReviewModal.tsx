@@ -1,7 +1,7 @@
 import { AlertTriangle, Bot, Loader2, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 
-import { type CalculatorPromotionDetail } from "@/lib/calculators/library-types";
+import type { CalculatorDiff, CalculatorPromotionDetail } from "@/lib/calculators/library-types";
 import { cn } from "@/lib/utils";
 import { dateTime } from "@/lib/format/times";
 import { Input } from "@/components/ui/Input";
@@ -12,6 +12,7 @@ import { usePromotionDecision } from "./usePromotionDecision";
 import { PromotionSummary } from "./PromotionSummary";
 import { PromotionChanges } from "./PromotionChanges";
 import { PromotionEvidence } from "./PromotionEvidence";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 
 type PromotionStagesProps = { detail: CalculatorPromotionDetail };
 
@@ -104,6 +105,112 @@ function PromotionDecisionForm({ onClose, detail, promotionDecision }: Promotion
   );
 }
 
+type PromotionReviewSummaryProps = {
+  onClose: () => void;
+  detail: CalculatorPromotionDetail;
+  promotionDecision: ReturnType<typeof usePromotionDecision>;
+  snap: ScenarioDocument | null;
+  diff: CalculatorDiff | undefined;
+  hasAnyDiff: boolean;
+};
+
+function PromotionReviewSummary({
+  onClose,
+  detail,
+  promotionDecision,
+  snap,
+  diff,
+  hasAnyDiff,
+}: PromotionReviewSummaryProps) {
+  return (
+    <div className="flex flex-col gap-3.5 mt-3">
+      <div className="flex flex-wrap gap-2 items-center">
+        <Badge variant="accent">{detail.target_scope_label}</Badge>
+        <Badge variant="outline">slug: {detail.target_slug}</Badge>
+        <Badge variant="outline">{detail.request_kind.replace("_", " ")}</Badge>
+        <Badge variant="secondary">{detail.category || "Custom"}</Badge>
+        <Badge variant={detail.desired_agent_discoverable ? "accent" : "secondary"}>
+          <Bot size={11} />
+          {detail.desired_agent_discoverable ? "Agent discoverable: ON" : "Agent discoverable: OFF"}
+        </Badge>
+        {detail.desired_required_for?.map((f) => (
+          <Badge key={f} variant="accent">
+            Required for {f}
+          </Badge>
+        ))}
+        <span className="lbl">
+          Requested by {detail.requested_by_name || detail.requested_by} · {dateTime(detail.created_at)}
+        </span>
+      </div>
+
+      {detail.tags?.length > 0 && (
+        <div className="flex gap-1.5 flex-wrap items-center">
+          <span className="lbl text-[11.5px]">Tags:</span>
+          {detail.tags.map((t) => (
+            <Badge key={t} variant="outline">
+              {t}
+            </Badge>
+          ))}
+        </div>
+      )}
+
+      {(
+        [
+          ["Description", detail.description],
+          ["Requester rationale", detail.rationale],
+          ["Agent trigger guidance (when_to_use)", detail.when_to_use],
+          [
+            "What approving it requires",
+            detail.desired_required_for?.length
+              ? `Agents must use this calculator for ${detail.desired_required_for.join(", ")}. An answer that states one without it is marked for its readers.`
+              : "",
+          ],
+        ] as const
+      ).map(([heading, body]) =>
+        body ? (
+          <div key={heading} className="aside-card">
+            <div className="lbl font-semibold mb-1">{heading}</div>
+            <div className="text-[13px] leading-normal">{body}</div>
+          </div>
+        ) : null,
+      )}
+
+      <PromotionStages detail={detail} />
+
+      {detail.test_results && <PromotionSummary detail={detail} />}
+
+      {diff && !diff.is_new && <PromotionChanges diff={diff} hasAnyDiff={hasAnyDiff} />}
+
+      {!snap ? (
+        <div className="aside-card">
+          <div className="lbl text-[12.5px]">
+            Snapshot redacted or unavailable for this request status (<code>{detail.status}</code>). Immutable
+            SHA-256: <code>{detail.document_sha256}</code>
+          </div>
+        </div>
+      ) : (
+        <PromotionEvidence detail={detail} snap={snap} />
+      )}
+
+      {detail.status === "pending" && detail.can_decide ? (
+        <PromotionDecisionForm onClose={onClose} detail={detail} promotionDecision={promotionDecision} />
+      ) : (
+        <div className="flex justify-between items-center gap-2">
+          {detail.why_not && (
+            <span className="lbl inline-flex items-center gap-[5px]">
+              <AlertTriangle size={13} />
+              {detail.why_not}
+            </span>
+          )}
+          <Button variant="outline" className="ml-auto" onClick={onClose}>
+            Close
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CalculatorPromotionReviewModal({
   requestId,
   onClose,
@@ -142,91 +249,14 @@ export function CalculatorPromotionReviewModal({
       {error && <div className="alert-box mt-3">{error}</div>}
 
       {detail && !loading && (
-        <div className="flex flex-col gap-3.5 mt-3">
-          <div className="flex flex-wrap gap-2 items-center">
-            <Badge variant="accent">{detail.target_scope_label}</Badge>
-            <Badge variant="outline">slug: {detail.target_slug}</Badge>
-            <Badge variant="outline">{detail.request_kind.replace("_", " ")}</Badge>
-            <Badge variant="secondary">{detail.category || "Custom"}</Badge>
-            <Badge variant={detail.desired_agent_discoverable ? "accent" : "secondary"}>
-              <Bot size={11} />
-              {detail.desired_agent_discoverable ? "Agent discoverable: ON" : "Agent discoverable: OFF"}
-            </Badge>
-            {detail.desired_required_for?.map((f) => (
-              <Badge key={f} variant="accent">
-                Required for {f}
-              </Badge>
-            ))}
-            <span className="lbl">
-              Requested by {detail.requested_by_name || detail.requested_by} · {dateTime(detail.created_at)}
-            </span>
-          </div>
-
-          {detail.tags?.length > 0 && (
-            <div className="flex gap-1.5 flex-wrap items-center">
-              <span className="lbl text-[11.5px]">Tags:</span>
-              {detail.tags.map((t) => (
-                <Badge key={t} variant="outline">
-                  {t}
-                </Badge>
-              ))}
-            </div>
-          )}
-
-          {(
-            [
-              ["Description", detail.description],
-              ["Requester rationale", detail.rationale],
-              ["Agent trigger guidance (when_to_use)", detail.when_to_use],
-              [
-                "What approving it requires",
-                detail.desired_required_for?.length
-                  ? `Agents must use this calculator for ${detail.desired_required_for.join(", ")}. An answer that states one without it is marked for its readers.`
-                  : "",
-              ],
-            ] as const
-          ).map(([heading, body]) =>
-            body ? (
-              <div key={heading} className="aside-card">
-                <div className="lbl font-semibold mb-1">{heading}</div>
-                <div className="text-[13px] leading-normal">{body}</div>
-              </div>
-            ) : null,
-          )}
-
-          <PromotionStages detail={detail} />
-
-          {detail.test_results && <PromotionSummary detail={detail} />}
-
-          {diff && !diff.is_new && <PromotionChanges diff={diff} hasAnyDiff={hasAnyDiff} />}
-
-          {!snap ? (
-            <div className="aside-card">
-              <div className="lbl text-[12.5px]">
-                Snapshot redacted or unavailable for this request status (<code>{detail.status}</code>).
-                Immutable SHA-256: <code>{detail.document_sha256}</code>
-              </div>
-            </div>
-          ) : (
-            <PromotionEvidence detail={detail} snap={snap} />
-          )}
-
-          {detail.status === "pending" && detail.can_decide ? (
-            <PromotionDecisionForm onClose={onClose} detail={detail} promotionDecision={promotionDecision} />
-          ) : (
-            <div className="flex justify-between items-center gap-2">
-              {detail.why_not && (
-                <span className="lbl inline-flex items-center gap-[5px]">
-                  <AlertTriangle size={13} />
-                  {detail.why_not}
-                </span>
-              )}
-              <Button variant="outline" className="ml-auto" onClick={onClose}>
-                Close
-              </Button>
-            </div>
-          )}
-        </div>
+        <PromotionReviewSummary
+          onClose={onClose}
+          detail={detail}
+          promotionDecision={promotionDecision}
+          snap={snap}
+          diff={diff}
+          hasAnyDiff={hasAnyDiff}
+        />
       )}
     </ScDialog>
   );

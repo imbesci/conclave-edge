@@ -12,13 +12,14 @@ import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
 import { EMPTY_FORM, specFromForm } from "@/lib/widgets/widget-form";
-import {
-  type Widget,
-  type WidgetDraft,
-  type WidgetOrigin,
-  type WidgetShare,
-  type WidgetSources,
-  type WidgetSpec,
+import type {
+  OriginDraft,
+  Widget,
+  WidgetDraft,
+  WidgetOrigin,
+  WidgetShare,
+  WidgetSources,
+  WidgetSpec,
 } from "@/lib/widgets/widget-types";
 import { Modal } from "../../ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -74,6 +75,103 @@ function WidgetGallery({ sources, setDraft, busy, save }: WidgetGalleryProps) {
         );
       })}
     </div>
+  );
+}
+
+type WidgetBackButtonProps = {
+  onOpenChange: (open: boolean) => void;
+  widget: Widget | null;
+  sources: WidgetSources | null;
+  setDraft: Dispatch<SetStateAction<WidgetDraft | null>>;
+  setNotes: Dispatch<SetStateAction<string[]>>;
+  setShare: Dispatch<SetStateAction<WidgetShare | undefined>>;
+  origin: string | undefined;
+  offers: OriginDraft[] | null;
+  busy: boolean;
+};
+
+function WidgetBackButton({
+  onOpenChange,
+  widget,
+  sources,
+  setDraft,
+  setNotes,
+  setShare,
+  origin,
+  offers,
+  busy,
+}: WidgetBackButtonProps) {
+  return (
+    <>
+      {!widget && !(origin && offers?.length === 1) && (
+        <Button
+          variant="ghost"
+          className="mr-auto"
+          onClick={() => (setDraft(null), setNotes([]), setShare(undefined))}
+        >
+          <ArrowLeft size={14} /> Back
+        </Button>
+      )}
+      <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+      <Button type="submit" variant="default" disabled={busy || !sources}>
+        {widget ? "Save" : "Add to Home"}
+      </Button>
+    </>
+  );
+}
+
+type WidgetOfferListProps = { pick: (offer: OriginDraft) => void; offers: OriginDraft[] };
+
+function WidgetOfferList({ pick, offers }: WidgetOfferListProps) {
+  return (
+    <>
+      <p className="lbl mb-3">
+        {offers.every((o) => o.problem !== undefined)
+          ? "This can't go on your Home page."
+          : "Which figures do you want to keep an eye on?"}
+      </p>
+      <div className="widget-gallery">
+        {offers.map((o) =>
+          o.problem !== undefined ? (
+            <button key={o.object_ref} type="button" disabled>
+              <span>{o.about}</span>
+              <span>{o.problem}</span>
+            </button>
+          ) : (
+            <button key={o.object_ref} type="button" onClick={() => pick(o)}>
+              <strong>{o.title}</strong>
+              <span>{o.about}</span>
+            </button>
+          ),
+        )}
+      </div>
+    </>
+  );
+}
+
+type SharedWidgetListProps = {
+  sources: WidgetSources;
+  pickShared: (s: WidgetShare, fields: WidgetSources["fields"]) => void;
+  shared: WidgetShare[];
+};
+
+function SharedWidgetList({ sources, pickShared, shared }: SharedWidgetListProps) {
+  return (
+    <>
+      <h3 className="widget-gallery-title !mt-0">Shared with you</h3>
+      <div className="widget-gallery" data-testid="shared-widgets">
+        {shared.map((s) => (
+          <button key={s.share_id} type="button" onClick={() => pickShared(s, sources.fields)}>
+            {s.kind === "layout" ? <LayoutTemplate size={16} /> : <Plug size={16} />}
+            <strong>{s.title}</strong>
+            <span>
+              {s.kind === "layout" ? "Just the look, from" : "From"} {s.requested_by_name}
+            </span>
+          </button>
+        ))}
+      </div>
+      <h3 className="widget-gallery-title">Make a new one</h3>
+    </>
   );
 }
 
@@ -134,21 +232,17 @@ export function WidgetDialog({
       }}
       footer={
         draft ? (
-          <>
-            {!widget && !(origin && offers?.length === 1) && (
-              <Button
-                variant="ghost"
-                className="mr-auto"
-                onClick={() => (setDraft(null), setNotes([]), setShare(undefined))}
-              >
-                <ArrowLeft size={14} /> Back
-              </Button>
-            )}
-            <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" variant="default" disabled={busy || !sources}>
-              {widget ? "Save" : "Add to Home"}
-            </Button>
-          </>
+          <WidgetBackButton
+            onOpenChange={onOpenChange}
+            widget={widget}
+            sources={sources}
+            setDraft={setDraft}
+            setNotes={setNotes}
+            setShare={setShare}
+            origin={origin}
+            offers={offers}
+            busy={busy}
+          />
         ) : undefined
       }
     >
@@ -159,46 +253,9 @@ export function WidgetDialog({
       )}
       {!problem && (!sources || (origin && !offers)) && <div className="lbl">Loading…</div>}
       {notes.length > 0 && draft && <div className="lbl mb-3">{notes.join(" ")}</div>}
-      {sources && !draft && offers && offers.length > 0 && (
-        <>
-          <p className="lbl mb-3">
-            {offers.every((o) => o.problem !== undefined)
-              ? "This can't go on your Home page."
-              : "Which figures do you want to keep an eye on?"}
-          </p>
-          <div className="widget-gallery">
-            {offers.map((o) =>
-              o.problem !== undefined ? (
-                <button key={o.object_ref} type="button" disabled>
-                  <span>{o.about}</span>
-                  <span>{o.problem}</span>
-                </button>
-              ) : (
-                <button key={o.object_ref} type="button" onClick={() => pick(o)}>
-                  <strong>{o.title}</strong>
-                  <span>{o.about}</span>
-                </button>
-              ),
-            )}
-          </div>
-        </>
-      )}
+      {sources && !draft && offers && offers.length > 0 && <WidgetOfferList pick={pick} offers={offers} />}
       {sources && !draft && !origin && shared && shared.length > 0 && (
-        <>
-          <h3 className="widget-gallery-title !mt-0">Shared with you</h3>
-          <div className="widget-gallery" data-testid="shared-widgets">
-            {shared.map((s) => (
-              <button key={s.share_id} type="button" onClick={() => pickShared(s, sources.fields)}>
-                {s.kind === "layout" ? <LayoutTemplate size={16} /> : <Plug size={16} />}
-                <strong>{s.title}</strong>
-                <span>
-                  {s.kind === "layout" ? "Just the look, from" : "From"} {s.requested_by_name}
-                </span>
-              </button>
-            ))}
-          </div>
-          <h3 className="widget-gallery-title">Make a new one</h3>
-        </>
+        <SharedWidgetList sources={sources} pickShared={pickShared} shared={shared} />
       )}
       {sources && !draft && !origin && (
         <WidgetGallery sources={sources} setDraft={setDraft} busy={busy} save={save} />

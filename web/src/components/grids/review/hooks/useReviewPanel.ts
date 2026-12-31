@@ -1,7 +1,7 @@
 import type { PdfDocumentHandle } from "@/components/review/pdf/pdf-document-types";
 import { isChecked, needsAttention } from "@/lib/grids/grid-review";
 import type { GridRow, GridColumn } from "@/lib/grids/grid-types";
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, useState, type Dispatch, type SetStateAction, type RefObject } from "react";
 import { useReviewNavigation } from "./useReviewNavigation";
 
 export const PANEL_KEY = "conclave.reviewPanelWidth";
@@ -15,35 +15,31 @@ type UseReviewPanelOptions = {
   reviewNavigation: ReturnType<typeof useReviewNavigation>;
   close: () => void;
 };
-export function useReviewPanel({
-  rows,
-  columns,
-  row,
-  column,
-  rowIdx,
-  reviewNavigation,
-  close,
-}: UseReviewPanelOptions) {
-  const { filesOpen, setFilesOpen, goTo, filterMode, openFile } = reviewNavigation;
+type UsePanelDraggingOptions = {
+  rows: GridRow[];
+  rowIdx: number;
+  close: () => void;
+  filesOpen: boolean;
+  setFilesOpen: Dispatch<SetStateAction<boolean>>;
+  openFile: (r: GridRow | null | undefined) => void;
+  step: (by: 1 | -1) => void;
+  keysRef: RefObject<(e: KeyboardEvent) => void>;
+  pdfRef: RefObject<PdfDocumentHandle | null>;
+  actionsRef: RefObject<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>;
+};
 
-  const listed = !row
-    ? columns
-    : filterMode === "unchecked"
-      ? columns.filter((c) => !isChecked(row, c.column_id) || c === column)
-      : filterMode === "attention"
-        ? columns.filter((c) => needsAttention(row, c.column_id))
-        : columns;
-  const step = (by: 1 | -1) => {
-    if (!row || !column || listed.length === 0) return;
-    const idx = listed.indexOf(column);
-    const next = idx >= 0 ? listed[idx + by] : by > 0 ? listed[0] : listed[listed.length - 1];
-    if (next) goTo(row.row_id, next.column_id);
-  };
-  const keysRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
-  const pdfRef = useRef<PdfDocumentHandle>(null);
-  const actionsRef = useRef<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>(
-    null,
-  );
+function usePanelDragging({
+  rows,
+  rowIdx,
+  close,
+  filesOpen,
+  setFilesOpen,
+  openFile,
+  step,
+  keysRef,
+  pdfRef,
+  actionsRef,
+}: UsePanelDraggingOptions) {
   keysRef.current = (e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     if (
@@ -114,5 +110,49 @@ export function useReviewPanel({
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
+  return { dragging, panelWidth, startDrag };
+}
+
+export function useReviewPanel({
+  rows,
+  columns,
+  row,
+  column,
+  rowIdx,
+  reviewNavigation,
+  close,
+}: UseReviewPanelOptions) {
+  const { filesOpen, setFilesOpen, goTo, filterMode, openFile } = reviewNavigation;
+
+  const listed = !row
+    ? columns
+    : filterMode === "unchecked"
+      ? columns.filter((c) => !isChecked(row, c.column_id) || c === column)
+      : filterMode === "attention"
+        ? columns.filter((c) => needsAttention(row, c.column_id))
+        : columns;
+  const step = (by: 1 | -1) => {
+    if (!row || !column || listed.length === 0) return;
+    const idx = listed.indexOf(column);
+    const next = idx >= 0 ? listed[idx + by] : by > 0 ? listed[0] : listed[listed.length - 1];
+    if (next) goTo(row.row_id, next.column_id);
+  };
+  const keysRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  const pdfRef = useRef<PdfDocumentHandle>(null);
+  const actionsRef = useRef<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>(
+    null,
+  );
+  const { dragging, panelWidth, startDrag } = usePanelDragging({
+    rows,
+    rowIdx,
+    close,
+    filesOpen,
+    setFilesOpen,
+    openFile,
+    step,
+    keysRef,
+    pdfRef,
+    actionsRef,
+  });
   return { listed, pdfRef, actionsRef, dragging, panelWidth, startDrag };
 }

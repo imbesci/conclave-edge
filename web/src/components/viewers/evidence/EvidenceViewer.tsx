@@ -13,7 +13,7 @@ import type { EvidenceRef } from "@/lib/api";
 import type { ReviewAnchor } from "@/lib/review/review-types";
 import { SpaceContext } from "@/lib/rooms/space-context";
 import { hasOpenRadixDialog, setEvidencePanelOpen } from "../../ui/Modal";
-import type { ArtifactDrawerHandle } from "../artifact/ArtifactDrawer";
+import type { ArtifactDrawerHandle } from "../artifact/artifact-drawer-props";
 import type { DiffRequest } from "../diff/diff-types";
 import { useEvidencePanelBody } from "./useEvidencePanelBody";
 import {

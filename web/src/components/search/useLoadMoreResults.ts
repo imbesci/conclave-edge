@@ -27,7 +27,7 @@ type UseLoadMoreResultsOptions = {
   retryTick: number;
 };
 
-export function useLoadMoreResults({
+function useSearchRequest({
   onAuthExpired,
   selectedKind,
   spaceId,
@@ -43,7 +43,6 @@ export function useLoadMoreResults({
   setProblems,
   setIncomplete,
   setLoading,
-  loadingMoreKind,
   setLoadingMoreKind,
   setError,
   setPermissionLost,
@@ -126,6 +125,21 @@ export function useLoadMoreResults({
     retryTick,
     onAuthExpired,
   ]);
+}
+
+export function useLoadMoreResults(options: UseLoadMoreResultsOptions) {
+  const {
+    onAuthExpired,
+    setGroups,
+    buildPayload,
+    seqRef,
+    setIncomplete,
+    loadingMoreKind,
+    setLoadingMoreKind,
+    setError,
+    setPermissionLost,
+  } = options;
+  useSearchRequest(options);
   const loadMore = useCallback(
     async (group: SearchGroup) => {
       if (!group.next || loadingMoreKind) return;

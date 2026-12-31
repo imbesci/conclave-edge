@@ -28,45 +28,51 @@ type UseNewSlidePackOptions = {
   setWhenToUse: Dispatch<SetStateAction<string>>;
 };
 
-export function useNewSlidePack({
-  groupId,
-  setError,
-  scope,
-  divisionId,
-  load,
-  setExpandedId,
-  setDetails,
-  setNotice,
-  setSubmitting,
-  setShowCreate,
-  name,
-  setName,
-  slug,
-  setSlug,
-  setSlugEdited,
-  spaceId,
-  whenToUse,
-  setWhenToUse,
-}: UseNewSlidePackOptions): {
+type UsePackUploadOptions = {
+  options: UseNewSlidePackOptions;
+  description: string;
+  setDescription: Dispatch<SetStateAction<string>>;
   brandName: string;
   setBrandName: Dispatch<SetStateAction<string>>;
   footerText: string;
   setFooterText: Dispatch<SetStateAction<string>>;
   logoPosition: LogoPosition;
-  setLogoPosition: Dispatch<SetStateAction<LogoPosition>>;
   isDefault: boolean;
   setIsDefault: Dispatch<SetStateAction<boolean>>;
-  setTemplateFile: Dispatch<SetStateAction<File | null>>;
-  setLogoLightFile: Dispatch<SetStateAction<File | null>>;
-  setLogoDarkFile: Dispatch<SetStateAction<File | null>>;
-  setFontFiles: Dispatch<SetStateAction<File[]>>;
-  handleCreate: (e: FormEvent) => Promise<void>;
-} {
-  const [description, setDescription] = useState("");
-  const [brandName, setBrandName] = useState("");
-  const [footerText, setFooterText] = useState("");
-  const [logoPosition, setLogoPosition] = useState<LogoPosition>("top_right");
-  const [isDefault, setIsDefault] = useState(false);
+};
+
+function usePackUpload({
+  options,
+  description,
+  setDescription,
+  brandName,
+  setBrandName,
+  footerText,
+  setFooterText,
+  logoPosition,
+  isDefault,
+  setIsDefault,
+}: UsePackUploadOptions) {
+  const {
+    groupId,
+    setError,
+    scope,
+    divisionId,
+    load,
+    setExpandedId,
+    setDetails,
+    setNotice,
+    setSubmitting,
+    setShowCreate,
+    name,
+    setName,
+    slug,
+    setSlug,
+    setSlugEdited,
+    spaceId,
+    whenToUse,
+    setWhenToUse,
+  } = options;
   const [templateFile, setTemplateFile] = useState<File | null>(null);
   const [logoLightFile, setLogoLightFile] = useState<File | null>(null);
   const [logoDarkFile, setLogoDarkFile] = useState<File | null>(null);
@@ -131,6 +137,42 @@ export function useNewSlidePack({
       setSubmitting(false);
     }
   }
+  return { setTemplateFile, setLogoLightFile, setLogoDarkFile, setFontFiles, handleCreate };
+}
+
+export function useNewSlidePack(options: UseNewSlidePackOptions): {
+  brandName: string;
+  setBrandName: Dispatch<SetStateAction<string>>;
+  footerText: string;
+  setFooterText: Dispatch<SetStateAction<string>>;
+  logoPosition: LogoPosition;
+  setLogoPosition: Dispatch<SetStateAction<LogoPosition>>;
+  isDefault: boolean;
+  setIsDefault: Dispatch<SetStateAction<boolean>>;
+  setTemplateFile: Dispatch<SetStateAction<File | null>>;
+  setLogoLightFile: Dispatch<SetStateAction<File | null>>;
+  setLogoDarkFile: Dispatch<SetStateAction<File | null>>;
+  setFontFiles: Dispatch<SetStateAction<File[]>>;
+  handleCreate: (e: FormEvent) => Promise<void>;
+} {
+  const [description, setDescription] = useState("");
+  const [brandName, setBrandName] = useState("");
+  const [footerText, setFooterText] = useState("");
+  const [logoPosition, setLogoPosition] = useState<LogoPosition>("top_right");
+  const [isDefault, setIsDefault] = useState(false);
+  const { setTemplateFile, setLogoLightFile, setLogoDarkFile, setFontFiles, handleCreate } = usePackUpload({
+    options,
+    description,
+    setDescription,
+    brandName,
+    setBrandName,
+    footerText,
+    setFooterText,
+    logoPosition,
+    isDefault,
+    setIsDefault,
+  });
+
   return {
     brandName,
     setBrandName,

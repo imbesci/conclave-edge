@@ -1,4 +1,4 @@
-import { forwardRef, useRef } from "react";
+import { type ForwardedRef, forwardRef, useRef } from "react";
 
 import { type Artifact, type ArtifactComment } from "@/lib/api";
 import { useFeature } from "@/lib/account/feature-flags";
@@ -35,23 +35,16 @@ type OfficeViewerProps = {
   onClickCommentMark?: (commentId: string) => void;
 };
 
-export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(function OfficeViewer(
-  {
-    spaceId,
-    artifactId,
-    fileName,
-    kind,
-    version = 1,
-    comments = [],
-    blocks = [],
-    focusAnchor = null,
-    onSaved,
-    onOpenVersion,
-    onRequestComment,
-    onClickCommentMark,
-  },
-  ref,
-) {
+type UseOfficeDocumentOptions = {
+  ref: ForwardedRef<OfficeViewerHandle>;
+  artifactId: string;
+  fileName: string;
+  kind: OfficeKind;
+  comments: ArtifactComment[];
+  blocks: DocumentBlock[];
+};
+
+function useOfficeDocument({ ref, artifactId, fileName, kind, comments, blocks }: UseOfficeDocumentOptions) {
   const { isDark } = useTheme();
   const { closed } = useSpace();
   const canInBrowserEditing = useFeature("in_browser_editing");
@@ -59,22 +52,40 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
   const blocksRef = useRef<DocumentBlock[]>(blocks);
   blocksRef.current = blocks;
   const dirtyState = useDirtyState(comments, ref);
-  const { dirty, updateDirty } = dirtyState;
+  const { updateDirty } = dirtyState;
   const view = useViewerState();
+  const mountedViewer = useMountedViewer({
+    artifactId,
+    fileName,
+    kind,
+    isDark,
+    blocksRef,
+    view,
+    updateDirty,
+  });
+  return { isDark, closed, canInBrowserEditing, canDocReview, blocksRef, dirtyState, view, mountedViewer };
+}
+
+type OfficePaneProps = {
+  props: OfficeViewerProps;
+  officeDocument: ReturnType<typeof useOfficeDocument>;
+  dirty: boolean;
+  officeEditing: ReturnType<typeof useOfficeEditing>;
+  ready: boolean;
+  anchorPillText: string;
+};
+
+function OfficePane({ props, officeDocument, dirty, officeEditing, ready, anchorPillText }: OfficePaneProps) {
+  const { closed, canInBrowserEditing, canDocReview, view, mountedViewer } = officeDocument;
+  const { fileName, kind, version = 1, onOpenVersion, onRequestComment, onClickCommentMark } = props;
   const {
     loading,
-    viewerReady,
     initError,
     saveError,
     setSaveError,
     saveConflict,
-    setSaveConflict,
     saveStatus,
-    setSaveStatus,
     editMode,
-    setEditMode,
-    selectedAnchor,
-    setSelectedAnchor,
     currentSlide,
     cell,
     cameFrom,
@@ -85,45 +96,8 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
     formulasShown,
     setFormulasShown,
   } = view;
-  const { mountRef, handleRef } = useMountedViewer({
-    artifactId,
-    fileName,
-    kind,
-    isDark,
-    blocksRef,
-    view,
-    updateDirty,
-  });
-  const officeEditing = useOfficeEditing({
-    spaceId,
-    artifactId,
-    fileName,
-    kind,
-    version,
-    focusAnchor,
-    onSaved,
-    onRequestComment,
-    isDark,
-    blocksRef,
-    dirtyState,
-    mountRef,
-    handleRef,
-    loading,
-    viewerReady,
-    setSaveError,
-    setSaveConflict,
-    editMode,
-    setEditMode,
-    setSaveStatus,
-    selectedAnchor,
-    setSelectedAnchor,
-    currentSlide,
-  });
-  const { handleCanvasMouseUp, saving, saveNewVersion, effectiveCommentAnchor, currentSlideComments } =
-    officeEditing;
-  const ready = !loading && viewerReady;
-  const anchorLabel = formatAnchorLabel(effectiveCommentAnchor);
-  const anchorPillText = kind === "xlsx" ? anchorLabel?.slice(anchorLabel.lastIndexOf("!") + 1) : anchorLabel;
+  const { mountRef, handleRef } = mountedViewer;
+  const { handleCanvasMouseUp, saving, saveNewVersion, currentSlideComments } = officeEditing;
   return (
     <div className="office-wrap">
       <OfficeBar
@@ -196,4 +170,77 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
       )}
     </div>
   );
-});
+}
+
+export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
+  function OfficeViewer(props, ref) {
+    const {
+      spaceId,
+      artifactId,
+      fileName,
+      kind,
+      version = 1,
+      comments = [],
+      blocks = [],
+      focusAnchor = null,
+      onSaved,
+      onRequestComment,
+    } = props;
+    const officeDocument = useOfficeDocument({ ref, artifactId, fileName, kind, comments, blocks });
+    const { isDark, blocksRef, dirtyState, view, mountedViewer } = officeDocument;
+    const { dirty } = dirtyState;
+    const {
+      loading,
+      viewerReady,
+      setSaveError,
+      setSaveConflict,
+      setSaveStatus,
+      editMode,
+      setEditMode,
+      selectedAnchor,
+      setSelectedAnchor,
+      currentSlide,
+    } = view;
+    const { mountRef, handleRef } = mountedViewer;
+    const officeEditing = useOfficeEditing({
+      spaceId,
+      artifactId,
+      fileName,
+      kind,
+      version,
+      focusAnchor,
+      onSaved,
+      onRequestComment,
+      isDark,
+      blocksRef,
+      dirtyState,
+      mountRef,
+      handleRef,
+      loading,
+      viewerReady,
+      setSaveError,
+      setSaveConflict,
+      editMode,
+      setEditMode,
+      setSaveStatus,
+      selectedAnchor,
+      setSelectedAnchor,
+      currentSlide,
+    });
+    const { effectiveCommentAnchor } = officeEditing;
+    const ready = !loading && viewerReady;
+    const anchorLabel = formatAnchorLabel(effectiveCommentAnchor);
+    const anchorPillText =
+      kind === "xlsx" ? anchorLabel?.slice(anchorLabel.lastIndexOf("!") + 1) : anchorLabel;
+    return (
+      <OfficePane
+        props={props}
+        officeDocument={officeDocument}
+        dirty={dirty}
+        officeEditing={officeEditing}
+        ready={ready}
+        anchorPillText={anchorPillText}
+      />
+    );
+  },
+);

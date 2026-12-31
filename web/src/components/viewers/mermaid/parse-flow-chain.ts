@@ -1,3 +1,34 @@
+function matchFlowLink(rest: string) {
+  const mPipe = /^(-+\.+-+>|-+>|==+>|---+|<--+>|<==+>)[ \t]?\|([^|\n]{0,120})\|/.exec(rest);
+  const mPlain = /^(-+\.+-+>|-+>|==+>|---+|<--+>|<==+>)/.exec(rest);
+  const mInline = /^--[ \t]([^-\n]{1,120}?)[ \t]-->/.exec(rest);
+  const mDashInline = /^-\.[ \t]?([^.\n]{1,120}?)[ \t]?\.->/.exec(rest);
+
+  let matchedLen = 0;
+  let label = "";
+  let dashed = false;
+  let undirected = false;
+  if (mPipe) {
+    matchedLen = mPipe[0].length;
+    label = mPipe[2]!.trim().replace(/^["']|["']$/g, "");
+    dashed = mPipe[1]!.includes(".");
+    undirected = !mPipe[1]!.includes(">");
+  } else if (mDashInline) {
+    matchedLen = mDashInline[0].length;
+    label = mDashInline[1]!.trim();
+    dashed = true;
+  } else if (mInline) {
+    matchedLen = mInline[0].length;
+    label = mInline[1]!.trim();
+    dashed = false;
+  } else if (mPlain) {
+    matchedLen = mPlain[0].length;
+    dashed = mPlain[1]!.includes(".");
+    undirected = !mPlain[1]!.includes(">");
+  }
+  return { matchedLen, label, dashed, undirected };
+}
+
 export function parseFlowChain(
   line: string,
 ): { nodes: string[]; edges: { label: string; dashed: boolean; undirected: boolean }[] } | null {
@@ -62,33 +93,7 @@ export function parseFlowChain(
 
     if (isBalanced()) {
       const rest = cleanLine.slice(i);
-      const mPipe = /^(-+\.+-+>|-+>|==+>|---+|<--+>|<==+>)[ \t]?\|([^|\n]{0,120})\|/.exec(rest);
-      const mPlain = /^(-+\.+-+>|-+>|==+>|---+|<--+>|<==+>)/.exec(rest);
-      const mInline = /^--[ \t]([^-\n]{1,120}?)[ \t]-->/.exec(rest);
-      const mDashInline = /^-\.[ \t]?([^.\n]{1,120}?)[ \t]?\.->/.exec(rest);
-
-      let matchedLen = 0;
-      let label = "";
-      let dashed = false;
-      let undirected = false;
-      if (mPipe) {
-        matchedLen = mPipe[0].length;
-        label = mPipe[2]!.trim().replace(/^["']|["']$/g, "");
-        dashed = mPipe[1]!.includes(".");
-        undirected = !mPipe[1]!.includes(">");
-      } else if (mDashInline) {
-        matchedLen = mDashInline[0].length;
-        label = mDashInline[1]!.trim();
-        dashed = true;
-      } else if (mInline) {
-        matchedLen = mInline[0].length;
-        label = mInline[1]!.trim();
-        dashed = false;
-      } else if (mPlain) {
-        matchedLen = mPlain[0].length;
-        dashed = mPlain[1]!.includes(".");
-        undirected = !mPlain[1]!.includes(">");
-      }
+      const { matchedLen, label, dashed, undirected } = matchFlowLink(rest);
 
       if (matchedLen > 0) {
         const left = cleanLine.slice(segStart, i).trim();

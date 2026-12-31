@@ -6,6 +6,97 @@ import { SC_TABLE, SC_WORKING_ROW } from "../shared/scenario-styles";
 import { fmtJson } from "./calculator-promotion-review-helpers";
 
 type PromotionEvidenceProps = { detail: CalculatorPromotionDetail; snap: ScenarioDocument };
+type EvidenceInputsTableProps = { snap: ScenarioDocument };
+
+function EvidenceInputsTable({ snap }: EvidenceInputsTableProps) {
+  return (
+    <div>
+      <div className="lbl font-semibold mb-1.5">Inputs ({snap.inputs?.length ?? 0})</div>
+      <div className="overflow-x-auto">
+        <table className={cn(SC_TABLE, "text-xs")}>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Label</th>
+              <th>Type</th>
+              <th>Default</th>
+              <th>Range / Options</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(snap.inputs ?? []).map((inp) => (
+              <tr key={inp.name}>
+                <td>
+                  <code>{inp.name}</code>
+                </td>
+                <td>{inp.label}</td>
+                <td>
+                  {inp.type}
+                  {inp.unit ? ` (${inp.unit})` : ""}
+                  {inp.per_period ? " · per period" : ""}
+                </td>
+                <td>
+                  <code>{fmtJson(inp.default)}</code>
+                </td>
+                <td>
+                  {inp.options?.length
+                    ? inp.options.join(", ")
+                    : inp.min !== undefined || inp.max !== undefined
+                      ? `${inp.min ?? "−∞"} .. ${inp.max ?? "+∞"}${inp.step !== undefined ? ` (step ${inp.step})` : ""}`
+                      : "—"}
+                </td>
+                <td>{inp.note || "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+type EvidenceLookupTablesProps = { tables: NonNullable<ScenarioDocument["tables"]> };
+
+function EvidenceLookupTables({ tables }: EvidenceLookupTablesProps) {
+  return (
+    <div>
+      <div className="lbl font-semibold mb-1.5">Lookup tables ({tables.length})</div>
+      <div className="flex flex-col gap-2">
+        {tables.map((tbl) => (
+          <div key={tbl.name} className="aside-card">
+            <div className="text-[12.5px] mb-1.5">
+              <strong>{tbl.label || tbl.name}</strong> (<code>{tbl.name}</code> · type: {tbl.type})
+            </div>
+            <div className="overflow-x-auto">
+              <table className={cn(SC_TABLE, "text-[11.5px]")}>
+                <thead>
+                  <tr>
+                    <th>Key</th>
+                    <th>Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(tbl.keys ?? []).map((k, rIdx) => (
+                    <tr key={rIdx}>
+                      <td>
+                        <code>{fmtJson(k)}</code>
+                      </td>
+                      <td>
+                        <code>{fmtJson(tbl.values?.[rIdx])}</code>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function PromotionEvidence({ detail, snap }: PromotionEvidenceProps) {
   return (
     <>
@@ -26,86 +117,9 @@ export function PromotionEvidence({ detail, snap }: PromotionEvidenceProps) {
         </div>
       )}
 
-      <div>
-        <div className="lbl font-semibold mb-1.5">Inputs ({snap.inputs?.length ?? 0})</div>
-        <div className="overflow-x-auto">
-          <table className={cn(SC_TABLE, "text-xs")}>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Label</th>
-                <th>Type</th>
-                <th>Default</th>
-                <th>Range / Options</th>
-                <th>Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(snap.inputs ?? []).map((inp) => (
-                <tr key={inp.name}>
-                  <td>
-                    <code>{inp.name}</code>
-                  </td>
-                  <td>{inp.label}</td>
-                  <td>
-                    {inp.type}
-                    {inp.unit ? ` (${inp.unit})` : ""}
-                    {inp.per_period ? " · per period" : ""}
-                  </td>
-                  <td>
-                    <code>{fmtJson(inp.default)}</code>
-                  </td>
-                  <td>
-                    {inp.options?.length
-                      ? inp.options.join(", ")
-                      : inp.min !== undefined || inp.max !== undefined
-                        ? `${inp.min ?? "−∞"} .. ${inp.max ?? "+∞"}${inp.step !== undefined ? ` (step ${inp.step})` : ""}`
-                        : "—"}
-                  </td>
-                  <td>{inp.note || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <EvidenceInputsTable snap={snap} />
 
-      {snap.tables && snap.tables.length > 0 && (
-        <div>
-          <div className="lbl font-semibold mb-1.5">Lookup tables ({snap.tables.length})</div>
-          <div className="flex flex-col gap-2">
-            {snap.tables.map((tbl) => (
-              <div key={tbl.name} className="aside-card">
-                <div className="text-[12.5px] mb-1.5">
-                  <strong>{tbl.label || tbl.name}</strong> (<code>{tbl.name}</code> · type: {tbl.type})
-                </div>
-                <div className="overflow-x-auto">
-                  <table className={cn(SC_TABLE, "text-[11.5px]")}>
-                    <thead>
-                      <tr>
-                        <th>Key</th>
-                        <th>Value</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(tbl.keys ?? []).map((k, rIdx) => (
-                        <tr key={rIdx}>
-                          <td>
-                            <code>{fmtJson(k)}</code>
-                          </td>
-                          <td>
-                            <code>{fmtJson(tbl.values?.[rIdx])}</code>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {snap.tables && snap.tables.length > 0 && <EvidenceLookupTables tables={snap.tables} />}
 
       {detail.working && (
         <div>

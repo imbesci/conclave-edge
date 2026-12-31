@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 
 import type { ModelPoolProvider, PooledModel } from "@/lib/api";
 import { baseModelProblem, bedrockIdProblem, hidesItsModel, isBedrockArn } from "@/lib/agents/bedrock";
@@ -41,19 +41,11 @@ type ModelPoolEditorProps = {
   disabled: boolean;
 };
 
-export function ModelPoolEditor({
-  provider,
-  onProvider,
-  pool,
-  onChange,
-  lead,
-  specialist,
-  unavailable,
-  unpriced,
-  disabled,
-}: ModelPoolEditorProps) {
-  const { example } = POOL_PROVIDERS.find((p) => p.id === provider)!;
-  const full = pool.length >= MAX_POOL_MODELS;
+function useModelPoolEditing(
+  provider: ModelPoolProvider,
+  pool: PooledModel[],
+  onChange: (pool: PooledModel[]) => void,
+) {
   const edit = (i: number, patch: Partial<PooledModel>) =>
     onChange(pool.map((m, n) => (n === i ? { ...m, ...patch } : m)));
   const move = (i: number, by: -1 | 1) => {
@@ -85,6 +77,86 @@ export function ModelPoolEditor({
       add();
     }
   };
+  return { edit, move, draft, setDraft, adding, setAdding, problem, setProblem, add, addOnEnter };
+}
+
+type ModelPoolHeaderProps = {
+  provider: ModelPoolProvider;
+  onProvider: ((provider: ModelPoolProvider) => void) | undefined;
+  pool: PooledModel[];
+  setProblem: Dispatch<SetStateAction<string | null>>;
+};
+
+function ModelPoolHeader({ provider, onProvider, pool, setProblem }: ModelPoolHeaderProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-1.5">
+      {onProvider ? (
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Models by provider">
+          {POOL_PROVIDERS.map((p) => (
+            <AdminToggleChip
+              key={p.id}
+              role="tab"
+              ariaSelected={p.id === provider}
+              selected={p.id === provider}
+              onClick={() => {
+                setProblem(null);
+                onProvider(p.id);
+              }}
+            >
+              {p.label}
+            </AdminToggleChip>
+          ))}
+        </div>
+      ) : (
+        <strong className="text-[13px] font-semibold">
+          {POOL_PROVIDERS.find((p) => p.id === provider)!.label}
+        </strong>
+      )}
+      <span className="lbl">
+        {pool.length} of {MAX_POOL_MODELS}
+      </span>
+    </div>
+  );
+}
+
+type AddPoolModelButtonProps = {
+  setAdding: Dispatch<SetStateAction<boolean>>;
+  setProblem: Dispatch<SetStateAction<string | null>>;
+};
+
+function AddPoolModelButton({ setAdding, setProblem }: AddPoolModelButtonProps) {
+  return (
+    <div>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          setProblem(null);
+          setAdding(true);
+        }}
+      >
+        <Plus size={13} />
+        Add a model
+      </Button>
+    </div>
+  );
+}
+
+export function ModelPoolEditor({
+  provider,
+  onProvider,
+  pool,
+  onChange,
+  lead,
+  specialist,
+  unavailable,
+  unpriced,
+  disabled,
+}: ModelPoolEditorProps) {
+  const { example } = POOL_PROVIDERS.find((p) => p.id === provider)!;
+  const full = pool.length >= MAX_POOL_MODELS;
+  const { edit, move, draft, setDraft, adding, setAdding, problem, setProblem, add, addOnEnter } =
+    useModelPoolEditing(provider, pool, onChange);
   const [editing, setEditing] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-2.5">
@@ -93,33 +165,7 @@ export function ModelPoolEditor({
         say what it is good for.
         {provider === "bedrock" && " On AWS, Conclave’s role must also be allowed to call the model."}
       </span>
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        {onProvider ? (
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Models by provider">
-            {POOL_PROVIDERS.map((p) => (
-              <AdminToggleChip
-                key={p.id}
-                role="tab"
-                ariaSelected={p.id === provider}
-                selected={p.id === provider}
-                onClick={() => {
-                  setProblem(null);
-                  onProvider(p.id);
-                }}
-              >
-                {p.label}
-              </AdminToggleChip>
-            ))}
-          </div>
-        ) : (
-          <strong className="text-[13px] font-semibold">
-            {POOL_PROVIDERS.find((p) => p.id === provider)!.label}
-          </strong>
-        )}
-        <span className="lbl">
-          {pool.length} of {MAX_POOL_MODELS}
-        </span>
-      </div>
+      <ModelPoolHeader provider={provider} onProvider={onProvider} pool={pool} setProblem={setProblem} />
 
       {pool.length === 0 && <span className="lbl">No models yet for this provider.</span>}
       <PoolModelList
@@ -142,19 +188,7 @@ export function ModelPoolEditor({
             This provider has the most models it can have. Remove one to add another.
           </span>
         ) : !adding ? (
-          <div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setProblem(null);
-                setAdding(true);
-              }}
-            >
-              <Plus size={13} />
-              Add a model
-            </Button>
-          </div>
+          <AddPoolModelButton setAdding={setAdding} setProblem={setProblem} />
         ) : (
           <AddModelForm
             provider={provider}

@@ -65,18 +65,7 @@ function BoardHeaderActions({
   );
 }
 
-export function BoardView({
-  me,
-  spaces,
-  navigate,
-  onAsk,
-  liveVersion,
-  onNotificationsRead,
-  widgetId,
-  shareId,
-  tabs,
-  onBoardsChanged,
-}: {
+type BoardViewProps = {
   me: Person;
   spaces: Space[];
   navigate: (route: AppRoute, replace?: boolean) => void;
@@ -87,14 +76,102 @@ export function BoardView({
   shareId?: string;
   tabs?: ReactNode;
   onBoardsChanged?: () => void;
-}) {
-  const { board, problem, stale, reading, refresh, load, apply } = useWidgets(
-    widgetsApi.board,
-    widgetsApi.refresh,
+};
+
+type BoardGridProps = {
+  props: BoardViewProps;
+  widgetsState: ReturnType<typeof useWidgets<Board>>;
+  widgets: Widget[];
+  boardEdits: ReturnType<typeof useBoardEdits>;
+  setSharing: Dispatch<SetStateAction<Widget | null>>;
+  dragged: string | null;
+  setDragged: Dispatch<SetStateAction<string | null>>;
+  over: string | null;
+  setOver: Dispatch<SetStateAction<string | null>>;
+};
+
+function BoardGrid({
+  props,
+  widgetsState,
+  widgets,
+  boardEdits,
+  setSharing,
+  dragged,
+  setDragged,
+  over,
+  setOver,
+}: BoardGridProps) {
+  const { spaces, navigate, liveVersion, onNotificationsRead, widgetId } = props;
+  const { stale, reading, refresh, apply } = widgetsState;
+  const { reorder } = boardEdits;
+  return (
+    <div className="board-grid">
+      {widgets.map((w, i) => (
+        <section
+          key={w.widget_id}
+          id={w.widget_id}
+          className={cn(
+            "widget",
+            `is-${w.size}`,
+            w.widget_id === widgetId && "is-linked",
+            dragged === w.widget_id && "is-dragged",
+            over === w.widget_id && dragged !== w.widget_id && "is-over",
+          )}
+          aria-label={w.title}
+          data-testid="widget"
+          onDragOver={(e) => {
+            if (!dragged) return;
+            e.preventDefault();
+            setOver(w.widget_id);
+          }}
+          onDrop={(e) => {
+            if (!dragged) return;
+            e.preventDefault();
+            reorder(dragged, i);
+            setDragged(null);
+            setOver(null);
+          }}
+        >
+          <WidgetCardHeader
+            refresh={refresh}
+            apply={apply}
+            widgets={widgets}
+            boardEdits={boardEdits}
+            setSharing={setSharing}
+            setDragged={setDragged}
+            setOver={setOver}
+            w={w}
+            i={i}
+          />
+          <div className="widget-body">
+            {w.spec.type === "inbox" ? (
+              <InboxWidget navigate={navigate} liveVersion={liveVersion} onRead={onNotificationsRead} />
+            ) : w.spec.type === "recent" ? (
+              <RecentWidget spaces={spaces} navigate={navigate} />
+            ) : w.rows ? (
+              <WidgetBlock spec={w.spec} rows={w.rows} />
+            ) : (
+              <p className="widget-note">
+                {reading.has(w.widget_id) ? "Loading…" : w.error || stale || "Not loaded yet."}
+              </p>
+            )}
+          </div>
+          {w.spec.type === "data" && (
+            <Source widget={w} reading={reading.has(w.widget_id)} problem={w.due ? stale : ""} />
+          )}
+        </section>
+      ))}
+    </div>
   );
+}
+
+export function BoardView(props: BoardViewProps) {
+  const { me, navigate, onAsk, widgetId, shareId, tabs, onBoardsChanged } = props;
+  const widgetsState = useWidgets(widgetsApi.board, widgetsApi.refresh);
+  const { board, problem, reading, refresh, load, apply } = widgetsState;
   const widgets = board?.widgets ?? [];
   const boardEdits = useBoardEdits(widgetId, apply, widgets);
-  const { reorder, dialog, setDialog, save } = boardEdits;
+  const { dialog, setDialog, save } = boardEdits;
   const live = widgets.filter((w) => w.spec.type === "data").map((w) => w.widget_id);
   const [making, setMaking] = useState(false);
   const [sharing, setSharing] = useState<Widget | null>(null);
@@ -137,63 +214,17 @@ export function BoardView({
         </div>
       )}
       {widgets.length > 0 && (
-        <div className="board-grid">
-          {widgets.map((w, i) => (
-            <section
-              key={w.widget_id}
-              id={w.widget_id}
-              className={cn(
-                "widget",
-                `is-${w.size}`,
-                w.widget_id === widgetId && "is-linked",
-                dragged === w.widget_id && "is-dragged",
-                over === w.widget_id && dragged !== w.widget_id && "is-over",
-              )}
-              aria-label={w.title}
-              data-testid="widget"
-              onDragOver={(e) => {
-                if (!dragged) return;
-                e.preventDefault();
-                setOver(w.widget_id);
-              }}
-              onDrop={(e) => {
-                if (!dragged) return;
-                e.preventDefault();
-                reorder(dragged, i);
-                setDragged(null);
-                setOver(null);
-              }}
-            >
-              <WidgetCardHeader
-                refresh={refresh}
-                apply={apply}
-                widgets={widgets}
-                boardEdits={boardEdits}
-                setSharing={setSharing}
-                setDragged={setDragged}
-                setOver={setOver}
-                w={w}
-                i={i}
-              />
-              <div className="widget-body">
-                {w.spec.type === "inbox" ? (
-                  <InboxWidget navigate={navigate} liveVersion={liveVersion} onRead={onNotificationsRead} />
-                ) : w.spec.type === "recent" ? (
-                  <RecentWidget spaces={spaces} navigate={navigate} />
-                ) : w.rows ? (
-                  <WidgetBlock spec={w.spec} rows={w.rows} />
-                ) : (
-                  <p className="widget-note">
-                    {reading.has(w.widget_id) ? "Loading…" : w.error || stale || "Not loaded yet."}
-                  </p>
-                )}
-              </div>
-              {w.spec.type === "data" && (
-                <Source widget={w} reading={reading.has(w.widget_id)} problem={w.due ? stale : ""} />
-              )}
-            </section>
-          ))}
-        </div>
+        <BoardGrid
+          props={props}
+          widgetsState={widgetsState}
+          widgets={widgets}
+          boardEdits={boardEdits}
+          setSharing={setSharing}
+          dragged={dragged}
+          setDragged={setDragged}
+          over={over}
+          setOver={setOver}
+        />
       )}
       <WidgetDialog
         open={dialog.open || Boolean(shareId)}

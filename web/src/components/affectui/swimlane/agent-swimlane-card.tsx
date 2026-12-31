@@ -1,244 +1,122 @@
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { useCallback, useId, useMemo, useState } from "react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import "./agent-swimlane-card.css";
-import type { SwimlaneHandoff } from "./swimlane-types";
-import { LEFT_ORIGIN_PAD, AXIS_HEIGHT } from "./swimlane-constants";
-import { renderJumpToLive } from "./logic/jump-to-live";
-import { clampValue } from "./logic/clamp-value";
-import { useSwimlaneTimeline } from "./hooks/useSwimlaneTimeline";
-import { useSwimlaneLayout } from "./hooks/useSwimlaneLayout";
-import { useAxisScrub } from "./hooks/useAxisScrub";
+import type { SwimlaneMetric } from "./swimlane-types";
 import { SwimlaneCardHeader } from "./SwimlaneCardHeader";
-import { TimelineAxis } from "./TimelineAxis";
-import { LaneRail } from "./LaneRail";
-import { LaneTooltip } from "./LaneTooltip";
+import { MORPH_SPRING } from "./swimlane-constants";
 import { MetricsFooter } from "./MetricsFooter";
-import { useTimelineNavigation } from "./hooks/useTimelineNavigation";
 import { renderCompactRow } from "./logic/render-compact-row";
-import { SwimlaneViewport } from "./SwimlaneViewport";
-import { StageDragPads } from "./StageDragPads";
-import { formatSwimlaneRuntime, formatSwimlaneTick } from "./logic/swimlane-formats";
 import type { AgentSwimlaneCardProps } from "./agent-swimlane-card-props";
+import { useSwimlaneCard, useSwimlanePresentation } from "./hooks/useSwimlaneCard";
+import { useSwimlaneFrame } from "./hooks/useSwimlaneFrame";
+import { SwimlaneStage } from "./SwimlaneStage";
 
-const EMPTY_HANDOFFS: SwimlaneHandoff[] = [];
-
-const RIGHT_END_PAD = 64;
-const MORPH_SPRING = {
-  type: "spring" as const,
-  stiffness: 350,
-  damping: 33,
-  mass: 0.88,
+type CardTopProps = {
+  props: AgentSwimlaneCardProps;
+  swimlaneFrame: ReturnType<typeof useSwimlaneFrame>;
+  shouldShowMenu: boolean;
+  swimlanePresentation: ReturnType<typeof useSwimlanePresentation>;
+  resolvedProgress: number;
 };
 
-export function AgentSwimlaneCard({
-  title,
-  subtitle,
-  icon,
-  iconTone = "blue",
-  status = "running",
-  lanes,
-  tasks,
-  handoffs = EMPTY_HANDOFFS,
-  currentTime: currentTimeProp,
-  totalDuration: totalDurationProp,
-  startedAt,
-  live = false,
-  playbackRate = 1,
-  loop = false,
-  loopStart = 0,
-  progress: progressProp,
-  progressVariant = "spectrum",
-  showProgress = true,
-  showPercentage = true,
-  showStatusBadge = true,
-  menuItems,
-  onMenuClick,
-  showMenu: showMenuProp,
-  headerActions,
-  collapsible = true,
-  defaultExpanded = true,
-  expanded: expandedProp,
-  onExpandedChange,
-  activeLaneId: activeLaneIdProp,
-  maxCompactAvatars = 4,
-  maxVisibleLanes,
-  pixelsPerSecond = 22,
-  fitToWidth = false,
-  tickInterval: tickIntervalProp,
-  formatTick = formatSwimlaneTick,
-  showPlayhead = true,
-  autoFollowPlayhead = true,
-  interactiveTimeline = true,
-  scrubbable = false,
-  onSeek,
-  laneHeight = 44,
-  priority,
-  runtimeSeconds: runtimeSecondsProp,
-  formatRuntime = formatSwimlaneRuntime,
-  handoffsMetric,
-  stepsMetric,
-  metrics,
-  hiddenMetrics,
-  showFooter = true,
-  footer,
-  renderSource,
-  labels: labelsProp,
-  variant = "elevated",
-  theme = "auto",
-  hoveredLaneId: hoveredLaneIdProp,
-  onTaskClick,
-  onTaskHover,
-  onLaneClick,
-  onLaneHover,
-  className,
-}: AgentSwimlaneCardProps) {
-  const uid = useId();
-  const bodyId = `${uid}-body`;
-  const tooltipId = `${uid}-lane-tooltip`;
-  const clipId = `${uid}-connector-clip`;
-  const reducedMotion = Boolean(useReducedMotion());
-  const swimlaneTimeline = useSwimlaneTimeline({
-    status,
-    lanes,
-    tasks,
-    currentTimeProp,
-    totalDurationProp,
-    startedAt,
-    live,
-    playbackRate,
-    loop,
-    loopStart,
+function CardTop({
+  props,
+  swimlaneFrame,
+  shouldShowMenu,
+  swimlanePresentation,
+  resolvedProgress,
+}: CardTopProps) {
+  const {
+    title,
+    subtitle,
+    icon,
+    iconTone = "blue",
+    status = "running",
+    progressVariant = "spectrum",
+    showProgress = true,
+    showPercentage = true,
+    showStatusBadge = true,
     menuItems,
     onMenuClick,
-    showMenuProp,
-    collapsible,
-    defaultExpanded,
-    expandedProp,
-    onExpandedChange,
-    laneHeight,
-    showFooter,
-    labelsProp,
-    hoveredLaneIdProp,
-    onLaneHover,
-  });
-  const { labels, totalDuration, isExpanded, currentTime, hoveredLaneId, isMorphing, laneHover } =
-    swimlaneTimeline;
-  const {
-    handleLaneEnter,
-    handleLaneLeave,
-    measuredBodyHeight,
-    bodyMeasureRef,
-    shouldShowMenu,
-    viewportRef,
-    viewportWidth,
-  } = laneHover;
-  const safePps =
-    typeof pixelsPerSecond === "number" && Number.isFinite(pixelsPerSecond) && pixelsPerSecond > 0
-      ? pixelsPerSecond
-      : 22;
-  const effectivePps = useMemo(() => {
-    if (!fitToWidth) return Math.max(4, safePps);
-    const usable = Math.max(120, viewportWidth - LEFT_ORIGIN_PAD - 24);
-    return usable / Math.max(totalDuration, 1);
-  }, [fitToWidth, safePps, viewportWidth, totalDuration]);
-  const timeToX = useCallback((t: number) => LEFT_ORIGIN_PAD + t * effectivePps, [effectivePps]);
-  const canvasWidth = useMemo(() => {
-    const contentEnd = timeToX(totalDuration) + (fitToWidth ? 24 : RIGHT_END_PAD);
-    return Math.max(viewportWidth, Math.ceil(contentEnd));
-  }, [timeToX, totalDuration, fitToWidth, viewportWidth]);
-  const maxScrollLeft = Math.max(0, canvasWidth - viewportWidth);
-  const canPanTimeline = interactiveTimeline && !fitToWidth && maxScrollLeft > 0;
-  const playheadX = timeToX(clampValue(currentTime, 0, totalDuration));
-  const {
-    axisScrollRef,
-    userPanned,
-    setUserPanned,
-    isPanning,
-    scrollLeft,
-    handleViewportScroll,
-    handleAxisScroll,
-    jumpToPlayhead,
-    verticalScrollRef,
-    handleStagePointerDown,
-    handleStagePointerMove,
-    handleStagePointerEnd,
-    handleStageClickCapture,
-  } = useTimelineNavigation({
-    fitToWidth,
-    autoFollowPlayhead,
-    isExpanded,
-    currentTime,
-    viewportRef,
-    viewportWidth,
-    maxScrollLeft,
-    canPanTimeline,
-    playheadX,
-  });
-  const isScrubActive = Boolean(scrubbable && onSeek);
-  const axisScrub = useAxisScrub({
-    onSeek,
-    totalDuration,
-    currentTime,
-    viewportRef,
-    effectivePps,
-    axisScrollRef,
-    setUserPanned,
-    isScrubActive,
-  });
-  const fadeLeft = !fitToWidth && scrollLeft > 2;
-  const fadeRight = !fitToWidth && maxScrollLeft - scrollLeft > 2;
-  const swimlaneLayout = useSwimlaneLayout({
-    status,
-    lanes,
-    handoffs,
-    progressProp,
-    activeLaneIdProp,
-    maxCompactAvatars,
-    tickIntervalProp,
-    priority,
-    runtimeSecondsProp,
-    formatRuntime,
-    handoffsMetric,
-    stepsMetric,
-    metrics,
-    hiddenMetrics,
-    variant,
-    reducedMotion,
-    swimlaneTimeline,
-    viewportWidth,
-    effectivePps,
-    timeToX,
-    canvasWidth,
-    scrollLeft,
-  });
-  const {
-    packed,
-    laneIndexMap,
-    visibleTicks,
-    resolvedProgress,
-    activeLaneId,
-    isLaneActive,
-    cardPresentation,
-  } = swimlaneLayout;
-  const { renderLaneGlyph, resolvedFooterMetrics, playheadDotColor, surfaceStyle } = cardPresentation;
-  const sharedTransition = reducedMotion ? { duration: 0 } : isMorphing ? MORPH_SPRING : { duration: 0 };
-  const layoutDep = `${isExpanded ? "e" : "c"}-${activeLaneId ?? ""}`;
-  const hoveredLane = hoveredLaneId ? lanes.find((l) => l.id === hoveredLaneId) : null;
-  const hoveredLaneIdx = hoveredLane ? (laneIndexMap.get(hoveredLane.id) ?? -1) : -1;
-  const lanesBodyHeight = packed.totalLanesHeight + 8;
-  const lanesScrollMaxHeight =
-    maxVisibleLanes && lanes.length > maxVisibleLanes
-      ? packed.laneHeights.slice(0, maxVisibleLanes).reduce((a, b) => a + b, 0) + 8
-      : undefined;
-  const [verticalScrollTop, setVerticalScrollTop] = useState<number>(0);
-  const tooltipTop =
-    hoveredLaneIdx >= 0 ? AXIS_HEIGHT + (packed.laneIconCenters[hoveredLaneIdx] ?? 0) - verticalScrollTop : 0;
-  const tooltipVisible =
-    Boolean(hoveredLane && hoveredLaneIdx >= 0) &&
-    (!lanesScrollMaxHeight ||
-      (tooltipTop >= AXIS_HEIGHT - 6 && tooltipTop <= AXIS_HEIGHT + lanesScrollMaxHeight + 6));
-  const [menuOpen, setMenuOpen] = useState(false);
+    headerActions,
+    collapsible = true,
+    theme = "auto",
+  } = props;
+  const { bodyId, swimlaneTimeline } = swimlaneFrame;
+  const { menuOpen, setMenuOpen } = swimlanePresentation;
+  return (
+    <SwimlaneCardHeader
+      title={title}
+      subtitle={subtitle}
+      icon={icon}
+      iconTone={iconTone}
+      status={status}
+      progressVariant={progressVariant}
+      showProgress={showProgress}
+      showPercentage={showPercentage}
+      showStatusBadge={showStatusBadge}
+      menuItems={menuItems}
+      onMenuClick={onMenuClick}
+      headerActions={headerActions}
+      collapsible={collapsible}
+      theme={theme}
+      bodyId={bodyId}
+      swimlaneTimeline={swimlaneTimeline}
+      shouldShowMenu={shouldShowMenu}
+      resolvedProgress={resolvedProgress}
+      menuOpen={menuOpen}
+      setMenuOpen={setMenuOpen}
+    />
+  );
+}
+
+type ExpandedBodyProps = {
+  props: AgentSwimlaneCardProps;
+  swimlaneCard: ReturnType<typeof useSwimlaneCard>;
+  resolvedFooterMetrics: SwimlaneMetric[];
+};
+
+function ExpandedBody({ props, swimlaneCard, resolvedFooterMetrics }: ExpandedBodyProps) {
+  const { swimlaneFrame, swimlaneMovement, swimlanePresentation } = swimlaneCard;
+  const { showFooter = true, footer } = props;
+  const { uid, reducedMotion } = swimlaneFrame;
+  const { sharedTransition, layoutDep, swimlaneLayout } = swimlanePresentation;
+  const { visibleTicks, cardPresentation } = swimlaneLayout;
+  return (
+    <>
+      <SwimlaneStage
+        props={props}
+        swimlaneFrame={swimlaneFrame}
+        swimlaneMovement={swimlaneMovement}
+        swimlanePresentation={swimlanePresentation}
+        visibleTicks={visibleTicks}
+        cardPresentation={cardPresentation}
+      />
+
+      {showFooter && (footer || resolvedFooterMetrics.length > 0) && (
+        <MetricsFooter
+          footer={footer}
+          uid={uid}
+          reducedMotion={reducedMotion}
+          resolvedFooterMetrics={resolvedFooterMetrics}
+          sharedTransition={sharedTransition}
+          layoutDep={layoutDep}
+        />
+      )}
+    </>
+  );
+}
+
+export function AgentSwimlaneCard(props: AgentSwimlaneCardProps) {
+  const { title, status = "running", lanes, variant = "elevated", theme = "auto", className } = props;
+  const swimlaneCard = useSwimlaneCard(props);
+  const { swimlaneFrame, swimlanePresentation } = swimlaneCard;
+  const { uid, bodyId, reducedMotion, swimlaneTimeline } = swimlaneFrame;
+  const { labels, isExpanded, isMorphing, laneHover } = swimlaneTimeline;
+  const { measuredBodyHeight, bodyMeasureRef, shouldShowMenu } = laneHover;
+  const { swimlaneLayout, sharedTransition, layoutDep } = swimlanePresentation;
+  const { resolvedProgress, cardPresentation } = swimlaneLayout;
+  const { resolvedFooterMetrics, surfaceStyle } = cardPresentation;
   return (
     <LayoutGroup id={uid}>
       <section
@@ -258,27 +136,12 @@ export function AgentSwimlaneCard({
         }}
       >
         <div className="px-[18px] py-[16px]">
-          <SwimlaneCardHeader
-            title={title}
-            subtitle={subtitle}
-            icon={icon}
-            iconTone={iconTone}
-            status={status}
-            progressVariant={progressVariant}
-            showProgress={showProgress}
-            showPercentage={showPercentage}
-            showStatusBadge={showStatusBadge}
-            menuItems={menuItems}
-            onMenuClick={onMenuClick}
-            headerActions={headerActions}
-            collapsible={collapsible}
-            theme={theme}
-            bodyId={bodyId}
-            swimlaneTimeline={swimlaneTimeline}
+          <CardTop
+            props={props}
+            swimlaneFrame={swimlaneFrame}
             shouldShowMenu={shouldShowMenu}
+            swimlanePresentation={swimlanePresentation}
             resolvedProgress={resolvedProgress}
-            menuOpen={menuOpen}
-            setMenuOpen={setMenuOpen}
           />
 
           <motion.div
@@ -303,125 +166,11 @@ export function AgentSwimlaneCard({
                     transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                     className="pt-[14px]"
                   >
-                    <div
-                      data-testid="swimlane-stage"
-                      data-panning={isPanning ? "true" : undefined}
-                      onClickCapture={handleStageClickCapture}
-                      onDragStart={canPanTimeline ? (e) => e.preventDefault() : undefined}
-                      onPointerDown={handleStagePointerDown}
-                      onPointerMove={handleStagePointerMove}
-                      onPointerUp={handleStagePointerEnd}
-                      onPointerCancel={handleStagePointerEnd}
-                      onLostPointerCapture={handleStagePointerEnd}
-                      className={cn(
-                        "relative",
-                        canPanTimeline && "select-none",
-                        isPanning && "ui-asc-panning",
-                      )}
-                    >
-                      <StageDragPads
-                        isScrubActive={isScrubActive}
-                        canPanTimeline={canPanTimeline}
-                        axisScrub={axisScrub}
-                      />
-
-                      <TimelineAxis
-                        formatTick={formatTick}
-                        showPlayhead={showPlayhead}
-                        swimlaneTimeline={swimlaneTimeline}
-                        timeToX={timeToX}
-                        canvasWidth={canvasWidth}
-                        canPanTimeline={canPanTimeline}
-                        playheadX={playheadX}
-                        axisScrollRef={axisScrollRef}
-                        handleAxisScroll={handleAxisScroll}
-                        isScrubActive={isScrubActive}
-                        axisScrub={axisScrub}
-                        fadeLeft={fadeLeft}
-                        fadeRight={fadeRight}
-                        visibleTicks={visibleTicks}
-                        playheadDotColor={playheadDotColor}
-                      />
-
-                      <div
-                        ref={verticalScrollRef}
-                        onScroll={(e) => setVerticalScrollTop(e.currentTarget.scrollTop)}
-                        className="relative flex items-start"
-                        style={
-                          lanesScrollMaxHeight
-                            ? { maxHeight: lanesScrollMaxHeight, overflowY: "auto", overflowX: "hidden" }
-                            : undefined
-                        }
-                      >
-                        <LaneRail
-                          lanes={lanes}
-                          onLaneClick={onLaneClick}
-                          uid={uid}
-                          tooltipId={tooltipId}
-                          reducedMotion={reducedMotion}
-                          swimlaneTimeline={swimlaneTimeline}
-                          handleLaneEnter={handleLaneEnter}
-                          handleLaneLeave={handleLaneLeave}
-                          packed={packed}
-                          isLaneActive={isLaneActive}
-                          renderLaneGlyph={renderLaneGlyph}
-                          sharedTransition={sharedTransition}
-                          layoutDep={layoutDep}
-                          tooltipVisible={tooltipVisible}
-                        />
-
-                        <SwimlaneViewport
-                          status={status}
-                          lanes={lanes}
-                          tasks={tasks}
-                          fitToWidth={fitToWidth}
-                          showPlayhead={showPlayhead}
-                          renderSource={renderSource}
-                          onTaskClick={onTaskClick}
-                          onTaskHover={onTaskHover}
-                          clipId={clipId}
-                          swimlaneTimeline={swimlaneTimeline}
-                          viewportRef={viewportRef}
-                          timeToX={timeToX}
-                          canvasWidth={canvasWidth}
-                          canPanTimeline={canPanTimeline}
-                          playheadX={playheadX}
-                          scrollLeft={scrollLeft}
-                          handleViewportScroll={handleViewportScroll}
-                          fadeLeft={fadeLeft}
-                          fadeRight={fadeRight}
-                          swimlaneLayout={swimlaneLayout}
-                          lanesBodyHeight={lanesBodyHeight}
-                        />
-                      </div>
-
-                      <AnimatePresence>
-                        {autoFollowPlayhead &&
-                          userPanned &&
-                          showPlayhead &&
-                          !fitToWidth &&
-                          renderJumpToLive(reducedMotion, labels, jumpToPlayhead, playheadDotColor)}
-                      </AnimatePresence>
-
-                      <LaneTooltip
-                        tooltipId={tooltipId}
-                        reducedMotion={reducedMotion}
-                        hoveredLane={hoveredLane}
-                        tooltipTop={tooltipTop}
-                        tooltipVisible={tooltipVisible}
-                      />
-                    </div>
-
-                    {showFooter && (footer || resolvedFooterMetrics.length > 0) && (
-                      <MetricsFooter
-                        footer={footer}
-                        uid={uid}
-                        reducedMotion={reducedMotion}
-                        resolvedFooterMetrics={resolvedFooterMetrics}
-                        sharedTransition={sharedTransition}
-                        layoutDep={layoutDep}
-                      />
-                    )}
+                    <ExpandedBody
+                      props={props}
+                      swimlaneCard={swimlaneCard}
+                      resolvedFooterMetrics={resolvedFooterMetrics}
+                    />
                   </motion.div>
                 ) : (
                   renderCompactRow({

@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Message } from "@/lib/api";
 import { useAnswerChecks, useFeature } from "@/lib/account/feature-flags";
 import { useSpace } from "@/lib/rooms/space-context";
 import { useAnswerVerification } from "@/lib/verification/use-answer-verification";
-import { type VerifiedClaim } from "@/lib/verification/verification-types";
-import { useMessageVerificationScope } from "../highlight/ClaimHighlightContext";
+import type {
+  AnswerVerification,
+  CitationReport,
+  VerifiedClaim,
+} from "@/lib/verification/verification-types";
+import { type ScopeValue, useMessageVerificationScope } from "../highlight/ClaimHighlightContext";
 import { useProofInspector } from "../proof/ProofContext";
 import { useVerificationActions } from "../shared/verification-shared";
 import "../verification.css";
@@ -13,11 +17,21 @@ import { useInspectorToggle } from "./useInspectorToggle";
 import { ClaimRow } from "./ClaimRow";
 import { VerificationFooter } from "./VerificationFooter";
 
-export function MessageVerification({ message }: { message: Message }) {
-  const { spaceId, closed } = useSpace();
-  const canVerification = useFeature("verification");
-  const canDeskSignoff = useFeature("desk_signoff");
-  const scope = useMessageVerificationScope();
+type UseMessageChecksOptions = {
+  message: Message;
+  spaceId: string;
+  canVerification: boolean;
+  canDeskSignoff: boolean;
+  scope: ScopeValue | null;
+};
+
+function useMessageChecks({
+  message,
+  spaceId,
+  canVerification,
+  canDeskSignoff,
+  scope,
+}: UseMessageChecksOptions) {
   const checks = useAnswerChecks();
   const proof = useProofInspector();
   const inspector = checks ? proof : null;
@@ -48,6 +62,110 @@ export function MessageVerification({ message }: { message: Message }) {
       claimRefs.current[focusedClaim]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, [inspector, panelOpen, focusedClaim, state?.claims]);
+  return {
+    inspector,
+    state,
+    refreshFull,
+    panelOpen,
+    setPanelOpen,
+    focusedClaim,
+    askedToCheck,
+    actions,
+    claimRefs,
+  };
+}
+
+type ClaimLineProps = {
+  message: Message;
+  space: ReturnType<typeof useSpace>;
+  messageChecks: ReturnType<typeof useMessageChecks>;
+  reports: CitationReport[];
+  c: VerifiedClaim;
+  allowReport: boolean;
+};
+
+function ClaimLine({ message, space, messageChecks, reports, c, allowReport }: ClaimLineProps) {
+  const { focusedClaim, actions, claimRefs } = messageChecks;
+  const { spaceId, closed } = space;
+  return (
+    <ClaimRow
+      message={message}
+      spaceId={spaceId}
+      closed={closed}
+      focusedClaim={focusedClaim}
+      actions={actions}
+      claimRefs={claimRefs}
+      reports={reports}
+      c={c}
+      allowReport={allowReport}
+    />
+  );
+}
+
+type UseProofOpeningOptions = {
+  message: Message;
+  space: { spaceId: string; me: string; closed?: boolean };
+  scope: ScopeValue | null;
+  messageChecks: ReturnType<typeof useMessageChecks>;
+  state: AnswerVerification;
+  setLoadingClaims: Dispatch<SetStateAction<boolean>>;
+  hasCheckedClaims: boolean;
+  isWorking: boolean;
+  isFailed: boolean;
+  reports: CitationReport[];
+};
+
+function useProofOpening({
+  message,
+  space,
+  scope,
+  messageChecks,
+  state,
+  setLoadingClaims,
+  hasCheckedClaims,
+  isWorking,
+  isFailed,
+  reports,
+}: UseProofOpeningOptions) {
+  const { inspector, refreshFull, panelOpen, setPanelOpen } = messageChecks;
+  const openInspectorOrToggle = useInspectorToggle({
+    message,
+    scope,
+    inspector,
+    state,
+    refreshFull,
+    panelOpen,
+    setPanelOpen,
+    setLoadingClaims,
+    hasCheckedClaims,
+    isWorking,
+    isFailed,
+  });
+  const allPassed = hasCheckedClaims && state.passed === state.total;
+  const inspectorOpenForThis = Boolean(inspector?.activeProof?.message.message_id === message.message_id);
+  const renderInlineClaim = (c: VerifiedClaim, allowReport: boolean) => (
+    <ClaimLine
+      key={c.n}
+      message={message}
+      space={space}
+      messageChecks={messageChecks}
+      reports={reports}
+      c={c}
+      allowReport={allowReport}
+    />
+  );
+  return { openInspectorOrToggle, allPassed, inspectorOpenForThis, renderInlineClaim };
+}
+
+export function MessageVerification({ message }: { message: Message }) {
+  const space = useSpace();
+  const { spaceId, closed } = space;
+  const canVerification = useFeature("verification");
+  const canDeskSignoff = useFeature("desk_signoff");
+  const scope = useMessageVerificationScope();
+  const messageChecks = useMessageChecks({ message, spaceId, canVerification, canDeskSignoff, scope });
+  const { inspector, state, panelOpen, setPanelOpen, askedToCheck, actions } = messageChecks;
+
   const claims: VerifiedClaim[] = state?.claims ?? [];
   const flaggedInline = useMemo(() => claims.filter((c) => !c.passes && !c.waiting), [claims]);
   const passingInline = useMemo(() => claims.filter((c) => c.passes && !c.waiting), [claims]);
@@ -81,35 +199,19 @@ export function MessageVerification({ message }: { message: Message }) {
   )) {
     return null;
   }
-  const openInspectorOrToggle = useInspectorToggle({
+  const { openInspectorOrToggle, allPassed, inspectorOpenForThis, renderInlineClaim } = useProofOpening({
     message,
+    space,
     scope,
-    inspector,
+    messageChecks,
     state,
-    refreshFull,
-    panelOpen,
-    setPanelOpen,
     setLoadingClaims,
     hasCheckedClaims,
     isWorking,
     isFailed,
+    reports,
   });
-  const allPassed = hasCheckedClaims && state.passed === state.total;
-  const inspectorOpenForThis = Boolean(inspector?.activeProof?.message.message_id === message.message_id);
-  const renderInlineClaim = (c: VerifiedClaim, allowReport: boolean) => (
-    <ClaimRow
-      key={c.n}
-      message={message}
-      spaceId={spaceId}
-      closed={closed}
-      focusedClaim={focusedClaim}
-      actions={actions}
-      claimRefs={claimRefs}
-      reports={reports}
-      c={c}
-      allowReport={allowReport}
-    />
-  );
+
   return (
     <VerificationFooter
       message={message}

@@ -1,6 +1,6 @@
 import { formatInput } from "@/lib/calculators/engine/format-values";
 import { type Values } from "@/lib/calculators/engine/engine-types";
-import type { ScenarioDetail, ScenarioDocument } from "@/lib/calculators/scenario-types";
+import type { ScenarioDetail, ScenarioDocument, ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import type { Dispatch, SetStateAction } from "react";
 import {
@@ -25,6 +25,73 @@ type ScenarioInputsPanelProps = {
   doc: ScenarioDocument;
   periodLabels: string[];
 };
+type InputGroupsProps = {
+  detail: ScenarioDetail;
+  values: Values;
+  setValues: Dispatch<SetStateAction<Values>>;
+  setActiveCaseName: Dispatch<SetStateAction<string>>;
+  periodLabels: string[];
+  changedInputs: Set<string>;
+  groupedInputs: { name: string; items: ScenarioInputDoc[] }[];
+};
+
+function InputGroups({
+  detail,
+  values,
+  setValues,
+  setActiveCaseName,
+  periodLabels,
+  changedInputs,
+  groupedInputs,
+}: InputGroupsProps) {
+  return (
+    <div className="flex flex-col gap-3.5">
+      {groupedInputs.map((grp, gIdx) => (
+        <div key={grp.name} className="flex flex-col gap-2">
+          {groupedInputs.length > 1 && (
+            <div
+              className={cn(
+                "text-[11px] font-semibold text-[var(--muted-text)]",
+                gIdx > 0 && "pt-2 border-t border-[var(--line)]",
+              )}
+            >
+              {grp.name}
+            </div>
+          )}
+          {grp.items.map((inp) =>
+            inp.per_period ? (
+              <PerPeriodInputControl
+                key={`${detail.scenario_id}:${inp.name}`}
+                input={inp}
+                value={values[inp.name] ?? inp.default}
+                labels={periodLabels}
+                isChanged={changedInputs.has(inp.name)}
+                spaceId={detail.space_id}
+                onChange={(next) => {
+                  setValues((p) => ({ ...p, [inp.name]: next }));
+                  setActiveCaseName("Custom");
+                }}
+              />
+            ) : (
+              <ScalarInputControl
+                key={`${detail.scenario_id}:${inp.name}`}
+                input={inp}
+                value={values[inp.name] ?? inp.default}
+                isChanged={changedInputs.has(inp.name)}
+                spaceId={detail.space_id}
+                onChange={(next) => {
+                  setValues((p) => ({ ...p, [inp.name]: next }));
+                  setActiveCaseName("Custom");
+                }}
+              />
+            ),
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ScenarioInputsPanel({
   detail,
   values,
@@ -48,50 +115,15 @@ export function ScenarioInputsPanel({
         )}
       </div>
 
-      <div className="flex flex-col gap-3.5">
-        {groupedInputs.map((grp, gIdx) => (
-          <div key={grp.name} className="flex flex-col gap-2">
-            {groupedInputs.length > 1 && (
-              <div
-                className={cn(
-                  "text-[11px] font-semibold text-[var(--muted-text)]",
-                  gIdx > 0 && "pt-2 border-t border-[var(--line)]",
-                )}
-              >
-                {grp.name}
-              </div>
-            )}
-            {grp.items.map((inp) =>
-              inp.per_period ? (
-                <PerPeriodInputControl
-                  key={`${detail.scenario_id}:${inp.name}`}
-                  input={inp}
-                  value={values[inp.name] ?? inp.default}
-                  labels={periodLabels}
-                  isChanged={changedInputs.has(inp.name)}
-                  spaceId={detail.space_id}
-                  onChange={(next) => {
-                    setValues((p) => ({ ...p, [inp.name]: next }));
-                    setActiveCaseName("Custom");
-                  }}
-                />
-              ) : (
-                <ScalarInputControl
-                  key={`${detail.scenario_id}:${inp.name}`}
-                  input={inp}
-                  value={values[inp.name] ?? inp.default}
-                  isChanged={changedInputs.has(inp.name)}
-                  spaceId={detail.space_id}
-                  onChange={(next) => {
-                    setValues((p) => ({ ...p, [inp.name]: next }));
-                    setActiveCaseName("Custom");
-                  }}
-                />
-              ),
-            )}
-          </div>
-        ))}
-      </div>
+      <InputGroups
+        detail={detail}
+        values={values}
+        setValues={setValues}
+        setActiveCaseName={setActiveCaseName}
+        periodLabels={periodLabels}
+        changedInputs={changedInputs}
+        groupedInputs={groupedInputs}
+      />
 
       {(doc.tables?.length ?? 0) > 0 && (
         <details className="mt-3.5">

@@ -1,7 +1,7 @@
 import type { Space } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Archive, ArchiveRestore } from "lucide-react";
-import { useState, type JSX } from "react";
+import { type Dispatch, type SetStateAction, useState, type JSX } from "react";
 import type { SidebarProps } from "./sidebar-types";
 import { Section } from "./Section";
 
@@ -19,6 +19,89 @@ type UseSidebarListsOptions = {
   isUnread: (s: Space) => boolean;
   row: (s: Space) => JSX.Element;
 };
+type ChatListSectionProps = {
+  p: SidebarProps;
+  activeSpaceId: string | null;
+  chats: Space[];
+  open: { archived: boolean; closed: boolean };
+  reveal: (next: Partial<{ archived: boolean; closed: boolean }>) => void;
+  archived: Space[];
+  row: (s: Space) => JSX.Element;
+  mustShow: (s: Space) => boolean;
+  expandedAll: { chats: boolean; spaces: boolean };
+  setExpandedAll: Dispatch<SetStateAction<{ chats: boolean; spaces: boolean }>>;
+};
+
+function ChatListSection({
+  p,
+  activeSpaceId,
+  chats,
+  open,
+  reveal,
+  archived,
+  row,
+  mustShow,
+  expandedAll,
+  setExpandedAll,
+}: ChatListSectionProps) {
+  return (
+    <Section
+      id="chats"
+      title="Chats"
+      spaces={chats}
+      shown={CHATS_SHOWN}
+      mustShow={mustShow}
+      row={row}
+      forceOpen={open.archived}
+      all={expandedAll.chats}
+      onToggleAll={() => setExpandedAll((prev) => ({ ...prev, chats: !prev.chats }))}
+      add={{ label: "New personal session", onClick: p.onNewChat }}
+      empty="No chats yet"
+      footer={
+        <>
+          {open.archived &&
+            archived.map((s) => (
+              <div key={s.space_id} className="session-item is-archived">
+                <button
+                  type="button"
+                  className={cn("ri", s.space_id === activeSpaceId && "on")}
+                  aria-current={s.space_id === activeSpaceId ? "page" : undefined}
+                  onClick={() => p.onNavigate({ view: "space", spaceId: s.space_id })}
+                >
+                  <span className="ri-slot">
+                    <Archive size={13} />
+                  </span>
+                  <span className="ri-lbl">{s.name}</span>
+                </button>
+                <div className="session-hover-acts">
+                  <button
+                    type="button"
+                    className="icon-tiny"
+                    title="Restore session"
+                    aria-label={`Restore ${s.name}`}
+                    onClick={() => p.onArchive(s, false)}
+                  >
+                    <ArchiveRestore size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          {p.mobileOpen && (
+            <button
+              type="button"
+              className="nav-more"
+              aria-expanded={open.archived}
+              onClick={() => reveal({ archived: !open.archived })}
+            >
+              {open.archived ? (archived.length ? "Hide archived" : "Nothing archived. Hide") : "Archived"}
+            </button>
+          )}
+        </>
+      }
+    />
+  );
+}
+
 export function useSidebarLists({
   p,
   activeSpaceId,
@@ -39,59 +122,17 @@ export function useSidebarLists({
   const [expandedAll, setExpandedAll] = useState({ chats: false, spaces: false });
   const chatAndSpaceLists = (
     <div className="nav-lists">
-      <Section
-        id="chats"
-        title="Chats"
-        spaces={chats}
-        shown={CHATS_SHOWN}
-        mustShow={mustShow}
+      <ChatListSection
+        p={p}
+        activeSpaceId={activeSpaceId}
+        chats={chats}
+        open={open}
+        reveal={reveal}
+        archived={archived}
         row={row}
-        forceOpen={open.archived}
-        all={expandedAll.chats}
-        onToggleAll={() => setExpandedAll((prev) => ({ ...prev, chats: !prev.chats }))}
-        add={{ label: "New personal session", onClick: p.onNewChat }}
-        empty="No chats yet"
-        footer={
-          <>
-            {open.archived &&
-              archived.map((s) => (
-                <div key={s.space_id} className="session-item is-archived">
-                  <button
-                    type="button"
-                    className={cn("ri", s.space_id === activeSpaceId && "on")}
-                    aria-current={s.space_id === activeSpaceId ? "page" : undefined}
-                    onClick={() => p.onNavigate({ view: "space", spaceId: s.space_id })}
-                  >
-                    <span className="ri-slot">
-                      <Archive size={13} />
-                    </span>
-                    <span className="ri-lbl">{s.name}</span>
-                  </button>
-                  <div className="session-hover-acts">
-                    <button
-                      type="button"
-                      className="icon-tiny"
-                      title="Restore session"
-                      aria-label={`Restore ${s.name}`}
-                      onClick={() => p.onArchive(s, false)}
-                    >
-                      <ArchiveRestore size={13} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            {p.mobileOpen && (
-              <button
-                type="button"
-                className="nav-more"
-                aria-expanded={open.archived}
-                onClick={() => reveal({ archived: !open.archived })}
-              >
-                {open.archived ? (archived.length ? "Hide archived" : "Nothing archived. Hide") : "Archived"}
-              </button>
-            )}
-          </>
-        }
+        mustShow={mustShow}
+        expandedAll={expandedAll}
+        setExpandedAll={setExpandedAll}
       />
       <Section
         id="spaces"

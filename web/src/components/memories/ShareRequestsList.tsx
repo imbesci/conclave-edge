@@ -11,6 +11,63 @@ type ShareRequestsListProps = {
   loadAll: () => Promise<void>;
   handleRespondShare: (sh: MemoryShare, action: "accept" | "reaccept" | "decline" | "mute") => Promise<void>;
 };
+type ShareRequestActionsProps = {
+  loadAll: () => Promise<void>;
+  handleRespondShare: (sh: MemoryShare, action: "accept" | "reaccept" | "decline" | "mute") => Promise<void>;
+  sh: MemoryShare;
+};
+
+function ShareRequestActions({ loadAll, handleRespondShare, sh }: ShareRequestActionsProps) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        gap: 8,
+        justifyContent: "flex-end",
+        paddingTop: 8,
+        borderTop: "1px solid var(--line)",
+      }}
+    >
+      {sh.status === "offered" && (
+        <>
+          <Button size="sm" variant="accent" onClick={() => void handleRespondShare(sh, "accept")}>
+            <Check size={13} /> Accept
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void handleRespondShare(sh, "decline")}>
+            Decline
+          </Button>
+        </>
+      )}
+      {sh.needs_reacceptance && (
+        <Button size="sm" variant="accent" onClick={() => void handleRespondShare(sh, "reaccept")}>
+          <Check size={13} /> Re-accept v{sh.version}
+        </Button>
+      )}
+      {sh.status === "accepted" && (
+        <Button size="sm" variant="ghost" onClick={() => void handleRespondShare(sh, "mute")}>
+          Mute
+        </Button>
+      )}
+      {sh.status === "muted" && (
+        <Button size="sm" variant="outline" onClick={() => void handleRespondShare(sh, "accept")}>
+          Unmute
+        </Button>
+      )}
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={async () => {
+          await memoriesApi.revokeShare(sh.share_id);
+          toast.success("Removed shared memory");
+          await loadAll();
+        }}
+      >
+        Remove
+      </Button>
+    </div>
+  );
+}
+
 export function ShareRequestsList({ shares, loadAll, handleRespondShare }: ShareRequestsListProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -94,56 +151,7 @@ export function ShareRequestsList({ shares, loadAll, handleRespondShare }: Share
               ) : (
                 <div style={{ fontSize: 13.5, lineHeight: 1.5, color: "var(--text)" }}>{sh.body}</div>
               )}
-              <div
-                style={{
-                  display: "flex",
-                  gap: 8,
-                  justifyContent: "flex-end",
-                  paddingTop: 8,
-                  borderTop: "1px solid var(--line)",
-                }}
-              >
-                {sh.status === "offered" && (
-                  <>
-                    <Button size="sm" variant="accent" onClick={() => void handleRespondShare(sh, "accept")}>
-                      <Check size={13} /> Accept
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void handleRespondShare(sh, "decline")}
-                    >
-                      Decline
-                    </Button>
-                  </>
-                )}
-                {sh.needs_reacceptance && (
-                  <Button size="sm" variant="accent" onClick={() => void handleRespondShare(sh, "reaccept")}>
-                    <Check size={13} /> Re-accept v{sh.version}
-                  </Button>
-                )}
-                {sh.status === "accepted" && (
-                  <Button size="sm" variant="ghost" onClick={() => void handleRespondShare(sh, "mute")}>
-                    Mute
-                  </Button>
-                )}
-                {sh.status === "muted" && (
-                  <Button size="sm" variant="outline" onClick={() => void handleRespondShare(sh, "accept")}>
-                    Unmute
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={async () => {
-                    await memoriesApi.revokeShare(sh.share_id);
-                    toast.success("Removed shared memory");
-                    await loadAll();
-                  }}
-                >
-                  Remove
-                </Button>
-              </div>
+              <ShareRequestActions loadAll={loadAll} handleRespondShare={handleRespondShare} sh={sh} />
             </div>
           );
         })

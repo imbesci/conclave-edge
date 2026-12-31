@@ -1,9 +1,9 @@
 import { Check, MessageCircleQuestion } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
 
 import { Spinner } from "@/components/affectui/spinner";
 import { settledWords } from "@/lib/questions/question-words";
-import { type AgentQuestion } from "@/lib/questions/question-types";
+import type { QuestionSpec, AgentQuestion } from "@/lib/questions/question-types";
 import { useSpace } from "@/lib/rooms/space-context";
 import { cn } from "@/lib/utils";
 import { dateTime } from "@/lib/format/times";
@@ -12,6 +12,59 @@ import { Button } from "@/components/ui/Button";
 import "./question-card.css";
 import { useQuestionAnswer } from "./useQuestionAnswer";
 import { AnswerQuestionForm } from "./AnswerQuestionForm";
+
+type QuestionCardHeadProps = {
+  question: AgentQuestion;
+  titleId: string;
+  shown: AgentQuestion;
+  open: boolean;
+};
+
+function QuestionCardHead({ question, titleId, shown, open }: QuestionCardHeadProps) {
+  return (
+    <div className="approval-card-head" style={{ marginBottom: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <MessageCircleQuestion size={15} aria-hidden="true" />
+        <strong id={titleId} style={{ fontSize: 13 }}>
+          {open ? "The agent has a question" : "Question from the agent"}
+        </strong>
+        <Badge live={open} variant={open ? "warning" : shown.status === "answered" ? "success" : "outline"}>
+          {open ? "Waiting for an answer" : shown.status === "answered" ? "Answered" : "Closed"}
+        </Badge>
+        {question.space_name && <span className="lbl">in {question.space_name}</span>}
+      </div>
+    </div>
+  );
+}
+
+type QuestionSettledNoteProps = {
+  spec: QuestionSpec;
+  shown: AgentQuestion;
+  open: boolean;
+  notSent: boolean;
+  settledRef: RefObject<HTMLDivElement | null>;
+};
+
+function QuestionSettledNote({ spec, shown, open, notSent, settledRef }: QuestionSettledNoteProps) {
+  return (
+    <div ref={settledRef} className="q-settled" tabIndex={-1}>
+      <p className="q-title">{spec.question}</p>
+      {spec.kind !== "questionnaire" && spec.why && <p className="q-why">{spec.why}</p>}
+      {open ? (
+        <p className="q-note">This room is closed, so the question can’t be answered here.</p>
+      ) : (
+        <>
+          {shown.answer_text && <p className="q-answer">{shown.answer_text}</p>}
+          <p className="q-note">
+            {settledWords(shown)}
+            {shown.settled_at && ` · ${dateTime(shown.settled_at)}`}
+          </p>
+          {notSent && <p className="q-problem">Your answer was not sent.</p>}
+        </>
+      )}
+    </div>
+  );
+}
 
 export function QuestionCard({
   question,
@@ -74,18 +127,7 @@ export function QuestionCard({
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) withinRef.current = false;
       }}
     >
-      <div className="approval-card-head" style={{ marginBottom: 8 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <MessageCircleQuestion size={15} aria-hidden="true" />
-          <strong id={titleId} style={{ fontSize: 13 }}>
-            {open ? "The agent has a question" : "Question from the agent"}
-          </strong>
-          <Badge live={open} variant={open ? "warning" : shown.status === "answered" ? "success" : "outline"}>
-            {open ? "Waiting for an answer" : shown.status === "answered" ? "Answered" : "Closed"}
-          </Badge>
-          {question.space_name && <span className="lbl">in {question.space_name}</span>}
-        </div>
-      </div>
+      <QuestionCardHead question={question} titleId={titleId} shown={shown} open={open} />
 
       {open && !closed ? (
         <AnswerQuestionForm
@@ -99,22 +141,13 @@ export function QuestionCard({
           sendButton={sendButton}
         />
       ) : (
-        <div ref={settledRef} className="q-settled" tabIndex={-1}>
-          <p className="q-title">{spec.question}</p>
-          {spec.kind !== "questionnaire" && spec.why && <p className="q-why">{spec.why}</p>}
-          {open ? (
-            <p className="q-note">This room is closed, so the question can’t be answered here.</p>
-          ) : (
-            <>
-              {shown.answer_text && <p className="q-answer">{shown.answer_text}</p>}
-              <p className="q-note">
-                {settledWords(shown)}
-                {shown.settled_at && ` · ${dateTime(shown.settled_at)}`}
-              </p>
-              {notSent && <p className="q-problem">Your answer was not sent.</p>}
-            </>
-          )}
-        </div>
+        <QuestionSettledNote
+          spec={spec}
+          shown={shown}
+          open={open}
+          notSent={notSent}
+          settledRef={settledRef}
+        />
       )}
       <span className="sr-only" role="status">
         {said}

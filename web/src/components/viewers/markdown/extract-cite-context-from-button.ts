@@ -99,44 +99,14 @@ function findSentenceBreakPositions(text: string): number[] {
   return breaks;
 }
 
-export function extractCiteContextFromButton(btn: HTMLElement): string | undefined {
-  const block = btn.closest("p, li, td, th, h1, h2, h3, h4, blockquote");
-  if (!block) return undefined;
+type Tok = { kind: "text"; value: string } | { kind: "ref"; el: HTMLElement };
 
-  type Tok = { kind: "text"; value: string } | { kind: "ref"; el: HTMLElement };
-  const tokens: Tok[] = [];
-  const walkDom = (node: globalThis.Node) => {
-    if (node.nodeType === 3) {
-      const value = node.textContent ?? "";
-      if (value) tokens.push({ kind: "text", value });
-      return;
-    }
-    if (node.nodeType !== 1) return;
-    const el = node as HTMLElement;
-    if (el.classList.contains("md-ref")) {
-      tokens.push({ kind: "ref", el });
-      return;
-    }
-    if (el.tagName === "UL" || el.tagName === "OL") return;
-    for (const child of el.childNodes) walkDom(child);
-  };
-  walkDom(block);
-
-  const btnIdx = tokens.findIndex((t) => t.kind === "ref" && t.el === btn);
-  if (btnIdx < 0) return undefined;
-
-  const beforeParts: string[] = [];
-  let hasSubstantiveBefore = false;
-  for (let i = btnIdx - 1; i >= 0; i--) {
-    const tok = tokens[i]!;
-    if (tok.kind === "ref") {
-      if (hasSubstantiveBefore) break;
-      continue;
-    }
-    beforeParts.unshift(tok.value);
-    if (/[A-Za-z0-9]{2,}/.test(tok.value)) hasSubstantiveBefore = true;
-  }
-
+function findCitedText(
+  block: Element,
+  tokens: Tok[],
+  btnIdx: number,
+  beforeParts: string[],
+): string | undefined {
   let before = beforeParts.join("").replace(/\s+/g, " ").trim();
   before = before.replace(/^[.,;:)\]]+\s*/, "");
   if (before) {
@@ -214,4 +184,44 @@ export function extractCiteContextFromButton(btn: HTMLElement): string | undefin
 
   if (ctx.length > 320) ctx = ctx.slice(0, 320).trim();
   return ctx || undefined;
+}
+
+export function extractCiteContextFromButton(btn: HTMLElement): string | undefined {
+  const block = btn.closest("p, li, td, th, h1, h2, h3, h4, blockquote");
+  if (!block) return undefined;
+
+  const tokens: Tok[] = [];
+  const walkDom = (node: globalThis.Node) => {
+    if (node.nodeType === 3) {
+      const value = node.textContent ?? "";
+      if (value) tokens.push({ kind: "text", value });
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const el = node as HTMLElement;
+    if (el.classList.contains("md-ref")) {
+      tokens.push({ kind: "ref", el });
+      return;
+    }
+    if (el.tagName === "UL" || el.tagName === "OL") return;
+    for (const child of el.childNodes) walkDom(child);
+  };
+  walkDom(block);
+
+  const btnIdx = tokens.findIndex((t) => t.kind === "ref" && t.el === btn);
+  if (btnIdx < 0) return undefined;
+
+  const beforeParts: string[] = [];
+  let hasSubstantiveBefore = false;
+  for (let i = btnIdx - 1; i >= 0; i--) {
+    const tok = tokens[i]!;
+    if (tok.kind === "ref") {
+      if (hasSubstantiveBefore) break;
+      continue;
+    }
+    beforeParts.unshift(tok.value);
+    if (/[A-Za-z0-9]{2,}/.test(tok.value)) hasSubstantiveBefore = true;
+  }
+
+  return findCitedText(block, tokens, btnIdx, beforeParts);
 }

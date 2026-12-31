@@ -8,12 +8,12 @@ type UseStagePointerOptions = {
   timelineRefs: ReturnType<typeof useTimelineRefs>;
   timelinePan: ReturnType<typeof useTimelinePan>;
 };
-export function useStagePointer({
-  viewportRef,
-  canPanTimeline,
-  timelineRefs,
-  timelinePan,
-}: UseStagePointerOptions) {
+function useStageDrag(
+  viewportRef: RefObject<HTMLDivElement | null>,
+  canPanTimeline: boolean,
+  timelineRefs: ReturnType<typeof useTimelineRefs>,
+  timelinePan: ReturnType<typeof useTimelinePan>,
+) {
   const {
     windowDragCleanupRef,
     detachWindowDragListeners,
@@ -90,6 +90,30 @@ export function useStagePointer({
   const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     applyPanMove(e.clientX, e.buttons, e.pointerId);
   };
+  return {
+    suppressClickTimerRef,
+    suppressPillClickRef,
+    finishPanDrag,
+    verticalScrollRef,
+    handleStagePointerDown,
+    handleStagePointerMove,
+  };
+}
+
+export function useStagePointer({
+  viewportRef,
+  canPanTimeline,
+  timelineRefs,
+  timelinePan,
+}: UseStagePointerOptions) {
+  const {
+    suppressClickTimerRef,
+    suppressPillClickRef,
+    finishPanDrag,
+    verticalScrollRef,
+    handleStagePointerDown,
+    handleStagePointerMove,
+  } = useStageDrag(viewportRef, canPanTimeline, timelineRefs, timelinePan);
   const handleStagePointerEnd = (e: PointerEvent<HTMLDivElement>) => {
     finishPanDrag(e.pointerId);
   };

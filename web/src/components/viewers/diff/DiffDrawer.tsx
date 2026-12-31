@@ -69,6 +69,82 @@ function DiffSummary({ onOpenFile, diff, leftArtifactId, rightArtifactId }: Diff
   );
 }
 
+function MissingTextNotice() {
+  return (
+    <div
+      className="alert-box"
+      role="note"
+      style={{
+        background: "var(--warn-bg)",
+        borderColor: "var(--warn-line)",
+        color: "var(--warn-ink)",
+      }}
+    >
+      One or both documents have no extracted text (for example, image-only scanned PDFs). They cannot be
+      confirmed identical by text comparison.
+    </div>
+  );
+}
+
+type TruncatedDiffNoticeProps = { diff: DiffResult };
+
+function TruncatedDiffNotice({ diff }: TruncatedDiffNoticeProps) {
+  return (
+    <div
+      className="alert-box"
+      role="note"
+      style={{
+        background: "var(--warn-bg)",
+        borderColor: "var(--warn-line)",
+        color: "var(--warn-ink)",
+      }}
+    >
+      Large document diff truncated to the first preview window
+      {diff.hunks_truncated ? ` (showing first 120 of ${diff.stats.total_hunks} hunks)` : ""}. Full-text
+      hashes were compared{diff.identical ? " and match" : " and differ"}.
+    </div>
+  );
+}
+
+type DiffSummaryCardProps = { diff: DiffResult };
+
+function DiffSummaryCard({ diff }: DiffSummaryCardProps) {
+  return (
+    <section
+      className="card"
+      style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}
+    >
+      <div
+        style={{
+          fontSize: 12,
+          fontWeight: 600,
+          color: "var(--muted-text)",
+        }}
+      >
+        Key finding changes
+      </div>
+      {(diff.metric_diff.added_items?.length ?? 0) > 0 && (
+        <div className="chips">
+          {diff.metric_diff.added_items!.slice(0, 8).map((item) => (
+            <Badge key={item} variant="success">
+              + {item}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {(diff.metric_diff.removed_items?.length ?? 0) > 0 && (
+        <div className="chips">
+          {diff.metric_diff.removed_items!.slice(0, 8).map((item) => (
+            <Badge key={item} variant="destructive">
+              − {item}
+            </Badge>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function DiffDrawer({ request, onClose, onOpenFile, onInspectCitation }: DiffDrawerProps) {
   const { modalRef, loading, error, diff, leftArtifactId, rightArtifactId } = useDiffDetails(
     request,
@@ -107,71 +183,15 @@ export function DiffDrawer({ request, onClose, onOpenFile, onInspectCitation }: 
               />
 
               {diff.no_text ? (
-                <div
-                  className="alert-box"
-                  role="note"
-                  style={{
-                    background: "var(--warn-bg)",
-                    borderColor: "var(--warn-line)",
-                    color: "var(--warn-ink)",
-                  }}
-                >
-                  One or both documents have no extracted text (for example, image-only scanned PDFs). They
-                  cannot be confirmed identical by text comparison.
-                </div>
+                <MissingTextNotice />
               ) : diff.truncated ? (
-                <div
-                  className="alert-box"
-                  role="note"
-                  style={{
-                    background: "var(--warn-bg)",
-                    borderColor: "var(--warn-line)",
-                    color: "var(--warn-ink)",
-                  }}
-                >
-                  Large document diff truncated to the first preview window
-                  {diff.hunks_truncated ? ` (showing first 120 of ${diff.stats.total_hunks} hunks)` : ""}.
-                  Full-text hashes were compared{diff.identical ? " and match" : " and differ"}.
-                </div>
+                <TruncatedDiffNotice diff={diff} />
               ) : null}
 
               {(diff.metric_diff?.numeric_deltas?.length ?? 0) > 0 && <DiffFigures diff={diff} />}
 
               {((diff.metric_diff?.added_items?.length ?? 0) > 0 ||
-                (diff.metric_diff?.removed_items?.length ?? 0) > 0) && (
-                <section
-                  className="card"
-                  style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}
-                >
-                  <div
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 600,
-                      color: "var(--muted-text)",
-                    }}
-                  >
-                    Key finding changes
-                  </div>
-                  {(diff.metric_diff.added_items?.length ?? 0) > 0 && (
-                    <div className="chips">
-                      {diff.metric_diff.added_items!.slice(0, 8).map((item) => (
-                        <Badge key={item} variant="success">
-                          + {item}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                  {(diff.metric_diff.removed_items?.length ?? 0) > 0 && (
-                    <div className="chips">
-                      {diff.metric_diff.removed_items!.slice(0, 8).map((item) => (
-                        <Badge key={item} variant="destructive">
-                          − {item}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              )}
+                (diff.metric_diff?.removed_items?.length ?? 0) > 0) && <DiffSummaryCard diff={diff} />}
 
               {diff.kind === "playbook_runs" &&
                 ((diff.left["sources"]?.length ?? 0) > 0 || (diff.right["sources"]?.length ?? 0) > 0) &&

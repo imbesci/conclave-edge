@@ -28,7 +28,7 @@ type CitationDrawerProps = {
   onOpenArtifact?: (artifactId: string, opts?: OpenAt) => void;
 };
 
-export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact }: CitationDrawerProps) {
+function useCitationPassages(target: CitationTarget) {
   const { spaceId } = useSpace();
   const hasHome = useFeature("board");
   const [step, setStep] = useState<{ target: CitationTarget; ref: string } | null>(null);
@@ -78,6 +78,12 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
         ? schedulePrefetchDocument(spaceId, target.artifactId, { name: target.label })
         : null;
   };
+  return { hasHome, setStep, at, error, passageRef, passages, here, cancelPrefetch, prefetchFile };
+}
+
+export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact }: CitationDrawerProps) {
+  const { hasHome, setStep, at, error, passageRef, passages, here, cancelPrefetch, prefetchFile } =
+    useCitationPassages(target);
   const citation: CitationEvidence | undefined = at?.citation;
   const evidence = citation?.evidence ?? {};
   const text = String(evidence["text"] ?? "");

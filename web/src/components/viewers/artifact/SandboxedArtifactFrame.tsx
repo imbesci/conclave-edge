@@ -122,24 +122,33 @@ function SandboxFrameWrap({
   );
 }
 
-export function SandboxedArtifactFrame({
+type UseArtifactFrameStateOptions = {
+  content: string;
+  mode: "html" | "svg";
+  comments: ArtifactComment[] | undefined;
+  focusAnchor: ReviewAnchor | null | undefined;
+  onClickCommentMark: ((commentId: string) => void) | undefined;
+  interactive: boolean;
+};
+
+function useArtifactFrameState({
   content,
-  mode = "html",
-  title,
+  mode,
   comments,
   focusAnchor,
-  onRequestComment,
   onClickCommentMark,
-}: {
-  content: string;
-  mode?: "html" | "svg";
-  title?: string;
-  comments?: ArtifactComment[];
-  focusAnchor?: ReviewAnchor | null;
-  onRequestComment?: (anchor: ElementAnchor) => void;
-  onClickCommentMark?: (commentId: string) => void;
-}) {
-  const interactive = Boolean(onRequestComment);
+  interactive,
+}: UseArtifactFrameStateOptions): {
+  srcDoc: string;
+  iframeRef: RefObject<HTMLIFrameElement | null>;
+  picked: ElementAnchor | null;
+  setPicked: Dispatch<SetStateAction<ElementAnchor | null>>;
+  view: "source" | "preview";
+  setView: Dispatch<SetStateAction<"source" | "preview">>;
+  setLoads: Dispatch<SetStateAction<number>>;
+  copied: boolean;
+  copy: () => void;
+} {
   const bridge = useMemo(
     () => (interactive ? { nonce: randomToken(), token: randomToken() } : undefined),
     [content, mode, interactive],
@@ -207,6 +216,29 @@ export function SandboxedArtifactFrame({
       setTimeout(() => setCopied(false), 1500);
     });
   };
+  return { srcDoc, iframeRef, picked, setPicked, view, setView, setLoads, copied, copy };
+}
+
+export function SandboxedArtifactFrame({
+  content,
+  mode = "html",
+  title,
+  comments,
+  focusAnchor,
+  onRequestComment,
+  onClickCommentMark,
+}: {
+  content: string;
+  mode?: "html" | "svg";
+  title?: string;
+  comments?: ArtifactComment[];
+  focusAnchor?: ReviewAnchor | null;
+  onRequestComment?: (anchor: ElementAnchor) => void;
+  onClickCommentMark?: (commentId: string) => void;
+}) {
+  const interactive = Boolean(onRequestComment);
+  const { srcDoc, iframeRef, picked, setPicked, view, setView, setLoads, copied, copy } =
+    useArtifactFrameState({ content, mode, comments, focusAnchor, onClickCommentMark, interactive });
   return (
     <SandboxFrameWrap
       content={content}

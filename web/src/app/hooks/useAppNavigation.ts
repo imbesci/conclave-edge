@@ -17,47 +17,31 @@ type UseAppNavigationOptions = {
   allowPopRef: RefObject<boolean>;
   navLayout: ReturnType<typeof useNavLayout>;
 };
-export function useAppNavigation({
-  navRef,
+type UseHistorySyncOptions = {
+  lastWinWidthRef: RefObject<number>;
+  setRoute: Dispatch<SetStateAction<AppRoute>>;
+  routeRef: RefObject<AppRoute>;
+  historyIdxRef: RefObject<number>;
+  revertingPopRef: RefObject<boolean>;
+  allowPopRef: RefObject<boolean>;
+  setViewportWidth: Dispatch<SetStateAction<number>>;
+  setMobileNavOpen: Dispatch<SetStateAction<boolean>>;
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  navigateRef: RefObject<(next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void>;
+};
+
+function useHistorySync({
   lastWinWidthRef,
   setRoute,
   routeRef,
   historyIdxRef,
   revertingPopRef,
   allowPopRef,
-  navLayout,
-}: UseAppNavigationOptions) {
-  const { setViewportWidth, mobileNavOpen, setMobileNavOpen } = navLayout;
-
-  const navigate = useCallback((next: AppRoute, replace = false, opts?: { confirmed?: boolean }) => {
-    const curUrl = routePath(routeRef.current);
-    const url = routePath(next);
-    if (!opts?.confirmed) {
-      if (url !== curUrl) {
-        ifDiscardable(() => {
-          closeEvidencePanel({ force: true });
-          navigateRef.current(next, replace, { confirmed: true });
-        });
-        return;
-      } else if (!closeEvidencePanel()) {
-        return;
-      }
-    }
-    routeRef.current = next;
-    setRoute(next);
-    setMobileNavOpen(false);
-    const browserUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (browserUrl !== url) {
-      if (replace) {
-        window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", url);
-      } else {
-        historyIdxRef.current += 1;
-        window.history.pushState({ __conclaveIdx: historyIdxRef.current }, "", url);
-      }
-    }
-  }, []);
-  const navigateRef = useRef(navigate);
-
+  setViewportWidth,
+  setMobileNavOpen,
+  navigate,
+  navigateRef,
+}: UseHistorySyncOptions) {
   useEffect(() => {
     const existing = window.history.state as { __conclaveIdx?: unknown } | null;
     if (!existing || typeof existing.__conclaveIdx !== "number") {
@@ -143,6 +127,61 @@ export function useAppNavigation({
     sw.addEventListener("message", onSwMessage);
     return () => sw.removeEventListener("message", onSwMessage);
   }, [navigate]);
+}
+
+export function useAppNavigation({
+  navRef,
+  lastWinWidthRef,
+  setRoute,
+  routeRef,
+  historyIdxRef,
+  revertingPopRef,
+  allowPopRef,
+  navLayout,
+}: UseAppNavigationOptions) {
+  const { setViewportWidth, mobileNavOpen, setMobileNavOpen } = navLayout;
+
+  const navigate = useCallback((next: AppRoute, replace = false, opts?: { confirmed?: boolean }) => {
+    const curUrl = routePath(routeRef.current);
+    const url = routePath(next);
+    if (!opts?.confirmed) {
+      if (url !== curUrl) {
+        ifDiscardable(() => {
+          closeEvidencePanel({ force: true });
+          navigateRef.current(next, replace, { confirmed: true });
+        });
+        return;
+      } else if (!closeEvidencePanel()) {
+        return;
+      }
+    }
+    routeRef.current = next;
+    setRoute(next);
+    setMobileNavOpen(false);
+    const browserUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (browserUrl !== url) {
+      if (replace) {
+        window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", url);
+      } else {
+        historyIdxRef.current += 1;
+        window.history.pushState({ __conclaveIdx: historyIdxRef.current }, "", url);
+      }
+    }
+  }, []);
+  const navigateRef = useRef(navigate);
+
+  useHistorySync({
+    lastWinWidthRef,
+    setRoute,
+    routeRef,
+    historyIdxRef,
+    revertingPopRef,
+    allowPopRef,
+    setViewportWidth,
+    setMobileNavOpen,
+    navigate,
+    navigateRef,
+  });
 
   useEffect(() => {
     if (mobileNavOpen) {

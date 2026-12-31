@@ -29,39 +29,31 @@ type UseRunCardOptions = {
   onStop: (() => void) | undefined;
 };
 
-export function useRunCard({
+type UseRunCardModelOptions = {
+  run: ChatRun;
+  state: RunState | undefined;
+  draft: StreamDraft | undefined;
+  approvals: Approval[] | undefined;
+  files: Artifact[] | undefined;
+  width: number;
+  id: string;
+  prompt: string | null | undefined;
+  status: string | undefined;
+  now: number;
+};
+
+function useRunCardModel({
   run,
   state,
   draft,
   approvals,
   files,
   width,
-  onOpen,
-  onLineage,
-  onStop,
-}: UseRunCardOptions) {
-  const { id, prompt, status } = run;
-
-  const isActive = Boolean(status && !isOver(status));
-  const handlers = useRef({ onOpen, onLineage, onStop });
-  handlers.current = { onOpen, onLineage, onStop };
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!isActive) return;
-    let timer: number | undefined;
-    const go = () => {
-      window.clearInterval(timer);
-      if (document.visibilityState === "hidden") return;
-      setNow(Date.now());
-      timer = window.setInterval(() => setNow(Date.now()), 1000);
-    };
-    go();
-    document.addEventListener("visibilitychange", go);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", go);
-    };
-  }, [isActive, id]);
+  id,
+  prompt,
+  status,
+  now,
+}: UseRunCardModelOptions) {
   const savedSteps = state?.workflow?.steps;
   const activities = draft?.activities;
   const subagents = draft?.subagents;
@@ -143,6 +135,43 @@ export function useRunCard({
     clockOffsetMs,
     fittedWidth,
   ]);
+  return card;
+}
+
+export function useRunCard({
+  run,
+  state,
+  draft,
+  approvals,
+  files,
+  width,
+  onOpen,
+  onLineage,
+  onStop,
+}: UseRunCardOptions) {
+  const { id, prompt, status } = run;
+
+  const isActive = Boolean(status && !isOver(status));
+  const handlers = useRef({ onOpen, onLineage, onStop });
+  handlers.current = { onOpen, onLineage, onStop };
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!isActive) return;
+    let timer: number | undefined;
+    const go = () => {
+      window.clearInterval(timer);
+      if (document.visibilityState === "hidden") return;
+      setNow(Date.now());
+      timer = window.setInterval(() => setNow(Date.now()), 1000);
+    };
+    go();
+    document.addEventListener("visibilitychange", go);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", go);
+    };
+  }, [isActive, id]);
+  const card = useRunCardModel({ run, state, draft, approvals, files, width, id, prompt, status, now });
   const canOpen = Boolean(onOpen);
   const canTrace = Boolean(onLineage);
   const canStop = isActive && Boolean(onStop);

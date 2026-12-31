@@ -24,6 +24,68 @@ type GridToolbarProps = {
   setSort: Dispatch<SetStateAction<SortState>>;
   toCheck: number;
 };
+type GridFilterSelectProps = {
+  columns: GridColumn[];
+  filterColId: string;
+  setFilterColId: Dispatch<SetStateAction<string>>;
+  filterCol: GridColumn | undefined;
+  filterVal: string;
+  setFilterVal: Dispatch<SetStateAction<string>>;
+  valueTest: ValueFilter | null;
+};
+
+function GridFilterSelect({
+  columns,
+  filterColId,
+  setFilterColId,
+  filterCol,
+  filterVal,
+  setFilterVal,
+  valueTest,
+}: GridFilterSelectProps) {
+  return (
+    <>
+      <select
+        className="grids-select !max-w-[155px] max-[680px]:order-2 max-[680px]:!max-w-[132px] max-[680px]:shrink-0"
+        aria-label="Filter by question column"
+        value={filterColId}
+        onChange={(e) => setFilterColId(e.target.value)}
+      >
+        <option value="">By column…</option>
+        {columns.map((c) => (
+          <option key={c.column_id} value={c.column_id}>
+            {c.title}
+          </option>
+        ))}
+      </select>
+      {filterColId && (
+        <div className="inline-flex items-center gap-1.5 max-[680px]:order-3 max-[680px]:basis-full">
+          <input
+            className={cn(GRID_INPUT, "w-[120px] max-[680px]:flex-1 max-[680px]:w-auto")}
+            value={filterVal}
+            onChange={(e) => setFilterVal(e.target.value)}
+            placeholder={
+              filterCol?.answer_type === "date"
+                ? "e.g. > 1 Jun 2028"
+                : filterCol?.answer_type === "number"
+                  ? `e.g. > 5${filterCol.unit === "%" ? "%" : ""}`
+                  : "e.g. Yes"
+            }
+            aria-label="Filter value"
+            aria-invalid={Boolean(valueTest?.problem)}
+            aria-describedby={valueTest?.problem ? "grid-filter-problem" : undefined}
+          />
+          {valueTest?.problem && (
+            <span id="grid-filter-problem" className="lbl !text-[var(--warn-ink)] shrink-0" role="status">
+              {valueTest.problem}
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function GridToolbar({
   rows,
   progress,
@@ -85,45 +147,15 @@ export function GridToolbar({
       </div>
 
       {columns.length > 0 && (
-        <>
-          <select
-            className="grids-select !max-w-[155px] max-[680px]:order-2 max-[680px]:!max-w-[132px] max-[680px]:shrink-0"
-            aria-label="Filter by question column"
-            value={filterColId}
-            onChange={(e) => setFilterColId(e.target.value)}
-          >
-            <option value="">By column…</option>
-            {columns.map((c) => (
-              <option key={c.column_id} value={c.column_id}>
-                {c.title}
-              </option>
-            ))}
-          </select>
-          {filterColId && (
-            <div className="inline-flex items-center gap-1.5 max-[680px]:order-3 max-[680px]:basis-full">
-              <input
-                className={cn(GRID_INPUT, "w-[120px] max-[680px]:flex-1 max-[680px]:w-auto")}
-                value={filterVal}
-                onChange={(e) => setFilterVal(e.target.value)}
-                placeholder={
-                  filterCol?.answer_type === "date"
-                    ? "e.g. > 1 Jun 2028"
-                    : filterCol?.answer_type === "number"
-                      ? `e.g. > 5${filterCol.unit === "%" ? "%" : ""}`
-                      : "e.g. Yes"
-                }
-                aria-label="Filter value"
-                aria-invalid={Boolean(valueTest?.problem)}
-                aria-describedby={valueTest?.problem ? "grid-filter-problem" : undefined}
-              />
-              {valueTest?.problem && (
-                <span id="grid-filter-problem" className="lbl !text-[var(--warn-ink)] shrink-0" role="status">
-                  {valueTest.problem}
-                </span>
-              )}
-            </div>
-          )}
-        </>
+        <GridFilterSelect
+          columns={columns}
+          filterColId={filterColId}
+          setFilterColId={setFilterColId}
+          filterCol={filterCol}
+          filterVal={filterVal}
+          setFilterVal={setFilterVal}
+          valueTest={valueTest}
+        />
       )}
 
       {sort && (

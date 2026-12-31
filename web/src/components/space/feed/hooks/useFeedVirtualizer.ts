@@ -31,30 +31,25 @@ type UseFeedVirtualizerOptions = {
   setScrollMargin: Dispatch<SetStateAction<number>>;
 };
 
-export function useFeedVirtualizer({
+type UseScrollAnchoringOptions = {
+  spaceId: string;
+  feedRef: RefObject<HTMLDivElement | null>;
+  messages: Message[];
+  messagesRef: RefObject<Message[]>;
+  virtualized: boolean;
+  stackRef: RefObject<HTMLDivElement | null>;
+  scrollMargin: number;
+};
+
+function useScrollAnchoring({
   spaceId,
   feedRef,
   messages,
   messagesRef,
   virtualized,
   stackRef,
-  listTopInFeed,
   scrollMargin,
-  setScrollMargin,
-}: UseFeedVirtualizerOptions) {
-  useLayoutEffect(() => {
-    if (!virtualized) return;
-    const update = () => {
-      const next = Math.max(0, Math.round(listTopInFeed()));
-      setScrollMargin((prev) => (Math.abs(prev - next) > 1 ? next : prev));
-    };
-    update();
-    const parent = stackRef.current?.parentElement;
-    if (!parent || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(update);
-    ro.observe(parent);
-    return () => ro.disconnect();
-  }, [virtualized, messages.length, listTopInFeed]);
+}: UseScrollAnchoringOptions) {
   const estimateSize = useCallback(
     (i: number) => (EST_HEIGHT[messagesRef.current[i]?.kind ?? "chat"] ?? 88) + ROW_GAP_PX,
     [],
@@ -122,6 +117,56 @@ export function useFeedVirtualizer({
     }
     return null;
   }, [feedRef]);
+  return {
+    virtualizer,
+    bottomRafRef,
+    cancelPendingBottomScroll,
+    heightMapRef,
+    anchorRef,
+    pendingPrependRef,
+    pendingFocusRef,
+    atBottomRef,
+    focusRafRef,
+    findVisibleAnchor,
+  };
+}
+
+export function useFeedVirtualizer({
+  spaceId,
+  feedRef,
+  messages,
+  messagesRef,
+  virtualized,
+  stackRef,
+  listTopInFeed,
+  scrollMargin,
+  setScrollMargin,
+}: UseFeedVirtualizerOptions) {
+  useLayoutEffect(() => {
+    if (!virtualized) return;
+    const update = () => {
+      const next = Math.max(0, Math.round(listTopInFeed()));
+      setScrollMargin((prev) => (Math.abs(prev - next) > 1 ? next : prev));
+    };
+    update();
+    const parent = stackRef.current?.parentElement;
+    if (!parent || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, [virtualized, messages.length, listTopInFeed]);
+  const {
+    virtualizer,
+    bottomRafRef,
+    cancelPendingBottomScroll,
+    heightMapRef,
+    anchorRef,
+    pendingPrependRef,
+    pendingFocusRef,
+    atBottomRef,
+    focusRafRef,
+    findVisibleAnchor,
+  } = useScrollAnchoring({ spaceId, feedRef, messages, messagesRef, virtualized, stackRef, scrollMargin });
   return {
     virtualizer,
     bottomRafRef,

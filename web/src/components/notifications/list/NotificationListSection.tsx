@@ -27,6 +27,73 @@ export type NotificationListSectionProps = {
   notificationList: ReturnType<typeof useNotificationList>;
   mutateOne: (item: NotificationItem, action: "read" | "unread" | "clear") => Promise<void>;
 };
+type NotificationFiltersProps = {
+  unreadCount: number;
+  cap: number;
+  unreadOnly: boolean;
+  setUnreadOnly: Dispatch<SetStateAction<boolean>>;
+  category: string;
+  setCategory: Dispatch<SetStateAction<string>>;
+  loading: boolean;
+  loadList: (opts?: { append?: boolean; cursor?: string }) => Promise<void>;
+};
+
+function NotificationFilters({
+  unreadCount,
+  cap,
+  unreadOnly,
+  setUnreadOnly,
+  category,
+  setCategory,
+  loading,
+  loadList,
+}: NotificationFiltersProps) {
+  return (
+    <div className="page-filters">
+      <div className="seg" role="group" aria-label="Read status filter">
+        {[false, true].map((only) => (
+          <button
+            key={String(only)}
+            type="button"
+            className={cn(unreadOnly === only && "on")}
+            aria-pressed={unreadOnly === only}
+            onClick={() => setUnreadOnly(only)}
+          >
+            {only ? "Unread" : "All"}
+            {only && unreadCount > 0 && (
+              <span className="seg-count">{formatBadgeCount(unreadCount, cap)}</span>
+            )}
+          </button>
+        ))}
+      </div>
+      <div className="at-end">
+        <select
+          className="version-select"
+          aria-label="Category filter"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+        >
+          {CATEGORY_FILTERS.map((cat) => (
+            <option key={cat.id || "all"} value={cat.id}>
+              {cat.label}
+            </option>
+          ))}
+        </select>
+        <Button
+          size="icon"
+          variant="ghost"
+          disabled={loading}
+          title="Refresh"
+          aria-label="Refresh notifications"
+          onClick={() => void loadList()}
+        >
+          <RefreshCw size={14} className={loading ? "animate-spin" : undefined} />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function NotificationListSection({
   unreadCount,
   cap,
@@ -42,48 +109,16 @@ export function NotificationListSection({
 
   return (
     <div>
-      <div className="page-filters">
-        <div className="seg" role="group" aria-label="Read status filter">
-          {[false, true].map((only) => (
-            <button
-              key={String(only)}
-              type="button"
-              className={cn(unreadOnly === only && "on")}
-              aria-pressed={unreadOnly === only}
-              onClick={() => setUnreadOnly(only)}
-            >
-              {only ? "Unread" : "All"}
-              {only && unreadCount > 0 && (
-                <span className="seg-count">{formatBadgeCount(unreadCount, cap)}</span>
-              )}
-            </button>
-          ))}
-        </div>
-        <div className="at-end">
-          <select
-            className="version-select"
-            aria-label="Category filter"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            {CATEGORY_FILTERS.map((cat) => (
-              <option key={cat.id || "all"} value={cat.id}>
-                {cat.label}
-              </option>
-            ))}
-          </select>
-          <Button
-            size="icon"
-            variant="ghost"
-            disabled={loading}
-            title="Refresh"
-            aria-label="Refresh notifications"
-            onClick={() => void loadList()}
-          >
-            <RefreshCw size={14} className={loading ? "animate-spin" : undefined} />
-          </Button>
-        </div>
-      </div>
+      <NotificationFilters
+        unreadCount={unreadCount}
+        cap={cap}
+        unreadOnly={unreadOnly}
+        setUnreadOnly={setUnreadOnly}
+        category={category}
+        setCategory={setCategory}
+        loading={loading}
+        loadList={loadList}
+      />
 
       {error && (
         <div className="alert-box mb-3 flex items-center justify-between gap-2.5" role="alert">

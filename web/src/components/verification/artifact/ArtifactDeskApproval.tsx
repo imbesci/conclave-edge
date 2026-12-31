@@ -38,6 +38,99 @@ type DeskApprovalPanelProps = {
   withdraw: (id: string) => Promise<void>;
 };
 
+type DeskApprovalFormProps = {
+  artifact: Artifact;
+  data: DeskApprovalList;
+  setOpen: Dispatch<SetStateAction<boolean>>;
+  note: string;
+  setNote: Dispatch<SetStateAction<string>>;
+  busy: boolean;
+  approvals: DeskApproval[];
+  mine: DeskApproval | undefined;
+  canApprove: boolean;
+  approve: (e: React.FormEvent) => Promise<void>;
+  withdraw: (id: string) => Promise<void>;
+};
+
+function DeskApprovalForm({
+  artifact,
+  data,
+  setOpen,
+  note,
+  setNote,
+  busy,
+  approvals,
+  mine,
+  canApprove,
+  approve,
+  withdraw,
+}: DeskApprovalFormProps) {
+  return (
+    <div
+      className="absolute top-[calc(100%+6px)] right-0 z-[60] flex w-[min(320px,90vw)] flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5 shadow-[var(--shadow-float)] max-sm:fixed max-sm:inset-x-3 max-sm:top-[calc(94px+env(safe-area-inset-top))] max-sm:right-auto max-sm:w-auto"
+      role="dialog"
+      aria-label="File desk approval"
+    >
+      <strong className="text-[12.5px]">
+        Desk sign-off{artifact.version ? ` · v${artifact.version}` : ""}
+      </strong>
+
+      {approvals.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          {approvals.map((a) => (
+            <div
+              key={a.desk_approval_id}
+              className="flex items-start justify-between gap-1.5 rounded-md border border-[var(--ok-line)] bg-[var(--ok-bg)] px-2 py-1.5"
+            >
+              <div className="text-[12px]">
+                <strong>{a.approved_by_name}</strong>
+                <div className="lbl">{dateTime(a.created_at)}</div>
+                {a.note && <div className="mt-0.5">{a.note}</div>}
+              </div>
+              {a.mine && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void withdraw(a.desk_approval_id)}
+                >
+                  Withdraw
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="lbl">No desk approval on this version yet.</div>
+      )}
+
+      {canApprove ? (
+        <form onSubmit={(e) => void approve(e)} className="flex flex-col gap-1.5">
+          <input
+            className={VERIF_INLINE_INPUT_CLS}
+            maxLength={500}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Optional note (e.g. Verified tabs & totals)…"
+            aria-label="Desk approval note"
+          />
+          <div className={VERIF_INLINE_ACTIONS_CLS}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+              Close
+            </Button>
+            <Button type="submit" size="sm" variant="accent" disabled={busy}>
+              <Stamp size={12} />
+              {busy ? "Saving…" : "Desk-approve"}
+            </Button>
+          </div>
+        </form>
+      ) : !mine && data.why_not ? (
+        <div className="lbl text-[var(--warn-ink)]">{data.why_not}</div>
+      ) : null}
+    </div>
+  );
+}
+
 function DeskApprovalPanel({
   artifact,
   data,
@@ -88,68 +181,19 @@ function DeskApprovalPanel({
       </Button>
 
       {open && (
-        <div
-          className="absolute top-[calc(100%+6px)] right-0 z-[60] flex w-[min(320px,90vw)] flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5 shadow-[var(--shadow-float)] max-sm:fixed max-sm:inset-x-3 max-sm:top-[calc(94px+env(safe-area-inset-top))] max-sm:right-auto max-sm:w-auto"
-          role="dialog"
-          aria-label="File desk approval"
-        >
-          <strong className="text-[12.5px]">
-            Desk sign-off{artifact.version ? ` · v${artifact.version}` : ""}
-          </strong>
-
-          {approvals.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              {approvals.map((a) => (
-                <div
-                  key={a.desk_approval_id}
-                  className="flex items-start justify-between gap-1.5 rounded-md border border-[var(--ok-line)] bg-[var(--ok-bg)] px-2 py-1.5"
-                >
-                  <div className="text-[12px]">
-                    <strong>{a.approved_by_name}</strong>
-                    <div className="lbl">{dateTime(a.created_at)}</div>
-                    {a.note && <div className="mt-0.5">{a.note}</div>}
-                  </div>
-                  {a.mine && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() => void withdraw(a.desk_approval_id)}
-                    >
-                      Withdraw
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="lbl">No desk approval on this version yet.</div>
-          )}
-
-          {canApprove ? (
-            <form onSubmit={(e) => void approve(e)} className="flex flex-col gap-1.5">
-              <input
-                className={VERIF_INLINE_INPUT_CLS}
-                maxLength={500}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Optional note (e.g. Verified tabs & totals)…"
-                aria-label="Desk approval note"
-              />
-              <div className={VERIF_INLINE_ACTIONS_CLS}>
-                <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
-                  Close
-                </Button>
-                <Button type="submit" size="sm" variant="accent" disabled={busy}>
-                  <Stamp size={12} />
-                  {busy ? "Saving…" : "Desk-approve"}
-                </Button>
-              </div>
-            </form>
-          ) : !mine && data.why_not ? (
-            <div className="lbl text-[var(--warn-ink)]">{data.why_not}</div>
-          ) : null}
-        </div>
+        <DeskApprovalForm
+          artifact={artifact}
+          data={data}
+          setOpen={setOpen}
+          note={note}
+          setNote={setNote}
+          busy={busy}
+          approvals={approvals}
+          mine={mine}
+          canApprove={canApprove}
+          approve={approve}
+          withdraw={withdraw}
+        />
       )}
     </div>
   );

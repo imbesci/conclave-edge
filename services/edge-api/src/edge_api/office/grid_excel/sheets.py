@@ -98,6 +98,45 @@ def _write_headers(
     return figures, ans_widths, flag_widths, flags_total_col
 
 
+def _write_answer_cell(figures, ans_widths: dict[int, float], ci, col, cid, cell_data, ac):
+    stated = cell_data.get("stated")
+    kind = col["answer_type"]
+    unit = col.get("unit") or ""
+
+    if stated is False:
+        _write_text_cell(ac, "Not stated")
+        ac.font = _FONT_MUTED
+    elif stated is True:
+        val = cell_data.get("value")
+        disp = cell_data.get("text") or ""
+        if kind == "number" and isinstance(val, (int, float)) and not isinstance(val, bool):
+            ac.value = val
+            ac.number_format = _number_format(unit, figures[cid])
+            ac.alignment = Alignment(horizontal="right", vertical="top")
+            ac.font = _FONT_BODY
+        elif kind == "date":
+            parsed_d = _parse_iso_date(val)
+            if parsed_d is not None:
+                ac.value = parsed_d
+                ac.number_format = "dd mmm yyyy"
+                ac.alignment = Alignment(horizontal="right", vertical="top")
+                ac.font = _FONT_BODY
+            else:
+                _write_text_cell(ac, disp or str(val or ""))
+                ac.font = _FONT_BODY
+        elif kind == "yes_no" and isinstance(val, bool):
+            _write_text_cell(ac, "Yes" if val else "No")
+            ac.font = _FONT_BODY
+        else:
+            _write_text_cell(ac, disp)
+            ac.font = _FONT_BODY
+            ans_widths[ci] = max(ans_widths[ci], min(44, len(disp) + 3))
+    elif cell_data.get("error"):
+        _write_text_cell(ac, f"Error: {cell_data['error']}")
+        ac.font = _FONT_CHECK_FLAG
+    return stated
+
+
 def _write_file_row(
     ws_answers,
     ws_sources,
@@ -137,41 +176,7 @@ def _write_file_row(
             fc.fill = _CHECK_FLAG_FILL if flag_kind == "check" else _FLAG_FILL
             flag_widths[ci] = max(flag_widths[ci], min(42, len(flag_reason) + 4))
 
-        stated = cell_data.get("stated")
-        kind = col["answer_type"]
-        unit = col.get("unit") or ""
-
-        if stated is False:
-            _write_text_cell(ac, "Not stated")
-            ac.font = _FONT_MUTED
-        elif stated is True:
-            val = cell_data.get("value")
-            disp = cell_data.get("text") or ""
-            if kind == "number" and isinstance(val, (int, float)) and not isinstance(val, bool):
-                ac.value = val
-                ac.number_format = _number_format(unit, figures[cid])
-                ac.alignment = Alignment(horizontal="right", vertical="top")
-                ac.font = _FONT_BODY
-            elif kind == "date":
-                parsed_d = _parse_iso_date(val)
-                if parsed_d is not None:
-                    ac.value = parsed_d
-                    ac.number_format = "dd mmm yyyy"
-                    ac.alignment = Alignment(horizontal="right", vertical="top")
-                    ac.font = _FONT_BODY
-                else:
-                    _write_text_cell(ac, disp or str(val or ""))
-                    ac.font = _FONT_BODY
-            elif kind == "yes_no" and isinstance(val, bool):
-                _write_text_cell(ac, "Yes" if val else "No")
-                ac.font = _FONT_BODY
-            else:
-                _write_text_cell(ac, disp)
-                ac.font = _FONT_BODY
-                ans_widths[ci] = max(ans_widths[ci], min(44, len(disp) + 3))
-        elif cell_data.get("error"):
-            _write_text_cell(ac, f"Error: {cell_data['error']}")
-            ac.font = _FONT_CHECK_FLAG
+        stated = _write_answer_cell(figures, ans_widths, ci, col, cid, cell_data, ac)
 
         if flag_kind:
             ac.fill = _CHECK_FLAG_FILL if flag_kind == "check" else _FLAG_FILL
@@ -220,23 +225,7 @@ def _write_file_row(
     return src_row
 
 
-def _write_summary(
-    ws_summary, columns: list[dict[str, Any]], num_cols, num_rows, last_ans_row, figures
-) -> None:
-    _write_text_cell(ws_summary.cell(4, 1), "Files in grid")
-    ws_summary.cell(4, 1).font = _FONT_BOLD
-    c_files = ws_summary.cell(4, 2)
-    c_files.value = f"=COUNTA(Answers!A2:A{last_ans_row})" if num_rows else 0
-    c_files.font = _FONT_BOLD
-    c_files.number_format = "#,##0"
-
-    _write_text_cell(ws_summary.cell(4, 4), "Total flags")
-    ws_summary.cell(4, 4).font = _FONT_BOLD
-    c_flags = ws_summary.cell(4, 5)
-    c_flags.value = f"=SUM(E7:E{6 + num_cols})" if num_cols else 0
-    c_flags.font = _FONT_BOLD
-    c_flags.number_format = "#,##0"
-
+def _write_summary_table(ws_summary, columns: list[dict[str, Any]], num_rows, last_ans_row, figures) -> None:
     sum_headers = [
         ("Question", 28),
         ("Type", 16),
@@ -323,3 +312,23 @@ def _write_summary(
                 cell.alignment = Alignment(horizontal="left", vertical="center")
             if idx % 2 == 1:
                 cell.fill = _ZEBRA_FILL
+
+
+def _write_summary(
+    ws_summary, columns: list[dict[str, Any]], num_cols, num_rows, last_ans_row, figures
+) -> None:
+    _write_text_cell(ws_summary.cell(4, 1), "Files in grid")
+    ws_summary.cell(4, 1).font = _FONT_BOLD
+    c_files = ws_summary.cell(4, 2)
+    c_files.value = f"=COUNTA(Answers!A2:A{last_ans_row})" if num_rows else 0
+    c_files.font = _FONT_BOLD
+    c_files.number_format = "#,##0"
+
+    _write_text_cell(ws_summary.cell(4, 4), "Total flags")
+    ws_summary.cell(4, 4).font = _FONT_BOLD
+    c_flags = ws_summary.cell(4, 5)
+    c_flags.value = f"=SUM(E7:E{6 + num_cols})" if num_cols else 0
+    c_flags.font = _FONT_BOLD
+    c_flags.number_format = "#,##0"
+
+    _write_summary_table(ws_summary, columns, num_rows, last_ans_row, figures)

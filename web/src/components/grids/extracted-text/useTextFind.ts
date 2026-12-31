@@ -35,7 +35,31 @@ type UseTextFindOptions = {
   setPageInput: Dispatch<SetStateAction<string>>;
   setFindInput: Dispatch<SetStateAction<string>>;
 };
-export function useTextFind({
+type UseFindMatchesOptions = {
+  spaceId: string;
+  artifactId: string;
+  initialPage: number | null;
+  initialOrd: number | null;
+  highlight: string | null;
+  win: FileTextWindow | null;
+  setWin: Dispatch<SetStateAction<FileTextWindow | null>>;
+  chunks: FileTextChunk[];
+  reqSeqRef: RefObject<number>;
+  loadWindow: (
+    opts?: { page?: number; from_ord?: number; find?: string },
+    fallbackOrd?: number | null,
+  ) => Promise<void>;
+  initialWindowOpts:
+    | { page: number; find?: undefined; from_ord?: undefined }
+    | { find: string; page?: undefined; from_ord?: undefined }
+    | { from_ord: number; page?: undefined; find?: undefined }
+    | { page?: undefined; find?: undefined; from_ord?: undefined };
+  pageInput: string;
+  setPageInput: Dispatch<SetStateAction<string>>;
+  setFindInput: Dispatch<SetStateAction<string>>;
+};
+
+function useFindMatches({
   spaceId,
   artifactId,
   initialPage,
@@ -50,7 +74,7 @@ export function useTextFind({
   pageInput,
   setPageInput,
   setFindInput,
-}: UseTextFindOptions) {
+}: UseFindMatchesOptions) {
   const [activeFind, setActiveFind] = useState("");
   const [matchIdx, setMatchIdx] = useState(0);
   const movedRef = useRef(false);
@@ -125,6 +149,42 @@ export function useTextFind({
     if (initialOrd != null && initialOrd >= 0) return chunks.find((c) => c.ord === initialOrd)?.chunk_id;
     return undefined;
   }, [chunks, activeHighlight, activeFind, initialPage, initialOrd, pageInput, win?.matches, matchIdx]);
+  return { activeFind, setActiveFind, matchIdx, setMatchIdx, movedRef, activeHighlight, targetChunkId };
+}
+
+export function useTextFind({
+  spaceId,
+  artifactId,
+  initialPage,
+  initialOrd,
+  highlight,
+  win,
+  setWin,
+  chunks,
+  reqSeqRef,
+  loadWindow,
+  initialWindowOpts,
+  pageInput,
+  setPageInput,
+  setFindInput,
+}: UseTextFindOptions) {
+  const { activeFind, setActiveFind, matchIdx, setMatchIdx, movedRef, activeHighlight, targetChunkId } =
+    useFindMatches({
+      spaceId,
+      artifactId,
+      initialPage,
+      initialOrd,
+      highlight,
+      win,
+      setWin,
+      chunks,
+      reqSeqRef,
+      loadWindow,
+      initialWindowOpts,
+      pageInput,
+      setPageInput,
+      setFindInput,
+    });
   const targetRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (targetChunkId) targetRef.current?.scrollIntoView({ block: "center" });

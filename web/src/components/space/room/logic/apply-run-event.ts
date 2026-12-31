@@ -54,66 +54,23 @@ type ApplyRunEventOptions = {
   fromSubagent: boolean;
   cur: StreamDraft;
 };
-export function applyRunEvent({
+type ApplyWritingEventOptions = {
+  prev: Record<string, StreamDraft>;
+  ev: StreamEvent;
+  id: string;
+  fromSubagent: boolean;
+  cur: StreamDraft;
+  threadRootId: string | null;
+};
+
+function applyWritingEvent({
   prev,
   ev,
   id,
   fromSubagent,
   cur,
-}: ApplyRunEventOptions): Record<string, StreamDraft> | undefined {
-  const threadRootId = ev.thread_root_id ?? cur.thread_root_id ?? null;
-  if (ev.kind === "snapshot") {
-    const isSameStep = (a: StreamActivity, b: StreamActivity) =>
-      a.step_id === b.step_id && (a.agent_task_id ?? id) === (b.agent_task_id ?? id);
-    return {
-      ...prev,
-      [id]: {
-        task_id: id,
-        role: ev.role || cur.role,
-        thread_root_id: threadRootId,
-        text: ev.text ?? cur.text,
-        thinking: !ev.thinking || cur.thinking.endsWith(ev.thinking) ? cur.thinking : ev.thinking,
-        activities:
-          ev.activities?.map((a) =>
-            withKnown(
-              a,
-              cur.activities.find((k) => isSameStep(k, a)),
-            ),
-          ) ?? cur.activities,
-        steers: ev.steers ?? cur.steers,
-        subagents:
-          ev.subagents?.map((s) =>
-            withKnown(
-              s,
-              cur.subagents?.find((k) => k.task_id === s.task_id),
-            ),
-          ) ?? cur.subagents,
-        subagentStepIds: (ev.activities ?? []).reduce(withStepId, cur.subagentStepIds ?? {}),
-        phase: ev.phase,
-        writing: ev.writing,
-        seq: ev.seq ?? cur.seq,
-        started_at: ev.started_at ?? cur.started_at,
-        serverClockOffsetMs: cur.serverClockOffsetMs,
-        updatedAt: Date.now(),
-      },
-    };
-  }
-  if (ev.kind === "token") {
-    if (ev.seq && ev.seq <= cur.seq && !ev.reset) return prev;
-    return {
-      ...prev,
-      [id]: {
-        ...cur,
-        role: ev.role || cur.role,
-        thread_root_id: threadRootId,
-        text: ev.reset ? (ev.delta ?? "") : cur.text + (ev.delta ?? ""),
-        phase: ev.kind,
-        writing: null,
-        seq: ev.seq ?? cur.seq,
-        updatedAt: Date.now(),
-      },
-    };
-  }
+  threadRootId,
+}: ApplyWritingEventOptions): Record<string, StreamDraft> | undefined {
   if (ev.kind === "writing") {
     return {
       ...prev,
@@ -200,4 +157,67 @@ export function applyRunEvent({
     return { ...prev, [id]: fromSubagent ? next : { ...next, phase: ev.kind, writing: null } };
   }
   return undefined;
+}
+
+export function applyRunEvent({
+  prev,
+  ev,
+  id,
+  fromSubagent,
+  cur,
+}: ApplyRunEventOptions): Record<string, StreamDraft> | undefined {
+  const threadRootId = ev.thread_root_id ?? cur.thread_root_id ?? null;
+  if (ev.kind === "snapshot") {
+    const isSameStep = (a: StreamActivity, b: StreamActivity) =>
+      a.step_id === b.step_id && (a.agent_task_id ?? id) === (b.agent_task_id ?? id);
+    return {
+      ...prev,
+      [id]: {
+        task_id: id,
+        role: ev.role || cur.role,
+        thread_root_id: threadRootId,
+        text: ev.text ?? cur.text,
+        thinking: !ev.thinking || cur.thinking.endsWith(ev.thinking) ? cur.thinking : ev.thinking,
+        activities:
+          ev.activities?.map((a) =>
+            withKnown(
+              a,
+              cur.activities.find((k) => isSameStep(k, a)),
+            ),
+          ) ?? cur.activities,
+        steers: ev.steers ?? cur.steers,
+        subagents:
+          ev.subagents?.map((s) =>
+            withKnown(
+              s,
+              cur.subagents?.find((k) => k.task_id === s.task_id),
+            ),
+          ) ?? cur.subagents,
+        subagentStepIds: (ev.activities ?? []).reduce(withStepId, cur.subagentStepIds ?? {}),
+        phase: ev.phase,
+        writing: ev.writing,
+        seq: ev.seq ?? cur.seq,
+        started_at: ev.started_at ?? cur.started_at,
+        serverClockOffsetMs: cur.serverClockOffsetMs,
+        updatedAt: Date.now(),
+      },
+    };
+  }
+  if (ev.kind === "token") {
+    if (ev.seq && ev.seq <= cur.seq && !ev.reset) return prev;
+    return {
+      ...prev,
+      [id]: {
+        ...cur,
+        role: ev.role || cur.role,
+        thread_root_id: threadRootId,
+        text: ev.reset ? (ev.delta ?? "") : cur.text + (ev.delta ?? ""),
+        phase: ev.kind,
+        writing: null,
+        seq: ev.seq ?? cur.seq,
+        updatedAt: Date.now(),
+      },
+    };
+  }
+  return applyWritingEvent({ prev, ev, id, fromSubagent, cur, threadRootId });
 }

@@ -2,7 +2,7 @@ import { Loader2, Plus, Radar } from "lucide-react";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { type Space } from "@/lib/api";
+import type { Person, Space } from "@/lib/api";
 import { defaultSpaceId as pickDefaultSpace } from "@/lib/rooms/default-space";
 import type { FeatureViewProps } from "@/lib/account/features";
 import { invalidateSpaceMonitors } from "@/lib/monitors/room-monitors";
@@ -16,6 +16,7 @@ import { MonitorDetailPage } from "./MonitorDetailPage";
 import { useMonitorList } from "./hooks/useMonitorList";
 import { MonitorFilters } from "./MonitorFilters";
 import { MonitorRows } from "./MonitorRows";
+import type { AppRoute } from "@/lib/navigation/route-types";
 
 export function MonitorsView(
   props: FeatureViewProps & { monitorId?: string; onNotificationsChanged?: () => void },
@@ -76,6 +77,74 @@ function QuickMonitorForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+type NoMonitorsProps = {
+  memberSpaces: Space[];
+  monitors: MonitorSummary[];
+  openModal: (reqText?: string) => void;
+};
+
+function NoMonitors({ memberSpaces, monitors, openModal }: NoMonitorsProps) {
+  return (
+    <div className="page-empty">
+      <Radar size={22} />
+      <h2>{monitors.length === 0 ? "No monitors yet" : "No monitors match these filters"}</h2>
+      <p>
+        {monitors.length === 0
+          ? "Watch a covenant, leverage ratio, credit rating, or issuer watchlist across any of your spaces. You can also ask in a chat or click Monitor this on any answer."
+          : "Try clearing the search or switching tabs."}
+      </p>
+      {monitors.length === 0 && memberSpaces.length > 0 && (
+        <Button variant="accent" onClick={() => openModal()}>
+          <Plus size={14} /> Set up your first monitor
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type MonitorCreateModalProps = {
+  me: Person;
+  spaces: Space[];
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  quickSpace: string;
+  modalOpen: boolean;
+  setModalOpen: Dispatch<SetStateAction<boolean>>;
+  modalAutoDraft: boolean;
+  modalRequest: string;
+  setQuickText: Dispatch<SetStateAction<string>>;
+};
+
+function MonitorCreateModal({
+  me,
+  spaces,
+  navigate,
+  quickSpace,
+  modalOpen,
+  setModalOpen,
+  modalAutoDraft,
+  modalRequest,
+  setQuickText,
+}: MonitorCreateModalProps) {
+  return (
+    <MonitorFormModal
+      open={modalOpen}
+      mode="create"
+      me={me.principal_id}
+      spaces={spaces}
+      initialSpaceId={quickSpace}
+      initialRequest={modalRequest}
+      autoDraft={modalAutoDraft}
+      onClose={() => setModalOpen(false)}
+      onSaved={(created) => {
+        setModalOpen(false);
+        setQuickText("");
+        toast.success(`Monitor "${created.name}" created`);
+        navigate({ view: "monitors", monitorId: created.monitor_id });
+      }}
+    />
   );
 }
 
@@ -152,20 +221,7 @@ function MonitorListPage({
           </Button>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="page-empty">
-          <Radar size={22} />
-          <h2>{monitors.length === 0 ? "No monitors yet" : "No monitors match these filters"}</h2>
-          <p>
-            {monitors.length === 0
-              ? "Watch a covenant, leverage ratio, credit rating, or issuer watchlist across any of your spaces. You can also ask in a chat or click Monitor this on any answer."
-              : "Try clearing the search or switching tabs."}
-          </p>
-          {monitors.length === 0 && memberSpaces.length > 0 && (
-            <Button variant="accent" onClick={() => openModal()}>
-              <Plus size={14} /> Set up your first monitor
-            </Button>
-          )}
-        </div>
+        <NoMonitors memberSpaces={memberSpaces} monitors={monitors} openModal={openModal} />
       ) : (
         <MonitorRows
           me={me}
@@ -176,21 +232,16 @@ function MonitorListPage({
         />
       )}
 
-      <MonitorFormModal
-        open={modalOpen}
-        mode="create"
-        me={me.principal_id}
+      <MonitorCreateModal
+        me={me}
         spaces={spaces}
-        initialSpaceId={quickSpace}
-        initialRequest={modalRequest}
-        autoDraft={modalAutoDraft}
-        onClose={() => setModalOpen(false)}
-        onSaved={(created) => {
-          setModalOpen(false);
-          setQuickText("");
-          toast.success(`Monitor "${created.name}" created`);
-          navigate({ view: "monitors", monitorId: created.monitor_id });
-        }}
+        navigate={navigate}
+        quickSpace={quickSpace}
+        modalOpen={modalOpen}
+        setModalOpen={setModalOpen}
+        modalAutoDraft={modalAutoDraft}
+        modalRequest={modalRequest}
+        setQuickText={setQuickText}
       />
     </Page>
   );

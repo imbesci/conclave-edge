@@ -16,31 +16,25 @@ type UseNotificationSettingsOptions = {
   pushEndpoint: string | null;
   setPushEndpoint: Dispatch<SetStateAction<string | null>>;
 };
-export function useNotificationSettings({
+type UseSettingsSavingOptions = {
+  me: string;
+  draft: Draft | null;
+  settings: NotificationSettings | null;
+  setSettings: Dispatch<SetStateAction<NotificationSettings | null>>;
+  hydrate: (s: NotificationSettings) => void;
+  pushEndpoint: string | null;
+  setPushEndpoint: Dispatch<SetStateAction<string | null>>;
+};
+
+function useSettingsSaving({
   me,
   draft,
-  setDraft,
   settings,
   setSettings,
   hydrate,
   pushEndpoint,
   setPushEndpoint,
-}: UseNotificationSettingsOptions) {
-  const toggleMatrix = (catId: string, ch: OutsideChannel) =>
-    setDraft((prev) =>
-      prev
-        ? {
-            ...prev,
-            channels: {
-              ...prev.channels,
-              [catId]: {
-                ...(prev.channels[catId] ?? { push: false, email: false, teams: false }),
-                [ch]: !prev.channels[catId]?.[ch],
-              },
-            },
-          }
-        : prev,
-    );
+}: UseSettingsSavingOptions) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const handleSave = async (e: React.FormEvent) => {
@@ -110,6 +104,36 @@ export function useNotificationSettings({
       setUnlinking(null);
     }
   };
+  return { saving, saveError, handleSave, pushBusy, handleTogglePush, unlinking, handleUnlinkChat };
+}
+
+export function useNotificationSettings({
+  me,
+  draft,
+  setDraft,
+  settings,
+  setSettings,
+  hydrate,
+  pushEndpoint,
+  setPushEndpoint,
+}: UseNotificationSettingsOptions) {
+  const toggleMatrix = (catId: string, ch: OutsideChannel) =>
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            channels: {
+              ...prev.channels,
+              [catId]: {
+                ...(prev.channels[catId] ?? { push: false, email: false, teams: false }),
+                [ch]: !prev.channels[catId]?.[ch],
+              },
+            },
+          }
+        : prev,
+    );
+  const { saving, saveError, handleSave, pushBusy, handleTogglePush, unlinking, handleUnlinkChat } =
+    useSettingsSaving({ me, draft, settings, setSettings, hydrate, pushEndpoint, setPushEndpoint });
   return {
     toggleMatrix,
     saving,

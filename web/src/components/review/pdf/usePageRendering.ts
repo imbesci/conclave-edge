@@ -45,16 +45,12 @@ type UsePageRenderingOptions = {
   onSize: (page: number, size: Size) => void;
   onMarked: (page: number, kind: "quote" | "hit", top: number, height: number) => void;
 };
-export function usePageRendering({
-  opened,
-  page,
-  scale,
-  quotes,
-  query,
-  nth,
-  onSize,
-  onMarked,
-}: UsePageRenderingOptions) {
+function usePageCanvas(
+  opened: Opened,
+  page: number,
+  scale: number,
+  onSize: (page: number, size: Size) => void,
+) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState<{ divs: HTMLElement[]; strs: string[]; scale: number } | null>(null);
@@ -114,6 +110,20 @@ export function usePageRendering({
       draw?.cancel();
     };
   }, [opened, page, scale, onSize]);
+  return { canvasRef, textRef, text, failed };
+}
+
+export function usePageRendering({
+  opened,
+  page,
+  scale,
+  quotes,
+  query,
+  nth,
+  onSize,
+  onMarked,
+}: UsePageRenderingOptions) {
+  const { canvasRef, textRef, text, failed } = usePageCanvas(opened, page, scale, onSize);
   const quotesKey = JSON.stringify(quotes);
   const boxRef = useRef<HTMLDivElement>(null);
   const [marks, setMarks] = useState<Mark[]>([]);

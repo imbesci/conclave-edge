@@ -16,63 +16,23 @@ type UseMessageActionsOptions = {
   pinnedByMessageId: Map<string, RoomMemory>;
   setSending: Dispatch<SetStateAction<boolean>>;
 };
-export function useMessageActions({
+type UseRunAndPinActionsOptions = {
+  spaceId: string;
+  lastSpaceIdRef: RefObject<string>;
+  refreshSpaceData: (sid: string) => Promise<void>;
+  pinnedByMessageId: Map<string, RoomMemory>;
+  memories: RoomMemory[];
+  setMemories: Dispatch<SetStateAction<RoomMemory[]>>;
+};
+
+function useRunAndPinActions({
   spaceId,
-  onRefreshSpaces,
-  onSelectSpace,
-  room,
-  modelPref,
-  scrollToBottom,
   lastSpaceIdRef,
   refreshSpaceData,
   pinnedByMessageId,
-  setSending,
-}: UseMessageActionsOptions) {
-  const { messages, memories, setMemories, tasks } = room;
-
-  const handleRerun = async (m: Message) => {
-    const originSpaceId =
-      typeof m.body?.origin_space_id === "string" && m.body.origin_space_id
-        ? m.body.origin_space_id
-        : spaceId;
-    let prompt =
-      typeof m.body?.origin_prompt === "string" && m.body.origin_prompt.trim()
-        ? m.body.origin_prompt.trim()
-        : "";
-    if (!prompt && m.task_id) {
-      const taskMsg = messages.find((x) => x.kind === "task" && x.task_id === m.task_id);
-      prompt = String(taskMsg?.body?.prompt ?? "").trim();
-    }
-    if (!prompt && m.task_id) {
-      const taskSummary = tasks.find((t) => t.task_id === m.task_id);
-      prompt = String(taskSummary?.prompt ?? "").trim();
-    }
-    if (!prompt) {
-      toast.error("Could not find original prompt to regenerate");
-      return;
-    }
-    const authorRole = (m.author || "").replace(/^agent:/, "");
-    const role = ["lead", "analyst", "researcher", "reviewer"].includes(authorRole) ? authorRole : undefined;
-    setSending(true);
-    try {
-      await api.startRun(originSpaceId, prompt, undefined, undefined, role, {
-        model_id: modelPref.modelId,
-        thinking_level: modelPref.thinkingLevel,
-      });
-      toast.success(originSpaceId !== spaceId ? "Re-run started in original room" : "Regenerating answer…");
-      if (originSpaceId !== spaceId) {
-        onSelectSpace(originSpaceId);
-      } else {
-        void refreshSpaceData(spaceId);
-        scrollToBottom(true);
-      }
-      onRefreshSpaces();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not regenerate run");
-    } finally {
-      setSending(false);
-    }
-  };
+  memories,
+  setMemories,
+}: UseRunAndPinActionsOptions) {
   const handleCancelTask = async (taskId: string) => {
     try {
       await api.cancelRun(taskId);
@@ -145,5 +105,73 @@ export function useMessageActions({
       toast.error((err as Error).message || "Could not remove pinned note");
     }
   };
+  return { handleCancelTask, handlePinMessage, handleUnpinMemory };
+}
+
+export function useMessageActions({
+  spaceId,
+  onRefreshSpaces,
+  onSelectSpace,
+  room,
+  modelPref,
+  scrollToBottom,
+  lastSpaceIdRef,
+  refreshSpaceData,
+  pinnedByMessageId,
+  setSending,
+}: UseMessageActionsOptions) {
+  const { messages, memories, setMemories, tasks } = room;
+
+  const handleRerun = async (m: Message) => {
+    const originSpaceId =
+      typeof m.body?.origin_space_id === "string" && m.body.origin_space_id
+        ? m.body.origin_space_id
+        : spaceId;
+    let prompt =
+      typeof m.body?.origin_prompt === "string" && m.body.origin_prompt.trim()
+        ? m.body.origin_prompt.trim()
+        : "";
+    if (!prompt && m.task_id) {
+      const taskMsg = messages.find((x) => x.kind === "task" && x.task_id === m.task_id);
+      prompt = String(taskMsg?.body?.prompt ?? "").trim();
+    }
+    if (!prompt && m.task_id) {
+      const taskSummary = tasks.find((t) => t.task_id === m.task_id);
+      prompt = String(taskSummary?.prompt ?? "").trim();
+    }
+    if (!prompt) {
+      toast.error("Could not find original prompt to regenerate");
+      return;
+    }
+    const authorRole = (m.author || "").replace(/^agent:/, "");
+    const role = ["lead", "analyst", "researcher", "reviewer"].includes(authorRole) ? authorRole : undefined;
+    setSending(true);
+    try {
+      await api.startRun(originSpaceId, prompt, undefined, undefined, role, {
+        model_id: modelPref.modelId,
+        thinking_level: modelPref.thinkingLevel,
+      });
+      toast.success(originSpaceId !== spaceId ? "Re-run started in original room" : "Regenerating answer…");
+      if (originSpaceId !== spaceId) {
+        onSelectSpace(originSpaceId);
+      } else {
+        void refreshSpaceData(spaceId);
+        scrollToBottom(true);
+      }
+      onRefreshSpaces();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not regenerate run");
+    } finally {
+      setSending(false);
+    }
+  };
+  const { handleCancelTask, handlePinMessage, handleUnpinMemory } = useRunAndPinActions({
+    spaceId,
+    lastSpaceIdRef,
+    refreshSpaceData,
+    pinnedByMessageId,
+    memories,
+    setMemories,
+  });
   return { handleRerun, handleCancelTask, handlePinMessage, handleUnpinMemory };
 }

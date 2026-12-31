@@ -1,4 +1,4 @@
-import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/ArtifactDrawer";
+import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/artifact-drawer-props";
 import type { GridEvidenceItem } from "@/lib/grids/grid-types";
 import type { ReviewAnchor } from "@/lib/review/review-types";
 import { SpaceContext } from "@/lib/rooms/space-context";

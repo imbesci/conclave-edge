@@ -64,6 +64,88 @@ export function useRuleRequest({
   };
   return submit;
 }
+type RuleRequestModalProps = {
+  feature: FeatureFlagItem;
+  divisions: Division[];
+  spaces: Space[];
+  groups: { group_id: string; display_name: string }[];
+  onClose: () => void;
+  onDone: () => void;
+};
+
+type DivisionFieldProps = {
+  divisions: Division[];
+  scopeId: string;
+  setScopeId: Dispatch<SetStateAction<string>>;
+};
+
+function DivisionField({ divisions, scopeId, setScopeId }: DivisionFieldProps) {
+  return (
+    <AdminField label="Division">
+      <select value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
+        {divisions.map((d) => (
+          <option key={d.division_id} value={d.division_id}>
+            {d.display_name}
+          </option>
+        ))}
+      </select>
+    </AdminField>
+  );
+}
+
+type SpaceFieldProps = { spaces: Space[]; scopeId: string; setScopeId: Dispatch<SetStateAction<string>> };
+
+function SpaceField({ spaces, scopeId, setScopeId }: SpaceFieldProps) {
+  return (
+    <AdminField label="Space">
+      <select value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
+        {spaces.map((s) => (
+          <option key={s.space_id} value={s.space_id}>
+            {s.name} ({s.kind})
+          </option>
+        ))}
+      </select>
+    </AdminField>
+  );
+}
+
+type GroupFieldProps = {
+  groups: { group_id: string; display_name: string }[];
+  scopeId: string;
+  setScopeId: Dispatch<SetStateAction<string>>;
+};
+
+function GroupField({ groups, scopeId, setScopeId }: GroupFieldProps) {
+  return (
+    <AdminField label="Group">
+      <select value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
+        {groups.map((g) => (
+          <option key={g.group_id} value={g.group_id}>
+            {g.display_name} ({g.group_id})
+          </option>
+        ))}
+      </select>
+    </AdminField>
+  );
+}
+
+type ExpiryFieldProps = { expiresHours: string; setExpiresHours: Dispatch<SetStateAction<string>> };
+
+function ExpiryField({ expiresHours, setExpiresHours }: ExpiryFieldProps) {
+  return (
+    <AdminField label="Optional time-box duration (hours — Temporal auto-reverts when elapsed)">
+      <input
+        type="number"
+        min="1"
+        max="8760"
+        placeholder="Leave blank for permanent"
+        value={expiresHours}
+        onChange={(e) => setExpiresHours(e.target.value)}
+      />
+    </AdminField>
+  );
+}
+
 export function RuleRequestModal({
   feature,
   divisions,
@@ -71,14 +153,7 @@ export function RuleRequestModal({
   groups,
   onClose,
   onDone,
-}: {
-  feature: FeatureFlagItem;
-  divisions: Division[];
-  spaces: Space[];
-  groups: { group_id: string; display_name: string }[];
-  onClose: () => void;
-  onDone: () => void;
-}) {
+}: RuleRequestModalProps) {
   const [saving, setSaving] = useState(false);
   const [scopeKind, setScopeKind] = useState<"division" | "space" | "group" | "user" | "global">("division");
   const [scopeId, setScopeId] = useState(divisions[0]?.division_id ?? "");
@@ -128,38 +203,10 @@ export function RuleRequestModal({
         setEffect={setEffect}
       />
       {scopeKind === "division" && (
-        <AdminField label="Division">
-          <select value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
-            {divisions.map((d) => (
-              <option key={d.division_id} value={d.division_id}>
-                {d.display_name}
-              </option>
-            ))}
-          </select>
-        </AdminField>
+        <DivisionField divisions={divisions} scopeId={scopeId} setScopeId={setScopeId} />
       )}
-      {scopeKind === "space" && (
-        <AdminField label="Space">
-          <select value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
-            {spaces.map((s) => (
-              <option key={s.space_id} value={s.space_id}>
-                {s.name} ({s.kind})
-              </option>
-            ))}
-          </select>
-        </AdminField>
-      )}
-      {scopeKind === "group" && (
-        <AdminField label="Group">
-          <select value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
-            {groups.map((g) => (
-              <option key={g.group_id} value={g.group_id}>
-                {g.display_name} ({g.group_id})
-              </option>
-            ))}
-          </select>
-        </AdminField>
-      )}
+      {scopeKind === "space" && <SpaceField spaces={spaces} scopeId={scopeId} setScopeId={setScopeId} />}
+      {scopeKind === "group" && <GroupField groups={groups} scopeId={scopeId} setScopeId={setScopeId} />}
       {scopeKind === "user" && (
         <AdminField label="User ID">
           <input placeholder="e.g. ana" value={scopeId} onChange={(e) => setScopeId(e.target.value)} />
@@ -168,16 +215,7 @@ export function RuleRequestModal({
       <AdminField label="Optional scheduled go-live (local time — leave blank for immediate)">
         <input type="datetime-local" value={scheduledFor} onChange={(e) => setScheduledFor(e.target.value)} />
       </AdminField>
-      <AdminField label="Optional time-box duration (hours — Temporal auto-reverts when elapsed)">
-        <input
-          type="number"
-          min="1"
-          max="8760"
-          placeholder="Leave blank for permanent"
-          value={expiresHours}
-          onChange={(e) => setExpiresHours(e.target.value)}
-        />
-      </AdminField>
+      <ExpiryField expiresHours={expiresHours} setExpiresHours={setExpiresHours} />
       <AdminField label="Justification">
         <input
           placeholder="Why is this change needed?"

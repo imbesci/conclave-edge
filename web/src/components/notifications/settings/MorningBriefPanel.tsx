@@ -44,48 +44,15 @@ function SectionIcon({ id }: { id: string }) {
   }
 }
 
-export function MorningBriefPanel({ navigate, onOpenSettings }: MorningBriefPanelProps) {
-  const [error, setError] = useState<string | null>(null);
-  const [brief, setBrief] = useState<MorningBrief | null>(null);
-  const [loading, setLoading] = useState(true);
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await notificationsApi.brief();
-      setBrief(data);
-    } catch (err: any) {
-      if (err?.status === 403 || err?.status === 404) {
-        setError("You do not have access to view this morning brief.");
-      } else {
-        setError((err as Error).message || "Could not load your morning brief.");
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  if (loading && !brief) {
-    return (
-      <div className="empty-card" aria-live="polite">
-        <Loader2 size={18} className="animate-spin" />
-        <span className="lbl">Building your morning brief…</span>
-      </div>
-    );
-  }
-  if (error) {
-    return (
-      <div className="alert-box flex flex-wrap items-center justify-between gap-3" role="alert">
-        <span>{error}</span>
-        <Button size="sm" variant="outline" onClick={() => void load()}>
-          Try again
-        </Button>
-      </div>
-    );
-  }
-  if (!brief) return null;
+type MorningBriefSectionProps = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  onOpenSettings: () => void;
+  brief: MorningBrief;
+  loading: boolean;
+  load: () => Promise<void>;
+};
+
+function MorningBriefSection({ navigate, onOpenSettings, brief, loading, load }: MorningBriefSectionProps) {
   return (
     <div data-testid="conclave-morning-brief">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[18px] py-4">
@@ -158,5 +125,58 @@ export function MorningBriefPanel({ navigate, onOpenSettings }: MorningBriefPane
         </div>
       )}
     </div>
+  );
+}
+
+export function MorningBriefPanel({ navigate, onOpenSettings }: MorningBriefPanelProps) {
+  const [error, setError] = useState<string | null>(null);
+  const [brief, setBrief] = useState<MorningBrief | null>(null);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await notificationsApi.brief();
+      setBrief(data);
+    } catch (err: any) {
+      if (err?.status === 403 || err?.status === 404) {
+        setError("You do not have access to view this morning brief.");
+      } else {
+        setError((err as Error).message || "Could not load your morning brief.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  if (loading && !brief) {
+    return (
+      <div className="empty-card" aria-live="polite">
+        <Loader2 size={18} className="animate-spin" />
+        <span className="lbl">Building your morning brief…</span>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="alert-box flex flex-wrap items-center justify-between gap-3" role="alert">
+        <span>{error}</span>
+        <Button size="sm" variant="outline" onClick={() => void load()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  if (!brief) return null;
+  return (
+    <MorningBriefSection
+      navigate={navigate}
+      onOpenSettings={onOpenSettings}
+      brief={brief}
+      loading={loading}
+      load={load}
+    />
   );
 }

@@ -11,6 +11,81 @@ type WatchlistOverviewProps = {
   focusChart: (cellKey: string) => void;
 };
 
+type WatchlistRowsProps = {
+  detail: MonitorDetail;
+  latestByCell: Map<string, MonitorReading>;
+  focusChart: (cellKey: string) => void;
+};
+
+function WatchlistRows({ detail, latestByCell, focusChart }: WatchlistRowsProps) {
+  return (
+    <tbody className="[&_tr:last-child_td]:border-b-0">
+      {detail.subjects.map((s) => (
+        <tr key={s.id}>
+          <td className="sticky left-0 max-w-[160px] truncate whitespace-nowrap border-b border-[var(--line)] bg-[var(--card)] px-3 py-2.5 align-top font-semibold text-[var(--text)]">
+            {s.name}
+          </td>
+          {detail.figures.map((f) => {
+            const cellKey = `${s.id}|${f.id}`;
+            const r = latestByCell.get(cellKey);
+            const breached = Boolean(r && r.breached.length > 0);
+            return (
+              <td
+                key={f.id}
+                className={cn(
+                  "cursor-pointer border-b border-[var(--line)] px-3 py-2.5 text-left align-top",
+                  breached && "bg-[var(--alert-bg)]",
+                )}
+                onClick={() => focusChart(cellKey)}
+              >
+                {r && r.status === "value" ? (
+                  <>
+                    <div
+                      className={cn(
+                        "text-sm font-[650] tabular-nums",
+                        breached ? "text-[var(--alert-ink)]" : "text-[var(--text)]",
+                      )}
+                    >
+                      {r.shown}
+                    </div>
+                    <div className="mt-0.5 text-[11.5px] text-[var(--muted-text)]">
+                      {r.as_of_text || formatShortTime(r.checked_at)}
+                    </div>
+                    {breached && (
+                      <div className="mt-1">
+                        <Badge variant="destructive">Breached</Badge>
+                      </div>
+                    )}
+                    {r.newer_problem && (
+                      <div className="mt-0.5 text-[11.5px] text-[var(--warn-ink)]">
+                        Latest check unconfirmed
+                      </div>
+                    )}
+                    {r.evidence && (
+                      <div className="mt-[5px]">
+                        <EvidenceLink evidence={r.evidence} context={{ spaceId: detail.space_id }} />
+                      </div>
+                    )}
+                  </>
+                ) : r ? (
+                  <>
+                    <div className="lbl">Not available</div>
+                    {r.problem && (
+                      <div className="mt-0.5 text-[11.5px] text-[var(--muted-text)]">{r.problem}</div>
+                    )}
+                  </>
+                ) : (
+                  <span className="lbl">{detail.checking ? "Checking…" : "Waiting for first check"}</span>
+                )}
+              </td>
+            );
+          })}
+        </tr>
+      ))}
+    </tbody>
+  );
+}
+
 export function WatchlistOverview({ detail, latestByCell, focusChart }: WatchlistOverviewProps) {
   return (
     <SectionCard
@@ -41,72 +116,7 @@ export function WatchlistOverview({ detail, latestByCell, focusChart }: Watchlis
               ))}
             </tr>
           </thead>
-          <tbody className="[&_tr:last-child_td]:border-b-0">
-            {detail.subjects.map((s) => (
-              <tr key={s.id}>
-                <td className="sticky left-0 max-w-[160px] truncate whitespace-nowrap border-b border-[var(--line)] bg-[var(--card)] px-3 py-2.5 align-top font-semibold text-[var(--text)]">
-                  {s.name}
-                </td>
-                {detail.figures.map((f) => {
-                  const cellKey = `${s.id}|${f.id}`;
-                  const r = latestByCell.get(cellKey);
-                  const breached = Boolean(r && r.breached.length > 0);
-                  return (
-                    <td
-                      key={f.id}
-                      className={cn(
-                        "cursor-pointer border-b border-[var(--line)] px-3 py-2.5 text-left align-top",
-                        breached && "bg-[var(--alert-bg)]",
-                      )}
-                      onClick={() => focusChart(cellKey)}
-                    >
-                      {r && r.status === "value" ? (
-                        <>
-                          <div
-                            className={cn(
-                              "text-sm font-[650] tabular-nums",
-                              breached ? "text-[var(--alert-ink)]" : "text-[var(--text)]",
-                            )}
-                          >
-                            {r.shown}
-                          </div>
-                          <div className="mt-0.5 text-[11.5px] text-[var(--muted-text)]">
-                            {r.as_of_text || formatShortTime(r.checked_at)}
-                          </div>
-                          {breached && (
-                            <div className="mt-1">
-                              <Badge variant="destructive">Breached</Badge>
-                            </div>
-                          )}
-                          {r.newer_problem && (
-                            <div className="mt-0.5 text-[11.5px] text-[var(--warn-ink)]">
-                              Latest check unconfirmed
-                            </div>
-                          )}
-                          {r.evidence && (
-                            <div className="mt-[5px]">
-                              <EvidenceLink evidence={r.evidence} context={{ spaceId: detail.space_id }} />
-                            </div>
-                          )}
-                        </>
-                      ) : r ? (
-                        <>
-                          <div className="lbl">Not available</div>
-                          {r.problem && (
-                            <div className="mt-0.5 text-[11.5px] text-[var(--muted-text)]">{r.problem}</div>
-                          )}
-                        </>
-                      ) : (
-                        <span className="lbl">
-                          {detail.checking ? "Checking…" : "Waiting for first check"}
-                        </span>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
+          <WatchlistRows detail={detail} latestByCell={latestByCell} focusChart={focusChart} />
         </table>
       </div>
     </SectionCard>

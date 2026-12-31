@@ -47,14 +47,11 @@ type UseComposerDraftOptions = {
   setSkillValues: Dispatch<SetStateAction<Record<string, string>>>;
 };
 
-export function useComposerDraft({
+function useDraftInput({
   me,
   space,
-  skills,
   files,
   onTypingChange,
-  ref,
-  canSkills,
   isCompact,
   isPersonal,
   memberCount,
@@ -71,13 +68,78 @@ export function useComposerDraft({
   setCheckAnswer,
   askAgentRef,
   setAttachmentNotice,
-  hiddenFrom,
   setHiddenFrom,
   prevFilesIdsRef,
   activeSkill,
   setActiveSkill,
   setSkillValues,
-}: UseComposerDraftOptions): {
+}: UseComposerDraftOptions) {
+  const suggestions = useSuggestions({
+    files,
+    draftKey,
+    setDraft,
+    setStagedFiles,
+    setStagedArtifacts,
+    draftKeyRef,
+    setCheckAnswer,
+    askAgentRef,
+    setAttachmentNotice,
+    setHiddenFrom,
+    prevFilesIdsRef,
+    setActiveSkill,
+    setSkillValues,
+    setSkillNote,
+  });
+  const { suggest, setSuggest } = suggestions;
+  const composerInput = useComposerInput({
+    me,
+    space,
+    onTypingChange,
+    isCompact,
+    isPersonal,
+    memberCount,
+    audience,
+    setAudience,
+    chooseAudience,
+    draft,
+    setStagedFiles,
+    setStagedArtifacts,
+    askAgentRef,
+  });
+  const { textareaRef } = composerInput;
+  const [role, setRole] = useState<AgentRole>("lead");
+  const skillStart = useSkillStart({
+    space,
+    isPersonal,
+    chooseAudience,
+    draft,
+    setDraft,
+    askAgentRef,
+    setActiveSkill,
+    setSkillValues,
+    setSkillNote,
+    setSuggest,
+    textareaRef,
+    setRole,
+  });
+  const draftRestore = useDraftRestore({
+    isPersonal,
+    chooseAudience,
+    setDraft,
+    setStagedFiles,
+    setStagedArtifacts,
+    setCheckAnswer,
+    activeSkill,
+    setActiveSkill,
+    suggest,
+    setSuggest,
+    textareaRef,
+    setRole,
+  });
+  return { suggestions, composerInput, role, setRole, skillStart, draftRestore };
+}
+
+export function useComposerDraft(options: UseComposerDraftOptions): {
   suggest: { kind: SuggestKind; start: number; query: string } | null;
   setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
@@ -100,66 +162,12 @@ export function useComposerDraft({
     applySuggest: (item: SuggestItem) => void;
   };
 } {
-  const { suggest, setSuggest } = useSuggestions({
-    files,
-    draftKey,
-    setDraft,
-    setStagedFiles,
-    setStagedArtifacts,
-    draftKeyRef,
-    setCheckAnswer,
-    askAgentRef,
-    setAttachmentNotice,
-    setHiddenFrom,
-    prevFilesIdsRef,
-    setActiveSkill,
-    setSkillValues,
-    setSkillNote,
-  });
-  const { textareaRef, signalTyping, stageFiles, stageArtifactForSandbox } = useComposerInput({
-    me,
-    space,
-    onTypingChange,
-    isCompact,
-    isPersonal,
-    memberCount,
-    audience,
-    setAudience,
-    chooseAudience,
-    draft,
-    setStagedFiles,
-    setStagedArtifacts,
-    askAgentRef,
-  });
-  const [role, setRole] = useState<AgentRole>("lead");
-  const { setPromptAndFocus, openSkillForm, skillFormRef, startSkill } = useSkillStart({
-    space,
-    isPersonal,
-    chooseAudience,
-    draft,
-    setDraft,
-    askAgentRef,
-    setActiveSkill,
-    setSkillValues,
-    setSkillNote,
-    setSuggest,
-    textareaRef,
-    setRole,
-  });
-  const { restoreDraft, toolsOpen, setToolsOpen, modeOpen, setModeOpen, dismissEscape } = useDraftRestore({
-    isPersonal,
-    chooseAudience,
-    setDraft,
-    setStagedFiles,
-    setStagedArtifacts,
-    setCheckAnswer,
-    activeSkill,
-    setActiveSkill,
-    suggest,
-    setSuggest,
-    textareaRef,
-    setRole,
-  });
+  const { me, space, skills, files, ref, canSkills, audience, draft, setDraft, hiddenFrom } = options;
+  const { suggestions, composerInput, role, setRole, skillStart, draftRestore } = useDraftInput(options);
+  const { suggest, setSuggest } = suggestions;
+  const { textareaRef, signalTyping, stageFiles, stageArtifactForSandbox } = composerInput;
+  const { setPromptAndFocus, openSkillForm, skillFormRef, startSkill } = skillStart;
+  const { restoreDraft, toolsOpen, setToolsOpen, modeOpen, setModeOpen, dismissEscape } = draftRestore;
   useImperativeHandle(
     ref,
     () => ({

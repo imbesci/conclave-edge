@@ -24,64 +24,117 @@ type UseDrawerContentOptions = InitialLocation & {
   setTextInexact: Dispatch<SetStateAction<boolean>>;
   setBlobUrl: Dispatch<SetStateAction<string | null>>;
 };
-export function useDrawerContent({
-  spaceId,
-  artifactId,
-  initialPage,
-  initialOrd,
-  initialFocusAnchor,
-  initialCommentId,
-  initialReviewId,
-  highlight,
-  jump,
-  canDocReview,
-  setDetail,
-  detailRef,
-  setLoadedText,
-  artifactReviews,
-  setFocusAnchor,
-  setLoading,
-  setError,
-  setTab,
-  setOfficeAlive,
-  setDirectEditorAlive,
-  setTextInexact,
-  setBlobUrl,
-}: UseDrawerContentOptions) {
-  const { loadSeqRef, setReviews, reviewsRef } = artifactReviews;
+type UseContentLoadingOptions = {
+  options: UseDrawerContentOptions;
+  setBlocks: Dispatch<SetStateAction<DocumentBlock[]>>;
+  setTrackedChanges: Dispatch<SetStateAction<TrackedChange[]>>;
+  setTrackedLoading: Dispatch<SetStateAction<boolean>>;
+  setPendingAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
+  setSelectedCommentId: Dispatch<SetStateAction<string | null>>;
+};
 
-  const [blocks, setBlocks] = useState<DocumentBlock[]>([]);
-  const [trackedChanges, setTrackedChanges] = useState<TrackedChange[]>([]);
-  const [trackedLoading, setTrackedLoading] = useState(false);
-  const [pendingAnchor, setPendingAnchor] = useState<ReviewAnchor | null>(null);
-  const [selectedCommentId, setSelectedCommentId] = useState<string | null>(initialCommentId ?? null);
+type ClearOldDocumentOptions = {
+  options: UseContentLoadingOptions["options"];
+  setBlocks: Dispatch<SetStateAction<DocumentBlock[]>>;
+  setTrackedChanges: Dispatch<SetStateAction<TrackedChange[]>>;
+  setPendingAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
+  setSelectedCommentId: Dispatch<SetStateAction<string | null>>;
+};
+
+function clearOldDocument({
+  options,
+  setBlocks,
+  setTrackedChanges,
+  setPendingAnchor,
+  setSelectedCommentId,
+}: ClearOldDocumentOptions) {
+  const {
+    spaceId,
+    artifactId,
+    initialPage,
+    initialOrd,
+    initialFocusAnchor,
+    initialCommentId,
+    initialReviewId,
+    highlight,
+    canDocReview,
+    setLoadedText,
+    setFocusAnchor,
+    setLoading,
+    setError,
+    setTab,
+    setOfficeAlive,
+    setDirectEditorAlive,
+    setTextInexact,
+    setBlobUrl,
+  } = options;
+  setLoading(true);
+  setError(undefined);
+  setLoadedText(null);
+  setTextInexact(false);
+  setBlocks([]);
+  setTrackedChanges([]);
+  setPendingAnchor(null);
+  setOfficeAlive(false);
+  setDirectEditorAlive(false);
+  setFocusAnchor(initialFocusAnchor ? { ...initialFocusAnchor } : null);
+  setSelectedCommentId(initialCommentId ?? null);
+  setBlobUrl(null);
+  const location = {
+    initialPage,
+    initialOrd,
+    initialFocusAnchor,
+    initialCommentId,
+    initialReviewId,
+    highlight,
+  };
+  const initialTab = firstTab(location, canDocReview);
+  setTab(initialTab);
+  prefetchKnownFile(spaceId, artifactId, initialTab === "preview");
+  return location;
+}
+
+function useContentLoading({
+  options,
+  setBlocks,
+  setTrackedChanges,
+  setTrackedLoading,
+  setPendingAnchor,
+  setSelectedCommentId,
+}: UseContentLoadingOptions) {
+  const {
+    spaceId,
+    artifactId,
+    initialPage,
+    initialOrd,
+    initialFocusAnchor,
+    initialCommentId,
+    initialReviewId,
+    highlight,
+    jump,
+    canDocReview,
+    setDetail,
+    detailRef,
+    setLoadedText,
+    setFocusAnchor,
+    setLoading,
+    setError,
+    setTab,
+    artifactReviews,
+  } = options;
+  const { loadSeqRef, setReviews, reviewsRef } = artifactReviews;
   useEffect(() => {
     if (!spaceId || !artifactId) return;
     const seq = ++loadSeqRef.current;
 
-    setLoading(true);
-    setError(undefined);
-    setLoadedText(null);
-    setTextInexact(false);
-    setBlocks([]);
-    setTrackedChanges([]);
-    setPendingAnchor(null);
-    setOfficeAlive(false);
-    setDirectEditorAlive(false);
-    setFocusAnchor(initialFocusAnchor ? { ...initialFocusAnchor } : null);
-    setSelectedCommentId(initialCommentId ?? null);
-    setBlobUrl(null);
-    const location = {
-      initialPage,
-      initialOrd,
-      initialFocusAnchor,
-      initialCommentId,
-      initialReviewId,
-      highlight,
-    };
-    const initialTab = firstTab(location, canDocReview);
-    setTab(initialTab);
-    prefetchKnownFile(spaceId, artifactId, initialTab === "preview");
+    const location = clearOldDocument({
+      options,
+      setBlocks,
+      setTrackedChanges,
+      setPendingAnchor,
+      setSelectedCommentId,
+    });
+
     void loadDrawerDocument({
       spaceId,
       artifactId,
@@ -122,6 +175,26 @@ export function useDrawerContent({
   };
   const showWordsInsteadRef = useRef(showWordsInstead);
   showWordsInsteadRef.current = showWordsInstead;
+  return showWordsInstead;
+}
+
+export function useDrawerContent(options: UseDrawerContentOptions) {
+  const { initialCommentId } = options;
+
+  const [blocks, setBlocks] = useState<DocumentBlock[]>([]);
+  const [trackedChanges, setTrackedChanges] = useState<TrackedChange[]>([]);
+  const [trackedLoading, setTrackedLoading] = useState(false);
+  const [pendingAnchor, setPendingAnchor] = useState<ReviewAnchor | null>(null);
+  const [selectedCommentId, setSelectedCommentId] = useState<string | null>(initialCommentId ?? null);
+  const showWordsInstead = useContentLoading({
+    options,
+    setBlocks,
+    setTrackedChanges,
+    setTrackedLoading,
+    setPendingAnchor,
+    setSelectedCommentId,
+  });
+
   return {
     blocks,
     trackedChanges,

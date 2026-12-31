@@ -104,42 +104,29 @@ type CollectNodesAndEdgesOptions = {
   groupTitles: Map<string, string>;
   groupOrder: string[];
 };
-export function collectNodesAndEdges({
-  source,
+type ReadFlowLinesOptions = {
+  lines: string[];
+  classDefs: Map<string, NodeStyle>;
+  nodeClassAssignments: Map<string, string>;
+  directNodeStyles: Map<string, NodeStyle>;
+  groupTitles: Map<string, string>;
+  groupOrder: string[];
+  groupStack: string[];
+  rawEdges: ParsedFlowEdge[];
+  upsert: (tok: { id: string; label: string; shape: FlowNode["shape"]; className?: string }) => void;
+};
+
+function readFlowLines({
   lines,
-  nodeMap,
   classDefs,
   nodeClassAssignments,
   directNodeStyles,
   groupTitles,
   groupOrder,
-}: CollectNodesAndEdgesOptions) {
-  const groupStack: string[] = [];
-  const rawEdges: ParsedFlowEdge[] = [];
-
-  const upsert = (tok: { id: string; label: string; shape: FlowNode["shape"]; className?: string }) => {
-    const activeGroup = groupStack.at(-1);
-    const existing = nodeMap.get(tok.id);
-    if (tok.className) nodeClassAssignments.set(tok.id, tok.className);
-    if (!existing) {
-      nodeMap.set(tok.id, {
-        id: tok.id,
-        label: tok.label,
-        shape: tok.shape,
-        ...(activeGroup ? { groupId: activeGroup } : {}),
-      });
-    } else {
-      const nextLabel = existing.label === existing.id && tok.label !== tok.id ? tok.label : existing.label;
-      const nextShape = existing.label === existing.id && tok.label !== tok.id ? tok.shape : existing.shape;
-      nodeMap.set(tok.id, {
-        ...existing,
-        label: nextLabel,
-        shape: nextShape,
-        ...(activeGroup && !existing.groupId ? { groupId: activeGroup } : {}),
-      });
-    }
-  };
-
+  groupStack,
+  rawEdges,
+  upsert,
+}: ReadFlowLinesOptions) {
   let autoSubgraphIdx = 0;
   for (const ln of lines.slice(1)) {
     if (ln.length > MAX_LINE_CHARS) continue;
@@ -224,6 +211,55 @@ export function collectNodesAndEdges({
       if (single) upsert(single);
     }
   }
+}
+
+export function collectNodesAndEdges({
+  source,
+  lines,
+  nodeMap,
+  classDefs,
+  nodeClassAssignments,
+  directNodeStyles,
+  groupTitles,
+  groupOrder,
+}: CollectNodesAndEdgesOptions) {
+  const groupStack: string[] = [];
+  const rawEdges: ParsedFlowEdge[] = [];
+
+  const upsert = (tok: { id: string; label: string; shape: FlowNode["shape"]; className?: string }) => {
+    const activeGroup = groupStack.at(-1);
+    const existing = nodeMap.get(tok.id);
+    if (tok.className) nodeClassAssignments.set(tok.id, tok.className);
+    if (!existing) {
+      nodeMap.set(tok.id, {
+        id: tok.id,
+        label: tok.label,
+        shape: tok.shape,
+        ...(activeGroup ? { groupId: activeGroup } : {}),
+      });
+    } else {
+      const nextLabel = existing.label === existing.id && tok.label !== tok.id ? tok.label : existing.label;
+      const nextShape = existing.label === existing.id && tok.label !== tok.id ? tok.shape : existing.shape;
+      nodeMap.set(tok.id, {
+        ...existing,
+        label: nextLabel,
+        shape: nextShape,
+        ...(activeGroup && !existing.groupId ? { groupId: activeGroup } : {}),
+      });
+    }
+  };
+
+  readFlowLines({
+    lines,
+    classDefs,
+    nodeClassAssignments,
+    directNodeStyles,
+    groupTitles,
+    groupOrder,
+    groupStack,
+    rawEdges,
+    upsert,
+  });
 
   if (!nodeMap.size) return { outcome: { kind: "raw", source } satisfies ParsedMermaid };
   if (nodeMap.size > MAX_MERMAID_NODES || rawEdges.length > MAX_MERMAID_EDGES) {

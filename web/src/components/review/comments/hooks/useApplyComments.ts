@@ -21,34 +21,42 @@ type UseApplyCommentsOptions = {
   setApplyOpen: Dispatch<SetStateAction<boolean>>;
 };
 
-export function useApplyComments({
-  spaceId,
-  artifact,
-  mode,
-  modelPref,
-  onCommentsChanged,
-  onReviewsChanged,
-  onOpenVersion,
-  checkedIds,
-  setCheckedIds,
-  selectedSourceId,
-  applyIds,
-  canModelPicker,
-  setApplyOpen,
-}: UseApplyCommentsOptions): {
-  applyInstruction: string;
-  setApplyInstruction: Dispatch<SetStateAction<string>>;
-  applyRole: ReviewRole;
-  setApplyRole: Dispatch<SetStateAction<ReviewRole>>;
-  applying: boolean;
-  applyError: string | null;
-  startApply: () => Promise<void>;
-  cancellingId: string | null;
-  cancelReview: (reviewId: string) => Promise<void>;
-  reapplyReview: (reviewId: string) => Promise<void>;
-} {
-  const [applyInstruction, setApplyInstruction] = useState("");
-  const [applyRole, setApplyRole] = useState<ReviewRole>("lead");
+type UseApplyRunOptions = {
+  spaceId: string;
+  artifact: Artifact;
+  mode: string;
+  modelPref: ThreadModelPref | undefined;
+  onCommentsChanged: () => void;
+  onReviewsChanged: () => void;
+  onOpenVersion: (artifactId: string) => void;
+  checkedIds: Set<string>;
+  setCheckedIds: Dispatch<SetStateAction<Set<string>>>;
+  selectedSourceId: string;
+  applyIds: string[];
+  canModelPicker: boolean;
+  setApplyOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function useReviewApplying(
+  {
+    spaceId,
+    artifact,
+    mode,
+    modelPref,
+    onCommentsChanged,
+    onReviewsChanged,
+    onOpenVersion,
+    checkedIds,
+    setCheckedIds,
+    selectedSourceId,
+    applyIds,
+    canModelPicker,
+    setApplyOpen,
+  }: UseApplyRunOptions,
+  applyInstruction: string,
+  setApplyInstruction: Dispatch<SetStateAction<string>>,
+  applyRole: ReviewRole,
+) {
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
   const startApply = async () => {
@@ -114,6 +122,96 @@ export function useApplyComments({
       toast.error((err as Error).message || "Could not reapply edits");
     }
   };
+  return { applying, applyError, startApply, cancellingId, cancelReview, reapplyReview };
+}
+
+function useApplyRun(options: UseApplyRunOptions): {
+  applyInstruction: string;
+  setApplyInstruction: Dispatch<SetStateAction<string>>;
+  applyRole: ReviewRole;
+  setApplyRole: Dispatch<SetStateAction<ReviewRole>>;
+  applying: boolean;
+  applyError: string | null;
+  startApply: () => Promise<void>;
+  cancellingId: string | null;
+  cancelReview: (reviewId: string) => Promise<void>;
+  reapplyReview: (reviewId: string) => Promise<void>;
+} {
+  const [applyInstruction, setApplyInstruction] = useState("");
+  const [applyRole, setApplyRole] = useState<ReviewRole>("lead");
+  const { applying, applyError, startApply, cancellingId, cancelReview, reapplyReview } = useReviewApplying(
+    options,
+    applyInstruction,
+    setApplyInstruction,
+    applyRole,
+  );
+
+  return {
+    applyInstruction,
+    setApplyInstruction,
+    applyRole,
+    setApplyRole,
+    applying,
+    applyError,
+    startApply,
+    cancellingId,
+    cancelReview,
+    reapplyReview,
+  };
+}
+
+export function useApplyComments({
+  spaceId,
+  artifact,
+  mode,
+  modelPref,
+  onCommentsChanged,
+  onReviewsChanged,
+  onOpenVersion,
+  checkedIds,
+  setCheckedIds,
+  selectedSourceId,
+  applyIds,
+  canModelPicker,
+  setApplyOpen,
+}: UseApplyCommentsOptions): {
+  applyInstruction: string;
+  setApplyInstruction: Dispatch<SetStateAction<string>>;
+  applyRole: ReviewRole;
+  setApplyRole: Dispatch<SetStateAction<ReviewRole>>;
+  applying: boolean;
+  applyError: string | null;
+  startApply: () => Promise<void>;
+  cancellingId: string | null;
+  cancelReview: (reviewId: string) => Promise<void>;
+  reapplyReview: (reviewId: string) => Promise<void>;
+} {
+  const {
+    applyInstruction,
+    setApplyInstruction,
+    applyRole,
+    setApplyRole,
+    applying,
+    applyError,
+    startApply,
+    cancellingId,
+    cancelReview,
+    reapplyReview,
+  } = useApplyRun({
+    spaceId,
+    artifact,
+    mode,
+    modelPref,
+    onCommentsChanged,
+    onReviewsChanged,
+    onOpenVersion,
+    checkedIds,
+    setCheckedIds,
+    selectedSourceId,
+    applyIds,
+    canModelPicker,
+    setApplyOpen,
+  });
   return {
     applyInstruction,
     setApplyInstruction,

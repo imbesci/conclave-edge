@@ -148,19 +148,15 @@ function ScenarioChartCard({
   );
 }
 
-function SingleScenarioChart({
-  chart,
-  doc,
-  engine,
-  run,
-  values,
-}: {
+type UseScenarioSeriesOptions = {
   chart: ScenarioChartDoc;
   doc: ScenarioDocument;
   engine: Engine;
   run: Run;
   values: Values;
-}) {
+};
+
+function useScenarioSeries({ chart, doc, engine, run, values }: UseScenarioSeriesOptions) {
   const byFormula = useMemo(() => Object.fromEntries(doc.formulas.map((f) => [f.name, f])), [doc.formulas]);
   const byOutput = useMemo(() => Object.fromEntries(doc.outputs.map((o) => [o.name, o])), [doc.outputs]);
 
@@ -232,6 +228,29 @@ function SingleScenarioChart({
     if (!primary) return String(val);
     return formatValue(val / primary.scale, primary.format, primary.unit, primary.decimals);
   };
+  return { seriesMeta, isPeriods, overInput, data, currentX, tooltipStyle, formatY };
+}
+
+function SingleScenarioChart({
+  chart,
+  doc,
+  engine,
+  run,
+  values,
+}: {
+  chart: ScenarioChartDoc;
+  doc: ScenarioDocument;
+  engine: Engine;
+  run: Run;
+  values: Values;
+}) {
+  const { seriesMeta, isPeriods, overInput, data, currentX, tooltipStyle, formatY } = useScenarioSeries({
+    chart,
+    doc,
+    engine,
+    run,
+    values,
+  });
 
   const formatTooltipValue = (val: unknown, name: unknown) => {
     const s = seriesMeta.find((item) => item.name === name || item.label === name);

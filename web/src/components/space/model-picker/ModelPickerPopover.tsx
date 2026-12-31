@@ -1,6 +1,6 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Brain, Check, ChevronDown } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useMemo, useRef, useState } from "react";
 
 import {
   formatModelShortName,
@@ -21,69 +21,43 @@ type ModelPickerPopoverProps = {
   returnFocusTo?: React.RefObject<HTMLTextAreaElement | null>;
 };
 
-export function ModelPickerPopover({
+type ModelPickerGroupProps = {
+  catalog: ModelsCatalog;
+  pref: ThreadModelPref;
+  onChange: (next: ThreadModelPref) => void;
+  compact: boolean;
+  returnFocusTo: RefObject<HTMLTextAreaElement | null> | undefined;
+  effectiveLabel: string;
+  thinkingChoices: ThinkingLevel[];
+  grouped: [string, ModelOption[]][];
+  modelOpen: boolean;
+  setModelOpen: Dispatch<SetStateAction<boolean>>;
+  thinkOpen: boolean;
+  setThinkOpen: Dispatch<SetStateAction<boolean>>;
+  hadTextareaFocusRef: RefObject<boolean>;
+  openedByTouchRef: RefObject<boolean>;
+  pickModel: (modelId: string | null) => void;
+  pickThinking: (level: ThinkingLevel | null) => void;
+};
+
+function ModelPickerGroup({
   catalog,
   pref,
   onChange,
-  compact = false,
+  compact,
   returnFocusTo,
-}: ModelPickerPopoverProps) {
-  const effectiveModelId = pref.modelId || catalog?.default_model || "";
-  const effectiveLabel = catalog
-    ? pref.modelId
-      ? formatModelShortName(pref.modelId, catalog)
-      : catalog.default_model
-        ? `Default · ${formatModelShortName(catalog.default_model, catalog)}`
-        : "No model available"
-    : "Model";
-  const activeModelOption: ModelOption | undefined = useMemo(
-    () => catalog?.models.find((m) => m.id === effectiveModelId),
-    [catalog, effectiveModelId],
-  );
-  const thinkingChoices: ThinkingLevel[] = useMemo(() => {
-    if (activeModelOption) {
-      return activeModelOption.reasoning ? activeModelOption.thinking_levels : [];
-    }
-    return [];
-  }, [activeModelOption]);
-  const grouped = useMemo(() => {
-    const groups = new Map<string, ModelOption[]>();
-    for (const m of catalog?.models ?? []) {
-      const g = m.group || "Models";
-      const arr = groups.get(g) ?? [];
-      arr.push(m);
-      groups.set(g, arr);
-    }
-    return [...groups.entries()];
-  }, [catalog]);
-  const [modelOpen, setModelOpen] = useState(false);
-  const [thinkOpen, setThinkOpen] = useState(false);
-  const hadTextareaFocusRef = useRef(false);
-  const openedByTouchRef = useRef(false);
-  if (!catalog || catalog.provider === "scripted") {
-    return null;
-  }
-  const pickModel = (modelId: string | null) => {
-    const nextOption = catalog.models.find((m) => m.id === (modelId || catalog.default_model));
-    const keepThinking =
-      nextOption?.reasoning && pref.thinkingLevel && nextOption.thinking_levels.includes(pref.thinkingLevel)
-        ? pref.thinkingLevel
-        : null;
-    onChange({
-      provider: catalog.provider,
-      modelId,
-      thinkingLevel: keepThinking,
-    });
-    setModelOpen(false);
-  };
-  const pickThinking = (level: ThinkingLevel | null) => {
-    onChange({
-      ...pref,
-      provider: catalog.provider,
-      thinkingLevel: level,
-    });
-    setThinkOpen(false);
-  };
+  effectiveLabel,
+  thinkingChoices,
+  grouped,
+  modelOpen,
+  setModelOpen,
+  thinkOpen,
+  setThinkOpen,
+  hadTextareaFocusRef,
+  openedByTouchRef,
+  pickModel,
+  pickThinking,
+}: ModelPickerGroupProps) {
   return (
     <div className={cn("model-picker-group", compact && "is-compact")}>
       <ModelPickerMenu
@@ -154,5 +128,90 @@ export function ModelPickerPopover({
         </Popover.Root>
       )}
     </div>
+  );
+}
+
+export function ModelPickerPopover({
+  catalog,
+  pref,
+  onChange,
+  compact = false,
+  returnFocusTo,
+}: ModelPickerPopoverProps) {
+  const effectiveModelId = pref.modelId || catalog?.default_model || "";
+  const effectiveLabel = catalog
+    ? pref.modelId
+      ? formatModelShortName(pref.modelId, catalog)
+      : catalog.default_model
+        ? `Default · ${formatModelShortName(catalog.default_model, catalog)}`
+        : "No model available"
+    : "Model";
+  const activeModelOption: ModelOption | undefined = useMemo(
+    () => catalog?.models.find((m) => m.id === effectiveModelId),
+    [catalog, effectiveModelId],
+  );
+  const thinkingChoices: ThinkingLevel[] = useMemo(() => {
+    if (activeModelOption) {
+      return activeModelOption.reasoning ? activeModelOption.thinking_levels : [];
+    }
+    return [];
+  }, [activeModelOption]);
+  const grouped = useMemo(() => {
+    const groups = new Map<string, ModelOption[]>();
+    for (const m of catalog?.models ?? []) {
+      const g = m.group || "Models";
+      const arr = groups.get(g) ?? [];
+      arr.push(m);
+      groups.set(g, arr);
+    }
+    return [...groups.entries()];
+  }, [catalog]);
+  const [modelOpen, setModelOpen] = useState(false);
+  const [thinkOpen, setThinkOpen] = useState(false);
+  const hadTextareaFocusRef = useRef(false);
+  const openedByTouchRef = useRef(false);
+  if (!catalog || catalog.provider === "scripted") {
+    return null;
+  }
+  const pickModel = (modelId: string | null) => {
+    const nextOption = catalog.models.find((m) => m.id === (modelId || catalog.default_model));
+    const keepThinking =
+      nextOption?.reasoning && pref.thinkingLevel && nextOption.thinking_levels.includes(pref.thinkingLevel)
+        ? pref.thinkingLevel
+        : null;
+    onChange({
+      provider: catalog.provider,
+      modelId,
+      thinkingLevel: keepThinking,
+    });
+    setModelOpen(false);
+  };
+  const pickThinking = (level: ThinkingLevel | null) => {
+    onChange({
+      ...pref,
+      provider: catalog.provider,
+      thinkingLevel: level,
+    });
+    setThinkOpen(false);
+  };
+  return (
+    <ModelPickerGroup
+      catalog={catalog}
+      pref={pref}
+      onChange={onChange}
+      compact={compact}
+      returnFocusTo={returnFocusTo}
+      effectiveLabel={effectiveLabel}
+      thinkingChoices={thinkingChoices}
+      grouped={grouped}
+      modelOpen={modelOpen}
+      setModelOpen={setModelOpen}
+      thinkOpen={thinkOpen}
+      setThinkOpen={setThinkOpen}
+      hadTextareaFocusRef={hadTextareaFocusRef}
+      openedByTouchRef={openedByTouchRef}
+      pickModel={pickModel}
+      pickThinking={pickThinking}
+    />
   );
 }

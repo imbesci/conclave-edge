@@ -87,6 +87,102 @@ function usePageShareActions(
   return { run, picked, setPicked, reason, setReason, ask, end, takeDown, copied, copy };
 }
 
+type PageAccessSectionProps = {
+  page: PageInfo;
+  busy: boolean;
+  run: (what: () => Promise<unknown>, done: string) => Promise<boolean>;
+  end: (share: PageShare) => Promise<void>;
+  versionNote: (s: PageShare) => string;
+  current: PageShare[];
+  past: PageShare[];
+};
+
+function PageAccessSection({ page, busy, run, end, versionNote, current, past }: PageAccessSectionProps) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-[13px] font-semibold">Who can open it</h3>
+      {page.space_kind === "personal" ? (
+        <p className="text-[13px] text-[var(--soft)]">{audienceWords(page)}</p>
+      ) : (
+        <select
+          aria-label="Who can open it"
+          className="version-select !h-9 w-full !text-[13px]"
+          value={page.audience}
+          disabled={busy || page.archived}
+          onChange={(e) =>
+            void run(
+              () => pagesApi.change(page.page_id, { audience: e.target.value as PageInfo["audience"] }),
+              "Changed who can open it",
+            )
+          }
+        >
+          <option value="session">People in {page.space_name}</option>
+          <option value="owner">Only you</option>
+        </select>
+      )}
+      {current.map((s) => (
+        <ShareRow key={s.share_id} share={s} note={versionNote(s)}>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void end(s)}>
+            {s.status === "approved" ? "Stop sharing" : "Withdraw"}
+          </Button>
+        </ShareRow>
+      ))}
+      {past.map((s) => (
+        <ShareRow key={s.share_id} share={s} note={versionNote(s)} />
+      ))}
+    </section>
+  );
+}
+
+type PageSharingFormProps = {
+  page: PageInfo;
+  version: number;
+  busy: boolean;
+  picked: ShareTarget[];
+  setPicked: Dispatch<SetStateAction<ShareTarget[]>>;
+  reason: string;
+  setReason: Dispatch<SetStateAction<string>>;
+  ask: () => Promise<void>;
+};
+
+function PageSharingForm({
+  page,
+  version,
+  busy,
+  picked,
+  setPicked,
+  reason,
+  setReason,
+  ask,
+}: PageSharingFormProps) {
+  return (
+    <section className="flex flex-col gap-2.5">
+      <h3 className="text-[13px] font-semibold">Share with others</h3>
+      <AudiencePicker load={loadTeams} picked={picked} onPick={setPicked} except={page.owner_id} />
+      {picked.length > 0 && (
+        <>
+          <Input
+            className="!h-9"
+            aria-label="Why they need it"
+            placeholder="Why do they need it? (optional)"
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <Button variant="accent" className="self-start" disabled={busy} onClick={() => void ask()}>
+            Ask for approval
+          </Button>
+        </>
+      )}
+      <p className="lbl leading-[1.5]">
+        {page.never_widens
+          ? "This page uses data that is never released, so only people who can already read that data will be able to open it."
+          : `Someone else checks version ${version} first. Then they can open it, even without access to the data behind it. Newer versions need a new approval.`}
+      </p>
+    </section>
+  );
+}
+
 export function PageShareDialog({
   open,
   onOpenChange,
@@ -143,64 +239,27 @@ export function PageShareDialog({
         </>
       }
     >
-      <section className="flex flex-col gap-2">
-        <h3 className="text-[13px] font-semibold">Who can open it</h3>
-        {page.space_kind === "personal" ? (
-          <p className="text-[13px] text-[var(--soft)]">{audienceWords(page)}</p>
-        ) : (
-          <select
-            aria-label="Who can open it"
-            className="version-select !h-9 w-full !text-[13px]"
-            value={page.audience}
-            disabled={busy || page.archived}
-            onChange={(e) =>
-              void run(
-                () => pagesApi.change(page.page_id, { audience: e.target.value as PageInfo["audience"] }),
-                "Changed who can open it",
-              )
-            }
-          >
-            <option value="session">People in {page.space_name}</option>
-            <option value="owner">Only you</option>
-          </select>
-        )}
-        {current.map((s) => (
-          <ShareRow key={s.share_id} share={s} note={versionNote(s)}>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void end(s)}>
-              {s.status === "approved" ? "Stop sharing" : "Withdraw"}
-            </Button>
-          </ShareRow>
-        ))}
-        {past.map((s) => (
-          <ShareRow key={s.share_id} share={s} note={versionNote(s)} />
-        ))}
-      </section>
+      <PageAccessSection
+        page={page}
+        busy={busy}
+        run={run}
+        end={end}
+        versionNote={versionNote}
+        current={current}
+        past={past}
+      />
 
       {!page.archived && !waiting && (
-        <section className="flex flex-col gap-2.5">
-          <h3 className="text-[13px] font-semibold">Share with others</h3>
-          <AudiencePicker load={loadTeams} picked={picked} onPick={setPicked} except={page.owner_id} />
-          {picked.length > 0 && (
-            <>
-              <Input
-                className="!h-9"
-                aria-label="Why they need it"
-                placeholder="Why do they need it? (optional)"
-                maxLength={500}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-              <Button variant="accent" className="self-start" disabled={busy} onClick={() => void ask()}>
-                Ask for approval
-              </Button>
-            </>
-          )}
-          <p className="lbl leading-[1.5]">
-            {page.never_widens
-              ? "This page uses data that is never released, so only people who can already read that data will be able to open it."
-              : `Someone else checks version ${version} first. Then they can open it, even without access to the data behind it. Newer versions need a new approval.`}
-          </p>
-        </section>
+        <PageSharingForm
+          page={page}
+          version={version}
+          busy={busy}
+          picked={picked}
+          setPicked={setPicked}
+          reason={reason}
+          setReason={setReason}
+          ask={ask}
+        />
       )}
 
       {(page.opened_by?.length ?? 0) > 0 && (

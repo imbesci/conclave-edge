@@ -91,28 +91,33 @@ function ApprovalStagesField({ roles, groups, stages, setStages, pillCls }: Appr
     </div>
   );
 }
-export function GovernanceModal({
-  feature,
-  roles,
-  groups,
-  onClose,
-  onDone,
-}: {
+type UseGovernanceSavingOptions = {
   feature: FeatureFlagItem;
-  roles: { role_id: string; name: string; built_in: boolean }[];
-  groups: { group_id: string; display_name: string }[];
-  onClose: () => void;
   onDone: () => void;
-}) {
-  const [saving, setSaving] = useState(false);
-  const [owners, setOwners] = useState<FeatureTarget[]>(feature.owners);
-  const [stages, setStages] = useState<FeatureTarget[]>(feature.approval_policy.enable_stages);
-  const [disableNeedsApproval, setDisableNeedsApproval] = useState(
-    feature.approval_policy.disable_requires_approval,
-  );
-  const [allowSelfApprove, setAllowSelfApprove] = useState(feature.approval_policy.allow_owner_self_approve);
-  const [reminderHours, setReminderHours] = useState(String(feature.approval_policy.reminder_hours ?? 24));
-  const [ttlHours, setTtlHours] = useState(String(feature.approval_policy.ttl_hours ?? 168));
+  setSaving: Dispatch<SetStateAction<boolean>>;
+  owners: FeatureTarget[];
+  stages: FeatureTarget[];
+  disableNeedsApproval: boolean;
+  allowSelfApprove: boolean;
+  reminderHours: string;
+  ttlHours: string;
+};
+
+function useGovernanceSaving({
+  feature,
+  onDone,
+  setSaving,
+  owners,
+  stages,
+  disableNeedsApproval,
+  allowSelfApprove,
+  reminderHours,
+  ttlHours,
+}: UseGovernanceSavingOptions): {
+  privateRoomPolicy: "inherit" | PrivateRoomPolicy;
+  setPrivateRoomPolicy: Dispatch<SetStateAction<"inherit" | PrivateRoomPolicy>>;
+  save: (e: React.FormEvent) => Promise<undefined>;
+} {
   const [privateRoomPolicy, setPrivateRoomPolicy] = useState<"inherit" | PrivateRoomPolicy>(
     feature.private_room_policy ?? "inherit",
   );
@@ -141,6 +146,74 @@ export function GovernanceModal({
       setSaving(false);
     }
   };
+  return { privateRoomPolicy, setPrivateRoomPolicy, save };
+}
+
+type ReminderFieldsProps = {
+  reminderHours: string;
+  setReminderHours: Dispatch<SetStateAction<string>>;
+  ttlHours: string;
+  setTtlHours: Dispatch<SetStateAction<string>>;
+};
+
+function ReminderFields({ reminderHours, setReminderHours, ttlHours, setTtlHours }: ReminderFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <AdminField label="Reminder every (hours)">
+        <input
+          type="number"
+          min="1"
+          max="720"
+          value={reminderHours}
+          onChange={(e) => setReminderHours(e.target.value)}
+        />
+      </AdminField>
+      <AdminField label="Expire request after (hours)">
+        <input
+          type="number"
+          min="1"
+          max="2160"
+          value={ttlHours}
+          onChange={(e) => setTtlHours(e.target.value)}
+        />
+      </AdminField>
+    </div>
+  );
+}
+
+export function GovernanceModal({
+  feature,
+  roles,
+  groups,
+  onClose,
+  onDone,
+}: {
+  feature: FeatureFlagItem;
+  roles: { role_id: string; name: string; built_in: boolean }[];
+  groups: { group_id: string; display_name: string }[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [owners, setOwners] = useState<FeatureTarget[]>(feature.owners);
+  const [stages, setStages] = useState<FeatureTarget[]>(feature.approval_policy.enable_stages);
+  const [disableNeedsApproval, setDisableNeedsApproval] = useState(
+    feature.approval_policy.disable_requires_approval,
+  );
+  const [allowSelfApprove, setAllowSelfApprove] = useState(feature.approval_policy.allow_owner_self_approve);
+  const [reminderHours, setReminderHours] = useState(String(feature.approval_policy.reminder_hours ?? 24));
+  const [ttlHours, setTtlHours] = useState(String(feature.approval_policy.ttl_hours ?? 168));
+  const { privateRoomPolicy, setPrivateRoomPolicy, save } = useGovernanceSaving({
+    feature,
+    onDone,
+    setSaving,
+    owners,
+    stages,
+    disableNeedsApproval,
+    allowSelfApprove,
+    reminderHours,
+    ttlHours,
+  });
   const pillCls =
     "inline-flex items-center gap-1 rounded-full bg-[var(--surface-subtle)] px-2 py-[3px] text-[11px] font-semibold tabular-nums text-[var(--muted-text)]";
   return (
@@ -181,26 +254,12 @@ export function GovernanceModal({
         onChange={setAllowSelfApprove}
         label="Allow feature owner to self-approve single-stage requests"
       />
-      <div className="form-row-2">
-        <AdminField label="Reminder every (hours)">
-          <input
-            type="number"
-            min="1"
-            max="720"
-            value={reminderHours}
-            onChange={(e) => setReminderHours(e.target.value)}
-          />
-        </AdminField>
-        <AdminField label="Expire request after (hours)">
-          <input
-            type="number"
-            min="1"
-            max="2160"
-            value={ttlHours}
-            onChange={(e) => setTtlHours(e.target.value)}
-          />
-        </AdminField>
-      </div>
+      <ReminderFields
+        reminderHours={reminderHours}
+        setReminderHours={setReminderHours}
+        ttlHours={ttlHours}
+        setTtlHours={setTtlHours}
+      />
       <AdminField label="Private room mixed-entitlement policy (override for this feature)">
         <select
           value={privateRoomPolicy}

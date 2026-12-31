@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type Person, type SpaceDetail } from "@/lib/api";
@@ -10,20 +10,23 @@ type SpaceInviteModalProps = {
   onInvited: () => void;
 };
 
-export function SpaceInviteModal({ space, onClose, onInvited }: SpaceInviteModalProps) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Person[]>([]);
-  const [searching, setSearching] = useState(false);
+type UseInviteAttemptOptions = {
+  space: SpaceDetail;
+  onClose: () => void;
+  onInvited: () => void;
+  query: string;
+  setResults: Dispatch<SetStateAction<Person[]>>;
+  setSearching: Dispatch<SetStateAction<boolean>>;
+};
+
+function useInviteAttempt({
+  space,
+  onClose,
+  onInvited,
+  query,
+  setResults,
+  setSearching,
+}: UseInviteAttemptOptions) {
   useEffect(() => {
     let active = true;
     setSearching(true);
@@ -93,6 +96,46 @@ export function SpaceInviteModal({ space, onClose, onInvited }: SpaceInviteModal
       setWcSubmitting(false);
     }
   };
+  return {
+    checkingId,
+    blocked,
+    error,
+    wcSubmitting,
+    attemptInvite,
+    wcPurpose,
+    setWcPurpose,
+    wcHours,
+    setWcHours,
+    submitWallCrossing,
+  };
+}
+
+export function SpaceInviteModal({ space, onClose, onInvited }: SpaceInviteModalProps) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Person[]>([]);
+  const [searching, setSearching] = useState(false);
+  const {
+    checkingId,
+    blocked,
+    error,
+    wcSubmitting,
+    attemptInvite,
+    wcPurpose,
+    setWcPurpose,
+    wcHours,
+    setWcHours,
+    submitWallCrossing,
+  } = useInviteAttempt({ space, onClose, onInvited, query, setResults, setSearching });
   return (
     <InviteForm
       space={space}

@@ -6,7 +6,7 @@ import { SegmentedControl } from "@/components/affectui/segmented-control";
 import { useFeature } from "@/lib/account/feature-flags";
 import type { FeatureViewProps } from "@/lib/account/features";
 import { calculatorLibraryApi } from "@/lib/calculators/library-api";
-import { type CalculatorTargetsResponse } from "@/lib/calculators/library-types";
+import type { LibraryCalculatorDetail, CalculatorTargetsResponse } from "@/lib/calculators/library-types";
 import { Page, Tabs } from "../../ui/Page";
 import { Button } from "../../ui/Button";
 import { BuilderContext, type Builder } from "./context";
@@ -22,6 +22,9 @@ import { Worksheet } from "./Worksheet";
 import { PromoteCalculatorModal } from "../promotion/PromoteCalculatorModal";
 
 import "./builder.css";
+import type { BuilderMode } from "./draft/calculator-draft-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 
 type Tab = "build" | "tests" | "details";
 type Layout = "worksheet" | "map";
@@ -49,6 +52,64 @@ type BuilderTitleBarProps = {
     | { id: "details"; label: string; count?: undefined }
   )[];
 };
+
+type BuilderActionsProps = {
+  draft: ReturnType<typeof useCalculatorDraft>;
+  inRoom: boolean;
+  setPromoting: Dispatch<SetStateAction<boolean>>;
+  blocked: boolean;
+  mode: BuilderMode;
+  calc: LibraryCalculatorDetail | null;
+};
+
+function BuilderActions({ draft, inRoom, setPromoting, blocked, mode, calc }: BuilderActionsProps) {
+  return (
+    <>
+      {mode === "personal" && calc && (
+        <Button
+          data-testid="builder-promote-btn"
+          onClick={() =>
+            draft.isDirty
+              ? toast.error("Save your changes first, so what you share includes them.")
+              : setPromoting(true)
+          }
+        >
+          <Send size={13} /> Share
+        </Button>
+      )}
+      {inRoom && (
+        <Button disabled={draft.saving || blocked} onClick={() => void draft.savePersonal("")}>
+          <Plus size={13} /> Save a copy for me
+        </Button>
+      )}
+      {inRoom ? (
+        <SaveButton
+          label="Save to the room"
+          askNote
+          disabled={blocked}
+          saving={draft.saving}
+          testId="builder-save-room-btn"
+          onSave={(note) => void draft.saveRoom(note)}
+        />
+      ) : (
+        <SaveButton
+          label={
+            mode === "personal" && calc
+              ? `Save version ${calc.active_version + 1}`
+              : mode === "copy"
+                ? "Save my copy"
+                : "Save"
+          }
+          askNote={mode === "personal"}
+          disabled={blocked}
+          saving={draft.saving}
+          testId="builder-save-btn"
+          onSave={(note) => void draft.savePersonal(note)}
+        />
+      )}
+    </>
+  );
+}
 
 function BuilderTitleBar({
   draft,
@@ -88,50 +149,14 @@ function BuilderTitleBar({
         </>
       }
       actions={
-        <>
-          {mode === "personal" && calc && (
-            <Button
-              data-testid="builder-promote-btn"
-              onClick={() =>
-                draft.isDirty
-                  ? toast.error("Save your changes first, so what you share includes them.")
-                  : setPromoting(true)
-              }
-            >
-              <Send size={13} /> Share
-            </Button>
-          )}
-          {inRoom && (
-            <Button disabled={draft.saving || blocked} onClick={() => void draft.savePersonal("")}>
-              <Plus size={13} /> Save a copy for me
-            </Button>
-          )}
-          {inRoom ? (
-            <SaveButton
-              label="Save to the room"
-              askNote
-              disabled={blocked}
-              saving={draft.saving}
-              testId="builder-save-room-btn"
-              onSave={(note) => void draft.saveRoom(note)}
-            />
-          ) : (
-            <SaveButton
-              label={
-                mode === "personal" && calc
-                  ? `Save version ${calc.active_version + 1}`
-                  : mode === "copy"
-                    ? "Save my copy"
-                    : "Save"
-              }
-              askNote={mode === "personal"}
-              disabled={blocked}
-              saving={draft.saving}
-              testId="builder-save-btn"
-              onSave={(note) => void draft.savePersonal(note)}
-            />
-          )}
-        </>
+        <BuilderActions
+          draft={draft}
+          inRoom={inRoom}
+          setPromoting={setPromoting}
+          blocked={blocked}
+          mode={mode}
+          calc={calc}
+        />
       }
       tabs={<Tabs label="Calculator" items={tabs} value={tab} onChange={setTab} />}
     >
@@ -158,17 +183,23 @@ function BuilderTitleBar({
   );
 }
 
-export function CalculatorBuilderView({
-  calcId,
-  scenarioId,
-  fromCalcId,
-  spaces,
-  navigate,
-}: FeatureViewProps & BuilderSource) {
-  const canAuthor = useFeature("calculators");
-  const agentsOn = useFeature("calculators");
-  const draft = useCalculatorDraft({ calcId, scenarioId, fromCalcId }, navigate);
-  const [targets, setTargets] = useState<CalculatorTargetsResponse | null>(null);
+function useBuilderScreen(
+  scenarioId: string | undefined,
+  navigate: (route: AppRoute, replace?: boolean) => void,
+  draft: ReturnType<typeof useCalculatorDraft>,
+  setTargets: Dispatch<SetStateAction<CalculatorTargetsResponse | null>>,
+): {
+  layout: Layout;
+  setLayout: Dispatch<SetStateAction<Layout>>;
+  mode: BuilderMode;
+  calc: LibraryCalculatorDetail | null;
+  doc: ScenarioDocument;
+  inRoom: boolean;
+  tab: Tab;
+  setTab: Dispatch<SetStateAction<Tab>>;
+  builder: Builder;
+  back: { label: string; onClick: () => void };
+} {
   useEffect(
     () =>
       void calculatorLibraryApi
@@ -207,6 +238,26 @@ export function CalculatorBuilderView({
         onClick: () => navigate({ view: "scenario", scenarioId: scenarioId! }),
       }
     : { label: "Calculators", onClick: () => navigate({ view: "scenarios" }) };
+  return { layout, setLayout, mode, calc, doc, inRoom, tab, setTab, builder, back };
+}
+
+export function CalculatorBuilderView({
+  calcId,
+  scenarioId,
+  fromCalcId,
+  spaces,
+  navigate,
+}: FeatureViewProps & BuilderSource) {
+  const canAuthor = useFeature("calculators");
+  const agentsOn = useFeature("calculators");
+  const draft = useCalculatorDraft({ calcId, scenarioId, fromCalcId }, navigate);
+  const [targets, setTargets] = useState<CalculatorTargetsResponse | null>(null);
+  const { layout, setLayout, mode, calc, doc, inRoom, tab, setTab, builder, back } = useBuilderScreen(
+    scenarioId,
+    navigate,
+    draft,
+    setTargets,
+  );
   const [promoting, setPromoting] = useState(false);
   if (!canAuthor) {
     return (

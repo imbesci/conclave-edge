@@ -15,16 +15,23 @@ type UseRoomLifecycleOptions = {
   setRenaming: Dispatch<SetStateAction<boolean>>;
 };
 
-export function useRoomLifecycle({
+type UseRoomClosingOptions = {
+  spaceId: string;
+  onRefreshSpaces: () => void;
+  onLeftSpace: () => void;
+  space: SpaceDetail | undefined;
+  setSpace: Dispatch<SetStateAction<SpaceDetail | undefined>>;
+  refreshSpaceData: (sid: string) => Promise<void>;
+};
+
+function useRoomClosing({
   spaceId,
   onRefreshSpaces,
   onLeftSpace,
   space,
   setSpace,
-  spaceFetchSeqRef,
   refreshSpaceData,
-  setRenaming,
-}: UseRoomLifecycleOptions) {
+}: UseRoomClosingOptions) {
   const [closing, setClosing] = useState(false);
   const setClosed = async (what: typeof closingApi.close) => {
     setClosing(true);
@@ -82,6 +89,27 @@ export function useRoomLifecycle({
       toast.error((err as Error).message || "Could not leave space");
     }
   };
+  return { closing, closeRoom, reopenRoom, exporting, exportRecord, handleLeaveSpace };
+}
+
+export function useRoomLifecycle({
+  spaceId,
+  onRefreshSpaces,
+  onLeftSpace,
+  space,
+  setSpace,
+  spaceFetchSeqRef,
+  refreshSpaceData,
+  setRenaming,
+}: UseRoomLifecycleOptions) {
+  const { closing, closeRoom, reopenRoom, exporting, exportRecord, handleLeaveSpace } = useRoomClosing({
+    spaceId,
+    onRefreshSpaces,
+    onLeftSpace,
+    space,
+    setSpace,
+    refreshSpaceData,
+  });
   const [renameDraft, setRenameDraft] = useState("");
   const renameOriginRef = useRef("");
   const savePersonalRename = async (e: React.FormEvent) => {

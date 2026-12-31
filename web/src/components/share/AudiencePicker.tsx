@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api, type Person } from "@/lib/api";
 import type { ShareStatus, ShareTarget } from "@/lib/pages/pages-api";
@@ -21,6 +21,67 @@ const KIND: Record<ShareTarget["kind"], string> = {
   division: "Division",
 };
 const MOST = 20;
+
+type PickedAudienceProps = {
+  picked: ShareTarget[];
+  onPick: (next: ShareTarget[]) => void;
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  options: ShareTarget[];
+};
+
+function PickedAudience({ picked, onPick, query, setQuery, options }: PickedAudienceProps) {
+  return (
+    <>
+      {picked.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {picked.map((t) => (
+            <Badge key={t.target} variant="secondary" className="!py-1 !text-[12.5px]">
+              {t.name}
+              <button
+                type="button"
+                className="cursor-pointer"
+                aria-label={`Remove ${t.name}`}
+                onClick={() => onPick(picked.filter((x) => x.target !== t.target))}
+              >
+                <X size={12} />
+              </button>
+            </Badge>
+          ))}
+        </div>
+      )}
+      <Input
+        className="!h-9"
+        aria-label="Find people or teams"
+        placeholder="Find people or teams"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {options.length > 0 && picked.length < MOST && (query.trim() || !picked.length) && (
+        <ul
+          className="flex flex-col rounded-[10px] border border-[var(--line)] p-1"
+          aria-label="People and teams"
+        >
+          {options.map((t) => (
+            <li key={t.target}>
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left text-[13px] hover:bg-[var(--hover)]"
+                onClick={() => {
+                  onPick([...picked, t]);
+                  setQuery("");
+                }}
+              >
+                <span className="truncate">{t.name}</span>
+                <span className="lbl shrink-0">{KIND[t.kind]}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
 
 export function AudiencePicker({
   load,
@@ -72,54 +133,7 @@ export function AudiencePicker({
     return found.filter((t) => !has.has(t.target)).slice(0, 8);
   }, [people, teams, query, picked, except]);
   return (
-    <>
-      {picked.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {picked.map((t) => (
-            <Badge key={t.target} variant="secondary" className="!py-1 !text-[12.5px]">
-              {t.name}
-              <button
-                type="button"
-                className="cursor-pointer"
-                aria-label={`Remove ${t.name}`}
-                onClick={() => onPick(picked.filter((x) => x.target !== t.target))}
-              >
-                <X size={12} />
-              </button>
-            </Badge>
-          ))}
-        </div>
-      )}
-      <Input
-        className="!h-9"
-        aria-label="Find people or teams"
-        placeholder="Find people or teams"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      {options.length > 0 && picked.length < MOST && (query.trim() || !picked.length) && (
-        <ul
-          className="flex flex-col rounded-[10px] border border-[var(--line)] p-1"
-          aria-label="People and teams"
-        >
-          {options.map((t) => (
-            <li key={t.target}>
-              <button
-                type="button"
-                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left text-[13px] hover:bg-[var(--hover)]"
-                onClick={() => {
-                  onPick([...picked, t]);
-                  setQuery("");
-                }}
-              >
-                <span className="truncate">{t.name}</span>
-                <span className="lbl shrink-0">{KIND[t.kind]}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
+    <PickedAudience picked={picked} onPick={onPick} query={query} setQuery={setQuery} options={options} />
   );
 }
 

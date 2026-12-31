@@ -12,34 +12,12 @@ export type LayOutFlowGraphOptions = {
   rawEdges: ParsedFlowEdge[];
   membersByGroup: Map<string, string[]>;
 };
-export function layOutFlowGraph({
-  dir,
-  nodeMap,
-  classDefs,
-  nodeClassAssignments,
-  directNodeStyles,
-  groupTitles,
-  groupOrder,
-  rawEdges,
-  membersByGroup,
-}: LayOutFlowGraphOptions): ParsedMermaid {
-  const rankEdges: { from: string; to: string }[] = [];
-  for (const e of rawEdges) {
-    const srcs = (membersByGroup.get(e.from) ?? [e.from]).filter((id) => nodeMap.has(id));
-    const dsts = (membersByGroup.get(e.to) ?? [e.to]).filter((id) => nodeMap.has(id));
-    if (!srcs.length || !dsts.length) continue;
-    if (e.undirected && !membersByGroup.has(e.from) && !membersByGroup.has(e.to)) {
-      const aGroup = nodeMap.get(e.from)?.groupId;
-      const bGroup = nodeMap.get(e.to)?.groupId;
-      if (aGroup && aGroup === bGroup) continue;
-    }
-    for (const s of srcs) {
-      for (const d of dsts) {
-        if (s !== d) rankEdges.push({ from: s, to: d });
-      }
-    }
-  }
-
+function rankFlowNodes(
+  nodeMap: Map<string, ParsedFlowNode>,
+  groupOrder: string[],
+  membersByGroup: Map<string, string[]>,
+  rankEdges: { from: string; to: string }[],
+) {
   const ranks = new Map<string, number>();
   const groupRankHint = new Map<string, number>();
   groupOrder.forEach((gid, idx) => groupRankHint.set(gid, idx));
@@ -101,6 +79,38 @@ export function layOutFlowGraph({
       return (nodeDeclOrder.get(a) ?? 0) - (nodeDeclOrder.get(b) ?? 0);
     });
   }
+  return byRank;
+}
+
+export function layOutFlowGraph({
+  dir,
+  nodeMap,
+  classDefs,
+  nodeClassAssignments,
+  directNodeStyles,
+  groupTitles,
+  groupOrder,
+  rawEdges,
+  membersByGroup,
+}: LayOutFlowGraphOptions): ParsedMermaid {
+  const rankEdges: { from: string; to: string }[] = [];
+  for (const e of rawEdges) {
+    const srcs = (membersByGroup.get(e.from) ?? [e.from]).filter((id) => nodeMap.has(id));
+    const dsts = (membersByGroup.get(e.to) ?? [e.to]).filter((id) => nodeMap.has(id));
+    if (!srcs.length || !dsts.length) continue;
+    if (e.undirected && !membersByGroup.has(e.from) && !membersByGroup.has(e.to)) {
+      const aGroup = nodeMap.get(e.from)?.groupId;
+      const bGroup = nodeMap.get(e.to)?.groupId;
+      if (aGroup && aGroup === bGroup) continue;
+    }
+    for (const s of srcs) {
+      for (const d of dsts) {
+        if (s !== d) rankEdges.push({ from: s, to: d });
+      }
+    }
+  }
+
+  const byRank = rankFlowNodes(nodeMap, groupOrder, membersByGroup, rankEdges);
 
   return placeFlowNodes({
     dir,

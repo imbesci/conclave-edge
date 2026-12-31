@@ -67,57 +67,7 @@ def _is_s3_invalid_range(exc: BaseException) -> bool:
     return code == "InvalidRange" or status == 416
 
 
-async def _send_artifact(
-    art: dict,
-    data: bytes | None,
-    media: str,
-    headers: dict[str, str],
-    *,
-    range_header: str | None = None,
-    if_range: str | None = None,
-    head_only: bool = False,
-) -> Response:
-    eff_range = None if (if_range and if_range.strip()) else range_header
-    base_headers = {**headers, "Accept-Ranges": "bytes"}
-    if data is not None:
-        total_size = len(data)
-        if head_only:
-            return Response(
-                b"",
-                status_code=200,
-                media_type=media,
-                headers={**base_headers, "Content-Length": str(total_size)},
-            )
-        parsed_range = _parse_byte_range(eff_range, total_size)
-        if parsed_range == "unsatisfiable":
-            return Response(
-                b"",
-                status_code=416,
-                headers={
-                    "Content-Range": f"bytes */{total_size}",
-                    "Accept-Ranges": "bytes",
-                    "Cache-Control": "private, no-store",
-                },
-            )
-        if parsed_range is not None:
-            start, end = parsed_range
-            chunk = data[start : end + 1]
-            return Response(
-                chunk,
-                status_code=206,
-                media_type=media,
-                headers={
-                    **base_headers,
-                    "Content-Range": f"bytes {start}-{end}/{total_size}",
-                    "Content-Length": str(len(chunk)),
-                },
-            )
-        return Response(
-            data,
-            media_type=media,
-            headers={**base_headers, "Content-Length": str(total_size)},
-        )
-
+async def _stream_file_blocks(art: dict, media: str, head_only: bool, eff_range, base_headers) -> Response:
     try:
         if head_only or eff_range:
             known_size = art.get("size_bytes")
@@ -190,6 +140,60 @@ async def _send_artifact(
     except (OutsideStorageError, FileNotFoundError) as exc:
         raise HTTPException(404, "artifact content unavailable") from exc
     return StreamingResponse(blocks, media_type=media, headers={**base_headers, "Content-Length": str(size)})
+
+
+async def _send_artifact(
+    art: dict,
+    data: bytes | None,
+    media: str,
+    headers: dict[str, str],
+    *,
+    range_header: str | None = None,
+    if_range: str | None = None,
+    head_only: bool = False,
+) -> Response:
+    eff_range = None if (if_range and if_range.strip()) else range_header
+    base_headers = {**headers, "Accept-Ranges": "bytes"}
+    if data is not None:
+        total_size = len(data)
+        if head_only:
+            return Response(
+                b"",
+                status_code=200,
+                media_type=media,
+                headers={**base_headers, "Content-Length": str(total_size)},
+            )
+        parsed_range = _parse_byte_range(eff_range, total_size)
+        if parsed_range == "unsatisfiable":
+            return Response(
+                b"",
+                status_code=416,
+                headers={
+                    "Content-Range": f"bytes */{total_size}",
+                    "Accept-Ranges": "bytes",
+                    "Cache-Control": "private, no-store",
+                },
+            )
+        if parsed_range is not None:
+            start, end = parsed_range
+            chunk = data[start : end + 1]
+            return Response(
+                chunk,
+                status_code=206,
+                media_type=media,
+                headers={
+                    **base_headers,
+                    "Content-Range": f"bytes {start}-{end}/{total_size}",
+                    "Content-Length": str(len(chunk)),
+                },
+            )
+        return Response(
+            data,
+            media_type=media,
+            headers={**base_headers, "Content-Length": str(total_size)},
+        )
+
+    return await _stream_file_blocks(art, media, head_only, eff_range, base_headers)
 
 
 @router.head("/api/artifacts/{artifact_id}")

@@ -12,23 +12,7 @@ import { createPortal } from "react-dom";
 
 import { cn } from "@/lib/utils";
 
-export function Menu({
-  label = "More",
-  align = "start",
-  trigger,
-  triggerClassName = "ai-act-btn is-icon",
-  className,
-  slotRef,
-  children,
-}: {
-  label?: string;
-  align?: "start" | "end";
-  trigger?: ReactNode;
-  triggerClassName?: string;
-  className?: string;
-  slotRef?: (el: HTMLElement | null) => void;
-  children?: ReactNode;
-}) {
+function useMenuPosition(align: "start" | "end") {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [up, setUp] = useState(false);
@@ -86,6 +70,27 @@ export function Menu({
       document.removeEventListener("keydown", key, true);
     };
   }, [open]);
+  return { button, open, setOpen, up, shiftX, wrap, list };
+}
+
+export function Menu({
+  label = "More",
+  align = "start",
+  trigger,
+  triggerClassName = "ai-act-btn is-icon",
+  className,
+  slotRef,
+  children,
+}: {
+  label?: string;
+  align?: "start" | "end";
+  trigger?: ReactNode;
+  triggerClassName?: string;
+  className?: string;
+  slotRef?: (el: HTMLElement | null) => void;
+  children?: ReactNode;
+}) {
+  const { button, open, setOpen, up, shiftX, wrap, list } = useMenuPosition(align);
   return (
     <span ref={wrap} className={cn("menu-wrap", open && "is-open", className)}>
       <button

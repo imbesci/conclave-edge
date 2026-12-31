@@ -23,6 +23,48 @@ export type InviteFormProps = {
   setWcHours: Dispatch<SetStateAction<number>>;
   submitWallCrossing: (e: React.FormEvent) => Promise<void>;
 };
+type PeoplePickProps = {
+  results: Person[];
+  searching: boolean;
+  checkingId: string | null;
+  attemptInvite: (person: Person) => Promise<void>;
+};
+
+function PeoplePick({ results, searching, checkingId, attemptInvite }: PeoplePickProps) {
+  return (
+    <div className="row-list people-pick">
+      {searching && results.length === 0 && (
+        <div className="lbl" style={{ padding: 8 }}>
+          Searching…
+        </div>
+      )}
+      {!searching && results.length === 0 && (
+        <div className="lbl" style={{ padding: 8 }}>
+          No matching colleagues available to invite.
+        </div>
+      )}
+      {results.map((p) => (
+        <div key={p.principal_id} className="people-pick-row">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <Avatar pid={p.principal_id} name={p.display_name} />
+            <span className="truncate" style={{ fontSize: 13.5 }}>
+              {p.display_name}
+            </span>
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={checkingId !== null}
+            onClick={() => void attemptInvite(p)}
+          >
+            {checkingId === p.principal_id ? "Checking…" : "Invite"}
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function InviteForm({
   space,
   onClose,
@@ -100,36 +142,12 @@ export function InviteForm({
           />
         )}
 
-        <div className="row-list people-pick">
-          {searching && results.length === 0 && (
-            <div className="lbl" style={{ padding: 8 }}>
-              Searching…
-            </div>
-          )}
-          {!searching && results.length === 0 && (
-            <div className="lbl" style={{ padding: 8 }}>
-              No matching colleagues available to invite.
-            </div>
-          )}
-          {results.map((p) => (
-            <div key={p.principal_id} className="people-pick-row">
-              <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                <Avatar pid={p.principal_id} name={p.display_name} />
-                <span className="truncate" style={{ fontSize: 13.5 }}>
-                  {p.display_name}
-                </span>
-              </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={checkingId !== null}
-                onClick={() => void attemptInvite(p)}
-              >
-                {checkingId === p.principal_id ? "Checking…" : "Invite"}
-              </Button>
-            </div>
-          ))}
-        </div>
+        <PeoplePick
+          results={results}
+          searching={searching}
+          checkingId={checkingId}
+          attemptInvite={attemptInvite}
+        />
       </div>
     </div>
   );

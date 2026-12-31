@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { type Dispatch, type SetStateAction, useState } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -103,14 +103,153 @@ function useSourceSignIn({
   return { signIn, signOut };
 }
 
-export function FileSourcePicker({
-  spaceId,
-  sources,
-  onSourcesChanged,
-  many = false,
-  onBrought,
-  onClose,
-}: Props) {
+type UseSourceBrowsingOptions = {
+  props: Props;
+  setSourceId: Dispatch<SetStateAction<string>>;
+  source: FileSource;
+  path: { at: string; name: string }[];
+  setPath: Dispatch<SetStateAction<{ at: string; name: string }[]>>;
+  setBringing: Dispatch<SetStateAction<{ done: number; all: number } | null>>;
+  setItems: Dispatch<SetStateAction<SourceItem[]>>;
+  setQ: Dispatch<SetStateAction<string>>;
+  folderListing: ReturnType<typeof useFolderListing>;
+  setFailed: Dispatch<SetStateAction<Map<string, string>>>;
+  picked: Map<string, SourceItem>;
+  setPicked: Dispatch<SetStateAction<Map<string, SourceItem>>>;
+};
+
+function useSourceBrowsing({
+  props,
+  setSourceId,
+  source,
+  path,
+  setPath,
+  setBringing,
+  setItems,
+  setQ,
+  folderListing,
+  setFailed,
+  picked,
+  setPicked,
+}: UseSourceBrowsingOptions) {
+  const { spaceId, onSourcesChanged, many = false, onBrought, onClose } = props;
+  const { open, setSigningIn } = folderListing;
+  const sourceSignIn = useSourceSignIn({ onSourcesChanged, source, setPath, setItems, setSigningIn });
+  const choose = (id: string) => {
+    setSourceId(id);
+    setPath([]);
+    setQ("");
+    setItems([]);
+    setPicked(new Map());
+    setFailed(new Map());
+  };
+  const goTo = (next: typeof path) => {
+    setPath(next);
+    setQ("");
+  };
+  const bringFiles = useBringFiles({
+    spaceId,
+    many,
+    onBrought,
+    onClose,
+    source,
+    setBringing,
+    open,
+    picked,
+    setPicked,
+    setFailed,
+  });
+  return { sourceSignIn, choose, goTo, bringFiles };
+}
+
+function focusSearchField(e: Event) {
+  const root =
+    e.currentTarget instanceof Element ? e.currentTarget : e.target instanceof Element ? e.target : null;
+  const inp = root?.querySelector<HTMLInputElement>('input[type="search"], input[placeholder*="Search"]');
+  if (inp) {
+    e.preventDefault();
+    inp.focus();
+  }
+}
+
+type SignInPromptProps = { source: FileSource; signingIn: boolean; signIn: () => Promise<void> };
+
+function SignInPrompt({ source, signingIn, signIn }: SignInPromptProps) {
+  return (
+    <div className="page-empty flex-1 min-h-0 overflow-y-auto justify-center p-6">
+      <h2>Sign in to {source.name}</h2>
+      <p>You’ll see what you can open there, and nothing else. Only the files you pick are copied here.</p>
+      <Button variant="accent" onClick={() => void signIn()}>
+        {signingIn ? "Open the sign-in again" : "Sign in with Microsoft"}
+      </Button>
+    </div>
+  );
+}
+
+type FolderBrowserProps = {
+  source: FileSource;
+  path: { at: string; name: string }[];
+  bringing: { done: number; all: number } | null;
+  items: SourceItem[];
+  q: string;
+  setQ: Dispatch<SetStateAction<string>>;
+  folderListing: {
+    more: string | null;
+    state: "ready" | "loading" | "more";
+    problem: string;
+    load: (next?: string) => Promise<void>;
+    open: RefObject<boolean>;
+    signingIn: boolean;
+    setSigningIn: Dispatch<SetStateAction<boolean>>;
+  };
+  failed: Map<string, string>;
+  picked: Map<string, SourceItem>;
+  goTo: (next: { at: string; name: string }[]) => void;
+  bringFiles: ReturnType<typeof useSourceBrowsing>["bringFiles"];
+  signOut: () => Promise<void>;
+};
+
+function FolderBrowser({
+  source,
+  path,
+  bringing,
+  items,
+  q,
+  setQ,
+  folderListing,
+  failed,
+  picked,
+  goTo,
+  bringFiles,
+  signOut,
+}: FolderBrowserProps) {
+  const { pick, bring } = bringFiles;
+  const files = items.filter((i) => !i.folder && !i.problem);
+  const allPicked = files.length > 0 && files.every((f) => picked.has(f.at));
+  return (
+    <SourceFolderBrowser
+      source={source}
+      path={path}
+      bringing={bringing}
+      items={items}
+      q={q}
+      setQ={setQ}
+      folderListing={folderListing}
+      failed={failed}
+      picked={picked}
+      signOut={signOut}
+      goTo={goTo}
+      pick={pick}
+      bring={bring}
+      files={files}
+      allPicked={allPicked}
+      n={picked.size}
+    />
+  );
+}
+
+export function FileSourcePicker(props: Props) {
+  const { sources, onSourcesChanged, onClose } = props;
   const [sourceId, setSourceId] = useState(sources[0]?.source_id ?? "");
   const source = sources.find((s) => s.source_id === sourceId) ?? sources[0];
   const [path, setPath] = useState<{ at: string; name: string }[]>([]);
@@ -131,38 +270,25 @@ export function FileSourcePicker({
     q,
     setItems,
   });
-  const { open, signingIn, setSigningIn } = folderListing;
+  const { signingIn } = folderListing;
   const [failed, setFailed] = useState<Map<string, string>>(new Map());
   const [picked, setPicked] = useState<Map<string, SourceItem>>(new Map());
   if (!source) return null;
-  const { signIn, signOut } = useSourceSignIn({ onSourcesChanged, source, setPath, setItems, setSigningIn });
-  const choose = (id: string) => {
-    setSourceId(id);
-    setPath([]);
-    setQ("");
-    setItems([]);
-    setPicked(new Map());
-    setFailed(new Map());
-  };
-  const goTo = (next: typeof path) => {
-    setPath(next);
-    setQ("");
-  };
-  const { pick, bring } = useBringFiles({
-    spaceId,
-    many,
-    onBrought,
-    onClose,
+  const { sourceSignIn, choose, goTo, bringFiles } = useSourceBrowsing({
+    props,
+    setSourceId,
     source,
+    path,
+    setPath,
     setBringing,
-    open,
+    setItems,
+    setQ,
+    folderListing,
+    setFailed,
     picked,
     setPicked,
-    setFailed,
   });
-  const files = items.filter((i) => !i.folder && !i.problem);
-  const allPicked = files.length > 0 && files.every((f) => picked.has(f.at));
-  const n = picked.size;
+  const { signIn, signOut } = sourceSignIn;
   return (
     <Dialog.Root
       open
@@ -179,19 +305,7 @@ export function FileSourcePicker({
             aria-describedby={undefined}
             data-testid="conclave-source-picker"
             onOpenAutoFocus={(e) => {
-              const root =
-                e.currentTarget instanceof Element
-                  ? e.currentTarget
-                  : e.target instanceof Element
-                    ? e.target
-                    : null;
-              const inp = root?.querySelector<HTMLInputElement>(
-                'input[type="search"], input[placeholder*="Search"]',
-              );
-              if (inp) {
-                e.preventDefault();
-                inp.focus();
-              }
+              focusSearchField(e);
             }}
             {...contentProps}
           >
@@ -205,18 +319,9 @@ export function FileSourcePicker({
             />
 
             {!source.connected ? (
-              <div className="page-empty flex-1 min-h-0 overflow-y-auto justify-center p-6">
-                <h2>Sign in to {source.name}</h2>
-                <p>
-                  You’ll see what you can open there, and nothing else. Only the files you pick are copied
-                  here.
-                </p>
-                <Button variant="accent" onClick={() => void signIn()}>
-                  {signingIn ? "Open the sign-in again" : "Sign in with Microsoft"}
-                </Button>
-              </div>
+              <SignInPrompt source={source} signingIn={signingIn} signIn={signIn} />
             ) : (
-              <SourceFolderBrowser
+              <FolderBrowser
                 source={source}
                 path={path}
                 bringing={bringing}
@@ -226,13 +331,9 @@ export function FileSourcePicker({
                 folderListing={folderListing}
                 failed={failed}
                 picked={picked}
-                signOut={signOut}
                 goTo={goTo}
-                pick={pick}
-                bring={bring}
-                files={files}
-                allPicked={allPicked}
-                n={n}
+                bringFiles={bringFiles}
+                signOut={signOut}
               />
             )}
           </Dialog.Content>

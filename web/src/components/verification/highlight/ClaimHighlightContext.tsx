@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 import type { Message } from "@/lib/api";
 import type { CitationIndex } from "@/lib/citations/citation-index";
@@ -13,7 +22,12 @@ import {
   type ClaimSpan,
   type FlaggedClaim,
 } from "@/lib/verification/verification-types";
-import { useProofActions, useProofActive, type OutdatedSourceNotice } from "../proof/ProofContext";
+import {
+  type ProofActionsApi,
+  useProofActions,
+  useProofActive,
+  type OutdatedSourceNotice,
+} from "../proof/ProofContext";
 
 export type ScopeValue = {
   message: Message;
@@ -39,33 +53,29 @@ const VerificationScopeContext = createContext<ScopeValue | null>(null);
 
 export const useMessageVerificationScope = () => useContext(VerificationScopeContext);
 
-export function MessageVerificationScope({
+type UseClaimFocusOptions = {
+  message: Message;
+  citations: CitationIndex | undefined;
+  outdatedFiles: OutdatedSourceNotice[] | undefined;
+  canVerification: boolean;
+  proofActions: ProofActionsApi | null;
+  state: AnswerVerification | undefined;
+  refreshFull: () => Promise<AnswerVerification | undefined>;
+  setFocusedClaim: Dispatch<SetStateAction<number | null>>;
+  setPanelOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function useClaimFocus({
   message,
   citations,
   outdatedFiles,
-  children,
-}: {
-  message: Message;
-  citations?: CitationIndex;
-  outdatedFiles?: OutdatedSourceNotice[];
-  children: ReactNode;
-}) {
-  const { spaceId } = useSpace();
-  const canVerification = useFeature("verification");
-  const canDeskSignoff = useFeature("desk_signoff");
-  const proofActions = useProofActions();
-  const activeProof = useProofActive();
-  const contentKey = String(message.body?.text ?? "");
-  const shouldLoad = canVerification || canDeskSignoff;
-  const { state, refreshFull, startCheck, updateLocal } = useAnswerVerification(
-    shouldLoad ? spaceId : "",
-    shouldLoad ? message.message_id : "",
-    shouldLoad ? contentKey : "",
-  );
-  const isInspecting = Boolean(activeProof && activeProof.message.message_id === message.message_id);
-  const [focusedClaim, setFocusedClaim] = useState<number | null>(null);
-  const activeClaim = isInspecting ? (activeProof?.focusedClaim ?? null) : focusedClaim;
-  const [panelOpen, setPanelOpen] = useState(false);
+  canVerification,
+  proofActions,
+  state,
+  refreshFull,
+  setFocusedClaim,
+  setPanelOpen,
+}: UseClaimFocusOptions) {
   const focusClaim = useCallback(
     (n: number | null) => {
       if (proofActions) {
@@ -109,6 +119,47 @@ export function MessageVerificationScope({
     }
     return [];
   }, [state]);
+  return { focusClaim, flagged, spans };
+}
+
+export function MessageVerificationScope({
+  message,
+  citations,
+  outdatedFiles,
+  children,
+}: {
+  message: Message;
+  citations?: CitationIndex;
+  outdatedFiles?: OutdatedSourceNotice[];
+  children: ReactNode;
+}) {
+  const { spaceId } = useSpace();
+  const canVerification = useFeature("verification");
+  const canDeskSignoff = useFeature("desk_signoff");
+  const proofActions = useProofActions();
+  const activeProof = useProofActive();
+  const contentKey = String(message.body?.text ?? "");
+  const shouldLoad = canVerification || canDeskSignoff;
+  const { state, refreshFull, startCheck, updateLocal } = useAnswerVerification(
+    shouldLoad ? spaceId : "",
+    shouldLoad ? message.message_id : "",
+    shouldLoad ? contentKey : "",
+  );
+  const isInspecting = Boolean(activeProof && activeProof.message.message_id === message.message_id);
+  const [focusedClaim, setFocusedClaim] = useState<number | null>(null);
+  const activeClaim = isInspecting ? (activeProof?.focusedClaim ?? null) : focusedClaim;
+  const [panelOpen, setPanelOpen] = useState(false);
+  const { focusClaim, flagged, spans } = useClaimFocus({
+    message,
+    citations,
+    outdatedFiles,
+    canVerification,
+    proofActions,
+    state,
+    refreshFull,
+    setFocusedClaim,
+    setPanelOpen,
+  });
   const value = useMemo<ScopeValue>(
     () => ({
       message,

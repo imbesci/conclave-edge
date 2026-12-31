@@ -1,4 +1,4 @@
-import { type ModelPoolProvider, type PooledModel, api } from "@/lib/api";
+import { type ModelPoolProvider, type PlatformConfig, type PooledModel, api } from "@/lib/api";
 import { baseModelProblem } from "@/lib/agents/bedrock";
 import { rebaseForm } from "@/lib/interface/form-merge";
 import { ApiError } from "@/lib/http/request";
@@ -29,21 +29,39 @@ type UsePlatformActionsOptions = {
   savingConfig: boolean;
   setSavingConfig: Dispatch<SetStateAction<boolean>>;
 };
-export function usePlatformActions({
+type UsePlatformSavingOptions = {
+  may: { models: boolean; safety: boolean; relax: boolean; keys: boolean };
+  onChanged: () => void;
+  form: PlatformForm;
+  setForm: Dispatch<SetStateAction<PlatformForm>>;
+  formRef: RefObject<PlatformForm>;
+  changedNames: string[];
+  reason: string;
+  setReason: Dispatch<SetStateAction<string>>;
+  savingConfig: boolean;
+  setSavingConfig: Dispatch<SetStateAction<boolean>>;
+  baseRef: RefObject<{ version: number; form: PlatformForm } | null>;
+  takeOver: (latest: PlatformConfig) => boolean;
+  setOthersChanged: Dispatch<SetStateAction<boolean>>;
+  changed: (keyof PlatformForm)[];
+};
+
+function usePlatformSaving({
   may,
   onChanged,
   form,
   setForm,
   formRef,
-  platformFormState,
   changedNames,
   reason,
   setReason,
   savingConfig,
   setSavingConfig,
-}: UsePlatformActionsOptions) {
-  const { baseRef, takeOver, setOthersChanged, changed } = platformFormState;
-
+  baseRef,
+  takeOver,
+  setOthersChanged,
+  changed,
+}: UsePlatformSavingOptions) {
   const savePlatformConfig = async () => {
     const base = baseRef.current;
     if (!(may.models || may.safety) || savingConfig || !base) return;
@@ -121,6 +139,40 @@ export function usePlatformActions({
       setSavingConfig(false);
     }
   };
+  return savePlatformConfig;
+}
+
+export function usePlatformActions({
+  may,
+  onChanged,
+  form,
+  setForm,
+  formRef,
+  platformFormState,
+  changedNames,
+  reason,
+  setReason,
+  savingConfig,
+  setSavingConfig,
+}: UsePlatformActionsOptions) {
+  const { baseRef, takeOver, setOthersChanged, changed } = platformFormState;
+
+  const savePlatformConfig = usePlatformSaving({
+    may,
+    onChanged,
+    form,
+    setForm,
+    formRef,
+    changedNames,
+    reason,
+    setReason,
+    savingConfig,
+    setSavingConfig,
+    baseRef,
+    takeOver,
+    setOthersChanged,
+    changed,
+  });
   const [savingKey, setSavingKey] = useState(false);
   const runKeyOp = async (op: () => Promise<unknown>, okMsg: string, errMsg: string) => {
     setSavingKey(true);

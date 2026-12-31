@@ -10,7 +10,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import type { ArtifactDrawerHandle } from "../artifact/ArtifactDrawer";
+import type { ArtifactDrawerHandle } from "../artifact/artifact-drawer-props";
 import type { DiffRequest } from "../diff/diff-types";
 import { fileOf } from "./evidence-viewer-helpers";
 import type { Opened, EvidenceContext } from "./evidence-viewer-types";
@@ -66,21 +66,25 @@ type UseEvidencePanelBodyOptions = {
   closeImmediate: () => void;
   close: () => void;
 };
-export function useEvidencePanelBody({
+type UseEvidenceFileOptions = {
+  me: string;
+  escapeDisabled: boolean;
+  opened: Opened | null;
+  setJumpPage: Dispatch<SetStateAction<number | null>>;
+  diffReq: DiffRequest | null;
+  lineageReq: { artifactId?: string; messageId?: string } | null;
+  close: () => void;
+};
+
+function useEvidenceFile({
   me,
   escapeDisabled,
   opened,
-  jumpPage,
   setJumpPage,
-  artifactRef,
   diffReq,
-  setDiffReq,
   lineageReq,
-  setLineageReq,
-  open,
-  closeImmediate,
   close,
-}: UseEvidencePanelBodyOptions) {
+}: UseEvidenceFileOptions) {
   useEffect(() => {
     if (!opened || escapeDisabled) return;
     const onKey = (e: KeyboardEvent) => {
@@ -126,53 +130,137 @@ export function useEvidencePanelBody({
     () => ({ spaceId: opened?.context.spaceId ?? "", me }),
     [opened?.context.spaceId, me],
   );
+  return { file, shown, setShown, isTargetFile, initialFocusAnchor, initialOrd, citation, panelSpaceContext };
+}
+
+type EvidenceContentProps = {
+  me: string;
+  opened: Opened;
+  jumpPage: number | null;
+  setJumpPage: Dispatch<SetStateAction<number | null>>;
+  artifactRef: RefObject<ArtifactDrawerHandle | null>;
+  setDiffReq: Dispatch<SetStateAction<DiffRequest | null>>;
+  setLineageReq: Dispatch<SetStateAction<{ artifactId?: string; messageId?: string } | null>>;
+  open: (evidence: EvidenceRef, context: EvidenceContext, anchor?: ReviewAnchor | null) => void;
+  closeImmediate: () => void;
+  file: string | null;
+  shown: string | null;
+  setShown: Dispatch<SetStateAction<string | null>>;
+  isTargetFile: boolean;
+  initialFocusAnchor: ReviewAnchor | null;
+  initialOrd: number | null;
+  citation: {
+    source: { server: string; object_ref: string };
+    messageId: string | null | undefined;
+    taskId: string | null | undefined;
+    quote: string | undefined;
+  } | null;
+};
+
+function EvidenceContent({
+  me,
+  opened,
+  jumpPage,
+  setJumpPage,
+  artifactRef,
+  setDiffReq,
+  setLineageReq,
+  open,
+  closeImmediate,
+  file,
+  shown,
+  setShown,
+  isTargetFile,
+  initialFocusAnchor,
+  initialOrd,
+  citation,
+}: EvidenceContentProps) {
+  return (
+    <Suspense fallback={<div className="lbl evidence-loading">Opening the source…</div>}>
+      {citation ? (
+        <CitationDrawer
+          target={citation}
+          onClose={closeImmediate}
+          onOpenLineage={(messageId) => setLineageReq({ messageId })}
+          onOpenArtifact={(artifactId, opts) =>
+            open(
+              {
+                server: "room_files",
+                object_ref: opts?.ord != null ? `${artifactId}#${opts.ord}` : artifactId,
+                artifact_id: artifactId,
+                page: opts?.page ?? null,
+                ...(opts?.highlight ? { quote: opts.highlight } : {}),
+              },
+              opened.context,
+              opts?.anchor,
+            )
+          }
+        />
+      ) : (
+        <ArtifactDrawer
+          ref={artifactRef}
+          spaceId={opened.context.spaceId}
+          me={me}
+          artifactId={shown ?? file!}
+          initialPage={jumpPage ?? (isTargetFile ? (opened.evidence.page ?? null) : null)}
+          initialOrd={jumpPage == null ? initialOrd : null}
+          initialFocusAnchor={jumpPage == null ? initialFocusAnchor : null}
+          highlight={jumpPage == null && isTargetFile ? (opened.evidence.quote ?? null) : null}
+          escapeDisabled
+          layout="panel"
+          onClose={closeImmediate}
+          onSelectArtifact={(id) => {
+            setJumpPage(null);
+            setShown(id);
+          }}
+          onCompareVersions={({ leftId, rightId }) =>
+            setDiffReq({ kind: "artifacts", spaceId: opened.context.spaceId, leftId, rightId })
+          }
+          onShowDiffResult={(result) => setDiffReq({ kind: "inline", result })}
+          onLineage={(id) => setLineageReq({ artifactId: id })}
+        />
+      )}
+    </Suspense>
+  );
+}
+
+export function useEvidencePanelBody({
+  me,
+  escapeDisabled,
+  opened,
+  jumpPage,
+  setJumpPage,
+  artifactRef,
+  diffReq,
+  setDiffReq,
+  lineageReq,
+  setLineageReq,
+  open,
+  closeImmediate,
+  close,
+}: UseEvidencePanelBodyOptions) {
+  const { file, shown, setShown, isTargetFile, initialFocusAnchor, initialOrd, citation, panelSpaceContext } =
+    useEvidenceFile({ me, escapeDisabled, opened, setJumpPage, diffReq, lineageReq, close });
   const panelBody = opened && (
     <>
-      <Suspense fallback={<div className="lbl evidence-loading">Opening the source…</div>}>
-        {citation ? (
-          <CitationDrawer
-            target={citation}
-            onClose={closeImmediate}
-            onOpenLineage={(messageId) => setLineageReq({ messageId })}
-            onOpenArtifact={(artifactId, opts) =>
-              open(
-                {
-                  server: "room_files",
-                  object_ref: opts?.ord != null ? `${artifactId}#${opts.ord}` : artifactId,
-                  artifact_id: artifactId,
-                  page: opts?.page ?? null,
-                  ...(opts?.highlight ? { quote: opts.highlight } : {}),
-                },
-                opened.context,
-                opts?.anchor,
-              )
-            }
-          />
-        ) : (
-          <ArtifactDrawer
-            ref={artifactRef}
-            spaceId={opened.context.spaceId}
-            me={me}
-            artifactId={shown ?? file!}
-            initialPage={jumpPage ?? (isTargetFile ? (opened.evidence.page ?? null) : null)}
-            initialOrd={jumpPage == null ? initialOrd : null}
-            initialFocusAnchor={jumpPage == null ? initialFocusAnchor : null}
-            highlight={jumpPage == null && isTargetFile ? (opened.evidence.quote ?? null) : null}
-            escapeDisabled
-            layout="panel"
-            onClose={closeImmediate}
-            onSelectArtifact={(id) => {
-              setJumpPage(null);
-              setShown(id);
-            }}
-            onCompareVersions={({ leftId, rightId }) =>
-              setDiffReq({ kind: "artifacts", spaceId: opened.context.spaceId, leftId, rightId })
-            }
-            onShowDiffResult={(result) => setDiffReq({ kind: "inline", result })}
-            onLineage={(id) => setLineageReq({ artifactId: id })}
-          />
-        )}
-      </Suspense>
+      <EvidenceContent
+        me={me}
+        opened={opened}
+        jumpPage={jumpPage}
+        setJumpPage={setJumpPage}
+        artifactRef={artifactRef}
+        setDiffReq={setDiffReq}
+        setLineageReq={setLineageReq}
+        open={open}
+        closeImmediate={closeImmediate}
+        file={file}
+        shown={shown}
+        setShown={setShown}
+        isTargetFile={isTargetFile}
+        initialFocusAnchor={initialFocusAnchor}
+        initialOrd={initialOrd}
+        citation={citation}
+      />
       {diffReq && (
         <div className="evidence-modal-layer">
           <Suspense fallback={null}>

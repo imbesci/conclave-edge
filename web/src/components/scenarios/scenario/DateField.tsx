@@ -1,54 +1,41 @@
 import { readValue } from "@/lib/calculators/engine/read-values";
 import type { ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
-import { useRef, useState, useCallback, useEffect, useMemo } from "react";
+import { useRef, useState, useCallback, useEffect, useMemo, type RefObject } from "react";
 
-export function DateField({
+type DateInputProps = {
+  id: string;
+  input: ScenarioInputDoc;
+  value: string;
+  ariaLabel: string | undefined;
+  className: string | undefined;
+  problem: string | null;
+  report: (next: string | null) => void;
+  lastOwnRef: RefObject<string>;
+  commit: (next: string) => void;
+  inputRef: RefObject<HTMLInputElement | null>;
+  editingRef: RefObject<boolean>;
+  scalarSpec: ScenarioInputDoc;
+  beforeRef: RefObject<string>;
+  cancelledRef: RefObject<boolean>;
+};
+
+function DateInput({
   id,
   input,
   value,
   ariaLabel,
   className,
-  onChange,
-  onProblemChange,
-}: {
-  id: string;
-  input: ScenarioInputDoc;
-  value: string;
-  ariaLabel?: string;
-  className?: string;
-  onChange: (next: string) => void;
-  onProblemChange?: (problem: string | null) => void;
-}) {
-  const onProbRef = useRef(onProblemChange);
-  onProbRef.current = onProblemChange;
-  const [problem, setProblem] = useState<string | null>(null);
-  const report = useCallback((next: string | null) => {
-    setProblem(next);
-    onProbRef.current?.(next);
-  }, []);
-  const lastOwnRef = useRef(value);
-  const commit = useCallback(
-    (next: string) => {
-      if (lastOwnRef.current === next && value === next) return;
-      lastOwnRef.current = next;
-      onChange(next);
-    },
-    [onChange, value],
-  );
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const editingRef = useRef(false);
-  useEffect(() => {
-    if (value !== lastOwnRef.current) {
-      lastOwnRef.current = value;
-      if (!editingRef.current && inputRef.current && inputRef.current.value !== value)
-        inputRef.current.value = value;
-      report(null);
-    }
-  }, [value, report]);
-  const scalarSpec = useMemo(() => ({ ...input, per_period: false }), [input]);
-  const beforeRef = useRef(value);
-  const cancelledRef = useRef(false);
+  problem,
+  report,
+  lastOwnRef,
+  commit,
+  inputRef,
+  editingRef,
+  scalarSpec,
+  beforeRef,
+  cancelledRef,
+}: DateInputProps) {
   return (
     <input
       ref={inputRef}
@@ -105,6 +92,72 @@ export function DateField({
           e.currentTarget.blur();
         }
       }}
+    />
+  );
+}
+
+export function DateField({
+  id,
+  input,
+  value,
+  ariaLabel,
+  className,
+  onChange,
+  onProblemChange,
+}: {
+  id: string;
+  input: ScenarioInputDoc;
+  value: string;
+  ariaLabel?: string;
+  className?: string;
+  onChange: (next: string) => void;
+  onProblemChange?: (problem: string | null) => void;
+}) {
+  const onProbRef = useRef(onProblemChange);
+  onProbRef.current = onProblemChange;
+  const [problem, setProblem] = useState<string | null>(null);
+  const report = useCallback((next: string | null) => {
+    setProblem(next);
+    onProbRef.current?.(next);
+  }, []);
+  const lastOwnRef = useRef(value);
+  const commit = useCallback(
+    (next: string) => {
+      if (lastOwnRef.current === next && value === next) return;
+      lastOwnRef.current = next;
+      onChange(next);
+    },
+    [onChange, value],
+  );
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const editingRef = useRef(false);
+  useEffect(() => {
+    if (value !== lastOwnRef.current) {
+      lastOwnRef.current = value;
+      if (!editingRef.current && inputRef.current && inputRef.current.value !== value)
+        inputRef.current.value = value;
+      report(null);
+    }
+  }, [value, report]);
+  const scalarSpec = useMemo(() => ({ ...input, per_period: false }), [input]);
+  const beforeRef = useRef(value);
+  const cancelledRef = useRef(false);
+  return (
+    <DateInput
+      id={id}
+      input={input}
+      value={value}
+      ariaLabel={ariaLabel}
+      className={className}
+      problem={problem}
+      report={report}
+      lastOwnRef={lastOwnRef}
+      commit={commit}
+      inputRef={inputRef}
+      editingRef={editingRef}
+      scalarSpec={scalarSpec}
+      beforeRef={beforeRef}
+      cancelledRef={cancelledRef}
     />
   );
 }

@@ -1,8 +1,24 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { cn } from "@/lib/utils";
 
-import { formulaPieces, prettySigns, suggest, wordAt, type Named, type Suggestion } from "./formula-text";
+import {
+  formulaPieces,
+  type NamedKind,
+  prettySigns,
+  suggest,
+  wordAt,
+  type Named,
+  type Suggestion,
+} from "./formula-text";
 
 export function FormulaChips({
   formula,
@@ -47,6 +63,103 @@ export function FormulaChips({
         );
       })}
     </span>
+  );
+}
+
+type FormulaInputProps = {
+  value: string;
+  onChange: (formula: string) => void;
+  invalid: boolean | undefined;
+  autoFocus: boolean | undefined;
+  testId: string | undefined;
+  kinds: Map<string, NamedKind>;
+  setCaret: Dispatch<SetStateAction<number | null>>;
+  setClosed: Dispatch<SetStateAction<boolean>>;
+  word: { start: number; word: string } | null;
+  options: Suggestion[];
+  setPick: Dispatch<SetStateAction<number>>;
+  chosen: number;
+  box: RefObject<HTMLTextAreaElement | null>;
+  accept: (s: Suggestion) => void;
+};
+
+function FormulaInput({
+  value,
+  onChange,
+  invalid,
+  autoFocus,
+  testId,
+  kinds,
+  setCaret,
+  setClosed,
+  word,
+  options,
+  setPick,
+  chosen,
+  box,
+  accept,
+}: FormulaInputProps) {
+  return (
+    <textarea
+      ref={box}
+      rows={1}
+      value={value}
+      autoFocus={autoFocus}
+      spellCheck={false}
+      autoCapitalize="off"
+      autoCorrect="off"
+      aria-label="Formula"
+      aria-invalid={invalid || undefined}
+      data-testid={testId}
+      placeholder="Type a name or a function, such as gross_return - management_fee"
+      onChange={(e) => {
+        setClosed(false);
+        setPick(0);
+        setCaret(e.target.selectionStart);
+        onChange(e.target.value.replace(/\n/g, " "));
+      }}
+      onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+      onBlur={() => setCaret(null)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !options.length) return e.preventDefault();
+        if (!options.length) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          setPick((chosen + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+        } else if (e.key === "Tab" && word && kinds.has(word.word.toLowerCase())) {
+        } else if (e.key === "Enter" || e.key === "Tab") {
+          e.preventDefault();
+          accept(options[chosen]!);
+        } else if (e.key === "Escape") {
+          e.stopPropagation();
+          setClosed(true);
+        }
+      }}
+    />
+  );
+}
+
+type FormulaSuggestionsProps = { options: Suggestion[]; chosen: number; accept: (s: Suggestion) => void };
+
+function FormulaSuggestions({ options, chosen, accept }: FormulaSuggestionsProps) {
+  return (
+    <ul className="cb-suggest" role="listbox" aria-label="Names and functions">
+      {options.map((s, i) => (
+        <li
+          key={s.insert}
+          role="option"
+          aria-selected={i === chosen}
+          className={cn(i === chosen && "on")}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            accept(s);
+          }}
+        >
+          <span className={cn(s.kind === "function" && "font-mono text-[12px]")}>{s.label}</span>
+          <span className="text-[var(--muted-text)]">{s.hint}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -121,62 +234,24 @@ export function FormulaField({
           })}
           {"\u200b"}
         </div>
-        <textarea
-          ref={box}
-          rows={1}
+        <FormulaInput
           value={value}
+          onChange={onChange}
+          invalid={invalid}
           autoFocus={autoFocus}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          aria-label="Formula"
-          aria-invalid={invalid || undefined}
-          data-testid={testId}
-          placeholder="Type a name or a function, such as gross_return - management_fee"
-          onChange={(e) => {
-            setClosed(false);
-            setPick(0);
-            setCaret(e.target.selectionStart);
-            onChange(e.target.value.replace(/\n/g, " "));
-          }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-          onBlur={() => setCaret(null)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !options.length) return e.preventDefault();
-            if (!options.length) return;
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              setPick((chosen + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
-            } else if (e.key === "Tab" && word && kinds.has(word.word.toLowerCase())) {
-            } else if (e.key === "Enter" || e.key === "Tab") {
-              e.preventDefault();
-              accept(options[chosen]!);
-            } else if (e.key === "Escape") {
-              e.stopPropagation();
-              setClosed(true);
-            }
-          }}
+          testId={testId}
+          kinds={kinds}
+          setCaret={setCaret}
+          setClosed={setClosed}
+          word={word}
+          options={options}
+          setPick={setPick}
+          chosen={chosen}
+          box={box}
+          accept={accept}
         />
       </div>
-      {options.length > 0 && (
-        <ul className="cb-suggest" role="listbox" aria-label="Names and functions">
-          {options.map((s, i) => (
-            <li
-              key={s.insert}
-              role="option"
-              aria-selected={i === chosen}
-              className={cn(i === chosen && "on")}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                accept(s);
-              }}
-            >
-              <span className={cn(s.kind === "function" && "font-mono text-[12px]")}>{s.label}</span>
-              <span className="text-[var(--muted-text)]">{s.hint}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {options.length > 0 && <FormulaSuggestions options={options} chosen={chosen} accept={accept} />}
     </div>
   );
 }

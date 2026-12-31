@@ -62,6 +62,52 @@ function SpendCapForm({ name, cap, spent, small, mayEdit, full, near, setValue, 
     </div>
   );
 }
+type SpendLimitFormProps = {
+  name: string;
+  small: boolean;
+  value: string;
+  setValue: Dispatch<SetStateAction<string | null>>;
+  saving: boolean;
+  save: () => Promise<undefined>;
+};
+
+function SpendLimitForm({ name, small, value, setValue, saving, save }: SpendLimitFormProps) {
+  return (
+    <form
+      className={cn("col-span-full flex items-center gap-1", !small && "mt-3.5")}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <label className="relative">
+        <span
+          aria-hidden
+          className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-[var(--muted-text)]"
+        >
+          $
+        </span>
+        <input
+          autoFocus
+          inputMode="decimal"
+          className="h-[30px] w-28 rounded-lg border border-[var(--input)] bg-[var(--card)] pl-[22px] pr-2 text-[13px] text-[var(--text)]"
+          aria-label={`Monthly cap for ${name} in dollars`}
+          placeholder="No cap"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setValue(null)}
+        />
+      </label>
+      <Button type="submit" size="sm" variant="accent" disabled={saving}>
+        Save
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => setValue(null)}>
+        Cancel
+      </Button>
+    </form>
+  );
+}
+
 export function Cap({
   name,
   scope,
@@ -102,38 +148,14 @@ export function Cap({
   };
   if (value !== null)
     return (
-      <form
-        className={cn("col-span-full flex items-center gap-1", !small && "mt-3.5")}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <label className="relative">
-          <span
-            aria-hidden
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-[var(--muted-text)]"
-          >
-            $
-          </span>
-          <input
-            autoFocus
-            inputMode="decimal"
-            className="h-[30px] w-28 rounded-lg border border-[var(--input)] bg-[var(--card)] pl-[22px] pr-2 text-[13px] text-[var(--text)]"
-            aria-label={`Monthly cap for ${name} in dollars`}
-            placeholder="No cap"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setValue(null)}
-          />
-        </label>
-        <Button type="submit" size="sm" variant="accent" disabled={saving}>
-          Save
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setValue(null)}>
-          Cancel
-        </Button>
-      </form>
+      <SpendLimitForm
+        name={name}
+        small={small}
+        value={value}
+        setValue={setValue}
+        saving={saving}
+        save={save}
+      />
     );
   if (cap === undefined && mayEdit)
     return (

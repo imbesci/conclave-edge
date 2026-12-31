@@ -1,5 +1,5 @@
 import type { ProofTarget } from "@/components/verification/proof/ProofContext";
-import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/ArtifactDrawer";
+import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/artifact-drawer-props";
 import type { DiffRequest } from "@/components/viewers/diff/diff-types";
 import type { Message } from "@/lib/api";
 import type { CitationTarget } from "@/lib/citations/cite-locate";

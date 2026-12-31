@@ -24,7 +24,19 @@ type UseUserPreferenceUpdatesOptions = {
   setScopedPilotsLoaded: Dispatch<SetStateAction<boolean>>;
   setFeaturesVersion: Dispatch<SetStateAction<number>>;
 };
-export function useUserPreferenceUpdates({
+type UseUpdateUserPreferencesOptions = {
+  applyThemeFromServer: (next: ThemePreference) => void;
+  setThemePersistHandler: (fn: ((next: ThemePreference) => void) | null) => void;
+  sessionRef: RefObject<number>;
+  me: Person | null;
+  userPrefs: UserPreferences;
+  setUserPrefs: Dispatch<SetStateAction<UserPreferences>>;
+  userPrefsLoaded: boolean;
+  setUserPrefsLoaded: Dispatch<SetStateAction<boolean>>;
+  prefWriteSeqRef: RefObject<number>;
+};
+
+function useUpdateUserPreferences({
   applyThemeFromServer,
   setThemePersistHandler,
   sessionRef,
@@ -34,11 +46,7 @@ export function useUserPreferenceUpdates({
   userPrefsLoaded,
   setUserPrefsLoaded,
   prefWriteSeqRef,
-  setUserFeatures,
-  setScopedPilots,
-  setScopedPilotsLoaded,
-  setFeaturesVersion,
-}: UseUserPreferenceUpdatesOptions) {
+}: UseUpdateUserPreferencesOptions) {
   const updateUserPreferences = useCallback(
     async (patch: UserPreferencesPatch): Promise<UserPreferences | null> => {
       const session = sessionRef.current;
@@ -106,6 +114,35 @@ export function useUserPreferenceUpdates({
     }),
     [userPrefs, userPrefsLoaded, updateUserPreferences],
   );
+  return { updateUserPreferences, userPrefsValue };
+}
+
+export function useUserPreferenceUpdates({
+  applyThemeFromServer,
+  setThemePersistHandler,
+  sessionRef,
+  me,
+  userPrefs,
+  setUserPrefs,
+  userPrefsLoaded,
+  setUserPrefsLoaded,
+  prefWriteSeqRef,
+  setUserFeatures,
+  setScopedPilots,
+  setScopedPilotsLoaded,
+  setFeaturesVersion,
+}: UseUserPreferenceUpdatesOptions) {
+  const { updateUserPreferences, userPrefsValue } = useUpdateUserPreferences({
+    applyThemeFromServer,
+    setThemePersistHandler,
+    sessionRef,
+    me,
+    userPrefs,
+    setUserPrefs,
+    userPrefsLoaded,
+    setUserPrefsLoaded,
+    prefWriteSeqRef,
+  });
 
   const handleFeaturesChanged = useCallback((pushed?: FeatureFlagMap) => {
     setFeaturesVersion((v) => v + 1);

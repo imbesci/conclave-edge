@@ -35,6 +35,106 @@ export const KIND_ACCENT: Record<string, string> = {
   release: "#7c3aed",
   message: "#18181b",
 };
+function buildLineageNodes(
+  isDark: boolean,
+  selectedNodeId: string | null,
+  grouped: {
+    kind: string;
+    label: string;
+    nodes: { [k: string]: any; id: string; kind: string; title: string }[];
+  }[],
+) {
+  const colGap = 245;
+  const rowGap = 86;
+  const nodes: Node[] = [];
+  let colIdx = 0;
+
+  for (const group of grouped) {
+    group.nodes.forEach((n, rowIdx) => {
+      const accent = KIND_ACCENT[n.kind] ?? "#2563eb";
+      const sub = n["label"]
+        ? `all=${n["label"].all_of.join(",") || "∅"}`
+        : n["requested_by"]
+          ? `by ${n["requested_by"]}`
+          : n["approver"]
+            ? `approver: ${n["approver"]}`
+            : (n["session_id"] ?? n["sandbox_id"] ?? n.kind);
+      nodes.push({
+        id: n.id,
+        position: { x: 24 + colIdx * colGap, y: 24 + rowIdx * rowGap },
+        sourcePosition: Position.Right,
+        targetPosition: Position.Left,
+        data: {
+          label: (
+            <div style={{ textAlign: "left", lineHeight: 1.35 }}>
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  color: accent,
+                  marginBottom: 3,
+                }}
+              >
+                {KIND_ICON[n.kind]}
+                <span>{group.label}</span>
+              </div>
+              <div
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  maxWidth: 178,
+                }}
+              >
+                {n.title}
+              </div>
+              <div
+                style={{
+                  fontSize: 10.5,
+                  opacity: 0.72,
+                  fontFamily: "var(--font-mono)",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  maxWidth: 178,
+                  marginTop: 1,
+                }}
+              >
+                {sub}
+              </div>
+            </div>
+          ),
+        },
+        style: {
+          width: 212,
+          padding: "9px 11px",
+          borderRadius: 12,
+          border: `1px solid ${selectedNodeId === n.id ? accent : isDark ? "#2c2c34" : "#d4d4d8"}`,
+          borderLeft: `3px solid ${accent}`,
+          background: isDark
+            ? "linear-gradient(180deg, #17171c 0%, #121216 100%)"
+            : "linear-gradient(180deg, #ffffff 0%, #f8f9fb 100%)",
+          color: isDark ? "#fafafa" : "#09090b",
+          boxShadow:
+            selectedNodeId === n.id
+              ? `0 0 0 3px ${accent}33, 0 8px 20px -6px ${accent}44`
+              : isDark
+                ? "0 4px 12px -4px rgba(0,0,0,0.6)"
+                : "0 2px 8px -2px rgba(9,9,11,0.08)",
+          transition: "box-shadow 180ms ease, border-color 180ms ease",
+        },
+      });
+    });
+    colIdx++;
+  }
+  return nodes;
+}
+
 export function useLineageFlow(
   isDark: boolean,
   graph: LineageGraph | undefined,
@@ -47,94 +147,7 @@ export function useLineageFlow(
 ) {
   const flowData = useMemo<{ nodes: Node[]; edges: Edge[] }>(() => {
     if (!graph) return { nodes: [], edges: [] };
-    const colGap = 245;
-    const rowGap = 86;
-    const nodes: Node[] = [];
-    let colIdx = 0;
-
-    for (const group of grouped) {
-      group.nodes.forEach((n, rowIdx) => {
-        const accent = KIND_ACCENT[n.kind] ?? "#2563eb";
-        const sub = n["label"]
-          ? `all=${n["label"].all_of.join(",") || "∅"}`
-          : n["requested_by"]
-            ? `by ${n["requested_by"]}`
-            : n["approver"]
-              ? `approver: ${n["approver"]}`
-              : (n["session_id"] ?? n["sandbox_id"] ?? n.kind);
-        nodes.push({
-          id: n.id,
-          position: { x: 24 + colIdx * colGap, y: 24 + rowIdx * rowGap },
-          sourcePosition: Position.Right,
-          targetPosition: Position.Left,
-          data: {
-            label: (
-              <div style={{ textAlign: "left", lineHeight: 1.35 }}>
-                <div
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    fontSize: 9.5,
-                    fontWeight: 700,
-                    color: accent,
-                    marginBottom: 3,
-                  }}
-                >
-                  {KIND_ICON[n.kind]}
-                  <span>{group.label}</span>
-                </div>
-                <div
-                  style={{
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    maxWidth: 178,
-                  }}
-                >
-                  {n.title}
-                </div>
-                <div
-                  style={{
-                    fontSize: 10.5,
-                    opacity: 0.72,
-                    fontFamily: "var(--font-mono)",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    maxWidth: 178,
-                    marginTop: 1,
-                  }}
-                >
-                  {sub}
-                </div>
-              </div>
-            ),
-          },
-          style: {
-            width: 212,
-            padding: "9px 11px",
-            borderRadius: 12,
-            border: `1px solid ${selectedNodeId === n.id ? accent : isDark ? "#2c2c34" : "#d4d4d8"}`,
-            borderLeft: `3px solid ${accent}`,
-            background: isDark
-              ? "linear-gradient(180deg, #17171c 0%, #121216 100%)"
-              : "linear-gradient(180deg, #ffffff 0%, #f8f9fb 100%)",
-            color: isDark ? "#fafafa" : "#09090b",
-            boxShadow:
-              selectedNodeId === n.id
-                ? `0 0 0 3px ${accent}33, 0 8px 20px -6px ${accent}44`
-                : isDark
-                  ? "0 4px 12px -4px rgba(0,0,0,0.6)"
-                  : "0 2px 8px -2px rgba(9,9,11,0.08)",
-            transition: "box-shadow 180ms ease, border-color 180ms ease",
-          },
-        });
-      });
-      colIdx++;
-    }
+    const nodes = buildLineageNodes(isDark, selectedNodeId, grouped);
 
     const edges: Edge[] = graph.edges.map((e, i) => {
       const isLiveEdge = e.relation === "produced" || e.relation === "released";

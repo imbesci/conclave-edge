@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import type { ChartSpec } from "@/lib/api";
 import type { ChartAnchor } from "@/lib/review/review-types";
 import {
@@ -33,17 +34,34 @@ type RenderCartesianChartOptions = {
   };
 };
 
-export function renderCartesianChart({
-  onRequestComment,
+type RenderLineOrAreaChartOptions = {
+  chart: ChartSpec;
+  prefix: string;
+  suffix: string;
+  height: number;
+  tooltipStyle: {
+    backgroundColor: string;
+    border: string;
+    borderRadius: string;
+    fontSize: string;
+    color: string;
+    boxShadow: string;
+  };
+  pickPoint: (seriesLabel?: string, pointLabel?: string | number) => void;
+  visibleSeries: { color: string; key: string; label: string }[];
+  xKey: string;
+};
+
+function renderLineOrAreaChart({
   chart,
-  chartData,
   prefix,
   suffix,
   height,
   tooltipStyle,
-}: RenderCartesianChartOptions) {
-  const { pickPoint, visibleSeries, xKey } = chartData;
-
+  pickPoint,
+  visibleSeries,
+  xKey,
+}: RenderLineOrAreaChartOptions): ReactElement | undefined {
   if (chart.type === "line") {
     return (
       <ResponsiveContainer width="100%" height={height}>
@@ -119,6 +137,31 @@ export function renderCartesianChart({
       </ResponsiveContainer>
     );
   }
+  return undefined;
+}
+
+export function renderCartesianChart({
+  onRequestComment,
+  chart,
+  chartData,
+  prefix,
+  suffix,
+  height,
+  tooltipStyle,
+}: RenderCartesianChartOptions) {
+  const { pickPoint, visibleSeries, xKey } = chartData;
+
+  const decided = renderLineOrAreaChart({
+    chart,
+    prefix,
+    suffix,
+    height,
+    tooltipStyle,
+    pickPoint,
+    visibleSeries,
+    xKey,
+  });
+  if (decided !== undefined) return decided;
 
   const stacked = chart.type === "stacked_bar";
   return (

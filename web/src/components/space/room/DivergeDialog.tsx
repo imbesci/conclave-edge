@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/Button";
 import type { SpaceDetail, Message } from "@/lib/api";
 import { GitBranch, X } from "lucide-react";
 import { usePanelState } from "./hooks/usePanelState";
+import type { Dispatch, SetStateAction } from "react";
 
 type DivergeDialogProps = {
   space: SpaceDetail | undefined;
@@ -9,6 +10,98 @@ type DivergeDialogProps = {
   panels: ReturnType<typeof usePanelState>;
   submitDiverge: (e: React.FormEvent) => Promise<void>;
 };
+type DivergeFormProps = {
+  space: SpaceDetail | undefined;
+  submitDiverge: (e: React.FormEvent) => Promise<void>;
+  setDivergeMessage: Dispatch<SetStateAction<Message | null>>;
+  divergePrompt: string;
+  setDivergePrompt: Dispatch<SetStateAction<string>>;
+  divergeName: string;
+  setDivergeName: Dispatch<SetStateAction<string>>;
+  diverging: boolean;
+};
+
+function DivergeForm({
+  space,
+  submitDiverge,
+  setDivergeMessage,
+  divergePrompt,
+  setDivergePrompt,
+  divergeName,
+  setDivergeName,
+  diverging,
+}: DivergeFormProps) {
+  return (
+    <form
+      onSubmit={(e) => void submitDiverge(e)}
+      style={{ display: "flex", flexDirection: "column", gap: 10 }}
+    >
+      <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <span className="lbl">Ask in the new personal session (optional)</span>
+        <textarea
+          autoFocus
+          rows={3}
+          value={divergePrompt}
+          onChange={(e) => setDivergePrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void submitDiverge(e);
+            }
+          }}
+          placeholder="Type a new question to immediately ask the agent in the diverged session, or leave blank to just fork…"
+          aria-label="Divergent opening question"
+          style={{
+            borderRadius: 8,
+            border: "1px solid var(--input)",
+            background: "var(--card)",
+            color: "var(--text)",
+            padding: "8px 10px",
+            fontSize: 13,
+            fontFamily: "inherit",
+            resize: "vertical",
+          }}
+        />
+      </label>
+      <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <span className="lbl">Session name (optional)</span>
+        <input
+          type="text"
+          value={divergeName}
+          onChange={(e) => setDivergeName(e.target.value)}
+          placeholder={`Diverged · ${space?.name ?? "Session"}`}
+          aria-label="Diverged session name"
+          style={{
+            height: 32,
+            borderRadius: 7,
+            border: "1px solid var(--input)",
+            background: "var(--card)",
+            color: "var(--text)",
+            padding: "0 10px",
+            fontSize: 13,
+          }}
+        />
+      </label>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={diverging}
+          onClick={() => setDivergeMessage(null)}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" size="sm" variant="accent" disabled={diverging}>
+          <GitBranch size={13} />
+          {diverging ? "Diverging…" : divergePrompt.trim() ? "Diverge & ask" : "Diverge session"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function DivergeDialog({ space, divergeMessage, panels, submitDiverge }: DivergeDialogProps) {
   const { setDivergeMessage, divergePrompt, setDivergePrompt, divergeName, setDivergeName, diverging } =
     panels;
@@ -66,73 +159,16 @@ export function DivergeDialog({ space, divergeMessage, panels, submitDiverge }: 
             ? "…"
             : ""}
         </div>
-        <form
-          onSubmit={(e) => void submitDiverge(e)}
-          style={{ display: "flex", flexDirection: "column", gap: 10 }}
-        >
-          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span className="lbl">Ask in the new personal session (optional)</span>
-            <textarea
-              autoFocus
-              rows={3}
-              value={divergePrompt}
-              onChange={(e) => setDivergePrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void submitDiverge(e);
-                }
-              }}
-              placeholder="Type a new question to immediately ask the agent in the diverged session, or leave blank to just fork…"
-              aria-label="Divergent opening question"
-              style={{
-                borderRadius: 8,
-                border: "1px solid var(--input)",
-                background: "var(--card)",
-                color: "var(--text)",
-                padding: "8px 10px",
-                fontSize: 13,
-                fontFamily: "inherit",
-                resize: "vertical",
-              }}
-            />
-          </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span className="lbl">Session name (optional)</span>
-            <input
-              type="text"
-              value={divergeName}
-              onChange={(e) => setDivergeName(e.target.value)}
-              placeholder={`Diverged · ${space?.name ?? "Session"}`}
-              aria-label="Diverged session name"
-              style={{
-                height: 32,
-                borderRadius: 7,
-                border: "1px solid var(--input)",
-                background: "var(--card)",
-                color: "var(--text)",
-                padding: "0 10px",
-                fontSize: 13,
-              }}
-            />
-          </label>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={diverging}
-              onClick={() => setDivergeMessage(null)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" variant="accent" disabled={diverging}>
-              <GitBranch size={13} />
-              {diverging ? "Diverging…" : divergePrompt.trim() ? "Diverge & ask" : "Diverge session"}
-            </Button>
-          </div>
-        </form>
+        <DivergeForm
+          space={space}
+          submitDiverge={submitDiverge}
+          setDivergeMessage={setDivergeMessage}
+          divergePrompt={divergePrompt}
+          setDivergePrompt={setDivergePrompt}
+          divergeName={divergeName}
+          setDivergeName={setDivergeName}
+          diverging={diverging}
+        />
       </div>
     </div>
   );

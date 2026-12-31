@@ -79,6 +79,114 @@ export function SkillScopeFields({ isPlatform, adminDivisions, form, setForm }: 
     </div>
   );
 }
+type SkillFormProps = {
+  isPlatform: boolean;
+  adminDivisions: string[];
+  divisions: Division[];
+  addParam: () => void;
+  setEditModal: Dispatch<SetStateAction<{ editing?: Skill } | null>>;
+  form: typeof EMPTY_FORM;
+  setForm: Dispatch<SetStateAction<typeof EMPTY_FORM>>;
+  saving: boolean;
+  saveSkill: (e: React.FormEvent) => Promise<void>;
+};
+
+function SkillForm({
+  isPlatform,
+  adminDivisions,
+  divisions,
+  addParam,
+  setEditModal,
+  form,
+  setForm,
+  saving,
+  saveSkill,
+}: SkillFormProps) {
+  return (
+    <form onSubmit={(e) => void saveSkill(e)} className="modal-form">
+      <SkillNameFields form={form} setForm={setForm} />
+
+      <label className="form-field">
+        <span className="lbl">Description</span>
+        <input
+          value={form.description}
+          onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+          placeholder="Short summary shown in autocomplete"
+        />
+      </label>
+
+      <SkillScopeFields
+        isPlatform={isPlatform}
+        adminDivisions={adminDivisions}
+        form={form}
+        setForm={setForm}
+      />
+
+      {form.scope === "division" && (
+        <label className="form-field">
+          <span className="lbl">Division</span>
+          <select
+            value={form.division_id}
+            onChange={(e) => setForm((f) => ({ ...f, division_id: e.target.value }))}
+          >
+            {divisions.map((d) => (
+              <option key={d.division_id} value={d.division_id}>
+                {d.display_name} ({d.division_id})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <label className="form-field">
+        <span className="lbl">
+          Agent instructions * (reference parameters with <code>{"{{param}}"}</code>)
+        </span>
+        <textarea
+          rows={5}
+          required
+          value={form.instructions}
+          onChange={(e) => setForm((f) => ({ ...f, instructions: e.target.value }))}
+          placeholder="Analyze {{ticker}} focusing on covenant headroom, maturity wall, and EBITDA sensitivity…"
+        />
+      </label>
+
+      <SkillParametersEditor form={form} setForm={setForm} addParam={addParam} />
+
+      <div className="form-row-2">
+        <label className="form-field">
+          <span className="lbl">Tags (comma-separated)</span>
+          <input
+            value={form.tags}
+            onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))}
+            placeholder="credit, memo, quarterly"
+          />
+        </label>
+        <label
+          className="lbl"
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 18 }}
+        >
+          <input
+            type="checkbox"
+            checked={form.enabled}
+            onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))}
+          />
+          Enabled in composer autocomplete
+        </label>
+      </div>
+
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <Button variant="outline" onClick={() => setEditModal(null)}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="accent" disabled={saving}>
+          {saving ? "Saving…" : "Save skill"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function SkillEditorPanel({
   isPlatform,
   adminDivisions,
@@ -113,87 +221,17 @@ export function SkillEditorPanel({
             <X size={15} />
           </Button>
         </div>
-        <form onSubmit={(e) => void saveSkill(e)} className="modal-form">
-          <SkillNameFields form={form} setForm={setForm} />
-
-          <label className="form-field">
-            <span className="lbl">Description</span>
-            <input
-              value={form.description}
-              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              placeholder="Short summary shown in autocomplete"
-            />
-          </label>
-
-          <SkillScopeFields
-            isPlatform={isPlatform}
-            adminDivisions={adminDivisions}
-            form={form}
-            setForm={setForm}
-          />
-
-          {form.scope === "division" && (
-            <label className="form-field">
-              <span className="lbl">Division</span>
-              <select
-                value={form.division_id}
-                onChange={(e) => setForm((f) => ({ ...f, division_id: e.target.value }))}
-              >
-                {divisions.map((d) => (
-                  <option key={d.division_id} value={d.division_id}>
-                    {d.display_name} ({d.division_id})
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
-          <label className="form-field">
-            <span className="lbl">
-              Agent instructions * (reference parameters with <code>{"{{param}}"}</code>)
-            </span>
-            <textarea
-              rows={5}
-              required
-              value={form.instructions}
-              onChange={(e) => setForm((f) => ({ ...f, instructions: e.target.value }))}
-              placeholder="Analyze {{ticker}} focusing on covenant headroom, maturity wall, and EBITDA sensitivity…"
-            />
-          </label>
-
-          <SkillParametersEditor form={form} setForm={setForm} addParam={addParam} />
-
-          <div className="form-row-2">
-            <label className="form-field">
-              <span className="lbl">Tags (comma-separated)</span>
-              <input
-                value={form.tags}
-                onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))}
-                placeholder="credit, memo, quarterly"
-              />
-            </label>
-            <label
-              className="lbl"
-              style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 18 }}
-            >
-              <input
-                type="checkbox"
-                checked={form.enabled}
-                onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))}
-              />
-              Enabled in composer autocomplete
-            </label>
-          </div>
-
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <Button variant="outline" onClick={() => setEditModal(null)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="accent" disabled={saving}>
-              {saving ? "Saving…" : "Save skill"}
-            </Button>
-          </div>
-        </form>
+        <SkillForm
+          isPlatform={isPlatform}
+          adminDivisions={adminDivisions}
+          divisions={divisions}
+          addParam={addParam}
+          setEditModal={setEditModal}
+          form={form}
+          setForm={setForm}
+          saving={saving}
+          saveSkill={saveSkill}
+        />
       </div>
     </div>
   );

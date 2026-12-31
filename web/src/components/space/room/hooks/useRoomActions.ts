@@ -59,7 +59,7 @@ type UseRoomActionsOptions = {
   mainStreams: StreamDraft[];
   pinnedByMessageId: Map<string, RoomMemory>;
 };
-export function useRoomActions({
+function useRoomRuns({
   spaceId,
   pendingPrompt,
   me,
@@ -117,7 +117,6 @@ export function useRoomActions({
     pinnedByMessageId,
     activeTaskId,
   });
-  const { handleCancelTask, handleUnpinMemory } = roomMessaging;
   const handleRemoveScenario = async (artifact: Artifact) => {
     if (
       await removeScenarioFromRoom({
@@ -131,7 +130,7 @@ export function useRoomActions({
     )
       return;
   };
-  const { openDiverge, submitDiverge, uploading, handleUploadFromAside } = useDiverge({
+  const diverge = useDiverge({
     spaceId,
     onRefreshSpaces,
     onSelectSpace,
@@ -151,6 +150,14 @@ export function useRoomActions({
     refreshSpaceData,
     setRenaming,
   });
+  return { activeTaskId, roomMessaging, handleRemoveScenario, diverge, closed, roomContext, roomLifecycle };
+}
+
+export function useRoomActions(options: UseRoomActionsOptions) {
+  const { activeTaskId, roomMessaging, handleRemoveScenario, diverge, closed, roomContext, roomLifecycle } =
+    useRoomRuns(options);
+  const { handleCancelTask, handleUnpinMemory } = roomMessaging;
+  const { openDiverge, submitDiverge, uploading, handleUploadFromAside } = diverge;
   return {
     activeTaskId,
     roomMessaging,

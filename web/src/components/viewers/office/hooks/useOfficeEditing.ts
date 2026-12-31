@@ -33,7 +33,7 @@ type UseOfficeEditingOptions = {
   currentSlide: number;
 };
 
-export function useOfficeEditing({
+function useCanvasEditing({
   spaceId,
   artifactId,
   fileName,
@@ -106,7 +106,6 @@ export function useOfficeEditing({
     setEditMode,
     setSaveStatus,
   });
-  const { saving, saveNewVersion } = officeSave;
   const effectiveCommentAnchor: ReviewAnchor | null = useMemo(() => {
     if (kind === "pptx") {
       if (selectedAnchor?.kind === "slide" && selectedAnchor.slide === currentSlide) {
@@ -123,6 +122,13 @@ export function useOfficeEditing({
         : [],
     [kind, openComments, currentSlide],
   );
+  return { handleCanvasMouseUp, toggleEditMode, officeSave, effectiveCommentAnchor, currentSlideComments };
+}
+
+export function useOfficeEditing(options: UseOfficeEditingOptions) {
+  const { handleCanvasMouseUp, toggleEditMode, officeSave, effectiveCommentAnchor, currentSlideComments } =
+    useCanvasEditing(options);
+  const { saving, saveNewVersion } = officeSave;
   return {
     handleCanvasMouseUp,
     toggleEditMode,

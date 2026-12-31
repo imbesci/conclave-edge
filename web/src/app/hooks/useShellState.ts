@@ -45,36 +45,18 @@ type UseShellStateOptions = {
   spaceList: ReturnType<typeof useSpaceList>;
 };
 
-export function useShellState({
+function useShellPreferences({
   applyThemeFromServer,
   setThemePersistHandler,
   route,
-  setRoute,
-  routeRef,
   userFeatures,
   setUserFeatures,
-  setCmdOpen,
   activeSpaceId,
   spaces,
-  setSpaces,
   me,
-  setMe,
-  lastSpaceIdRef,
-  historyIdxRef,
   navigate,
   sessionRef,
-  setPendingApprovals,
-  lastToolApprovalsRef,
-  lastFeatRequestsRef,
-  lastCalcPromoRef,
-  pendingAskRef,
-  refreshPending,
   reauthOverlay,
-  setReauthOverlay,
-  showArchived,
-  setShowArchived,
-  spacesAskedAtRef,
-  spacesAskRef,
   spaceList,
 }: UseShellStateOptions) {
   const { handleAuthExpired, handleToldRoomsChanged, handleToldPendingChanged } = spaceList;
@@ -85,7 +67,7 @@ export function useShellState({
   const [scopedPilots, setScopedPilots] = useState<string[]>([]);
   const [scopedPilotsLoaded, setScopedPilotsLoaded] = useState(false);
   const [featuresVersion, setFeaturesVersion] = useState(0);
-  const { updateUserPreferences, userPrefsValue, handleFeaturesChanged } = useUserPreferenceUpdates({
+  const userPreferenceUpdates = useUserPreferenceUpdates({
     applyThemeFromServer,
     setThemePersistHandler,
     sessionRef,
@@ -100,6 +82,7 @@ export function useShellState({
     setScopedPilotsLoaded,
     setFeaturesVersion,
   });
+  const { handleFeaturesChanged } = userPreferenceUpdates;
   const unread = useUnread({
     me,
     reauthOverlay,
@@ -110,7 +93,7 @@ export function useShellState({
     navigate,
   });
   const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
-  const { hasUnreadRooms, activeSpaceFeatures } = useActiveSpace({
+  const activeSpace = useActiveSpace({
     me,
     route,
     spaces,
@@ -133,6 +116,66 @@ export function useShellState({
     send?: boolean;
   } | null>(null);
   const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
+  return {
+    setUserPrefs,
+    setUserPrefsLoaded,
+    setScopedPilots,
+    setScopedPilotsLoaded,
+    userPreferenceUpdates,
+    unread,
+    setSpaceFeatures,
+    activeSpace,
+    recentSpaceIds,
+    setRecentSpaceIds,
+    searchDraft,
+    setSearchDraft,
+    pendingPrompt,
+    setPendingPrompt,
+    modelsCatalog,
+    setModelsCatalog,
+  };
+}
+
+function useShellPerson(options: UseShellStateOptions) {
+  const {
+    applyThemeFromServer,
+    setRoute,
+    routeRef,
+    setUserFeatures,
+    setCmdOpen,
+    setSpaces,
+    me,
+    setMe,
+    lastSpaceIdRef,
+    historyIdxRef,
+    sessionRef,
+    setPendingApprovals,
+    lastToolApprovalsRef,
+    lastFeatRequestsRef,
+    lastCalcPromoRef,
+    pendingAskRef,
+    refreshPending,
+    setReauthOverlay,
+    showArchived,
+    setShowArchived,
+    spacesAskedAtRef,
+    spacesAskRef,
+  } = options;
+  const shellPreferences = useShellPreferences(options);
+  const {
+    setUserPrefs,
+    setUserPrefsLoaded,
+    setScopedPilots,
+    setScopedPilotsLoaded,
+    userPreferenceUpdates,
+    unread,
+    setSpaceFeatures,
+    setRecentSpaceIds,
+    setSearchDraft,
+    setPendingPrompt,
+    setModelsCatalog,
+  } = shellPreferences;
+  const { updateUserPreferences, userPrefsValue } = userPreferenceUpdates;
   const forgetPerson = useCallback(() => {
     sessionRef.current += 1;
     spacesAskRef.current = { asked: 0, shown: 0 };
@@ -184,6 +227,24 @@ export function useShellState({
     setModelsCatalog,
     forgetPerson,
   });
+  return { shellPreferences, userPrefsValue, forgetPerson, sessionBootstrap };
+}
+
+export function useShellState(options: UseShellStateOptions) {
+  const { shellPreferences, userPrefsValue, forgetPerson, sessionBootstrap } = useShellPerson(options);
+  const {
+    unread,
+    recentSpaceIds,
+    setRecentSpaceIds,
+    searchDraft,
+    setSearchDraft,
+    pendingPrompt,
+    setPendingPrompt,
+    modelsCatalog,
+    setModelsCatalog,
+    activeSpace,
+  } = shellPreferences;
+  const { hasUnreadRooms, activeSpaceFeatures } = activeSpace;
   return {
     userPrefsValue,
     unread,

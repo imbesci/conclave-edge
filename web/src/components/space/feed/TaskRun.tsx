@@ -1,6 +1,6 @@
 import type { StreamDraft, Artifact } from "@/lib/api";
 import { useShowAgentSteps } from "@/lib/account/preferences";
-import { mergeSteps, fromTaskStep, fromActivity } from "@/lib/runs/steps/run-step";
+import { mergeSteps, fromTaskStep, fromActivity, type RunStep } from "@/lib/runs/steps/run-step";
 import {
   wereRunStepsRequested,
   getRunSnapshot,
@@ -11,11 +11,91 @@ import {
 } from "@/lib/runs/run-store";
 import { useSpace } from "@/lib/rooms/space-context";
 import { cn } from "@/lib/utils";
-import { useState, useMemo } from "react";
+import { type ReactElement, useState, useMemo, type Dispatch, type SetStateAction } from "react";
 import { ResetPythonButton } from "../aside/ResetPythonButton";
 import { RunThinkingTrace } from "../run-trace/RunThinkingTrace";
 import { QuietRunLine } from "../run-trace/QuietRunLine";
 import { TERMINAL } from "./feed-types";
+
+type TaskRunTurnProps = {
+  taskId: string;
+  files: Artifact[] | undefined;
+  quiet: boolean;
+  lastDraft: StreamDraft | undefined;
+  setRequestedTaskId: Dispatch<SetStateAction<string | null>>;
+  stepsRequested: boolean;
+  runUnavailable: boolean;
+  isActive: boolean;
+  runOutcome: "running" | "failed" | "cancelled" | "done";
+  resetPython: ReactElement | undefined;
+  shared: {
+    steps: RunStep[];
+    startedAt: string | undefined;
+    durationMs: number | undefined;
+    stoppedLabel: string | null;
+    onDetails: (() => void) | undefined;
+    onCancel: (() => void) | undefined;
+  };
+  lazyExpandable: boolean;
+  loadingSteps: boolean;
+};
+
+function TaskRunTurn({
+  taskId,
+  files,
+  quiet,
+  lastDraft,
+  setRequestedTaskId,
+  stepsRequested,
+  runUnavailable,
+  isActive,
+  runOutcome,
+  resetPython,
+  shared,
+  lazyExpandable,
+  loadingSteps,
+}: TaskRunTurnProps) {
+  return (
+    <div className={cn("ai-turn task-run", isActive && "stream-live-shell")}>
+      {quiet ? (
+        <QuietRunLine {...shared} />
+      ) : (
+        <RunThinkingTrace
+          {...shared}
+          rootTaskId={taskId}
+          subagents={lastDraft?.subagents}
+          draft={lastDraft}
+          files={files}
+          isActive={isActive}
+          runOutcome={runOutcome}
+          extraActions={resetPython}
+          lazyExpandable={lazyExpandable}
+          loadingSteps={loadingSteps}
+          stepsUnavailable={stepsRequested && runUnavailable}
+          onOpenChange={(open) => {
+            if (open && !stepsRequested) {
+              markRunStepsRequested(taskId);
+              setRequestedTaskId(taskId);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+type TaskRunProps = {
+  taskId: string;
+  startedAt?: string;
+  knownStatus?: string;
+  knownDurationMs?: number;
+  draft?: StreamDraft;
+  files?: Artifact[];
+  inThread?: boolean;
+  threadRootId?: string | null;
+  onOpenTask?: (taskId: string) => void;
+  onCancel?: (taskId: string) => void;
+};
 
 export function TaskRun({
   taskId,
@@ -28,18 +108,7 @@ export function TaskRun({
   threadRootId,
   onOpenTask,
   onCancel,
-}: {
-  taskId: string;
-  startedAt?: string;
-  knownStatus?: string;
-  knownDurationMs?: number;
-  draft?: StreamDraft;
-  files?: Artifact[];
-  inThread?: boolean;
-  threadRootId?: string | null;
-  onOpenTask?: (taskId: string) => void;
-  onCancel?: (taskId: string) => void;
-}) {
+}: TaskRunProps) {
   const { spaceId } = useSpace();
   const quiet = !useShowAgentSteps();
   const [lastDraft, setLastDraft] = useState(draft);
@@ -104,30 +173,20 @@ export function TaskRun({
   const loadingSteps = stepsRequested && !run && !runUnavailable;
 
   return (
-    <div className={cn("ai-turn task-run", isActive && "stream-live-shell")}>
-      {quiet ? (
-        <QuietRunLine {...shared} />
-      ) : (
-        <RunThinkingTrace
-          {...shared}
-          rootTaskId={taskId}
-          subagents={lastDraft?.subagents}
-          draft={lastDraft}
-          files={files}
-          isActive={isActive}
-          runOutcome={runOutcome}
-          extraActions={resetPython}
-          lazyExpandable={lazyExpandable}
-          loadingSteps={loadingSteps}
-          stepsUnavailable={stepsRequested && runUnavailable}
-          onOpenChange={(open) => {
-            if (open && !stepsRequested) {
-              markRunStepsRequested(taskId);
-              setRequestedTaskId(taskId);
-            }
-          }}
-        />
-      )}
-    </div>
+    <TaskRunTurn
+      taskId={taskId}
+      files={files}
+      quiet={quiet}
+      lastDraft={lastDraft}
+      setRequestedTaskId={setRequestedTaskId}
+      stepsRequested={stepsRequested}
+      runUnavailable={runUnavailable}
+      isActive={isActive}
+      runOutcome={runOutcome}
+      resetPython={resetPython}
+      shared={shared}
+      lazyExpandable={lazyExpandable}
+      loadingSteps={loadingSteps}
+    />
   );
 }

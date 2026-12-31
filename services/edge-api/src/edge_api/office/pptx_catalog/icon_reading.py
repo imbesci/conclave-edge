@@ -26,6 +26,74 @@ from edge_api.office.pptx_catalog.limits import (
 from edge_api.office.pptx_catalog.text import _clean, _icon_tokens, _slug_icon
 
 
+def _add_icon_candidate(candidates: list[dict[str, Any]], child, tag, box, cnv, sid, aspect_ic) -> None:
+    descr = _clean(cnv.get("descr"), 200)
+    title_attr = _clean(cnv.get("title"), 80)
+    raw_name = _clean(cnv.get("name"), 80)
+    meaningful_name = (
+        raw_name if (len(raw_name) >= 2 and _GENERIC_SHAPE_NAME_RE.fullmatch(raw_name) is None) else ""
+    )
+
+    kind: str | None = None
+    if tag == "pic":
+        bf = child.find(f"{{{_NS_P}}}blipFill")
+        blip = bf.find(f"{{{_NS_A}}}blip") if bf is not None else None
+        if blip is None or not (blip.get(f"{{{_NS_OREL}}}embed") or "").strip():
+            return
+        kind = "svg_picture" if blip.find(f".//{{{_NS_ASVG}}}svgBlip") is not None else "raster_picture"
+    elif tag == "grpSp":
+        has_vis = (
+            child.find(f".//{{{_NS_A}}}custGeom") is not None
+            or child.find(f".//{{{_NS_A}}}prstGeom") is not None
+            or child.find(f".//{{{_NS_P}}}pic") is not None
+        )
+        if not has_vis:
+            return
+        kind = "vector_group"
+        if not descr and not title_attr and not meaningful_name:
+            for scnv in child.findall(f".//{{{_NS_P}}}cNvPr"):
+                if scnv is cnv:
+                    continue
+                sd, st, sn = (
+                    _clean(scnv.get("descr"), 200),
+                    _clean(scnv.get("title"), 80),
+                    _clean(scnv.get("name"), 80),
+                )
+                if sd and not descr:
+                    descr = sd
+                if st and not title_attr:
+                    title_attr = st
+                if len(sn) >= 2 and _GENERIC_SHAPE_NAME_RE.fullmatch(sn) is None and not meaningful_name:
+                    meaningful_name = sn
+                if descr or title_attr:
+                    break
+        gtxt = _el_text(child)
+        if gtxt and 2 <= len(gtxt) <= 48 and not title_attr and not meaningful_name:
+            meaningful_name = gtxt
+    else:
+        sp_pr = child.find(f"{{{_NS_P}}}spPr")
+        has_cust = sp_pr is not None and sp_pr.find(f"{{{_NS_A}}}custGeom") is not None
+        prst_el = sp_pr.find(f"{{{_NS_A}}}prstGeom") if sp_pr is not None else None
+        prst = (prst_el.get("prst") or "") if prst_el is not None else ""
+        if not has_cust and (not prst or (prst in _TRIVIAL_PRST_GEOMS and not descr and not title_attr)):
+            return
+        if len(_el_text(child)) > 3:
+            return
+        kind = "vector_shape"
+
+    candidates.append(
+        {
+            "sid": sid,
+            "kind": kind,
+            "box": box,
+            "aspect": aspect_ic,
+            "descr": descr,
+            "title": title_attr,
+            "name": meaningful_name,
+        }
+    )
+
+
 def _collect_icon_candidates(
     entry_sizes,
     slide_w,
@@ -72,91 +140,18 @@ def _collect_icon_candidates(
         if not _el_icon_media_safe(child, entry_sizes, spath, slide_rels):
             continue
 
-        descr = _clean(cnv.get("descr"), 200)
-        title_attr = _clean(cnv.get("title"), 80)
-        raw_name = _clean(cnv.get("name"), 80)
-        meaningful_name = (
-            raw_name if (len(raw_name) >= 2 and _GENERIC_SHAPE_NAME_RE.fullmatch(raw_name) is None) else ""
-        )
-
-        kind: str | None = None
-        if tag == "pic":
-            bf = child.find(f"{{{_NS_P}}}blipFill")
-            blip = bf.find(f"{{{_NS_A}}}blip") if bf is not None else None
-            if blip is None or not (blip.get(f"{{{_NS_OREL}}}embed") or "").strip():
-                continue
-            kind = "svg_picture" if blip.find(f".//{{{_NS_ASVG}}}svgBlip") is not None else "raster_picture"
-        elif tag == "grpSp":
-            has_vis = (
-                child.find(f".//{{{_NS_A}}}custGeom") is not None
-                or child.find(f".//{{{_NS_A}}}prstGeom") is not None
-                or child.find(f".//{{{_NS_P}}}pic") is not None
-            )
-            if not has_vis:
-                continue
-            kind = "vector_group"
-            if not descr and not title_attr and not meaningful_name:
-                for scnv in child.findall(f".//{{{_NS_P}}}cNvPr"):
-                    if scnv is cnv:
-                        continue
-                    sd, st, sn = (
-                        _clean(scnv.get("descr"), 200),
-                        _clean(scnv.get("title"), 80),
-                        _clean(scnv.get("name"), 80),
-                    )
-                    if sd and not descr:
-                        descr = sd
-                    if st and not title_attr:
-                        title_attr = st
-                    if len(sn) >= 2 and _GENERIC_SHAPE_NAME_RE.fullmatch(sn) is None and not meaningful_name:
-                        meaningful_name = sn
-                    if descr or title_attr:
-                        break
-            gtxt = _el_text(child)
-            if gtxt and 2 <= len(gtxt) <= 48 and not title_attr and not meaningful_name:
-                meaningful_name = gtxt
-        else:
-            sp_pr = child.find(f"{{{_NS_P}}}spPr")
-            has_cust = sp_pr is not None and sp_pr.find(f"{{{_NS_A}}}custGeom") is not None
-            prst_el = sp_pr.find(f"{{{_NS_A}}}prstGeom") if sp_pr is not None else None
-            prst = (prst_el.get("prst") or "") if prst_el is not None else ""
-            if not has_cust and (not prst or (prst in _TRIVIAL_PRST_GEOMS and not descr and not title_attr)):
-                continue
-            if len(_el_text(child)) > 3:
-                continue
-            kind = "vector_shape"
-
-        candidates.append(
-            {
-                "sid": sid,
-                "kind": kind,
-                "box": box,
-                "aspect": aspect_ic,
-                "descr": descr,
-                "title": title_attr,
-                "name": meaningful_name,
-            }
-        )
+        _add_icon_candidate(candidates, child, tag, box, cnv, sid, aspect_ic)
 
 
-def _record_slide_icons(
-    parts,
-    layout_by_part: dict[str, dict[str, Any]],
+def _name_and_keep_icons(
     icons: list[dict[str, Any]],
     used_icon_ids: set[str],
-    sample_slides: list[dict[str, Any]],
     s_idx,
-    spath,
-    sp_tree,
     slide_heading,
-    title_hints_icons,
     candidates: list[dict[str, Any]],
     captions: list[tuple[int, int, int, int, str]],
-) -> None:
-    has_long_prose = any(len(_el_text(sp)) > 80 for sp in sp_tree.findall(f"{{{_NS_P}}}sp"))
-    is_icon_sheet = (title_hints_icons and len(candidates) >= 2) or (
-        len(candidates) >= 6 and not has_long_prose
-    )
+    is_icon_sheet,
+):
     if is_icon_sheet and captions:
         used_caps: set[int] = set()
         candidates.sort(key=lambda c: (c["box"][1] // 200_000, c["box"][0]))
@@ -216,6 +211,30 @@ def _record_slide_icons(
             }
         )
         slide_ic_count += 1
+    return slide_ic_count
+
+
+def _record_slide_icons(
+    parts,
+    layout_by_part: dict[str, dict[str, Any]],
+    icons: list[dict[str, Any]],
+    used_icon_ids: set[str],
+    sample_slides: list[dict[str, Any]],
+    s_idx,
+    spath,
+    sp_tree,
+    slide_heading,
+    title_hints_icons,
+    candidates: list[dict[str, Any]],
+    captions: list[tuple[int, int, int, int, str]],
+) -> None:
+    has_long_prose = any(len(_el_text(sp)) > 80 for sp in sp_tree.findall(f"{{{_NS_P}}}sp"))
+    is_icon_sheet = (title_hints_icons and len(candidates) >= 2) or (
+        len(candidates) >= 6 and not has_long_prose
+    )
+    slide_ic_count = _name_and_keep_icons(
+        icons, used_icon_ids, s_idx, slide_heading, candidates, captions, is_icon_sheet
+    )
 
     if s_idx < 20 or (is_icon_sheet and slide_ic_count >= 2 and len(sample_slides) < 30):
         slay_name, slay_role = "Unknown", "blank"

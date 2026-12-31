@@ -1,5 +1,5 @@
 import { CheckCircle2, Send, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 
 import type { Space } from "@/lib/api";
 import { type LibraryCalculatorSummary, type PromotionScope } from "@/lib/calculators/library-types";
@@ -12,16 +12,7 @@ import { usePromotionRequest } from "./usePromotionRequest";
 import { PromotionScopeField } from "./PromotionScopeField";
 import { PromotionFigures } from "./PromotionFigures";
 
-export function PromoteCalculatorModal({
-  calculator,
-  requestKind = "publish",
-  spaces,
-  divisions,
-  groups,
-  agentsEnabled,
-  onClose,
-  onSubmitted,
-}: {
+type PromoteCalculatorModalProps = {
   calculator: LibraryCalculatorSummary;
   requestKind?: "publish" | "update" | "enable_discovery";
   spaces: Space[];
@@ -30,7 +21,106 @@ export function PromoteCalculatorModal({
   agentsEnabled: boolean;
   onClose: () => void;
   onSubmitted: () => void;
-}) {
+};
+
+type PromotionFormProps = {
+  props: PromoteCalculatorModalProps;
+  sharedSpaces: Space[];
+  isEnableDiscovery: boolean;
+  targetScope: PromotionScope;
+  setTargetScope: Dispatch<SetStateAction<PromotionScope>>;
+  targetDivisionId: string;
+  setTargetDivisionId: Dispatch<SetStateAction<string>>;
+  targetGroupId: string;
+  setTargetGroupId: Dispatch<SetStateAction<string>>;
+  targetSpaceId: string;
+  setTargetSpaceId: Dispatch<SetStateAction<string>>;
+  targetSlug: string;
+  setTargetSlug: Dispatch<SetStateAction<string>>;
+  promotionRequest: ReturnType<typeof usePromotionRequest>;
+};
+
+function PromotionForm({
+  props,
+  sharedSpaces,
+  isEnableDiscovery,
+  targetScope,
+  setTargetScope,
+  targetDivisionId,
+  setTargetDivisionId,
+  targetGroupId,
+  setTargetGroupId,
+  targetSpaceId,
+  setTargetSpaceId,
+  targetSlug,
+  setTargetSlug,
+  promotionRequest,
+}: PromotionFormProps) {
+  const { calculator, divisions, groups, agentsEnabled } = props;
+  const { rationale, setRationale } = promotionRequest;
+  return (
+    <div className="flex flex-col gap-3 mt-3">
+      {!isEnableDiscovery && (
+        <PromotionScopeField
+          divisions={divisions}
+          groups={groups}
+          sharedSpaces={sharedSpaces}
+          targetScope={targetScope}
+          setTargetScope={setTargetScope}
+          targetDivisionId={targetDivisionId}
+          setTargetDivisionId={setTargetDivisionId}
+          targetGroupId={targetGroupId}
+          setTargetGroupId={setTargetGroupId}
+          targetSpaceId={targetSpaceId}
+          setTargetSpaceId={setTargetSpaceId}
+          targetSlug={targetSlug}
+          setTargetSlug={setTargetSlug}
+        />
+      )}
+
+      <PromotionFigures
+        agentsEnabled={agentsEnabled}
+        isEnableDiscovery={isEnableDiscovery}
+        promotionRequest={promotionRequest}
+      />
+
+      <ScField label="Rationale for reviewers" htmlFor="promo-rationale">
+        <textarea
+          id="promo-rationale"
+          rows={3}
+          value={rationale}
+          onChange={(e) => setRationale(e.target.value)}
+          placeholder="Explain what this methodology computes, how it differs from generic formulas, and how you verified it…"
+          maxLength={1000}
+          className={SC_TEXTAREA}
+        />
+      </ScField>
+
+      {calculator.test_cases_count > 0 && (
+        <div className="flex items-center gap-1.5">
+          <CheckCircle2 size={14} className="text-[var(--ok-ink)]" />
+          <span className="lbl">
+            {calculator.test_cases_count} golden test {calculator.test_cases_count === 1 ? "case" : "cases"}{" "}
+            will be verified on submission.
+          </span>
+        </div>
+      )}
+
+      {targetScope === "global" && (
+        <div className="flex items-center gap-1.5">
+          <Badge variant="outline">Governed firm-wide review</Badge>
+          <span className="lbl text-[11.5px]">
+            Routed through your organization&apos;s configured firm-wide approval policy (default: Platform
+            admin → Compliance).
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PromoteCalculatorModal(props: PromoteCalculatorModalProps) {
+  const { calculator, requestKind = "publish", spaces, divisions, groups, onClose, onSubmitted } = props;
   const sharedSpaces = spaces.filter((s) => s.member && !s.archived_at && s.kind !== "personal");
   const isEnableDiscovery = requestKind === "enable_discovery";
   const initialScope: PromotionScope = isEnableDiscovery
@@ -66,7 +156,7 @@ export function PromoteCalculatorModal({
     targetSpaceId,
     targetSlug,
   });
-  const { canSubmit, rationale, setRationale, handleSubmit } = promotionRequest;
+  const { canSubmit, handleSubmit } = promotionRequest;
   return (
     <ScDialog
       open
@@ -90,63 +180,22 @@ export function PromoteCalculatorModal({
           : `Submits a frozen snapshot of "${calculator.title}" (v${calculator.active_version}) into the Temporal approval flow. Reviewers inspect the exact formulas and test cases; your personal draft stays private.`}
       </p>
 
-      <div className="flex flex-col gap-3 mt-3">
-        {!isEnableDiscovery && (
-          <PromotionScopeField
-            divisions={divisions}
-            groups={groups}
-            sharedSpaces={sharedSpaces}
-            targetScope={targetScope}
-            setTargetScope={setTargetScope}
-            targetDivisionId={targetDivisionId}
-            setTargetDivisionId={setTargetDivisionId}
-            targetGroupId={targetGroupId}
-            setTargetGroupId={setTargetGroupId}
-            targetSpaceId={targetSpaceId}
-            setTargetSpaceId={setTargetSpaceId}
-            targetSlug={targetSlug}
-            setTargetSlug={setTargetSlug}
-          />
-        )}
-
-        <PromotionFigures
-          agentsEnabled={agentsEnabled}
-          isEnableDiscovery={isEnableDiscovery}
-          promotionRequest={promotionRequest}
-        />
-
-        <ScField label="Rationale for reviewers" htmlFor="promo-rationale">
-          <textarea
-            id="promo-rationale"
-            rows={3}
-            value={rationale}
-            onChange={(e) => setRationale(e.target.value)}
-            placeholder="Explain what this methodology computes, how it differs from generic formulas, and how you verified it…"
-            maxLength={1000}
-            className={SC_TEXTAREA}
-          />
-        </ScField>
-
-        {calculator.test_cases_count > 0 && (
-          <div className="flex items-center gap-1.5">
-            <CheckCircle2 size={14} className="text-[var(--ok-ink)]" />
-            <span className="lbl">
-              {calculator.test_cases_count} golden test {calculator.test_cases_count === 1 ? "case" : "cases"}{" "}
-              will be verified on submission.
-            </span>
-          </div>
-        )}
-
-        {targetScope === "global" && (
-          <div className="flex items-center gap-1.5">
-            <Badge variant="outline">Governed firm-wide review</Badge>
-            <span className="lbl text-[11.5px]">
-              Routed through your organization&apos;s configured firm-wide approval policy (default: Platform
-              admin → Compliance).
-            </span>
-          </div>
-        )}
-      </div>
+      <PromotionForm
+        props={props}
+        sharedSpaces={sharedSpaces}
+        isEnableDiscovery={isEnableDiscovery}
+        targetScope={targetScope}
+        setTargetScope={setTargetScope}
+        targetDivisionId={targetDivisionId}
+        setTargetDivisionId={setTargetDivisionId}
+        targetGroupId={targetGroupId}
+        setTargetGroupId={setTargetGroupId}
+        targetSpaceId={targetSpaceId}
+        setTargetSpaceId={setTargetSpaceId}
+        targetSlug={targetSlug}
+        setTargetSlug={setTargetSlug}
+        promotionRequest={promotionRequest}
+      />
 
       <div className="flex justify-end gap-2 mt-4">
         <Button variant="ghost" onClick={onClose}>

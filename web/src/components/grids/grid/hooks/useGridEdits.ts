@@ -28,9 +28,25 @@ type UseGridEditsOptions = {
   pickedArtifacts: string[];
 };
 
-export function useGridEdits({
+type UseColumnEditsOptions = {
+  gridId: string;
+  setAddColOpen: Dispatch<SetStateAction<boolean>>;
+  editCol: { columnId: string; draft: GridQuestion } | null;
+  setEditCol: Dispatch<SetStateAction<{ columnId: string; draft: GridQuestion } | null>>;
+  grid: GridDetail | null;
+  loadFull: () => Promise<void>;
+  columns: GridColumn[];
+  handleAskAgain: (opts: {
+    row_ids?: string[];
+    column_ids?: string[];
+    only?: "all" | "failed" | "flagged" | "not_stated";
+    replace_corrections?: boolean;
+  }) => Promise<void>;
+  newColDraft: GridQuestion;
+};
+
+function useColumnEdits({
   gridId,
-  setAddFilesOpen,
   setAddColOpen,
   editCol,
   setEditCol,
@@ -38,24 +54,8 @@ export function useGridEdits({
   loadFull,
   columns,
   handleAskAgain,
-  pickedArtifacts,
-}: UseGridEditsOptions) {
-  const [addingFiles, setAddingFiles] = useState(false);
-  const handleConfirmAddFiles = async () => {
-    if (!pickedArtifacts.length || addingFiles) return;
-    setAddingFiles(true);
-    try {
-      const res = await gridsApi.addRows(gridId, pickedArtifacts);
-      setAddFilesOpen(false);
-      toast.success(`Added ${res.added} file${res.added === 1 ? "" : "s"} to the grid`);
-      await loadFull();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not add files");
-    } finally {
-      setAddingFiles(false);
-    }
-  };
-  const [newColDraft, setNewColDraft] = useState<GridQuestion>(emptyQuestion);
+  newColDraft,
+}: UseColumnEditsOptions) {
   const [addingCol, setAddingCol] = useState(false);
   const handleAddSingleCol = async () => {
     if (addingCol || !newColDraft.title.trim() || !newColDraft.question.trim()) return;
@@ -130,6 +130,49 @@ export function useGridEdits({
       toast.error((err as Error).message || "Could not move column");
     }
   };
+  return { addingCol, handleAddSingleCol, handleAddSetCols, savingCol, handleSaveEditCol, handleMoveCol };
+}
+
+export function useGridEdits({
+  gridId,
+  setAddFilesOpen,
+  setAddColOpen,
+  editCol,
+  setEditCol,
+  grid,
+  loadFull,
+  columns,
+  handleAskAgain,
+  pickedArtifacts,
+}: UseGridEditsOptions) {
+  const [addingFiles, setAddingFiles] = useState(false);
+  const handleConfirmAddFiles = async () => {
+    if (!pickedArtifacts.length || addingFiles) return;
+    setAddingFiles(true);
+    try {
+      const res = await gridsApi.addRows(gridId, pickedArtifacts);
+      setAddFilesOpen(false);
+      toast.success(`Added ${res.added} file${res.added === 1 ? "" : "s"} to the grid`);
+      await loadFull();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not add files");
+    } finally {
+      setAddingFiles(false);
+    }
+  };
+  const [newColDraft, setNewColDraft] = useState<GridQuestion>(emptyQuestion);
+  const { addingCol, handleAddSingleCol, handleAddSetCols, savingCol, handleSaveEditCol, handleMoveCol } =
+    useColumnEdits({
+      gridId,
+      setAddColOpen,
+      editCol,
+      setEditCol,
+      grid,
+      loadFull,
+      columns,
+      handleAskAgain,
+      newColDraft,
+    });
   return {
     addingFiles,
     handleConfirmAddFiles,

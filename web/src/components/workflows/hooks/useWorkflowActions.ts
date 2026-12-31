@@ -18,16 +18,10 @@ type UseWorkflowActionsOptions = {
   workflowData: ReturnType<typeof useWorkflowData>;
 };
 
-export function useWorkflowActions({
-  onOpenSpace,
-  isPlatformAdmin,
-  setWfModalOpen,
-  wfForm,
-  setWfForm,
-  editing,
-  sourceForm,
-  workflowData,
-}: UseWorkflowActionsOptions) {
+function useWorkflowRunActions(
+  onOpenSpace: (spaceId: string) => void,
+  workflowData: ReturnType<typeof useWorkflowData>,
+) {
   const { loadAll, setTab, inspectWf, setInspectWf } = workflowData;
 
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -92,6 +86,21 @@ export function useWorkflowActions({
       setBusyId(null);
     }
   };
+  return { loadAll, busyId, handleToggleEnabled, handleRunNow, handleDeleteWorkflow, handleInstantiate };
+}
+
+export function useWorkflowActions({
+  onOpenSpace,
+  isPlatformAdmin,
+  setWfModalOpen,
+  wfForm,
+  setWfForm,
+  editing,
+  sourceForm,
+  workflowData,
+}: UseWorkflowActionsOptions) {
+  const { loadAll, busyId, handleToggleEnabled, handleRunNow, handleDeleteWorkflow, handleInstantiate } =
+    useWorkflowRunActions(onOpenSpace, workflowData);
   const [wfSaving, setWfSaving] = useState(false);
   const { handleSaveWorkflow, srcSaving, handleCreateSource } = useWorkflowSaves({
     isPlatformAdmin,

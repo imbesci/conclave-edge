@@ -124,27 +124,43 @@ class GraphGroups:
             raise HTTPException(503, f"invalid Microsoft Graph {payload_label} payload")
         return items, body
 
+    def _read_token_expiry(self, external_oid: str, graph_token: str) -> None:
+        try:
+            g_claims = jwt.decode(graph_token, options={"verify_signature": False})
+            if isinstance(g_claims, dict):
+                g_tid, g_oid = g_claims.get("tid"), g_claims.get("oid")
+                if g_tid is not None and str(g_tid).strip() != self.entra_tenant_id:
+                    raise HTTPException(403, "Microsoft Graph token tenant does not match signed-in tenant")
+                if g_oid is not None and str(g_oid).strip().lower() != external_oid.lower():
+                    raise HTTPException(403, "Microsoft Graph token subject does not match signed-in user")
+        except HTTPException:
+            raise
+        except jwt.PyJWTError:
+            pass
+
+    async def _verify_graph_person(
+        self, external_oid: str, app_only: bool, now, c, me_cache_key, auth_hdrs
+    ) -> None:
+        if not app_only and now >= self._graph_me_verified.get(me_cache_key, 0.0):
+            me_resp = await c.get(self.entra_graph_me_url, headers=auth_hdrs, timeout=10.0)
+            if me_resp.status_code != 200:
+                self._handle_graph_error_response(me_resp, context="Microsoft Graph /me verification")
+            me_body = me_resp.json()
+            graph_oid = str(me_body.get("id") or "").strip() if isinstance(me_body, dict) else ""
+            if not graph_oid or graph_oid.lower() != external_oid.lower():
+                raise HTTPException(403, "Microsoft Graph token does not belong to the signed-in user")
+            if len(self._graph_me_verified) >= _MAX_CACHE_ENTRIES:
+                self._graph_me_verified.clear()
+            self._graph_me_verified[me_cache_key] = now + 300.0
+
+        self._stats["graph_calls"] += 1
+
     async def _fetch_overage_groups(
         self, external_oid: str, graph_token: str, *, app_only: bool = False
     ) -> list[str]:
         """Resolve Microsoft Graph group GUIDs bound strictly to the signed-in user's ``external_oid``."""
         if not app_only and graph_token.count(".") == 2:
-            try:
-                g_claims = jwt.decode(graph_token, options={"verify_signature": False})
-                if isinstance(g_claims, dict):
-                    g_tid, g_oid = g_claims.get("tid"), g_claims.get("oid")
-                    if g_tid is not None and str(g_tid).strip() != self.entra_tenant_id:
-                        raise HTTPException(
-                            403, "Microsoft Graph token tenant does not match signed-in tenant"
-                        )
-                    if g_oid is not None and str(g_oid).strip().lower() != external_oid.lower():
-                        raise HTTPException(
-                            403, "Microsoft Graph token subject does not match signed-in user"
-                        )
-            except HTTPException:
-                raise
-            except jwt.PyJWTError:
-                pass
+            self._read_token_expiry(external_oid, graph_token)
 
         now = time.monotonic()
         if now < self._graph_retry_after:
@@ -168,21 +184,7 @@ class GraphGroups:
 
         try:
             async with _auth_http_client(10.0) as c:
-                if not app_only and now >= self._graph_me_verified.get(me_cache_key, 0.0):
-                    me_resp = await c.get(self.entra_graph_me_url, headers=auth_hdrs, timeout=10.0)
-                    if me_resp.status_code != 200:
-                        self._handle_graph_error_response(me_resp, context="Microsoft Graph /me verification")
-                    me_body = me_resp.json()
-                    graph_oid = str(me_body.get("id") or "").strip() if isinstance(me_body, dict) else ""
-                    if not graph_oid or graph_oid.lower() != external_oid.lower():
-                        raise HTTPException(
-                            403, "Microsoft Graph token does not belong to the signed-in user"
-                        )
-                    if len(self._graph_me_verified) >= _MAX_CACHE_ENTRIES:
-                        self._graph_me_verified.clear()
-                    self._graph_me_verified[me_cache_key] = now + 300.0
-
-                self._stats["graph_calls"] += 1
+                await self._verify_graph_person(external_oid, app_only, now, c, me_cache_key, auth_hdrs)
 
                 if mode == "getMemberGroups":
                     r = await c.post(

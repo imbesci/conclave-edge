@@ -18,25 +18,23 @@ type UseGridTableOptions = {
   setSort: Dispatch<SetStateAction<SortState>>;
   filteredRows: GridRow[];
 };
-export function useGridTable({
-  reviewing,
+type UseGridWindowOptions = {
+  review: (place?: ReviewPlace | null) => void;
+  selected: { rowId: string; columnId: string } | null;
+  setSelected: Dispatch<SetStateAction<{ rowId: string; columnId: string } | null>>;
+  columns: GridColumn[];
+  setSort: Dispatch<SetStateAction<SortState>>;
+  filteredRows: GridRow[];
+};
+
+function useGridWindow({
   review,
   selected,
   setSelected,
-  rows,
   columns,
   setSort,
   filteredRows,
-}: UseGridTableOptions) {
-  const reviewIdsRef = useRef<string[] | null>(null);
-  if (!reviewing) reviewIdsRef.current = null;
-  else if (!reviewIdsRef.current && rows.length)
-    reviewIdsRef.current = (filteredRows.length ? filteredRows : rows).map((r) => r.row_id);
-  const reviewRows = useMemo(() => {
-    const byId = new Map(rows.map((r) => [r.row_id, r]));
-    const kept = (reviewIdsRef.current ?? []).flatMap((id) => byId.get(id) ?? []);
-    return kept.length ? kept : rows;
-  }, [rows, reviewing]);
+}: UseGridWindowOptions) {
   const [phoneRowIdx, setPhoneRowIdx] = useState(0);
   useEffect(() => {
     if (phoneRowIdx >= filteredRows.length && filteredRows.length > 0)
@@ -115,6 +113,49 @@ export function useGridTable({
     setSort((prev) =>
       !prev || prev.key !== key ? { key, dir: "asc" } : prev.dir === "asc" ? { key, dir: "desc" } : null,
     );
+  return {
+    phoneRowIdx,
+    setPhoneRowIdx,
+    setViewportEl,
+    virtualRows,
+    virtualCols,
+    totalHeight,
+    totalWidth,
+    handleGridKeyDown,
+    toggleSort,
+  };
+}
+
+export function useGridTable({
+  reviewing,
+  review,
+  selected,
+  setSelected,
+  rows,
+  columns,
+  setSort,
+  filteredRows,
+}: UseGridTableOptions) {
+  const reviewIdsRef = useRef<string[] | null>(null);
+  if (!reviewing) reviewIdsRef.current = null;
+  else if (!reviewIdsRef.current && rows.length)
+    reviewIdsRef.current = (filteredRows.length ? filteredRows : rows).map((r) => r.row_id);
+  const reviewRows = useMemo(() => {
+    const byId = new Map(rows.map((r) => [r.row_id, r]));
+    const kept = (reviewIdsRef.current ?? []).flatMap((id) => byId.get(id) ?? []);
+    return kept.length ? kept : rows;
+  }, [rows, reviewing]);
+  const {
+    phoneRowIdx,
+    setPhoneRowIdx,
+    setViewportEl,
+    virtualRows,
+    virtualCols,
+    totalHeight,
+    totalWidth,
+    handleGridKeyDown,
+    toggleSort,
+  } = useGridWindow({ review, selected, setSelected, columns, setSort, filteredRows });
   return {
     reviewRows,
     phoneRowIdx,

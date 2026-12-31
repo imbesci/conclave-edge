@@ -19,6 +19,24 @@ export type WsStreamHandle = {
   isConnected?: () => boolean;
 };
 
+function openSocket(path: string): WebSocket {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const wsProtos = wsAuthProtocols();
+  const who = wsProtos ? null : signedInAs();
+  const qsPart = who ? `${path.includes("?") ? "&" : "?"}as=${enc(who)}` : "";
+  const url = `${proto}://${location.host}${path}${qsPart}`;
+  return wsProtos ? new WebSocket(url, wsProtos) : new WebSocket(url);
+}
+
+function onComingBack(back: () => void): () => void {
+  document.addEventListener("visibilitychange", back);
+  window.addEventListener("online", back);
+  return () => {
+    document.removeEventListener("visibilitychange", back);
+    window.removeEventListener("online", back);
+  };
+}
+
 export function openWsStream(pathOrGetter: string | (() => string), h: WsStreamHandlers): WsStreamHandle {
   const baseRetry = h.retryMs ?? 2000;
   const factor = h.backoffFactor ?? 1;
@@ -45,13 +63,7 @@ export function openWsStream(pathOrGetter: string | (() => string), h: WsStreamH
     window.clearTimeout(unanswered);
     retry = unanswered = undefined;
     h.onBeforeOpen?.(backoffMs > baseRetry);
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const path = typeof pathOrGetter === "function" ? pathOrGetter() : pathOrGetter;
-    const wsProtos = wsAuthProtocols();
-    const who = wsProtos ? null : signedInAs();
-    const qsPart = who ? `${path.includes("?") ? "&" : "?"}as=${enc(who)}` : "";
-    const url = `${proto}://${location.host}${path}${qsPart}`;
-    const sock = wsProtos ? new WebSocket(url, wsProtos) : new WebSocket(url);
+    const sock = openSocket(typeof pathOrGetter === "function" ? pathOrGetter() : pathOrGetter);
     ws = sock;
     sock.onopen = () => {
       if (ws !== sock) return;
@@ -93,20 +105,14 @@ export function openWsStream(pathOrGetter: string | (() => string), h: WsStreamH
       dead?.close();
     }, 2500);
   };
-  if (h.pingOnResume) {
-    document.addEventListener("visibilitychange", back);
-    window.addEventListener("online", back);
-  }
+  const stopListening = h.pingOnResume ? onComingBack(back) : undefined;
 
   return {
     send,
     isConnected: () => Boolean(ws && ws.readyState === WebSocket.OPEN),
     close() {
       stopped = true;
-      if (h.pingOnResume) {
-        document.removeEventListener("visibilitychange", back);
-        window.removeEventListener("online", back);
-      }
+      stopListening?.();
       window.clearTimeout(retry);
       window.clearTimeout(unanswered);
       try {

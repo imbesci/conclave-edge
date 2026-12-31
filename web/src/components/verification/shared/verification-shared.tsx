@@ -1,30 +1,38 @@
-import { useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/interface/confirm";
 import { verificationApi } from "@/lib/verification/verification-api";
 import { type AnswerVerification, type VerifiedClaim } from "@/lib/verification/verification-types";
 
-export function useVerificationActions(opts: {
+type UseCheckRequestsOptions = {
   messageId: string;
   state: AnswerVerification | undefined;
   startCheck: () => Promise<AnswerVerification | undefined>;
   updateLocal: (next: AnswerVerification) => void;
-  onCheckStarted?: () => void;
-}) {
-  const { messageId, state, startCheck, updateLocal, onCheckStarted } = opts;
-  const [approveOpen, setApproveOpen] = useState(false);
-  const [approveNote, setApproveNote] = useState("");
-  const [approvalsExpanded, setApprovalsExpanded] = useState(false);
-  const [reportingClaim, setReportingClaim] = useState<number | null>(null);
-  const [reportReason, setReportReason] = useState("");
-  useEffect(() => {
-    setApproveOpen(false);
-    setApproveNote("");
-    setApprovalsExpanded(false);
-    setReportingClaim(null);
-    setReportReason("");
-  }, [messageId]);
+  onCheckStarted: (() => void) | undefined;
+  setApproveOpen: Dispatch<SetStateAction<boolean>>;
+  approveNote: string;
+  setApproveNote: Dispatch<SetStateAction<string>>;
+  setApprovalsExpanded: Dispatch<SetStateAction<boolean>>;
+  setReportingClaim: Dispatch<SetStateAction<number | null>>;
+  reportReason: string;
+  setReportReason: Dispatch<SetStateAction<string>>;
+};
+
+function useCheckActions({
+  messageId,
+  state,
+  startCheck,
+  updateLocal,
+  onCheckStarted,
+  setApproveOpen,
+  approveNote,
+  setApproveNote,
+  setReportingClaim,
+  reportReason,
+  setReportReason,
+}: UseCheckRequestsOptions) {
   const [startingCheck, setStartingCheck] = useState(false);
   const handleCheckNow = async () => {
     if (startingCheck) return;
@@ -101,6 +109,89 @@ export function useVerificationActions(opts: {
       setSubmittingReport(false);
     }
   };
+  return {
+    startingCheck,
+    handleCheckNow,
+    approving,
+    handleDeskApprove,
+    handleWithdraw,
+    submittingReport,
+    handleReportSubmit,
+  };
+}
+
+function useCheckRequests(options: UseCheckRequestsOptions) {
+  const {
+    messageId,
+    setApproveOpen,
+    setApproveNote,
+    setApprovalsExpanded,
+    setReportingClaim,
+    setReportReason,
+  } = options;
+  useEffect(() => {
+    setApproveOpen(false);
+    setApproveNote("");
+    setApprovalsExpanded(false);
+    setReportingClaim(null);
+    setReportReason("");
+  }, [messageId]);
+  const {
+    startingCheck,
+    handleCheckNow,
+    approving,
+    handleDeskApprove,
+    handleWithdraw,
+    submittingReport,
+    handleReportSubmit,
+  } = useCheckActions(options);
+
+  return {
+    startingCheck,
+    handleCheckNow,
+    approving,
+    handleDeskApprove,
+    handleWithdraw,
+    submittingReport,
+    handleReportSubmit,
+  };
+}
+
+export function useVerificationActions(opts: {
+  messageId: string;
+  state: AnswerVerification | undefined;
+  startCheck: () => Promise<AnswerVerification | undefined>;
+  updateLocal: (next: AnswerVerification) => void;
+  onCheckStarted?: () => void;
+}) {
+  const { messageId, state, startCheck, updateLocal, onCheckStarted } = opts;
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [approveNote, setApproveNote] = useState("");
+  const [approvalsExpanded, setApprovalsExpanded] = useState(false);
+  const [reportingClaim, setReportingClaim] = useState<number | null>(null);
+  const [reportReason, setReportReason] = useState("");
+  const {
+    startingCheck,
+    handleCheckNow,
+    approving,
+    handleDeskApprove,
+    handleWithdraw,
+    submittingReport,
+    handleReportSubmit,
+  } = useCheckRequests({
+    messageId,
+    state,
+    startCheck,
+    updateLocal,
+    onCheckStarted,
+    setApproveOpen,
+    approveNote,
+    setApproveNote,
+    setApprovalsExpanded,
+    setReportingClaim,
+    reportReason,
+    setReportReason,
+  });
   return {
     startingCheck,
     approveOpen,

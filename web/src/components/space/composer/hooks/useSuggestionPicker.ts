@@ -20,23 +20,31 @@ type UseSuggestionPickerOptions = {
   openSkillForm: (skill: Skill) => void;
 };
 
-export function useSuggestionPicker({
+type UseSuggestionDetectionOptions = {
+  me: string;
+  space: SpaceDetail | undefined;
+  skills: Skill[];
+  files: Artifact[];
+  canSkills: boolean;
+  audience: AudienceMode;
+  hiddenFrom: { principal_id: string; display_name: string }[];
+  suggest: { kind: SuggestKind; start: number; query: string } | null;
+  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
+  setSuggestIdx: Dispatch<SetStateAction<number>>;
+};
+
+function useSuggestionDetection({
   me,
   space,
   skills,
   files,
   canSkills,
   audience,
-  draft,
-  setDraft,
   hiddenFrom,
   suggest,
   setSuggest,
-  textareaRef,
-  stageArtifactForSandbox,
-  openSkillForm,
-}: UseSuggestionPickerOptions) {
-  const [suggestIdx, setSuggestIdx] = useState(0);
+  setSuggestIdx,
+}: UseSuggestionDetectionOptions) {
   const detectSuggest = (value: string, cursor: number) => {
     const before = value.slice(0, cursor);
     const m = /(?:^|\s)([@/#])([a-zA-Z0-9._-]*)$/.exec(before);
@@ -106,6 +114,38 @@ export function useSuggestionPicker({
         artifact: f,
       }));
   }, [suggest, space?.people, me, hiddenIds, skills, files, audience, canSkills]);
+  return { detectSuggest, suggestItems };
+}
+
+export function useSuggestionPicker({
+  me,
+  space,
+  skills,
+  files,
+  canSkills,
+  audience,
+  draft,
+  setDraft,
+  hiddenFrom,
+  suggest,
+  setSuggest,
+  textareaRef,
+  stageArtifactForSandbox,
+  openSkillForm,
+}: UseSuggestionPickerOptions) {
+  const [suggestIdx, setSuggestIdx] = useState(0);
+  const { detectSuggest, suggestItems } = useSuggestionDetection({
+    me,
+    space,
+    skills,
+    files,
+    canSkills,
+    audience,
+    hiddenFrom,
+    suggest,
+    setSuggest,
+    setSuggestIdx,
+  });
   const applySuggest = (item: SuggestItem) => {
     if (!suggest) return;
     const el = textareaRef.current;

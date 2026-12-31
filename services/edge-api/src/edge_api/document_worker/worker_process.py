@@ -29,28 +29,16 @@ def _input_path(args: dict[str, Any]) -> Path:
     return Path(args["in_path"]) if args.get("in_path") else Path(args["path"])
 
 
-def _dispatch_document_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
-    if op == "analyze_workbook":
-        from edge_api.office.workbook_check.analyzing import analyze_workbook
-
-        rep = analyze_workbook(Path(args["in_path"]).read_bytes())
-        return {
-            "findings": rep.findings,
-            "formulas": rep.formulas,
-            "sheets": rep.sheets,
-            "truncated": rep.truncated,
-        }
-
+def _dispatch_review_op(op: str, args: dict[str, Any]):
     if op == "review_list_blocks":
         data = Path(args["in_path"]).read_bytes()
         mode = str(args["mode"])
         if mode == "docx":
-            from edge_api.office.docx_review import applying, reading, settling
             from edge_api.office.docx_review import changes as docx_review_changes
+            from edge_api.office.docx_review import reading, settling
 
             return {"blocks": reading.list_blocks(data), "partial": False}
         if mode == "xlsx":
-            from edge_api.office.xlsx_review import applying as xlsx_review_applying
             from edge_api.office.xlsx_review import listing
 
             near = [(str(a), str(b)) for a, b in (args.get("near") or [])]
@@ -63,15 +51,15 @@ def _dispatch_document_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         return {"blocks": [], "partial": False}
 
     if op == "docx_read_changes":
-        from edge_api.office.docx_review import applying, reading, settling
         from edge_api.office.docx_review import changes as docx_review_changes
+        from edge_api.office.docx_review import reading, settling
 
         changes, unsupported = docx_review_changes.read_changes(Path(args["in_path"]).read_bytes())
         return {"changes": changes, "unsupported": unsupported}
 
     if op == "docx_settle_changes":
-        from edge_api.office.docx_review import applying, reading, settling
         from edge_api.office.docx_review import changes as docx_review_changes
+        from edge_api.office.docx_review import reading, settling
 
         all_choice = args.get("all_choice")
         decisions: dict[str, str] = dict(args.get("decisions") or {})
@@ -102,21 +90,21 @@ def _dispatch_document_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         safe_files.validate_logo_path(_input_path(args))
         return {"ok": True}
 
+
+def _dispatch_edit_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
     if op == "review_apply_edits":
         data = Path(args["in_path"]).read_bytes()
         mode = str(args["mode"])
         edits = list(args.get("edits") or [])
         comments = list(args.get("comments") or [])
         if mode == "docx":
-            from edge_api.office.docx_review import applying, reading, settling
-            from edge_api.office.docx_review import changes as docx_review_changes
+            from edge_api.office.docx_review import applying
 
             new_bytes, outcomes = applying.apply_edits(
                 data, edits, comments, asked_by=str(args.get("asked_by") or "Someone")
             )
         elif mode == "xlsx":
             from edge_api.office.xlsx_review import applying as xlsx_review_applying
-            from edge_api.office.xlsx_review import listing
 
             new_bytes, outcomes = xlsx_review_applying.apply_edits(data, edits, comments)
         elif mode == "pptx":
@@ -131,6 +119,25 @@ def _dispatch_document_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         return {"outcomes": outcomes}
 
     raise ValueError(f"unknown document worker op: {op}")
+
+
+def _dispatch_document_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
+    if op == "analyze_workbook":
+        from edge_api.office.workbook_check.analyzing import analyze_workbook
+
+        rep = analyze_workbook(Path(args["in_path"]).read_bytes())
+        return {
+            "findings": rep.findings,
+            "formulas": rep.formulas,
+            "sheets": rep.sheets,
+            "truncated": rep.truncated,
+        }
+
+    decided = _dispatch_review_op(op, args)
+    if decided is not None:
+        return decided
+
+    return _dispatch_edit_op(op, args)
 
 
 def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:

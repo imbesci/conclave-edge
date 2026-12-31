@@ -17,6 +17,27 @@ type UseSearchControllerOptions = {
   hasAnyCriteria: boolean;
 };
 
+function useFilterReset(
+  setFilters: Dispatch<SetStateAction<SearchFilters>>,
+  setError: Dispatch<SetStateAction<string | null>>,
+  setPermissionLost: Dispatch<SetStateAction<"space" | "denied" | "auth" | null>>,
+) {
+  const clearAllFilters = () => {
+    setFilters((prev) => ({
+      query: prev.query,
+      kind: "",
+      spaceId: "",
+      personId: "",
+      after: "",
+      before: "",
+      sort: "best",
+    }));
+    setPermissionLost(null);
+    setError(null);
+  };
+  return clearAllFilters;
+}
+
 export function useSearchController({
   onAuthExpired,
   setFilters,
@@ -86,19 +107,7 @@ export function useSearchController({
     setAppliedFilters,
     setProblems,
   });
-  const clearAllFilters = () => {
-    setFilters((prev) => ({
-      query: prev.query,
-      kind: "",
-      spaceId: "",
-      personId: "",
-      after: "",
-      before: "",
-      sort: "best",
-    }));
-    setPermissionLost(null);
-    setError(null);
-  };
+  const clearAllFilters = useFilterReset(setFilters, setError, setPermissionLost);
   const hasActiveFilters = Boolean(
     selectedKind || spaceId || personId || afterDate || beforeDate || sort !== "best",
   );

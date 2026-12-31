@@ -93,37 +93,140 @@ type UseBootstrapSessionOptions = {
   setSignInCount: Dispatch<SetStateAction<number>>;
   setAuthError: Dispatch<SetStateAction<string | undefined>>;
 };
-export function useBootstrapSession({
-  applyThemeFromServer,
-  setRoute,
-  routeRef,
-  setUserFeatures,
-  setSpaces,
-  me,
-  setMe,
-  historyIdxRef,
-  sessionRef,
-  refreshPending,
-  setReauthOverlay,
-  showArchived,
-  spacesAskedAtRef,
-  setUserPrefs,
-  setUserPrefsLoaded,
-  setScopedPilots,
-  setScopedPilotsLoaded,
-  updateUserPreferences,
-  unread,
-  setSpaceFeatures,
-  setRecentSpaceIds,
-  setModelsCatalog,
-  forgetPerson,
-  spaceViewRef,
-  setAuthMode,
-  setAuthChecked,
-  setUnreachable,
-  setSignInCount,
-  setAuthError,
-}: UseBootstrapSessionOptions) {
+function applySignedInPerson(
+  {
+    setUserFeatures,
+    setMe,
+    setReauthOverlay,
+    spacesAskedAtRef,
+    setUserPrefs,
+    setScopedPilots,
+    setScopedPilotsLoaded,
+    setSpaceFeatures,
+    setRecentSpaceIds,
+    setAuthChecked,
+    setAuthError,
+  }: UseBootstrapSessionOptions,
+  current: () => boolean,
+  person: Person,
+  prevPid: string | null,
+) {
+  setCacheOwner(person.principal_id);
+  void dropPushOfOthers(person.principal_id);
+  if (prevPid !== person.principal_id) setUserPrefs(preferencesBeforeLoad(person.principal_id));
+  setMe(person);
+  setUserFeatures(person.features ?? {});
+  setScopedPilots([]);
+  setScopedPilotsLoaded(false);
+  setSpaceFeatures(null);
+  void featureFlagsApi
+    .effective()
+    .then((res) => {
+      if (current()) {
+        setUserFeatures(res.features);
+        setScopedPilots(res.scoped_pilots ?? []);
+        setScopedPilotsLoaded(true);
+      }
+    })
+    .catch(() => {
+      if (current()) setScopedPilotsLoaded(true);
+    });
+  setAuthError(undefined);
+  setReauthOverlay(false);
+  setAuthChecked(true);
+  setRecentSpaceIds(loadRecentSpaceIds(person.principal_id));
+
+  spacesAskedAtRef.current = Date.now();
+}
+
+type ApplyLoadedSpacesOptions = {
+  options: UseBootstrapSessionOptions;
+  person: Person;
+  switchedPrincipal: boolean;
+  spList: Space[];
+  models: ModelsCatalog | undefined;
+  prefs: UserPreferences | null;
+};
+
+function applyLoadedSpaces({
+  options,
+  person,
+  switchedPrincipal,
+  spList,
+  models,
+  prefs,
+}: ApplyLoadedSpacesOptions) {
+  const {
+    applyThemeFromServer,
+    setSpaces,
+    refreshPending,
+    setUserPrefs,
+    setUserPrefsLoaded,
+    updateUserPreferences,
+    setModelsCatalog,
+  } = options;
+  setSpaces(spList);
+  setModelsCatalog(models);
+  if (prefs) {
+    setUserPrefs(prefs);
+    setUserPrefsLoaded(true);
+    let localTheme: ThemePreference | null = null;
+    if (!prefs.updated_at && !switchedPrincipal) {
+      try {
+        const raw = localStorage.getItem("conclave-theme");
+        if (raw === "dark" || raw === "system") localTheme = raw;
+      } catch {}
+    }
+    if (localTheme) {
+      applyThemeFromServer(localTheme);
+      void updateUserPreferences({ theme: localTheme }).catch(() => undefined);
+    } else {
+      applyThemeFromServer(prefs.theme);
+    }
+  } else {
+    setUserPrefs(preferencesBeforeLoad(person.principal_id));
+    setUserPrefsLoaded(true);
+  }
+  void refreshPending();
+}
+
+function showSignInFailure(
+  { setMe, setAuthChecked, setAuthError }: UseBootstrapSessionOptions,
+  err: any,
+  isReauthAttempt: boolean,
+) {
+  setAuthChecked(true);
+  if (isReauthAttempt) {
+    setAuthError((err as Error).message || "Sign-in failed.");
+    return;
+  }
+  if (err?.status === 401) {
+    setMe(null);
+    setAuthError(undefined);
+  } else {
+    setAuthError((err as Error).message || "Unable to connect to Conclave.");
+  }
+}
+
+export function useBootstrapSession(options: UseBootstrapSessionOptions) {
+  const {
+    setRoute,
+    routeRef,
+    me,
+    setMe,
+    historyIdxRef,
+    sessionRef,
+    refreshPending,
+    showArchived,
+    unread,
+    forgetPerson,
+    spaceViewRef,
+    setAuthMode,
+    setAuthChecked,
+    setUnreachable,
+    setSignInCount,
+    setAuthError,
+  } = options;
   const bootstrapSession = useCallback(
     async (isReauthAttempt = false) => {
       let session = ++sessionRef.current;
@@ -162,61 +265,14 @@ export function useBootstrapSession({
           session = sessionRef.current;
         }
 
-        setCacheOwner(person.principal_id);
-        void dropPushOfOthers(person.principal_id);
-        if (prevPid !== person.principal_id) setUserPrefs(preferencesBeforeLoad(person.principal_id));
-        setMe(person);
-        setUserFeatures(person.features ?? {});
-        setScopedPilots([]);
-        setScopedPilotsLoaded(false);
-        setSpaceFeatures(null);
-        void featureFlagsApi
-          .effective()
-          .then((res) => {
-            if (current()) {
-              setUserFeatures(res.features);
-              setScopedPilots(res.scoped_pilots ?? []);
-              setScopedPilotsLoaded(true);
-            }
-          })
-          .catch(() => {
-            if (current()) setScopedPilotsLoaded(true);
-          });
-        setAuthError(undefined);
-        setReauthOverlay(false);
-        setAuthChecked(true);
-        setRecentSpaceIds(loadRecentSpaceIds(person.principal_id));
-
-        spacesAskedAtRef.current = Date.now();
+        applySignedInPerson(options, current, person, prevPid);
         const [spList, models, prefs] = await Promise.all([
           api.spaces(showArchived),
           api.models().catch(() => undefined),
           api.preferences().catch(() => null),
         ]);
         if (!current()) return;
-        setSpaces(spList);
-        setModelsCatalog(models);
-        if (prefs) {
-          setUserPrefs(prefs);
-          setUserPrefsLoaded(true);
-          let localTheme: ThemePreference | null = null;
-          if (!prefs.updated_at && !switchedPrincipal) {
-            try {
-              const raw = localStorage.getItem("conclave-theme");
-              if (raw === "dark" || raw === "system") localTheme = raw;
-            } catch {}
-          }
-          if (localTheme) {
-            applyThemeFromServer(localTheme);
-            void updateUserPreferences({ theme: localTheme }).catch(() => undefined);
-          } else {
-            applyThemeFromServer(prefs.theme);
-          }
-        } else {
-          setUserPrefs(preferencesBeforeLoad(person.principal_id));
-          setUserPrefsLoaded(true);
-        }
-        void refreshPending();
+        applyLoadedSpaces({ options, person, switchedPrincipal, spList, models, prefs });
 
         if (isReauthAttempt && !switchedPrincipal) {
           spaceViewRef.current?.reconnectLive();
@@ -236,17 +292,7 @@ export function useBootstrapSession({
         });
       } catch (err: any) {
         if (!current()) return;
-        setAuthChecked(true);
-        if (isReauthAttempt) {
-          setAuthError((err as Error).message || "Sign-in failed.");
-          return;
-        }
-        if (err?.status === 401) {
-          setMe(null);
-          setAuthError(undefined);
-        } else {
-          setAuthError((err as Error).message || "Unable to connect to Conclave.");
-        }
+        showSignInFailure(options, err, isReauthAttempt);
       }
     },
     [me?.principal_id, showArchived, forgetPerson, refreshPending],

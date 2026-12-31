@@ -18,31 +18,25 @@ type UseComposerInputOptions = {
   setStagedArtifacts: Dispatch<SetStateAction<Artifact[]>>;
   askAgentRef: RefObject<boolean>;
 };
-export function useComposerInput({
-  me,
-  space,
+type UseComposerTextareaOptions = {
+  onTypingChange: ((typing: boolean) => void) | undefined;
+  isCompact: boolean;
+  isPersonal: boolean;
+  audience: AudienceMode;
+  chooseAudience: (next: AudienceMode) => void;
+  draft: string;
+  setStagedFiles: Dispatch<SetStateAction<File[]>>;
+};
+
+function useComposerTextarea({
   onTypingChange,
   isCompact,
   isPersonal,
-  memberCount,
   audience,
-  setAudience,
   chooseAudience,
   draft,
   setStagedFiles,
-  setStagedArtifacts,
-  askAgentRef,
-}: UseComposerInputOptions) {
-  useEffect(() => {
-    if (!space?.space_id) return;
-    if (askAgentRef.current && space.kind !== "personal") {
-      askAgentRef.current = false;
-      setAudience("agent");
-      saveRoomAudience(me, space.space_id, "agent");
-      return;
-    }
-    setAudience(loadRoomAudience(me, space.space_id, space.kind, memberCount));
-  }, [me, space?.space_id, space?.kind, memberCount]);
+}: UseComposerTextareaOptions) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (isPersonal) return;
@@ -113,6 +107,43 @@ export function useComposerInput({
     });
     textareaRef.current?.focus();
   }, []);
+  return { textareaRef, signalTyping, stageFiles };
+}
+
+export function useComposerInput({
+  me,
+  space,
+  onTypingChange,
+  isCompact,
+  isPersonal,
+  memberCount,
+  audience,
+  setAudience,
+  chooseAudience,
+  draft,
+  setStagedFiles,
+  setStagedArtifacts,
+  askAgentRef,
+}: UseComposerInputOptions) {
+  useEffect(() => {
+    if (!space?.space_id) return;
+    if (askAgentRef.current && space.kind !== "personal") {
+      askAgentRef.current = false;
+      setAudience("agent");
+      saveRoomAudience(me, space.space_id, "agent");
+      return;
+    }
+    setAudience(loadRoomAudience(me, space.space_id, space.kind, memberCount));
+  }, [me, space?.space_id, space?.kind, memberCount]);
+  const { textareaRef, signalTyping, stageFiles } = useComposerTextarea({
+    onTypingChange,
+    isCompact,
+    isPersonal,
+    audience,
+    chooseAudience,
+    draft,
+    setStagedFiles,
+  });
   const stageArtifactForSandbox = useCallback((artifact: Artifact) => {
     setStagedArtifacts((prev) =>
       prev.some((a) => a.artifact_id === artifact.artifact_id) ? prev : [...prev, artifact],

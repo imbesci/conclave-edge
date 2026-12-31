@@ -16,7 +16,7 @@ These rules are required for every change, whether a person or an agent makes it
 
 **Functions**
 
-- One function is one step. Aim for under 40 lines, and split a new or changed function before it reaches 100.
+- One function is one step. Aim for under 40 lines, and split it before it reaches 100. `tests/house_rules` and `web/src/test/function-length.test.ts` fail at 100. Tests are not counted.
 - A long job reads as a short list of named steps. Return early instead of nesting.
 - State that several steps need is one named object, not ten parameters that travel together.
 - Name each shared shape once and import it. Don't write the same type out twice.
@@ -60,7 +60,7 @@ These rules are required for every change, whether a person or an agent makes it
 ## Web app
 
 - React 19 and TypeScript, formatted by Prettier with 110 columns.
-- One component per file, named like the component (`RoomSidePanel.tsx`). Every other file is kebab-case (`send-queued-message.ts`).
+- One main component per file, named like the component (`RoomSidePanel.tsx`). Small pieces that only it uses may sit beside it. Every other file is kebab-case (`send-queued-message.ts`).
 - Inside a feature: components at the top, `hooks/` for hooks (`useOpenArtifact.ts`), `logic/` for functions that don't need React, `shared/` for what its subfolders share.
 - A component draws. Loading and state go in a hook, and rules go in `logic/`, where they can be tested without a screen.
 - More than four parameters means one options object with a named type. A hook that needs many refs takes them as one object (see `diagrams/canvas/useCanvasRefs.ts`).

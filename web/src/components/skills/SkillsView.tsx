@@ -78,9 +78,12 @@ function UseSkillModal({
   );
 }
 
-export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewProps) {
-  const isPlatform = can(me, "skills.manage");
-  const adminDivisions = divisionsWith(me, "skills.manage");
+function useSkillLibrary(
+  spaces: Space[],
+  focusSkillId: string | undefined,
+  onUseSkill: (skill: Skill, spaceId: string) => void,
+  adminDivisions: string[],
+) {
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const [skills, setSkills] = useState<Skill[]>(() => getCachedSkills() ?? []);
   const [divisions, setDivisions] = useState<Division[]>([]);
@@ -127,7 +130,7 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
     });
   }, [skills, search, scopeFilter, kindFilter]);
   const skillEditor = useSkillEditor(adminDivisions, memberSpaces, divisions, load);
-  const { editModal, setForm, openCreate, spacesFor } = skillEditor;
+  const { setForm, spacesFor } = skillEditor;
   const [useModal, setUseModal] = useState<Skill | null>(null);
   const [useSpaceId, setUseSpaceId] = useState("");
   const openUse = (sk: Skill) => {
@@ -146,6 +149,56 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
       parameters: [...f.parameters, { name: "", label: "", type: "text", required: false, placeholder: "" }],
     }));
   };
+  return {
+    skills,
+    divisions,
+    loading,
+    gridRef,
+    highlightedSkillId,
+    search,
+    setSearch,
+    scopeFilter,
+    setScopeFilter,
+    kindFilter,
+    setKindFilter,
+    filtered,
+    skillEditor,
+    useModal,
+    setUseModal,
+    useSpaceId,
+    setUseSpaceId,
+    openUse,
+    goToSpace,
+    addParam,
+  };
+}
+
+export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewProps) {
+  const isPlatform = can(me, "skills.manage");
+  const adminDivisions = divisionsWith(me, "skills.manage");
+  const {
+    skills,
+    divisions,
+    loading,
+    gridRef,
+    highlightedSkillId,
+    search,
+    setSearch,
+    scopeFilter,
+    setScopeFilter,
+    kindFilter,
+    setKindFilter,
+    filtered,
+    skillEditor,
+    useModal,
+    setUseModal,
+    useSpaceId,
+    setUseSpaceId,
+    openUse,
+    goToSpace,
+    addParam,
+  } = useSkillLibrary(spaces, focusSkillId, onUseSkill, adminDivisions);
+  const { editModal, openCreate, spacesFor } = skillEditor;
   return (
     <Page
       hub="skills"

@@ -23,6 +23,8 @@ import { TaskStatusBadge } from "./TaskStatusBadge";
 import { TaskUsage } from "./TaskUsage";
 import { TaskStepsSection } from "./TaskStepsSection";
 import { TaskMemoriesSection } from "./TaskMemoriesSection";
+import type { TaskSourcedMemory } from "@/lib/memories/memory-types";
+import type { RunStep } from "@/lib/runs/steps/run-step";
 
 type TaskDetailViewProps = {
   taskId: string;
@@ -203,6 +205,92 @@ function TaskSourcesSection({ taskId, groupedSources, setCitation }: TaskSources
   );
 }
 
+type TaskDetailBodyProps = {
+  taskId: string;
+  onApprovalsChanged: (() => void) | undefined;
+  details: TaskDetails;
+  sourcedMemories: TaskSourcedMemory[];
+  decidable: Set<string>;
+  load: () => Promise<void>;
+  groupedSources: GroupedCitation[];
+  steps: { step: RunStep; subagent?: { title?: string } }[];
+  isActive: boolean;
+  steerText: string;
+  setSteerText: Dispatch<SetStateAction<string>>;
+  steerMode: "steer" | "follow_up";
+  setSteerMode: Dispatch<SetStateAction<"steer" | "follow_up">>;
+  steering: boolean;
+  sendSteer: (e: React.FormEvent) => Promise<void>;
+  setCitation: Dispatch<SetStateAction<CitationTarget | null>>;
+};
+
+function TaskDetailBody({
+  taskId,
+  onApprovalsChanged,
+  details,
+  sourcedMemories,
+  decidable,
+  load,
+  groupedSources,
+  steps,
+  isActive,
+  steerText,
+  setSteerText,
+  steerMode,
+  setSteerMode,
+  steering,
+  sendSteer,
+  setCitation,
+}: TaskDetailBodyProps) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      {details.prompt && <div className="run-prompt">{details.prompt}</div>}
+
+      {isActive && (
+        <SteerBar
+          steerText={steerText}
+          setSteerText={setSteerText}
+          steerMode={steerMode}
+          setSteerMode={setSteerMode}
+          steering={steering}
+          sendSteer={sendSteer}
+        />
+      )}
+
+      {details.usage &&
+        ((details.usage.total_tokens ?? 0) > 0 || (details.usage.latency_ms ?? 0) > 0) &&
+        (() => {
+          return TaskUsage(details);
+        })()}
+
+      {details.approvals.length > 0 && (
+        <TaskApprovalsSection
+          onApprovalsChanged={onApprovalsChanged}
+          details={details}
+          decidable={decidable}
+          load={load}
+        />
+      )}
+
+      {(details.questions?.length ?? 0) > 0 && (
+        <TaskQuestionsSection onApprovalsChanged={onApprovalsChanged} details={details} load={load} />
+      )}
+
+      <TaskStepsSection details={details} steps={steps} />
+
+      {details.artifacts.length > 0 && <TaskFilesSection details={details} />}
+
+      {(details.token_mints?.length ?? 0) > 0 && <TaskAccessSection details={details} />}
+
+      {sourcedMemories.length > 0 && <TaskMemoriesSection sourcedMemories={sourcedMemories} />}
+
+      {groupedSources.length > 0 && (
+        <TaskSourcesSection taskId={taskId} groupedSources={groupedSources} setCitation={setCitation} />
+      )}
+    </div>
+  );
+}
+
 export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetailViewProps) {
   const { details, loading, error, sourcedMemories, decidable, load, finished, groupedSources, steps } =
     useTaskDetails(taskId);
@@ -275,51 +363,24 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
       {error && <div className="alert-box">{error}</div>}
 
       {details && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-          {details.prompt && <div className="run-prompt">{details.prompt}</div>}
-
-          {isActive && (
-            <SteerBar
-              steerText={steerText}
-              setSteerText={setSteerText}
-              steerMode={steerMode}
-              setSteerMode={setSteerMode}
-              steering={steering}
-              sendSteer={sendSteer}
-            />
-          )}
-
-          {details.usage &&
-            ((details.usage.total_tokens ?? 0) > 0 || (details.usage.latency_ms ?? 0) > 0) &&
-            (() => {
-              return TaskUsage(details);
-            })()}
-
-          {details.approvals.length > 0 && (
-            <TaskApprovalsSection
-              onApprovalsChanged={onApprovalsChanged}
-              details={details}
-              decidable={decidable}
-              load={load}
-            />
-          )}
-
-          {(details.questions?.length ?? 0) > 0 && (
-            <TaskQuestionsSection onApprovalsChanged={onApprovalsChanged} details={details} load={load} />
-          )}
-
-          <TaskStepsSection details={details} steps={steps} />
-
-          {details.artifacts.length > 0 && <TaskFilesSection details={details} />}
-
-          {(details.token_mints?.length ?? 0) > 0 && <TaskAccessSection details={details} />}
-
-          {sourcedMemories.length > 0 && <TaskMemoriesSection sourcedMemories={sourcedMemories} />}
-
-          {groupedSources.length > 0 && (
-            <TaskSourcesSection taskId={taskId} groupedSources={groupedSources} setCitation={setCitation} />
-          )}
-        </div>
+        <TaskDetailBody
+          taskId={taskId}
+          onApprovalsChanged={onApprovalsChanged}
+          details={details}
+          sourcedMemories={sourcedMemories}
+          decidable={decidable}
+          load={load}
+          groupedSources={groupedSources}
+          steps={steps}
+          isActive={isActive}
+          steerText={steerText}
+          setSteerText={setSteerText}
+          steerMode={steerMode}
+          setSteerMode={setSteerMode}
+          steering={steering}
+          sendSteer={sendSteer}
+          setCitation={setCitation}
+        />
       )}
 
       {citation && <CitationDrawer target={citation} onClose={() => setCitation(null)} />}

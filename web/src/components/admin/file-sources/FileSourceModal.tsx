@@ -80,6 +80,56 @@ function SourceAppFields({ data, open, set, form }: SourceAppFieldsProps) {
     </>
   );
 }
+type FileSourceAudienceProps = {
+  data: AdminFileSources;
+  form: FileSourceForm;
+  set: (patch: Partial<FileSourceForm>) => void;
+};
+
+function FileSourceAudience({ data, form, set }: FileSourceAudienceProps) {
+  return (
+    <fieldset className="form-field">
+      <legend className="lbl">Who can use it</legend>
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        {form.kind === "microsoft" && (
+          <AdminToggleChip
+            selected={!form.allowed_groups.length}
+            ariaPressed={!form.allowed_groups.length}
+            onClick={() => set({ allowed_groups: [] })}
+          >
+            Everyone
+          </AdminToggleChip>
+        )}
+        {data.groups.map((g) => {
+          const on = form.allowed_groups.includes(g.group_id);
+          return (
+            <AdminToggleChip
+              key={g.group_id}
+              selected={on}
+              ariaPressed={on}
+              onClick={() =>
+                set({
+                  allowed_groups: on
+                    ? form.allowed_groups.filter((x) => x !== g.group_id)
+                    : [...form.allowed_groups, g.group_id],
+                })
+              }
+            >
+              {g.display_name}
+            </AdminToggleChip>
+          );
+        })}
+      </div>
+      {form.kind === "folder" && (
+        <span className="lbl">
+          Pick at least one group. A folder can’t tell people apart, so everyone in these can open everything
+          in it.
+        </span>
+      )}
+    </fieldset>
+  );
+}
+
 export function FileSourceModal({ data, open, fileSourceSettings, form }: FileSourceModalProps) {
   const { setOpen, set, saving, save, remove } = fileSourceSettings;
 
@@ -143,45 +193,7 @@ export function FileSourceModal({ data, open, fileSourceSettings, form }: FileSo
         </AdminField>
       )}
 
-      <fieldset className="form-field">
-        <legend className="lbl">Who can use it</legend>
-        <div className="mt-1 flex flex-wrap gap-1.5">
-          {form.kind === "microsoft" && (
-            <AdminToggleChip
-              selected={!form.allowed_groups.length}
-              ariaPressed={!form.allowed_groups.length}
-              onClick={() => set({ allowed_groups: [] })}
-            >
-              Everyone
-            </AdminToggleChip>
-          )}
-          {data.groups.map((g) => {
-            const on = form.allowed_groups.includes(g.group_id);
-            return (
-              <AdminToggleChip
-                key={g.group_id}
-                selected={on}
-                ariaPressed={on}
-                onClick={() =>
-                  set({
-                    allowed_groups: on
-                      ? form.allowed_groups.filter((x) => x !== g.group_id)
-                      : [...form.allowed_groups, g.group_id],
-                  })
-                }
-              >
-                {g.display_name}
-              </AdminToggleChip>
-            );
-          })}
-        </div>
-        {form.kind === "folder" && (
-          <span className="lbl">
-            Pick at least one group. A folder can’t tell people apart, so everyone in these can open
-            everything in it.
-          </span>
-        )}
-      </fieldset>
+      <FileSourceAudience data={data} form={form} set={set} />
 
       <AdminToggle
         checked={form.enabled}

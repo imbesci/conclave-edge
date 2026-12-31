@@ -5,7 +5,7 @@ import { useThreadPendingReplies, addThreadPendingReply } from "@/lib/rooms/pend
 import { nextClientId } from "@/lib/rooms/pending-sends/pending-store";
 import { type PendingThreadReply } from "@/lib/rooms/pending-sends/pending-types";
 import { previewAudience } from "@/lib/review/audience";
-import { type ReviewRole } from "@/lib/review/review-types";
+import type { AudienceMode, ReviewRole } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, type RefObject, useMemo, useState } from "react";
 import { useReplyDispatch } from "./useReplyDispatch";
 import { useThreadAudience } from "./useThreadAudience";
@@ -37,50 +37,48 @@ type UseThreadReplyingOptions = {
   role: ReviewRole;
 };
 
-export function useThreadReplying({
+type UseReplySendingOptions = {
+  spaceId: string;
+  me: string;
+  rootMessage: Message;
+  modelPref: ThreadModelPref;
+  onReplied: () => void;
+  isPersonal: boolean;
+  draftKey: string;
+  text: string;
+  setText: Dispatch<SetStateAction<string>>;
+  showingOlderRef: RefObject<boolean>;
+  threadAudience: UseThreadReplyingOptions["threadAudience"];
+  threadMessages: UseThreadReplyingOptions["threadMessages"];
+  role: ReviewRole;
+  effectiveAudience: {
+    to: AudienceMode;
+    role: ReviewRole | null;
+    triggeredByMention: boolean;
+    mentions: string[];
+  };
+  threadMentions: ReturnType<typeof useThreadMentions>;
+};
+
+function useReplySending({
   spaceId,
   me,
-  spaceKind,
-  spaceEpoch,
   rootMessage,
-  people,
-  files,
   modelPref,
-  streams,
   onReplied,
-  onOpenArtifact,
-  onInspectCitation,
   isPersonal,
   draftKey,
   text,
   setText,
   showingOlderRef,
   threadAudience,
-  setThreadNotice,
   threadMessages,
   role,
-}: UseThreadReplyingOptions) {
-  const { mountedRef, rootText, audience, signalTyping, scrollToBottom } = threadAudience;
-  const { inputRef, replies, pendingTaskIds, hiddenFrom, setHiddenFrom } = threadMessages;
-
-  const effectiveAudience = useMemo(
-    () => previewAudience(text, isPersonal ? "agent" : audience, role, spaceKind, people),
-    [text, isPersonal, audience, role, spaceKind, people],
-  );
-  const threadMentions = useThreadMentions({
-    spaceId,
-    me,
-    spaceKind,
-    spaceEpoch,
-    rootMessage,
-    people,
-    files,
-    hiddenFrom,
-    setHiddenFrom,
-    setThreadNotice,
-    role,
-    effectiveAudience,
-  });
+  effectiveAudience,
+  threadMentions,
+}: UseReplySendingOptions) {
+  const { mountedRef, audience, signalTyping, scrollToBottom } = threadAudience;
+  const { inputRef, replies } = threadMessages;
   const { willAskAgent, mention, setMention } = threadMentions;
   const applyMention = (item: { label: string }) => {
     if (!mention) return;
@@ -132,16 +130,73 @@ export function useThreadReplying({
     scrollToBottom();
     void dispatchReply(entry);
   };
-  const {
-    copyThreadLink,
-    visiblePendingReplies,
-    streamingTaskIds,
-    unstreamedPendingIds,
-    showAgentSteps,
-    showAnswering,
-    isLongRoot,
-    rootRef,
-  } = useThreadDisplay({
+  return { applyMention, pendingReplies, dispatchReply, checkAnswer, setCheckAnswer, sendReply };
+}
+
+function useThreadSending({
+  spaceId,
+  me,
+  spaceKind,
+  spaceEpoch,
+  rootMessage,
+  people,
+  files,
+  modelPref,
+  streams,
+  onReplied,
+  onOpenArtifact,
+  onInspectCitation,
+  isPersonal,
+  draftKey,
+  text,
+  setText,
+  showingOlderRef,
+  threadAudience,
+  setThreadNotice,
+  threadMessages,
+  role,
+}: UseThreadReplyingOptions) {
+  const { rootText, audience } = threadAudience;
+  const { replies, pendingTaskIds, hiddenFrom, setHiddenFrom } = threadMessages;
+
+  const effectiveAudience = useMemo(
+    () => previewAudience(text, isPersonal ? "agent" : audience, role, spaceKind, people),
+    [text, isPersonal, audience, role, spaceKind, people],
+  );
+  const threadMentions = useThreadMentions({
+    spaceId,
+    me,
+    spaceKind,
+    spaceEpoch,
+    rootMessage,
+    people,
+    files,
+    hiddenFrom,
+    setHiddenFrom,
+    setThreadNotice,
+    role,
+    effectiveAudience,
+  });
+  const { applyMention, pendingReplies, dispatchReply, checkAnswer, setCheckAnswer, sendReply } =
+    useReplySending({
+      spaceId,
+      me,
+      rootMessage,
+      modelPref,
+      onReplied,
+      isPersonal,
+      draftKey,
+      text,
+      setText,
+      showingOlderRef,
+      threadAudience,
+      threadMessages,
+      role,
+      effectiveAudience,
+      threadMentions,
+    });
+
+  const threadDisplay = useThreadDisplay({
     spaceId,
     rootMessage,
     files,
@@ -153,6 +208,40 @@ export function useThreadReplying({
     pendingTaskIds,
     pendingReplies,
   });
+  return {
+    effectiveAudience,
+    threadMentions,
+    applyMention,
+    dispatchReply,
+    checkAnswer,
+    setCheckAnswer,
+    sendReply,
+    threadDisplay,
+  };
+}
+
+export function useThreadReplying(options: UseThreadReplyingOptions) {
+  const {
+    effectiveAudience,
+    threadMentions,
+    applyMention,
+    dispatchReply,
+    checkAnswer,
+    setCheckAnswer,
+    sendReply,
+    threadDisplay,
+  } = useThreadSending(options);
+
+  const {
+    copyThreadLink,
+    visiblePendingReplies,
+    streamingTaskIds,
+    unstreamedPendingIds,
+    showAgentSteps,
+    showAnswering,
+    isLongRoot,
+    rootRef,
+  } = threadDisplay;
   return {
     effectiveAudience,
     threadMentions,

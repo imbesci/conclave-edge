@@ -28,6 +28,87 @@ type BridgeEditorModalProps = {
   setForm: Dispatch<SetStateAction<ChannelBindingForm>>;
   bridgeActions: ReturnType<typeof useBridgeActions>;
 };
+type ChannelIdentityFieldsProps = {
+  editing: ChannelBinding | null;
+  form: ChannelBindingForm;
+  setForm: Dispatch<SetStateAction<ChannelBindingForm>>;
+};
+
+function ChannelIdentityFields({ editing, form, setForm }: ChannelIdentityFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <AdminField label="Channel name">
+        <input
+          value={form.external_channel_name}
+          onChange={(e) => setForm((f) => ({ ...f, external_channel_name: e.target.value }))}
+          placeholder="Credit desk"
+        />
+      </AdminField>
+      {!editing && (
+        <AdminField label="Channel" hint="In Teams, choose “Get link to channel” and paste the link here.">
+          <input
+            required
+            value={form.external_channel_id}
+            onChange={(e) => setForm((f) => ({ ...f, external_channel_id: channelIdFrom(e.target.value) }))}
+            placeholder="The link, or 19:abc…@thread.tacv2"
+          />
+        </AdminField>
+      )}
+    </div>
+  );
+}
+
+type BridgePeopleFieldProps = {
+  form: ChannelBindingForm;
+  setForm: Dispatch<SetStateAction<ChannelBindingForm>>;
+  setUser: (i: number, patch: Partial<{ account: string; person: string }>) => void;
+};
+
+function BridgePeopleField({ form, setForm, setUser }: BridgePeopleFieldProps) {
+  return (
+    <PickField
+      label="Who may act from this channel"
+      hint="Each person confirms the link in Conclave before it counts. A private room needs at least one."
+    >
+      {form.users.map((u, i) => (
+        <div key={u.key} className="flex flex-wrap items-start gap-1.5">
+          <input
+            className="field-input flex-[1_1_200px]"
+            aria-label={`Teams user ID ${i + 1}`}
+            placeholder="Teams user ID"
+            value={u.account}
+            onChange={(e) => setUser(i, { account: e.target.value })}
+          />
+          <PersonPick
+            label={`Person ${i + 1}`}
+            value={u.person}
+            onChange={(person) => setUser(i, { person })}
+          />
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Remove line ${i + 1}`}
+            onClick={() => setForm((f) => ({ ...f, users: f.users.filter((_, n) => n !== i) }))}
+          >
+            <X size={12} />
+          </Button>
+        </div>
+      ))}
+      <div>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            setForm((f) => ({ ...f, users: [...f.users, { key: nextUserKey(), account: "", person: "" }] }))
+          }
+        >
+          <Plus size={12} /> Add a person
+        </Button>
+      </div>
+    </PickField>
+  );
+}
+
 export function BridgeEditorModal({
   spaces,
   modalOpen,
@@ -75,25 +156,7 @@ export function BridgeEditorModal({
           </select>
         </AdminField>
       )}
-      <div className="form-row-2">
-        <AdminField label="Channel name">
-          <input
-            value={form.external_channel_name}
-            onChange={(e) => setForm((f) => ({ ...f, external_channel_name: e.target.value }))}
-            placeholder="Credit desk"
-          />
-        </AdminField>
-        {!editing && (
-          <AdminField label="Channel" hint="In Teams, choose “Get link to channel” and paste the link here.">
-            <input
-              required
-              value={form.external_channel_id}
-              onChange={(e) => setForm((f) => ({ ...f, external_channel_id: channelIdFrom(e.target.value) }))}
-              placeholder="The link, or 19:abc…@thread.tacv2"
-            />
-          </AdminField>
-        )}
-      </div>
+      <ChannelIdentityFields editing={editing} form={form} setForm={setForm} />
       <AdminField
         label="Webhook address (optional)"
         hint="Leave it empty when the Conclave app is installed in Teams."
@@ -104,46 +167,7 @@ export function BridgeEditorModal({
           placeholder="https://firm.webhook.office.com/…"
         />
       </AdminField>
-      <PickField
-        label="Who may act from this channel"
-        hint="Each person confirms the link in Conclave before it counts. A private room needs at least one."
-      >
-        {form.users.map((u, i) => (
-          <div key={u.key} className="flex flex-wrap items-start gap-1.5">
-            <input
-              className="field-input flex-[1_1_200px]"
-              aria-label={`Teams user ID ${i + 1}`}
-              placeholder="Teams user ID"
-              value={u.account}
-              onChange={(e) => setUser(i, { account: e.target.value })}
-            />
-            <PersonPick
-              label={`Person ${i + 1}`}
-              value={u.person}
-              onChange={(person) => setUser(i, { person })}
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`Remove line ${i + 1}`}
-              onClick={() => setForm((f) => ({ ...f, users: f.users.filter((_, n) => n !== i) }))}
-            >
-              <X size={12} />
-            </Button>
-          </div>
-        ))}
-        <div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              setForm((f) => ({ ...f, users: [...f.users, { key: nextUserKey(), account: "", person: "" }] }))
-            }
-          >
-            <Plus size={12} /> Add a person
-          </Button>
-        </div>
-      </PickField>
+      <BridgePeopleField form={form} setForm={setForm} setUser={setUser} />
       <div className="flex flex-wrap gap-4">
         <AdminToggle
           checked={form.post_agent_answers}

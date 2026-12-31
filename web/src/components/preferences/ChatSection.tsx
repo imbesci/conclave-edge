@@ -28,6 +28,119 @@ type ChatSectionProps = {
   savingKey: string | null;
   persist: (key: string, patch: UserPreferencesPatch) => Promise<void>;
 };
+type StartPageSettingProps = {
+  preferences: UserPreferences;
+  loaded: boolean;
+  savingKey: string | null;
+  persist: (key: string, patch: UserPreferencesPatch) => Promise<void>;
+};
+
+function StartPageSetting({ preferences, loaded, savingKey, persist }: StartPageSettingProps) {
+  return (
+    <div className="set-row">
+      <div className="set-text">
+        <strong>Start page</strong>
+        <span>What you see when you open Conclave</span>
+      </div>
+      <select
+        aria-label="Start page"
+        disabled={!loaded || savingKey === "start_page"}
+        value={startsOnBoard(preferences) ? "board" : "chat"}
+        onChange={(e) =>
+          void persist("start_page", {
+            extras: { start_page: e.target.value === "chat" ? "chat" : null },
+          })
+        }
+      >
+        <option value="board">Home, with your widgets</option>
+        <option value="chat">Your chats</option>
+      </select>
+    </div>
+  );
+}
+
+type DefaultModelRowProps = {
+  modelsCatalog: ModelsCatalog | undefined;
+  preferences: UserPreferences;
+  loaded: boolean;
+  modelChoices: { list: ModelOption[]; cur: string; hasCur: boolean };
+  savingKey: string | null;
+  persist: (key: string, patch: UserPreferencesPatch) => Promise<void>;
+};
+
+function DefaultModelRow({
+  modelsCatalog,
+  preferences,
+  loaded,
+  modelChoices,
+  savingKey,
+  persist,
+}: DefaultModelRowProps) {
+  return (
+    <>
+      <div className="set-row">
+        <div className="set-text">
+          <strong>Default model</strong>
+          <span>Used unless you pick another in a chat</span>
+        </div>
+        <select
+          aria-label="Default model"
+          disabled={!loaded || savingKey === "default_model"}
+          value={preferences.default_model}
+          onChange={(e) => {
+            const nextModel = e.target.value;
+            void persist("default_model", {
+              default_model: nextModel,
+              extras: {
+                default_model_provider: nextModel ? (modelsCatalog?.provider ?? null) : null,
+              },
+            });
+          }}
+        >
+          <option value="">
+            Workspace default
+            {modelsCatalog?.default_model
+              ? ` (${formatModelShortName(modelsCatalog.default_model, modelsCatalog)})`
+              : ""}
+          </option>
+          {modelChoices.cur && !modelChoices.hasCur && (
+            <option value={modelChoices.cur}>
+              {formatModelShortName(modelChoices.cur)} (not available now)
+            </option>
+          )}
+          {modelChoices.list.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name} ({m.group})
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="set-row">
+        <div className="set-text">
+          <strong>Thinking effort</strong>
+          <span>More effort takes longer and costs more</span>
+        </div>
+        <select
+          aria-label="Default thinking effort"
+          disabled={!loaded || savingKey === "default_thinking"}
+          value={preferences.default_thinking}
+          onChange={(e) =>
+            void persist("default_thinking", {
+              default_thinking: e.target.value as ThinkingLevel | "",
+            })
+          }
+        >
+          {THINKING_CHOICES.map((c) => (
+            <option key={c.id || "default"} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </div>
+    </>
+  );
+}
+
 export function ChatSection({
   modelsCatalog,
   preferences,
@@ -62,25 +175,12 @@ export function ChatSection({
           />
         </label>
         {hasBoard && (
-          <div className="set-row">
-            <div className="set-text">
-              <strong>Start page</strong>
-              <span>What you see when you open Conclave</span>
-            </div>
-            <select
-              aria-label="Start page"
-              disabled={!loaded || savingKey === "start_page"}
-              value={startsOnBoard(preferences) ? "board" : "chat"}
-              onChange={(e) =>
-                void persist("start_page", {
-                  extras: { start_page: e.target.value === "chat" ? "chat" : null },
-                })
-              }
-            >
-              <option value="board">Home, with your widgets</option>
-              <option value="chat">Your chats</option>
-            </select>
-          </div>
+          <StartPageSetting
+            preferences={preferences}
+            loaded={loaded}
+            savingKey={savingKey}
+            persist={persist}
+          />
         )}
         <label className="set-row">
           <div className="set-text">
@@ -119,67 +219,14 @@ export function ChatSection({
           />
         </label>
         {canModelPicker && (
-          <>
-            <div className="set-row">
-              <div className="set-text">
-                <strong>Default model</strong>
-                <span>Used unless you pick another in a chat</span>
-              </div>
-              <select
-                aria-label="Default model"
-                disabled={!loaded || savingKey === "default_model"}
-                value={preferences.default_model}
-                onChange={(e) => {
-                  const nextModel = e.target.value;
-                  void persist("default_model", {
-                    default_model: nextModel,
-                    extras: {
-                      default_model_provider: nextModel ? (modelsCatalog?.provider ?? null) : null,
-                    },
-                  });
-                }}
-              >
-                <option value="">
-                  Workspace default
-                  {modelsCatalog?.default_model
-                    ? ` (${formatModelShortName(modelsCatalog.default_model, modelsCatalog)})`
-                    : ""}
-                </option>
-                {modelChoices.cur && !modelChoices.hasCur && (
-                  <option value={modelChoices.cur}>
-                    {formatModelShortName(modelChoices.cur)} (not available now)
-                  </option>
-                )}
-                {modelChoices.list.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.group})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="set-row">
-              <div className="set-text">
-                <strong>Thinking effort</strong>
-                <span>More effort takes longer and costs more</span>
-              </div>
-              <select
-                aria-label="Default thinking effort"
-                disabled={!loaded || savingKey === "default_thinking"}
-                value={preferences.default_thinking}
-                onChange={(e) =>
-                  void persist("default_thinking", {
-                    default_thinking: e.target.value as ThinkingLevel | "",
-                  })
-                }
-              >
-                {THINKING_CHOICES.map((c) => (
-                  <option key={c.id || "default"} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </>
+          <DefaultModelRow
+            modelsCatalog={modelsCatalog}
+            preferences={preferences}
+            loaded={loaded}
+            modelChoices={modelChoices}
+            savingKey={savingKey}
+            persist={persist}
+          />
         )}
       </div>
     </section>

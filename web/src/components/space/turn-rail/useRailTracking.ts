@@ -11,15 +11,21 @@ type UseRailTrackingOptions = {
   setActiveId: Dispatch<SetStateAction<string | null>>;
   pinnedClickRef: RefObject<{ id: string; until: number } | null>;
 };
-export function useRailTracking({
+type UseActiveTurnSyncOptions = {
+  feedRef: React.RefObject<HTMLElement | null>;
+  feedListRef: RefObject<MessageFeedHandle | null> | undefined;
+  turnsRef: RefObject<ChatTurnItem[]>;
+  setActiveId: Dispatch<SetStateAction<string | null>>;
+  pinnedClickRef: RefObject<{ id: string; until: number } | null>;
+};
+
+function useActiveTurnSync({
   feedRef,
   feedListRef,
-  turns,
   turnsRef,
-  activeId,
   setActiveId,
   pinnedClickRef,
-}: UseRailTrackingOptions) {
+}: UseActiveTurnSyncOptions) {
   const syncActiveFromScroll = useCallback(() => {
     const feedEl = feedRef.current;
     const curTurns = turnsRef.current;
@@ -92,6 +98,25 @@ export function useRailTracking({
       if (raf) window.cancelAnimationFrame(raf);
     };
   }, [feedRef, syncActiveFromScroll]);
+  return syncActiveFromScroll;
+}
+
+export function useRailTracking({
+  feedRef,
+  feedListRef,
+  turns,
+  turnsRef,
+  activeId,
+  setActiveId,
+  pinnedClickRef,
+}: UseRailTrackingOptions) {
+  const syncActiveFromScroll = useActiveTurnSync({
+    feedRef,
+    feedListRef,
+    turnsRef,
+    setActiveId,
+    pinnedClickRef,
+  });
   useEffect(() => {
     syncActiveFromScroll();
   }, [turns, syncActiveFromScroll]);

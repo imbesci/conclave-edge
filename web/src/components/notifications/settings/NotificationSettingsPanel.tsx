@@ -68,7 +68,7 @@ function toDraft(s: NotificationSettings): Draft {
   };
 }
 
-export function NotificationSettingsPanel({ me }: { me: string }) {
+function useSettingsPanel(me: string) {
   const canExternalNotifications = useFeature("external_notifications");
   const canTeams = useFeature("microsoft_teams");
   const canDigest = useFeature("digest");
@@ -112,16 +112,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
   const chatOffers = canTeams
     ? rawChannels.filter((c): c is typeof c & { id: "teams" } => c.id === "teams")
     : [];
-  const {
-    toggleMatrix,
-    saving,
-    saveError,
-    handleSave,
-    pushBusy,
-    handleTogglePush,
-    unlinking,
-    handleUnlinkChat,
-  } = useNotificationSettings({
+  const notificationSettings = useNotificationSettings({
     me,
     draft,
     setDraft,
@@ -131,27 +122,51 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
     pushEndpoint,
     setPushEndpoint,
   });
-  if (loading && !settings) {
-    return (
-      <div className="empty-card" aria-live="polite">
-        <Loader2 size={18} className="animate-spin" />
-        <span className="lbl">Loading notification settings…</span>
-      </div>
-    );
-  }
-  if (error) {
-    return (
-      <div className="alert-box flex flex-wrap items-center justify-between gap-3" role="alert">
-        <span>{error}</span>
-        <Button size="sm" variant="outline" onClick={() => void load()}>
-          Try again
-        </Button>
-      </div>
-    );
-  }
-  if (!settings || !draft) return null;
-  const permDenied =
-    typeof window !== "undefined" && "Notification" in window && Notification.permission === "denied";
+  return {
+    canDigest,
+    draft,
+    patch,
+    settings,
+    loading,
+    error,
+    pushEndpoint,
+    load,
+    timeZones,
+    availableChannels,
+    pushOffer,
+    chatOffers,
+    notificationSettings,
+  };
+}
+
+type SettingsFormProps = {
+  settingsPanel: ReturnType<typeof useSettingsPanel>;
+  draft: Draft;
+  settings: NotificationSettings;
+  permDenied: boolean;
+};
+
+function SettingsForm({ settingsPanel, draft, settings, permDenied }: SettingsFormProps) {
+  const {
+    canDigest,
+    patch,
+    pushEndpoint,
+    timeZones,
+    availableChannels,
+    pushOffer,
+    chatOffers,
+    notificationSettings,
+  } = settingsPanel;
+  const {
+    toggleMatrix,
+    saving,
+    saveError,
+    handleSave,
+    pushBusy,
+    handleTogglePush,
+    unlinking,
+    handleUnlinkChat,
+  } = notificationSettings;
   return (
     <form
       onSubmit={(e) => void handleSave(e)}
@@ -203,5 +218,34 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+export function NotificationSettingsPanel({ me }: { me: string }) {
+  const settingsPanel = useSettingsPanel(me);
+  const { draft, settings, loading, error, load } = settingsPanel;
+  if (loading && !settings) {
+    return (
+      <div className="empty-card" aria-live="polite">
+        <Loader2 size={18} className="animate-spin" />
+        <span className="lbl">Loading notification settings…</span>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="alert-box flex flex-wrap items-center justify-between gap-3" role="alert">
+        <span>{error}</span>
+        <Button size="sm" variant="outline" onClick={() => void load()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  if (!settings || !draft) return null;
+  const permDenied =
+    typeof window !== "undefined" && "Notification" in window && Notification.permission === "denied";
+  return (
+    <SettingsForm settingsPanel={settingsPanel} draft={draft} settings={settings} permDenied={permDenied} />
   );
 }

@@ -49,33 +49,27 @@ function resolveStatus(
   return "thinking";
 }
 
-export function ThinkingState({
-  status: statusProp,
-  title = "Thinking",
-  doneLabel = "Thought",
-  errorLabel = "Stopped",
-  steps,
-  startedAt,
-  durationMs,
-  elapsedSeconds: elapsedSecondsProp,
-  showTimer = true,
-  headerMeta,
-  announce = true,
-  variant = "minimal",
-  collapsible = true,
-  defaultOpen = true,
-  open: openProp,
-  onOpenChange,
-  collapseOnDone = false,
-  maxVisibleSources: maxVisibleSourcesProp = 4,
-  onSourceClick,
-  actions,
-  children,
-  className,
-}: ThinkingStateProps) {
-  const bodyId = useId();
-  const reducedMotion = Boolean(useReducedMotion());
-  const status = resolveStatus(statusProp, steps);
+function useThinkingView(
+  {
+    title = "Thinking",
+    doneLabel = "Thought",
+    errorLabel = "Stopped",
+    steps,
+    startedAt,
+    durationMs,
+    elapsedSeconds: elapsedSecondsProp,
+    showTimer = true,
+    headerMeta,
+    collapsible = true,
+    defaultOpen = true,
+    open: openProp,
+    onOpenChange,
+    collapseOnDone = false,
+    maxVisibleSources: maxVisibleSourcesProp = 4,
+    children,
+  }: ThinkingStateProps,
+  status: ThinkingStateStatus,
+) {
   const isThinking = status === "thinking";
   const isDone = status === "done";
   const isError = status === "error";
@@ -134,6 +128,25 @@ export function ThinkingState({
     resolvedTitle,
     labelEmbedsDuration,
   });
+  return { maxVisibleSources, hasSteps, hasBody, canToggle, open, toggleOpen, resolvedTitle, thinkingHeader };
+}
+
+export function ThinkingState(props: ThinkingStateProps) {
+  const {
+    status: statusProp,
+    steps,
+    announce = true,
+    variant = "minimal",
+    onSourceClick,
+    actions,
+    children,
+    className,
+  } = props;
+  const bodyId = useId();
+  const reducedMotion = Boolean(useReducedMotion());
+  const status = resolveStatus(statusProp, steps);
+  const { maxVisibleSources, hasSteps, hasBody, canToggle, open, toggleOpen, resolvedTitle, thinkingHeader } =
+    useThinkingView(props, status);
 
   return renderThinkingCard({
     steps,

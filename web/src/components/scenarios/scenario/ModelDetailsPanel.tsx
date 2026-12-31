@@ -75,6 +75,45 @@ function ScenarioSources({ detail, doc }: ScenarioSourcesProps) {
   );
 }
 
+type LineItemsTableProps = { liveRun: Run; periodLabels: string[]; perPeriodFormulas: ScenarioFormulaDoc[] };
+
+function LineItemsTable({ liveRun, periodLabels, perPeriodFormulas }: LineItemsTableProps) {
+  return (
+    <div className={SC_TABLE_WRAP}>
+      <table className={SC_TABLE}>
+        <thead>
+          <tr>
+            <th>Line item</th>
+            {periodLabels.map((lbl, idx) => (
+              <th key={idx} className={SC_NUM_CELL}>
+                {lbl}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {perPeriodFormulas.map((f) => {
+            const arr = liveRun.values[f.name];
+            return (
+              <tr key={f.name}>
+                <td className="font-[550]">{f.label}</td>
+                {periodLabels.map((_, idx) => {
+                  const v = Array.isArray(arr) ? arr[idx] : null;
+                  return (
+                    <td key={idx} className={SC_NUM_CELL} title={v instanceof Failure ? v.reason : undefined}>
+                      {formatValue(v ?? null, f.format, f.unit, f.decimals)}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function ModelDetailsPanel({
   detail,
   detailTab,
@@ -158,42 +197,7 @@ export function ModelDetailsPanel({
       {detailTab === "sources" && <ScenarioSources detail={detail} doc={doc} />}
 
       {detailTab === "periods" && perPeriodFormulas.length > 0 && (
-        <div className={SC_TABLE_WRAP}>
-          <table className={SC_TABLE}>
-            <thead>
-              <tr>
-                <th>Line item</th>
-                {periodLabels.map((lbl, idx) => (
-                  <th key={idx} className={SC_NUM_CELL}>
-                    {lbl}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {perPeriodFormulas.map((f) => {
-                const arr = liveRun.values[f.name];
-                return (
-                  <tr key={f.name}>
-                    <td className="font-[550]">{f.label}</td>
-                    {periodLabels.map((_, idx) => {
-                      const v = Array.isArray(arr) ? arr[idx] : null;
-                      return (
-                        <td
-                          key={idx}
-                          className={SC_NUM_CELL}
-                          title={v instanceof Failure ? v.reason : undefined}
-                        >
-                          {formatValue(v ?? null, f.format, f.unit, f.decimals)}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <LineItemsTable liveRun={liveRun} periodLabels={periodLabels} perPeriodFormulas={perPeriodFormulas} />
       )}
     </section>
   );

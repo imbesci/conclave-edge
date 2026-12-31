@@ -87,28 +87,32 @@ type UseCardMetricsOptions = {
   runtimeLabel: string;
 };
 
-export function useCardMetrics({
-  status,
-  lanes,
-  maxCompactAvatars,
+type UseResolvedFooterMetricsOptions = {
+  priority: SwimlanePriorityConfig | undefined;
+  handoffsMetric: string | { completed: number; total: number } | undefined;
+  stepsMetric: string | { completed: number; total: number } | undefined;
+  metrics: SwimlaneMetric[] | undefined;
+  hiddenMetrics: readonly SwimlaneDefaultMetricId[] | undefined;
+  labels: SwimlaneLabels;
+  derivedMetrics: {
+    stepsCompleted: number;
+    stepsTotal: number;
+    handoffsCompleted: number;
+    handoffsTotal: number;
+  };
+  runtimeLabel: string;
+};
+
+function useResolvedFooterMetrics({
   priority,
   handoffsMetric,
   stepsMetric,
   metrics,
   hiddenMetrics,
-  variant,
   labels,
   derivedMetrics,
   runtimeLabel,
-}: UseCardMetricsOptions): {
-  resolvedFooterMetrics: SwimlaneMetric[];
-  compactAvatars: SwimlaneAgent[];
-  overflowAvatarCount: number;
-  playheadDotColor: "var(--asc-playhead-error)" | "var(--asc-playhead-paused)" | "var(--asc-playhead)";
-  surfaceStyle:
-    | { backgroundColor: string; boxShadow: string; border?: undefined }
-    | { backgroundColor: string; border: string; boxShadow?: undefined };
-} {
+}: UseResolvedFooterMetricsOptions) {
   const resolvedFooterMetrics = useMemo<SwimlaneMetric[]>(() => {
     if (metrics) return metrics;
     const list: SwimlaneMetric[] = [];
@@ -174,6 +178,41 @@ export function useCardMetrics({
 
     return hidden.size ? list.filter((m) => !hidden.has(m.id)) : list;
   }, [metrics, hiddenMetrics, priority, handoffsMetric, stepsMetric, derivedMetrics, runtimeLabel, labels]);
+  return resolvedFooterMetrics;
+}
+
+export function useCardMetrics({
+  status,
+  lanes,
+  maxCompactAvatars,
+  priority,
+  handoffsMetric,
+  stepsMetric,
+  metrics,
+  hiddenMetrics,
+  variant,
+  labels,
+  derivedMetrics,
+  runtimeLabel,
+}: UseCardMetricsOptions): {
+  resolvedFooterMetrics: SwimlaneMetric[];
+  compactAvatars: SwimlaneAgent[];
+  overflowAvatarCount: number;
+  playheadDotColor: "var(--asc-playhead-error)" | "var(--asc-playhead-paused)" | "var(--asc-playhead)";
+  surfaceStyle:
+    | { backgroundColor: string; boxShadow: string; border?: undefined }
+    | { backgroundColor: string; border: string; boxShadow?: undefined };
+} {
+  const resolvedFooterMetrics = useResolvedFooterMetrics({
+    priority,
+    handoffsMetric,
+    stepsMetric,
+    metrics,
+    hiddenMetrics,
+    labels,
+    derivedMetrics,
+    runtimeLabel,
+  });
   const safeMaxAvatars = Math.max(1, Math.floor(maxCompactAvatars));
   const compactAvatars = lanes.slice(0, safeMaxAvatars);
   const overflowAvatarCount = Math.max(0, lanes.length - compactAvatars.length);

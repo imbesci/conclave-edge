@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { defaultSpaceId as pickDefaultSpace } from "@/lib/rooms/default-space";
@@ -11,21 +11,26 @@ import { Button } from "@/components/ui/Button";
 import { DiagramTemplatesSection } from "./DiagramTemplatesSection";
 import { SavedDiagramsSection } from "./SavedDiagramsSection";
 import { NewDiagramDialog } from "./NewDiagramDialog";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import type { Space } from "@/lib/api";
 
-export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
-  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
-  const [defaultSpaceId, setDefaultSpaceId] = useState<string>(() => pickDefaultSpace(memberSpaces));
-  const [newSpaceId, setNewSpaceId] = useState("");
-  useEffect(() => {
-    if (!defaultSpaceId && memberSpaces[0]) {
-      setDefaultSpaceId(pickDefaultSpace(memberSpaces));
-    }
-    if (!newSpaceId && memberSpaces[0]) {
-      setNewSpaceId(pickDefaultSpace(memberSpaces));
-    }
-  }, [defaultSpaceId, newSpaceId, memberSpaces]);
-  const [items, setItems] = useState<DiagramSummary[]>([]);
-  const [templates, setTemplates] = useState<DiagramTemplate[]>([]);
+type UseDiagramListsOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  memberSpaces: Space[];
+  defaultSpaceId: string;
+  items: DiagramSummary[];
+  setItems: Dispatch<SetStateAction<DiagramSummary[]>>;
+  setTemplates: Dispatch<SetStateAction<DiagramTemplate[]>>;
+};
+
+function useDiagramLists({
+  navigate,
+  memberSpaces,
+  defaultSpaceId,
+  items,
+  setItems,
+  setTemplates,
+}: UseDiagramListsOptions) {
   const [loadingTemplates, setLoadingTemplates] = useState(true);
   const [loadingItems, setLoadingItems] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -79,9 +84,41 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       setStartingTemplate(null);
     }
   };
-  const [modalOpen, setModalOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newTemplateId, setNewTemplateId] = useState("blank");
+  return {
+    loadingTemplates,
+    loadingItems,
+    error,
+    query,
+    setQuery,
+    spaceFilter,
+    setSpaceFilter,
+    filtered,
+    startingTemplate,
+    quickStartTemplate,
+  };
+}
+
+type UseDiagramCreationOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  memberSpaces: Space[];
+  defaultSpaceId: string;
+  newSpaceId: string;
+  setModalOpen: Dispatch<SetStateAction<boolean>>;
+  newTitle: string;
+  setNewTitle: Dispatch<SetStateAction<string>>;
+  newTemplateId: string;
+};
+
+function useDiagramCreation({
+  navigate,
+  memberSpaces,
+  defaultSpaceId,
+  newSpaceId,
+  setModalOpen,
+  newTitle,
+  setNewTitle,
+  newTemplateId,
+}: UseDiagramCreationOptions) {
   const [creating, setCreating] = useState(false);
   const handleCreateCustom = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,6 +144,84 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       setCreating(false);
     }
   };
+  return { creating, handleCreateCustom };
+}
+
+type UseDiagramListOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  memberSpaces: Space[];
+  defaultSpaceId: string;
+  setDefaultSpaceId: Dispatch<SetStateAction<string>>;
+  newSpaceId: string;
+  setNewSpaceId: Dispatch<SetStateAction<string>>;
+};
+
+function useDiagramList({
+  navigate,
+  memberSpaces,
+  defaultSpaceId,
+  setDefaultSpaceId,
+  newSpaceId,
+  setNewSpaceId,
+}: UseDiagramListOptions) {
+  useEffect(() => {
+    if (!defaultSpaceId && memberSpaces[0]) {
+      setDefaultSpaceId(pickDefaultSpace(memberSpaces));
+    }
+    if (!newSpaceId && memberSpaces[0]) {
+      setNewSpaceId(pickDefaultSpace(memberSpaces));
+    }
+  }, [defaultSpaceId, newSpaceId, memberSpaces]);
+  const [items, setItems] = useState<DiagramSummary[]>([]);
+  const [templates, setTemplates] = useState<DiagramTemplate[]>([]);
+  const diagramLists = useDiagramLists({
+    navigate,
+    memberSpaces,
+    defaultSpaceId,
+    items,
+    setItems,
+    setTemplates,
+  });
+  return { items, templates, diagramLists };
+}
+
+export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
+  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
+  const [defaultSpaceId, setDefaultSpaceId] = useState<string>(() => pickDefaultSpace(memberSpaces));
+  const [newSpaceId, setNewSpaceId] = useState("");
+  const { items, templates, diagramLists } = useDiagramList({
+    navigate,
+    memberSpaces,
+    defaultSpaceId,
+    setDefaultSpaceId,
+    newSpaceId,
+    setNewSpaceId,
+  });
+  const {
+    loadingTemplates,
+    loadingItems,
+    error,
+    query,
+    setQuery,
+    spaceFilter,
+    setSpaceFilter,
+    filtered,
+    startingTemplate,
+    quickStartTemplate,
+  } = diagramLists;
+  const [modalOpen, setModalOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newTemplateId, setNewTemplateId] = useState("blank");
+  const { creating, handleCreateCustom } = useDiagramCreation({
+    navigate,
+    memberSpaces,
+    defaultSpaceId,
+    newSpaceId,
+    setModalOpen,
+    newTitle,
+    setNewTitle,
+    newTemplateId,
+  });
   return (
     <Page
       title="Diagrams"

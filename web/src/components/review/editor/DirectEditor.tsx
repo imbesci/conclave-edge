@@ -1,5 +1,15 @@
 import { GitCompare } from "lucide-react";
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type ForwardedRef,
+  forwardRef,
+  type SetStateAction,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { type Artifact, type ChartSpec, type DiffResult } from "@/lib/api";
 import { parseChartSpec } from "@/lib/files/chart-spec";
@@ -52,12 +62,16 @@ function normalizeChartForEditor(raw: string): ChartSpec {
   };
 }
 
-export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(function DirectEditor(
-  { spaceId, artifact, mode, initialContent, onSaved, onCancel, onOpenVersion, onShowDiff },
-  ref,
-) {
-  const isChart = mode === "chart";
-  const [content, setContent] = useState(initialContent);
+type UseEditorDraftOptions = {
+  props: DirectEditorProps;
+  ref: ForwardedRef<DirectEditorHandle>;
+  isChart: boolean;
+  content: string;
+  setContent: Dispatch<SetStateAction<string>>;
+};
+
+function useEditorDraft({ props, ref, isChart, content, setContent }: UseEditorDraftOptions) {
+  const { spaceId, artifact, initialContent, onSaved, onShowDiff } = props;
   const [chart, setChart] = useState<ChartSpec>(() =>
     isChart ? normalizeChartForEditor(initialContent) : normalizeChartForEditor(""),
   );
@@ -111,78 +125,123 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
     setSaving,
     setError,
   });
-  const { conflict, save, comparing, compareWithLatest } = editorSave;
   const removeRow = (rowIdx: number) => {
     if (chart.data.length <= 1) return;
     setChart((prev) => ({ ...prev, data: prev.data.filter((_, i) => i !== rowIdx) }));
   };
-  const [view, setView] = useState<"split" | "write" | "preview">(() =>
-    typeof window !== "undefined" && window.innerWidth <= 760 ? "write" : "split",
-  );
-  return (
-    <div className="flex h-full min-h-[460px] flex-col" data-testid="direct-editor">
-      <EditorToolbar
-        artifact={artifact}
-        onCancel={onCancel}
-        isChart={isChart}
-        title={title}
-        setTitle={setTitle}
-        dirty={dirty}
-        dirtyRef={dirtyRef}
-        note={note}
-        setNote={setNote}
-        saving={saving}
-        save={save}
-        view={view}
-        setView={setView}
-      />
+  return {
+    chart,
+    setChart,
+    title,
+    setTitle,
+    dirty,
+    dirtyRef,
+    textAreaRef,
+    wrapSelection,
+    note,
+    setNote,
+    saving,
+    error,
+    editorSave,
+    removeRow,
+  };
+}
 
-      {conflict && (
-        <div className="alert-box mx-3 mt-2 flex flex-col gap-2" role="alert">
-          <div>
-            <strong>Version conflict:</strong> {conflict.reason}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" variant="outline" disabled={comparing} onClick={() => void compareWithLatest()}>
-              <GitCompare size={12} />
-              {comparing ? "Comparing…" : `Compare with v${conflict.version}`}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => onOpenVersion(conflict.artifactId)}>
-              Load v{conflict.version}
-            </Button>
-            <Button size="sm" variant="accent" disabled={saving} onClick={() => void save(true)}>
-              Save mine as v{conflict.version + 1}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {error && (
-        <div className="alert-box mx-3 mt-2" role="alert">
-          {error}
-        </div>
-      )}
-
-      {isChart ? (
-        <ChartDataEditor
+export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(
+  function DirectEditor(props, ref) {
+    const { artifact, mode, initialContent, onCancel, onOpenVersion } = props;
+    const isChart = mode === "chart";
+    const [content, setContent] = useState(initialContent);
+    const {
+      chart,
+      setChart,
+      title,
+      setTitle,
+      dirty,
+      dirtyRef,
+      textAreaRef,
+      wrapSelection,
+      note,
+      setNote,
+      saving,
+      error,
+      editorSave,
+      removeRow,
+    } = useEditorDraft({ props, ref, isChart, content, setContent });
+    const { conflict, save, comparing, compareWithLatest } = editorSave;
+    const [view, setView] = useState<"split" | "write" | "preview">(() =>
+      typeof window !== "undefined" && window.innerWidth <= 760 ? "write" : "split",
+    );
+    return (
+      <div className="flex h-full min-h-[460px] flex-col" data-testid="direct-editor">
+        <EditorToolbar
           artifact={artifact}
-          chart={chart}
-          setChart={setChart}
-          setTitle={setTitle}
-          editorSave={editorSave}
-          removeRow={removeRow}
-        />
-      ) : (
-        <MarkdownToolbar
-          mode={mode}
-          content={content}
-          setContent={setContent}
+          onCancel={onCancel}
+          isChart={isChart}
           title={title}
-          textAreaRef={textAreaRef}
-          wrapSelection={wrapSelection}
+          setTitle={setTitle}
+          dirty={dirty}
+          dirtyRef={dirtyRef}
+          note={note}
+          setNote={setNote}
+          saving={saving}
+          save={save}
           view={view}
+          setView={setView}
         />
-      )}
-    </div>
-  );
-});
+
+        {conflict && (
+          <div className="alert-box mx-3 mt-2 flex flex-col gap-2" role="alert">
+            <div>
+              <strong>Version conflict:</strong> {conflict.reason}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={comparing}
+                onClick={() => void compareWithLatest()}
+              >
+                <GitCompare size={12} />
+                {comparing ? "Comparing…" : `Compare with v${conflict.version}`}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => onOpenVersion(conflict.artifactId)}>
+                Load v{conflict.version}
+              </Button>
+              <Button size="sm" variant="accent" disabled={saving} onClick={() => void save(true)}>
+                Save mine as v{conflict.version + 1}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="alert-box mx-3 mt-2" role="alert">
+            {error}
+          </div>
+        )}
+
+        {isChart ? (
+          <ChartDataEditor
+            artifact={artifact}
+            chart={chart}
+            setChart={setChart}
+            setTitle={setTitle}
+            editorSave={editorSave}
+            removeRow={removeRow}
+          />
+        ) : (
+          <MarkdownToolbar
+            mode={mode}
+            content={content}
+            setContent={setContent}
+            title={title}
+            textAreaRef={textAreaRef}
+            wrapSelection={wrapSelection}
+            view={view}
+          />
+        )}
+      </div>
+    );
+  },
+);

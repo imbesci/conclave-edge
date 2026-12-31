@@ -1,13 +1,32 @@
 import { AlertCircle, Check, ChevronDown, RotateCcw, Wrench } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { cn } from "@/lib/utils";
 import { MatrixLoader } from "../thinking-state/MatrixLoader";
-import type { ToolCallCardProps } from "./tool-call-types";
+import type { ToolCallCardProps, ToolCallStatus } from "./tool-call-types";
 import { useStopwatch } from "./useStopwatch";
 import { formatMs } from "./tool-call-helpers";
 import { PayloadSection } from "./PayloadSection";
 
-export function ToolCallCard({
+type ToolCallCardBodyProps = {
+  name: string;
+  summary: ReactNode;
+  icon: ReactNode;
+  status: ToolCallStatus;
+  args: unknown;
+  result: unknown;
+  error: string | undefined;
+  onRetry: (() => void) | undefined;
+  maxCodeHeight: number;
+  className: string | undefined;
+  panelId: string;
+  open: boolean;
+  setOpen: (next: boolean) => void;
+  ms: number | null;
+  hasDetails: boolean;
+  announce: string;
+};
+
+function ToolCallCardBody({
   name,
   summary,
   icon,
@@ -15,47 +34,16 @@ export function ToolCallCard({
   args,
   result,
   error,
-  startedAt,
-  duration,
-  defaultOpen = false,
-  open: openProp,
-  onOpenChange,
-  openOnError = true,
   onRetry,
-  maxCodeHeight = 220,
+  maxCodeHeight,
   className,
-}: ToolCallCardProps) {
-  const panelId = useId();
-  const [autoOpened, setAutoOpened] = useState(openOnError && status === "error" && !defaultOpen);
-  const [openState, setOpenState] = useState(defaultOpen || (openOnError && status === "error"));
-  const [prevStatus, setPrevStatus] = useState(status);
-  if (status !== prevStatus) {
-    setPrevStatus(status);
-    if (openProp === undefined && openOnError) {
-      if (status === "error" && !openState) {
-        setOpenState(true);
-        setAutoOpened(true);
-      } else if (prevStatus === "error" && autoOpened) {
-        setOpenState(false);
-        setAutoOpened(false);
-      }
-    }
-  }
-  const open = openProp ?? openState;
-  const setOpen = (next: boolean) => {
-    setAutoOpened(false);
-    if (openProp === undefined) setOpenState(next);
-    onOpenChange?.(next);
-  };
-  const measured = useStopwatch(status === "running", startedAt, false);
-  const ms = status === "running" ? (measured ?? 0) : (duration ?? measured);
-  const hasDetails = args !== undefined || result !== undefined || Boolean(error) || status === "running";
-  const announce =
-    status === "running"
-      ? `${name} running`
-      : status === "success"
-        ? `${name} finished`
-        : `${name} failed${error ? `: ${error}` : ""}`;
+  panelId,
+  open,
+  setOpen,
+  ms,
+  hasDetails,
+  announce,
+}: ToolCallCardBodyProps) {
   return (
     <div
       className={cn(
@@ -132,5 +120,76 @@ export function ToolCallCard({
         </div>
       )}
     </div>
+  );
+}
+
+export function ToolCallCard({
+  name,
+  summary,
+  icon,
+  status,
+  args,
+  result,
+  error,
+  startedAt,
+  duration,
+  defaultOpen = false,
+  open: openProp,
+  onOpenChange,
+  openOnError = true,
+  onRetry,
+  maxCodeHeight = 220,
+  className,
+}: ToolCallCardProps) {
+  const panelId = useId();
+  const [autoOpened, setAutoOpened] = useState(openOnError && status === "error" && !defaultOpen);
+  const [openState, setOpenState] = useState(defaultOpen || (openOnError && status === "error"));
+  const [prevStatus, setPrevStatus] = useState(status);
+  if (status !== prevStatus) {
+    setPrevStatus(status);
+    if (openProp === undefined && openOnError) {
+      if (status === "error" && !openState) {
+        setOpenState(true);
+        setAutoOpened(true);
+      } else if (prevStatus === "error" && autoOpened) {
+        setOpenState(false);
+        setAutoOpened(false);
+      }
+    }
+  }
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean) => {
+    setAutoOpened(false);
+    if (openProp === undefined) setOpenState(next);
+    onOpenChange?.(next);
+  };
+  const measured = useStopwatch(status === "running", startedAt, false);
+  const ms = status === "running" ? (measured ?? 0) : (duration ?? measured);
+  const hasDetails = args !== undefined || result !== undefined || Boolean(error) || status === "running";
+  const announce =
+    status === "running"
+      ? `${name} running`
+      : status === "success"
+        ? `${name} finished`
+        : `${name} failed${error ? `: ${error}` : ""}`;
+  return (
+    <ToolCallCardBody
+      name={name}
+      summary={summary}
+      icon={icon}
+      status={status}
+      args={args}
+      result={result}
+      error={error}
+      onRetry={onRetry}
+      maxCodeHeight={maxCodeHeight}
+      className={className}
+      panelId={panelId}
+      open={open}
+      setOpen={setOpen}
+      ms={ms}
+      hasDetails={hasDetails}
+      announce={announce}
+    />
   );
 }

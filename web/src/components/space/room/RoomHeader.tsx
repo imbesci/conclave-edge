@@ -119,35 +119,36 @@ type RoomHeaderProps = {
   roomActions: ReturnType<typeof useRoomActions>;
   hasCustomRightDrawer: boolean;
 };
-export function RoomHeader({
-  spaceId,
-  me,
-  roomUnread,
-  hasUnreadOtherRooms,
-  notificationCount,
-  unreadCap,
-  onOpenMobileNav,
-  onOpenNotifications,
-  onMarkRoomUnread,
-  onToggleRoomMute,
-  onOpenTask,
-  manualUnreadRef,
-  room,
-  loadingSpace,
-  panels,
-  activeArtifact,
-  setShareMessage,
-  closeArtifact,
-  roomFocus,
-  mainStreams,
-  roomActions,
-  hasCustomRightDrawer,
-}: RoomHeaderProps) {
-  const { handleCancelTask, closed, roomLifecycle } = roomActions;
+type RoomTitleBarProps = { props: RoomHeaderProps };
 
+function RoomTitleBar({ props }: RoomTitleBarProps) {
+  const {
+    spaceId,
+    me,
+    roomUnread,
+    hasUnreadOtherRooms,
+    notificationCount,
+    unreadCap,
+    onOpenMobileNav,
+    onOpenNotifications,
+    onMarkRoomUnread,
+    onToggleRoomMute,
+    onOpenTask,
+    manualUnreadRef,
+    loadingSpace,
+    panels,
+    activeArtifact,
+    setShareMessage,
+    closeArtifact,
+    roomFocus,
+    mainStreams,
+    hasCustomRightDrawer,
+    roomActions,
+    room,
+  } = props;
   const { messages, files, approvals, tasks, space, freshTasksOf } = room;
   const { setLineageReq, renaming, setRenaming, setInviteOpen } = panels;
-
+  const { handleCancelTask, closed, roomLifecycle } = roomActions;
   return (
     <header className="space-head head">
       <SpaceHeadLead
@@ -218,4 +219,8 @@ export function RoomHeader({
       </div>
     </header>
   );
+}
+
+export function RoomHeader(props: RoomHeaderProps) {
+  return <RoomTitleBar props={props} />;
 }

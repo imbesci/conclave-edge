@@ -22,45 +22,7 @@ function safeDecode(seg: string): string {
   }
 }
 
-export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
-  const segs = pathname.split("/").filter(Boolean).map(safeDecode);
-  if (segs.length === 0) return { view: "root" };
-  const head = segs[0]!;
-  if (head === "spaces") {
-    if (segs[1] === "new" && segs.length === 2) return { view: "new-room" };
-    if (segs[1]) {
-      const artifactId = segs[2] === "artifacts" && segs[3] ? segs[3] : undefined;
-      const messageId = segs[2] === "messages" && segs[3] ? segs[3] : undefined;
-      const noteId = segs[2] === "notes" && segs[3] ? segs[3] : undefined;
-      let artifactPage: number | undefined;
-      let artifactHighlight: string | undefined;
-      let artifactCommentId: string | undefined;
-      let artifactReviewId: string | undefined;
-      if (artifactId && search) {
-        const sp = new URLSearchParams(search);
-        const rawPage = Number(sp.get("page"));
-        if (Number.isInteger(rawPage) && rawPage >= 1) artifactPage = rawPage;
-        const rawQ = sp.get("q")?.trim();
-        if (rawQ) artifactHighlight = rawQ;
-        const rawComment = sp.get("comment")?.trim();
-        if (rawComment) artifactCommentId = rawComment;
-        const rawReview = sp.get("review")?.trim();
-        if (rawReview) artifactReviewId = rawReview;
-      }
-      return {
-        view: "space",
-        spaceId: segs[1],
-        artifactId,
-        artifactPage,
-        artifactHighlight,
-        artifactCommentId,
-        artifactReviewId,
-        messageId,
-        noteId,
-      };
-    }
-    return { view: "root" };
-  }
+function parseLaterRoutes(search: string, hash: string, segs: string[], head: string): AppRoute {
   if (head === "search") {
     const hashParams = hash.startsWith("#") ? new URLSearchParams(hash.slice(1)) : new URLSearchParams();
     const queryParams = search ? new URLSearchParams(search) : new URLSearchParams();
@@ -133,4 +95,46 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
     return { view: "admin", tab: t && ADMIN_TABS.has(t) ? t : "roles" };
   }
   return { view: "root" };
+}
+
+export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
+  const segs = pathname.split("/").filter(Boolean).map(safeDecode);
+  if (segs.length === 0) return { view: "root" };
+  const head = segs[0]!;
+  if (head === "spaces") {
+    if (segs[1] === "new" && segs.length === 2) return { view: "new-room" };
+    if (segs[1]) {
+      const artifactId = segs[2] === "artifacts" && segs[3] ? segs[3] : undefined;
+      const messageId = segs[2] === "messages" && segs[3] ? segs[3] : undefined;
+      const noteId = segs[2] === "notes" && segs[3] ? segs[3] : undefined;
+      let artifactPage: number | undefined;
+      let artifactHighlight: string | undefined;
+      let artifactCommentId: string | undefined;
+      let artifactReviewId: string | undefined;
+      if (artifactId && search) {
+        const sp = new URLSearchParams(search);
+        const rawPage = Number(sp.get("page"));
+        if (Number.isInteger(rawPage) && rawPage >= 1) artifactPage = rawPage;
+        const rawQ = sp.get("q")?.trim();
+        if (rawQ) artifactHighlight = rawQ;
+        const rawComment = sp.get("comment")?.trim();
+        if (rawComment) artifactCommentId = rawComment;
+        const rawReview = sp.get("review")?.trim();
+        if (rawReview) artifactReviewId = rawReview;
+      }
+      return {
+        view: "space",
+        spaceId: segs[1],
+        artifactId,
+        artifactPage,
+        artifactHighlight,
+        artifactCommentId,
+        artifactReviewId,
+        messageId,
+        noteId,
+      };
+    }
+    return { view: "root" };
+  }
+  return parseLaterRoutes(search, hash, segs, head);
 }

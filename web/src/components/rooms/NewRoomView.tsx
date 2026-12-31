@@ -32,6 +32,105 @@ type NewRoomFormProps = {
   joinDivision: (sp: Space) => Promise<void>;
 };
 
+type CreateRoomFormProps = {
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  results: Person[];
+  selected: Person[];
+  setSelected: Dispatch<SetStateAction<Person[]>>;
+  checkingId: string | null;
+  blockedMsg: string | null;
+  addMember: (person: Person) => Promise<void>;
+  name: string;
+  setName: Dispatch<SetStateAction<string>>;
+  creating: boolean;
+  createRoom: (e: React.FormEvent) => Promise<void>;
+};
+
+function CreateRoomForm({
+  query,
+  setQuery,
+  results,
+  selected,
+  setSelected,
+  checkingId,
+  blockedMsg,
+  addMember,
+  name,
+  setName,
+  creating,
+  createRoom,
+}: CreateRoomFormProps) {
+  return (
+    <form onSubmit={(e) => void createRoom(e)} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <label className="form-field">
+        <span className="lbl">Name</span>
+        <input
+          required
+          autoFocus
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Project Orion Diligence, Q3 Credit Review"
+        />
+      </label>
+
+      {selected.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {selected.map((p) => (
+            <span key={p.principal_id} className="staged-pill">
+              {p.display_name}
+              <button
+                type="button"
+                aria-label={`Remove ${p.display_name}`}
+                onClick={() => setSelected((prev) => prev.filter((x) => x.principal_id !== p.principal_id))}
+              >
+                <X size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {blockedMsg && (
+        <div className="alert-box">
+          <ShieldAlert size={13} style={{ marginRight: 6 }} />
+          {blockedMsg}
+        </div>
+      )}
+
+      <label className="form-field">
+        <span className="lbl">People</span>
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name" />
+      </label>
+
+      <div className="row-list people-pick">
+        {results.map((p) => (
+          <div key={p.principal_id} className="people-pick-row">
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Avatar pid={p.principal_id} name={p.display_name} />
+              <span style={{ fontSize: 13.5 }}>{p.display_name}</span>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={checkingId !== null}
+              onClick={() => void addMember(p)}
+            >
+              {checkingId === p.principal_id ? "Checking…" : "Add"}
+            </Button>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        <Button type="submit" variant="accent" disabled={!name.trim() || creating}>
+          {creating ? "Creating…" : "Create space"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function NewRoomForm({
   joinableDivisions,
   query,
@@ -55,75 +154,20 @@ function NewRoomForm({
       description="The agent only uses what everyone in the space may see."
       width="text"
     >
-      <form
-        onSubmit={(e) => void createRoom(e)}
-        style={{ display: "flex", flexDirection: "column", gap: 16 }}
-      >
-        <label className="form-field">
-          <span className="lbl">Name</span>
-          <input
-            required
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Project Orion Diligence, Q3 Credit Review"
-          />
-        </label>
-
-        {selected.length > 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {selected.map((p) => (
-              <span key={p.principal_id} className="staged-pill">
-                {p.display_name}
-                <button
-                  type="button"
-                  aria-label={`Remove ${p.display_name}`}
-                  onClick={() => setSelected((prev) => prev.filter((x) => x.principal_id !== p.principal_id))}
-                >
-                  <X size={11} />
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-
-        {blockedMsg && (
-          <div className="alert-box">
-            <ShieldAlert size={13} style={{ marginRight: 6 }} />
-            {blockedMsg}
-          </div>
-        )}
-
-        <label className="form-field">
-          <span className="lbl">People</span>
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name" />
-        </label>
-
-        <div className="row-list people-pick">
-          {results.map((p) => (
-            <div key={p.principal_id} className="people-pick-row">
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Avatar pid={p.principal_id} name={p.display_name} />
-                <span style={{ fontSize: 13.5 }}>{p.display_name}</span>
-              </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={checkingId !== null}
-                onClick={() => void addMember(p)}
-              >
-                {checkingId === p.principal_id ? "Checking…" : "Add"}
-              </Button>
-            </div>
-          ))}
-        </div>
-
-        <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Button type="submit" variant="accent" disabled={!name.trim() || creating}>
-            {creating ? "Creating…" : "Create space"}
-          </Button>
-        </div>
-      </form>
+      <CreateRoomForm
+        query={query}
+        setQuery={setQuery}
+        results={results}
+        selected={selected}
+        setSelected={setSelected}
+        checkingId={checkingId}
+        blockedMsg={blockedMsg}
+        addMember={addMember}
+        name={name}
+        setName={setName}
+        creating={creating}
+        createRoom={createRoom}
+      />
 
       {joinableDivisions.length > 0 && (
         <section className="page-sec" style={{ marginTop: 20 }}>

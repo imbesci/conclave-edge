@@ -4,18 +4,11 @@ const isRecord = (x: unknown): x is Record<string, unknown> =>
   Boolean(x) && typeof x === "object" && !Array.isArray(x);
 const fromName = (name: string): string => name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-export function coerceDocument(raw: unknown): ScenarioDocument | null {
-  if (!isRecord(raw)) return null;
-  const items = (key: string): Record<string, unknown>[] => {
-    const list = raw[key];
-    return Array.isArray(list)
-      ? list.map((x) => (typeof x === "string" ? { name: x } : x)).filter(isRecord)
-      : [];
-  };
-  const named = (x: Record<string, unknown>, k: number, what: string) => {
-    const name = typeof x.name === "string" ? x.name : `${what}_${k + 1}`;
-    return { ...x, name, label: typeof x.label === "string" ? x.label : fromName(name) };
-  };
+function buildDocument(
+  raw: Record<string, unknown>,
+  items: (key: string) => Record<string, unknown>[],
+  named: (x: Record<string, unknown>, k: number, what: string) => { name: string; label: string },
+) {
   const doc = {
     ...raw,
     format: 1,
@@ -90,6 +83,22 @@ export function coerceDocument(raw: unknown): ScenarioDocument | null {
     show: Array.isArray(x.show) ? x.show.map(String) : [],
   }));
   if (!doc.charts.length) delete doc.charts;
+  return doc;
+}
+
+export function coerceDocument(raw: unknown): ScenarioDocument | null {
+  if (!isRecord(raw)) return null;
+  const items = (key: string): Record<string, unknown>[] => {
+    const list = raw[key];
+    return Array.isArray(list)
+      ? list.map((x) => (typeof x === "string" ? { name: x } : x)).filter(isRecord)
+      : [];
+  };
+  const named = (x: Record<string, unknown>, k: number, what: string) => {
+    const name = typeof x.name === "string" ? x.name : `${what}_${k + 1}`;
+    return { ...x, name, label: typeof x.label === "string" ? x.label : fromName(name) };
+  };
+  const doc = buildDocument(raw, items, named);
   if (!Array.isArray(raw.cases)) delete doc.cases;
   else
     doc.cases = raw.cases.filter(isRecord).map((c) => ({

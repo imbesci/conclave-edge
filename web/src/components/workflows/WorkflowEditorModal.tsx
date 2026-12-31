@@ -110,6 +110,86 @@ function WorkflowEventFields({ wfForm, setWfForm }: WorkflowEventFieldsProps) {
     </div>
   );
 }
+type WorkflowSpaceFieldProps = {
+  wfForm: typeof EMPTY_WORKFLOW;
+  setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
+  memberSpaces: Space[];
+};
+
+function WorkflowSpaceField({ wfForm, setWfForm, memberSpaces }: WorkflowSpaceFieldProps) {
+  return (
+    <label className="form-field">
+      <span className="lbl">Space</span>
+      <select
+        required
+        value={wfForm.space_id}
+        onChange={(e) => setWfForm((f) => ({ ...f, space_id: e.target.value }))}
+      >
+        <option value="">Choose a space</option>
+        {memberSpaces.map((s) => (
+          <option key={s.space_id} value={s.space_id}>
+            {s.name} ({s.kind})
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+type WorkflowDivisionFieldProps = {
+  wfForm: typeof EMPTY_WORKFLOW;
+  setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
+  divisionSpaces: Space[];
+};
+
+function WorkflowDivisionField({ wfForm, setWfForm, divisionSpaces }: WorkflowDivisionFieldProps) {
+  return (
+    <label className="form-field">
+      <span className="lbl">Division space</span>
+      <select
+        required
+        value={wfForm.space_id}
+        onChange={(e) => setWfForm((f) => ({ ...f, space_id: e.target.value }))}
+      >
+        <option value="">Choose a division space</option>
+        {divisionSpaces.map((s) => (
+          <option key={s.space_id} value={s.space_id}>
+            {s.name} ({s.division_id})
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+type WorkflowScheduleFieldsProps = {
+  wfForm: typeof EMPTY_WORKFLOW;
+  setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
+};
+
+function WorkflowScheduleFields({ wfForm, setWfForm }: WorkflowScheduleFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <label className="form-field">
+        <span className="lbl">Schedule (cron, optional)</span>
+        <input
+          value={wfForm.cron_expr}
+          onChange={(e) => setWfForm((f) => ({ ...f, cron_expr: e.target.value }))}
+          placeholder="0 8 * * 1-5"
+        />
+      </label>
+      <label className="form-field">
+        <span className="lbl">Or when this happens (optional)</span>
+        <input
+          value={wfForm.event_pattern}
+          onChange={(e) => setWfForm((f) => ({ ...f, event_pattern: e.target.value }))}
+          placeholder="room.file_uploaded, engagement_letter.*"
+        />
+      </label>
+    </div>
+  );
+}
+
 export function WorkflowEditorModal({
   canManageAdmin,
   spaceName,
@@ -150,39 +230,11 @@ export function WorkflowEditorModal({
       />
 
       {!editing && wfForm.scope === "space" && (
-        <label className="form-field">
-          <span className="lbl">Space</span>
-          <select
-            required
-            value={wfForm.space_id}
-            onChange={(e) => setWfForm((f) => ({ ...f, space_id: e.target.value }))}
-          >
-            <option value="">Choose a space</option>
-            {memberSpaces.map((s) => (
-              <option key={s.space_id} value={s.space_id}>
-                {s.name} ({s.kind})
-              </option>
-            ))}
-          </select>
-        </label>
+        <WorkflowSpaceField wfForm={wfForm} setWfForm={setWfForm} memberSpaces={memberSpaces} />
       )}
 
       {!editing && wfForm.scope === "division" && (
-        <label className="form-field">
-          <span className="lbl">Division space</span>
-          <select
-            required
-            value={wfForm.space_id}
-            onChange={(e) => setWfForm((f) => ({ ...f, space_id: e.target.value }))}
-          >
-            <option value="">Choose a division space</option>
-            {divisionSpaces.map((s) => (
-              <option key={s.space_id} value={s.space_id}>
-                {s.name} ({s.division_id})
-              </option>
-            ))}
-          </select>
-        </label>
+        <WorkflowDivisionField wfForm={wfForm} setWfForm={setWfForm} divisionSpaces={divisionSpaces} />
       )}
 
       <label className="form-field">
@@ -213,24 +265,7 @@ export function WorkflowEditorModal({
         </label>
       )}
 
-      <div className="form-row-2">
-        <label className="form-field">
-          <span className="lbl">Schedule (cron, optional)</span>
-          <input
-            value={wfForm.cron_expr}
-            onChange={(e) => setWfForm((f) => ({ ...f, cron_expr: e.target.value }))}
-            placeholder="0 8 * * 1-5"
-          />
-        </label>
-        <label className="form-field">
-          <span className="lbl">Or when this happens (optional)</span>
-          <input
-            value={wfForm.event_pattern}
-            onChange={(e) => setWfForm((f) => ({ ...f, event_pattern: e.target.value }))}
-            placeholder="room.file_uploaded, engagement_letter.*"
-          />
-        </label>
-      </div>
+      <WorkflowScheduleFields wfForm={wfForm} setWfForm={setWfForm} />
 
       {editing && triggersOf(EMPTY_WORKFLOW, editing.triggers).length > 0 && (
         <p className="lbl">Its other schedules and events are not shown here and stay as they are.</p>

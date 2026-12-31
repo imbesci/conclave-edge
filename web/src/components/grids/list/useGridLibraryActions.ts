@@ -16,7 +16,17 @@ type UseGridLibraryActionsOptions = {
   selectedFileIds: string[];
   gridWizard: ReturnType<typeof useGridWizard>;
 };
-export function useGridLibraryActions({
+type UseGridCreationOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  setGrids: Dispatch<SetStateAction<GridSummary[]>>;
+  setSets: Dispatch<SetStateAction<QuestionSet[]>>;
+  setWizardOpen: Dispatch<SetStateAction<boolean>>;
+  chosenSpaceId: string;
+  selectedFileIds: string[];
+  gridWizard: ReturnType<typeof useGridWizard>;
+};
+
+function useGridCreation({
   navigate,
   setGrids,
   setSets,
@@ -24,7 +34,7 @@ export function useGridLibraryActions({
   chosenSpaceId,
   selectedFileIds,
   gridWizard,
-}: UseGridLibraryActionsOptions) {
+}: UseGridCreationOptions) {
   const { gridTitle, wizardQuestions, wizardSetIds } = gridWizard;
 
   const [creatingGrid, setCreatingGrid] = useState(false);
@@ -97,6 +107,43 @@ export function useGridLibraryActions({
       setSavingSet(false);
     }
   };
+  return {
+    creatingGrid,
+    handleCreateGrid,
+    handleDeleteGrid,
+    editingSet,
+    setEditingSet,
+    savingSet,
+    handleSaveSet,
+  };
+}
+
+export function useGridLibraryActions({
+  navigate,
+  setGrids,
+  setSets,
+  setWizardOpen,
+  chosenSpaceId,
+  selectedFileIds,
+  gridWizard,
+}: UseGridLibraryActionsOptions) {
+  const {
+    creatingGrid,
+    handleCreateGrid,
+    handleDeleteGrid,
+    editingSet,
+    setEditingSet,
+    savingSet,
+    handleSaveSet,
+  } = useGridCreation({
+    navigate,
+    setGrids,
+    setSets,
+    setWizardOpen,
+    chosenSpaceId,
+    selectedFileIds,
+    gridWizard,
+  });
   const handleDeleteSet = async (s: QuestionSet) => {
     if (
       !(await confirmDialog({ title: `Delete question set “${s.name}”?`, confirm: "Delete", danger: true }))
