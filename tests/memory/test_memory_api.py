@@ -146,7 +146,7 @@ def test_edge_memory_governance_preflight_sharing_and_division_publish(client, s
 
 def test_messages_live_memories_sig_detects_inplace_edits():
     """Verify WebSocket memories_sig detects version/hash/authority edits (not just memory_id set)."""
-    from edge_api.routes.messages_live.live import _memories_sig
+    from edge_api.routes.messages_live.sections import digest
 
     v1 = [
         {
@@ -178,5 +178,5 @@ def test_messages_live_memories_sig_detects_inplace_edits():
             "agent_visible": True,
         }
     ]
-    assert _memories_sig(v1) != _memories_sig(v2_body)
-    assert _memories_sig(v1) != _memories_sig(v2_auth)
+    assert digest(v1) != digest(v2_body)
+    assert digest(v1) != digest(v2_auth)
