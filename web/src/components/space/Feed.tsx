@@ -36,6 +36,7 @@ import { isScenarioArtifact } from "@/lib/scenarios";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime, formatApprovalAction, formatBytes, nameOf, stageWords, time, type GroupedCitation } from "@/lib/utils";
 import { DiagramChatCard } from "../diagrams/DiagramCard";
+import { PageCards } from "../pages/PageCards";
 import { ScenarioChatCard } from "../scenarios/ScenarioCard";
 import { MessageActionSlots, MessageStatusSlots } from "../slots/message-slots";
 import { Menu, MenuItem, MenuSlotContext } from "../ui/Menu";
@@ -730,6 +731,7 @@ export function AgentCard({
             <Markdown content={text} refs={sourceRef} />
           </div>
           <HouseFigureNotes figures={calculations.figures} />
+          <PageCards pages={message.body?.pages} />
           {canInlineVisuals && inlineCharts.map((c) => (
             <div key={c.id} style={{ marginTop: 10 }}>
               <Suspense fallback={<div className="lbl" style={{ padding: 12 }}>Loading chart…</div>}>
