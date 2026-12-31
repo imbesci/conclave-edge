@@ -28,7 +28,11 @@ def _default_private_room_policy() -> None:
     """The firm's private-room policy is one of core's platform settings, which are only ever added to: going back to
     the default is a new version of them."""
     from psycopg.rows import dict_row
-    from session_svc.config.common import append_platform_config, latest_platform_config, lock_platform_config
+    from session_svc.config.platform_settings import (
+        append_platform_config,
+        latest_platform_config,
+        lock_platform_config,
+    )
 
     with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"], row_factory=dict_row) as conn:
         lock_platform_config(conn)

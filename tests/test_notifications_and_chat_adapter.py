@@ -245,7 +245,7 @@ def test_notification_actions_brief_settings_push_unsubscribe_and_admin(client, 
     assert waiting["read"] is True and "Approved" in waiting["settled"]
 
     from session_svc.app import db
-    from session_svc.notifications.delivery import unsubscribe_link
+    from session_svc.notifications.delivery.composing import unsubscribe_link
 
     with _env({"CONCLAVE_PUBLIC_URL": "https://conclave.firm.example"}), db.tx() as conn:
         link = unsubscribe_link(conn, "ben", "brief")

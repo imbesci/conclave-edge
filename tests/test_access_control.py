@@ -181,8 +181,8 @@ def test_compliance_admin_audit_events_redacts_personal_claims(stack, client):
     appr_id = f"apr_e_{t}"
     chk_id = f"chk_e_{t}"
 
-    from session_svc.approvals.approval_engine import _args_digest
-    from session_svc.config.common import canonical_tool_args
+    from session_svc.approvals.policy_matching import _args_digest
+    from session_svc.config.tool_arguments import canonical_tool_args
 
     email_args = {"to": "ext@example.com", "subject": "Private", "body": secret_claim}
     digest = _args_digest(canonical_tool_args("actions.email_send", email_args))
