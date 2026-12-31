@@ -1,7 +1,10 @@
 import { ExternalLink, Save, Users } from "lucide-react";
 import {
+  type Dispatch,
   forwardRef,
   lazy,
+  type RefObject,
+  type SetStateAction,
   Suspense,
   useCallback,
   useEffect,
@@ -14,6 +17,7 @@ import { toast } from "sonner";
 
 import type { Artifact } from "@/lib/api";
 import {
+  type DiagramLiveStatus,
   diagramsApi,
   navigateToDiagram,
   parseDiagramVersionConflict,
@@ -37,50 +41,36 @@ export type EmbeddedDiagramPanelHandle = {
   exportSvgString: () => Promise<string>;
 };
 
-export const EmbeddedDiagramPanel = forwardRef<
-  EmbeddedDiagramPanelHandle,
-  {
-    artifact: Artifact;
-    content: string;
-    isLatest?: boolean;
-    readOnly?: boolean;
-    onSaved?: (created: Artifact) => void;
-    onSelectVersion?: (artifactId: string) => void;
-    onSelectionChange?: (selected: SelectedDiagramElement[]) => void;
-  }
->(function EmbeddedDiagramPanel(
-  { artifact, content, isLatest = true, readOnly = false, onSaved, onSelectVersion, onSelectionChange },
-  ref,
-) {
-  const [dirty, setDirty] = useState(false);
-  const dirtyRef = useRef(false);
-  dirtyRef.current = dirty;
-  useEffect(() => {
-    return registerUnsavedSource(() =>
-      dirtyRef.current ? "You have unsaved diagram edits in this panel." : null,
-    );
-  }, []);
-  const canvasRef = useRef<DiagramCanvasHandle>(null);
-  useImperativeHandle(
-    ref,
-    () => ({
-      hasUnsavedChanges: () => dirtyRef.current,
-      getSelectedElements: () => canvasRef.current?.getSelectedElements() ?? [],
-      exportPngBlob: async () => {
-        if (!canvasRef.current) throw new Error("Diagram canvas is still loading.");
-        return await canvasRef.current.exportPngBlob();
-      },
-      exportJpegBlob: async () => {
-        if (!canvasRef.current) throw new Error("Diagram canvas is still loading.");
-        return await canvasRef.current.exportJpegBlob();
-      },
-      exportSvgString: async () => {
-        if (!canvasRef.current) throw new Error("Diagram canvas is still loading.");
-        return await canvasRef.current.exportSvgString();
-      },
-    }),
-    [],
-  );
+type UseEmbeddedDiagramOptions = {
+  artifact: Artifact;
+  content: string;
+  isLatest: boolean;
+  readOnly: boolean;
+  onSaved: ((created: Artifact) => void) | undefined;
+  onSelectVersion: ((artifactId: string) => void) | undefined;
+  setDirty: Dispatch<SetStateAction<boolean>>;
+  canvasRef: RefObject<DiagramCanvasHandle | null>;
+};
+
+function useEmbeddedDiagram({
+  artifact,
+  content,
+  isLatest,
+  readOnly,
+  onSaved,
+  onSelectVersion,
+  setDirty,
+  canvasRef,
+}: UseEmbeddedDiagramOptions): {
+  parsedState: { doc: DiagramDocument | null; error: string | null };
+  status: DiagramLiveStatus;
+  setStatus: Dispatch<SetStateAction<DiagramLiveStatus>>;
+  canEdit: boolean;
+  saving: boolean;
+  conflict: DiagramVersionConflict | null;
+  handleSave: (overwriteNewer?: boolean) => Promise<void>;
+  handleRemoteVersion: (ev: RemoteVersionEvent) => void;
+} {
   const parsedState = useMemo<{ doc: DiagramDocument | null; error: string | null }>(() => {
     if (!content || !content.trim()) {
       return { doc: null, error: "Diagram content is still loading or unavailable." };
@@ -162,6 +152,64 @@ export const EmbeddedDiagramPanel = forwardRef<
     },
     [artifact.artifact_id, onSelectVersion],
   );
+  return { parsedState, status, setStatus, canEdit, saving, conflict, handleSave, handleRemoteVersion };
+}
+
+export const EmbeddedDiagramPanel = forwardRef<
+  EmbeddedDiagramPanelHandle,
+  {
+    artifact: Artifact;
+    content: string;
+    isLatest?: boolean;
+    readOnly?: boolean;
+    onSaved?: (created: Artifact) => void;
+    onSelectVersion?: (artifactId: string) => void;
+    onSelectionChange?: (selected: SelectedDiagramElement[]) => void;
+  }
+>(function EmbeddedDiagramPanel(
+  { artifact, content, isLatest = true, readOnly = false, onSaved, onSelectVersion, onSelectionChange },
+  ref,
+) {
+  const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+  useEffect(() => {
+    return registerUnsavedSource(() =>
+      dirtyRef.current ? "You have unsaved diagram edits in this panel." : null,
+    );
+  }, []);
+  const canvasRef = useRef<DiagramCanvasHandle>(null);
+  useImperativeHandle(
+    ref,
+    () => ({
+      hasUnsavedChanges: () => dirtyRef.current,
+      getSelectedElements: () => canvasRef.current?.getSelectedElements() ?? [],
+      exportPngBlob: async () => {
+        if (!canvasRef.current) throw new Error("Diagram canvas is still loading.");
+        return await canvasRef.current.exportPngBlob();
+      },
+      exportJpegBlob: async () => {
+        if (!canvasRef.current) throw new Error("Diagram canvas is still loading.");
+        return await canvasRef.current.exportJpegBlob();
+      },
+      exportSvgString: async () => {
+        if (!canvasRef.current) throw new Error("Diagram canvas is still loading.");
+        return await canvasRef.current.exportSvgString();
+      },
+    }),
+    [],
+  );
+  const { parsedState, status, setStatus, canEdit, saving, conflict, handleSave, handleRemoteVersion } =
+    useEmbeddedDiagram({
+      artifact,
+      content,
+      isLatest,
+      readOnly,
+      onSaved,
+      onSelectVersion,
+      setDirty,
+      canvasRef,
+    });
   const [collabs, setCollabs] = useState<DiagramCollaboratorWire[]>([]);
   const uniqueCount = useMemo(() => new Set(collabs.map((c) => c.principal_id)).size, [collabs]);
   if (parsedState.error || !parsedState.doc) {

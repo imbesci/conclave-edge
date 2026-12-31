@@ -15,7 +15,7 @@ import {
 } from "@/lib/verification";
 import { useProofActions, useProofActive, type OutdatedSourceNotice } from "./ProofContext";
 
-type ScopeValue = {
+export type ScopeValue = {
   message: Message;
   messageId: string;
   text: string;

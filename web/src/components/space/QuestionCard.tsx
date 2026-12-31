@@ -1,5 +1,16 @@
 import { ArrowDown, ArrowUp, Check, Clock, MessageCircleQuestion } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  type JSX,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { Spinner } from "@/components/affectui/spinner";
 import { api, ApiError } from "@/lib/api";
@@ -501,25 +512,31 @@ const focusIn = (el: Element | null | undefined) =>
     el?.querySelector<HTMLElement>("button:not(.link-btn)")
   )?.focus();
 
-export function QuestionCard({
-  question,
-  compact = false,
-  paused = false,
+type UseQuestionAnswerOptions = {
+  paused: boolean;
+  onAnswered: ((settled: AgentQuestion) => void) | undefined;
+  me: string;
+  id: string;
+  spec: QuestionSpec;
+  setSettled: Dispatch<SetStateAction<AgentQuestion | null>>;
+  shown: AgentQuestion;
+  open: boolean;
+  wasOpenRef: RefObject<boolean>;
+  setNotSent: Dispatch<SetStateAction<boolean>>;
+};
+
+function useQuestionAnswer({
+  paused,
   onAnswered,
-}: {
-  question: AgentQuestion;
-  compact?: boolean;
-  paused?: boolean;
-  onAnswered?: (settled: AgentQuestion) => void;
-}) {
-  const { me, closed } = useSpace();
-  const { question_id: id, spec } = question;
-  const titleId = useId();
-  const [settled, setSettled] = useState<AgentQuestion | null>(null);
-  const shown = question.status === "pending" && settled ? settled : question;
-  const open = shown.status === "pending";
-  const wasOpenRef = useRef(open);
-  const [notSent, setNotSent] = useState(false);
+  me,
+  id,
+  spec,
+  setSettled,
+  shown,
+  open,
+  wasOpenRef,
+  setNotSent,
+}: UseQuestionAnswerOptions) {
   const [said, setSaid] = useState("");
   const cardRef = useRef<HTMLDivElement>(null);
   const settledRef = useRef<HTMLDivElement>(null);
@@ -593,6 +610,164 @@ export function QuestionCard({
     if (checked.answer) void send(checked.answer);
     else showProblems(checked.problems);
   };
+  return { said, cardRef, settledRef, withinRef, form, problems, change, busy, send, submit };
+}
+
+type AnswerQuestionFormProps = {
+  spec: QuestionSpec;
+  shown: AgentQuestion;
+  form: QuestionForm;
+  problems: { question: string | null; reason: string }[];
+  change: (part: QuestionForm) => void;
+  send: (answer: QuestionAnswer) => Promise<void>;
+  submit: () => void;
+  whole: string | undefined;
+  blocked: boolean;
+  corrected: boolean;
+  yes: boolean | undefined;
+  sendButton: (label: string) => JSX.Element;
+};
+
+function AnswerQuestionForm({
+  spec,
+  shown,
+  form,
+  problems,
+  change,
+  send,
+  submit,
+  whole,
+  blocked,
+  corrected,
+  yes,
+  sendButton,
+}: AnswerQuestionFormProps) {
+  return (
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+      onKeyDown={(e) => {
+        if (spec.kind === "questionnaire" && e.key === "Enter" && e.target instanceof HTMLInputElement)
+          e.preventDefault();
+      }}
+    >
+      {spec.kind === "questionnaire" ? (
+        <div className="q-parts">
+          <p className="q-title">{spec.question}</p>
+          {spec.why && <p className="q-why">{spec.why}</p>}
+          {spec.questions?.map((q) => (
+            <Field
+              key={q.id}
+              spec={q}
+              inside={q}
+              form={form.answers?.[q.id] ?? {}}
+              problem={problems.find((p) => p.question === q.id)?.reason}
+              onChange={(part) =>
+                change({ answers: { ...form.answers, [q.id]: { ...form.answers?.[q.id], ...part } } })
+              }
+            />
+          ))}
+          {whole && (
+            <p className="q-problem" role="alert">
+              {whole}
+            </p>
+          )}
+        </div>
+      ) : spec.kind === "yes_no" ? (
+        <fieldset className="q-field">
+          <legend>{spec.question}</legend>
+          {spec.why && <p className="q-why">{spec.why}</p>}
+          {yes !== undefined && (
+            <p className="q-recommended">
+              Recommended: {recommendedWords(spec)}
+              {spec.recommended_reason && ` — ${spec.recommended_reason}`}
+            </p>
+          )}
+          {whole && (
+            <p className="q-problem" role="alert">
+              {whole}
+            </p>
+          )}
+        </fieldset>
+      ) : (
+        <Field spec={spec} form={form} onChange={change} problem={whole} />
+      )}
+
+      <div className="q-buttons">
+        {spec.kind === "yes_no" &&
+          [true, false].map((v) => (
+            <Button
+              key={String(v)}
+              size="sm"
+              variant="outline"
+              disabled={blocked}
+              onClick={() => void send({ yes: v })}
+            >
+              {v ? spec.yes_label : spec.no_label} {yes === v && <Recommended />}
+            </Button>
+          ))}
+        {spec.kind === "assumptions" && !corrected && (
+          <Button
+            size="sm"
+            variant="accent"
+            disabled={blocked}
+            onClick={() =>
+              void send({ items: (spec.assumptions ?? []).map((a) => ({ id: a.id, keep: true })) })
+            }
+          >
+            <Check size={13} /> All correct
+          </Button>
+        )}
+        {spec.kind === "assumptions"
+          ? corrected && sendButton("Send corrections")
+          : spec.kind !== "yes_no" &&
+            sendButton(
+              spec.kind === "questionnaire"
+                ? "Send answers"
+                : spec.kind === "rank"
+                  ? "Send this order"
+                  : "Send answer",
+            )}
+        <Button size="sm" variant="ghost" disabled={blocked} onClick={() => void send({ you_decide: true })}>
+          {spec.kind === "questionnaire" ? "You decide all of it" : "You decide"}
+        </Button>
+      </div>
+      {shown.expires_at && (
+        <p className="q-note">
+          <Clock size={11} aria-hidden="true" style={{ display: "inline", verticalAlign: "-1px" }} />{" "}
+          {hasRecommendation(spec)
+            ? `Without an answer by ${dateTime(shown.expires_at)}, the agent goes on with its recommendation.`
+            : `Without an answer by ${dateTime(shown.expires_at)}, the run ends.`}
+        </p>
+      )}
+    </form>
+  );
+}
+
+export function QuestionCard({
+  question,
+  compact = false,
+  paused = false,
+  onAnswered,
+}: {
+  question: AgentQuestion;
+  compact?: boolean;
+  paused?: boolean;
+  onAnswered?: (settled: AgentQuestion) => void;
+}) {
+  const { me, closed } = useSpace();
+  const { question_id: id, spec } = question;
+  const titleId = useId();
+  const [settled, setSettled] = useState<AgentQuestion | null>(null);
+  const shown = question.status === "pending" && settled ? settled : question;
+  const open = shown.status === "pending";
+  const wasOpenRef = useRef(open);
+  const [notSent, setNotSent] = useState(false);
+  const { said, cardRef, settledRef, withinRef, form, problems, change, busy, send, submit } =
+    useQuestionAnswer({ paused, onAnswered, me, id, spec, setSettled, shown, open, wasOpenRef, setNotSent });
   const whole = problems.find((p) => !p.question)?.reason;
   const blocked = busy || paused;
   const corrected = Object.values(form.items ?? {}).some((i) => i.keep === false);
@@ -636,112 +811,20 @@ export function QuestionCard({
       </div>
 
       {open && !closed ? (
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
-          }}
-          onKeyDown={(e) => {
-            if (spec.kind === "questionnaire" && e.key === "Enter" && e.target instanceof HTMLInputElement)
-              e.preventDefault();
-          }}
-        >
-          {spec.kind === "questionnaire" ? (
-            <div className="q-parts">
-              <p className="q-title">{spec.question}</p>
-              {spec.why && <p className="q-why">{spec.why}</p>}
-              {spec.questions?.map((q) => (
-                <Field
-                  key={q.id}
-                  spec={q}
-                  inside={q}
-                  form={form.answers?.[q.id] ?? {}}
-                  problem={problems.find((p) => p.question === q.id)?.reason}
-                  onChange={(part) =>
-                    change({ answers: { ...form.answers, [q.id]: { ...form.answers?.[q.id], ...part } } })
-                  }
-                />
-              ))}
-              {whole && (
-                <p className="q-problem" role="alert">
-                  {whole}
-                </p>
-              )}
-            </div>
-          ) : spec.kind === "yes_no" ? (
-            <fieldset className="q-field">
-              <legend>{spec.question}</legend>
-              {spec.why && <p className="q-why">{spec.why}</p>}
-              {yes !== undefined && (
-                <p className="q-recommended">
-                  Recommended: {recommendedWords(spec)}
-                  {spec.recommended_reason && ` — ${spec.recommended_reason}`}
-                </p>
-              )}
-              {whole && (
-                <p className="q-problem" role="alert">
-                  {whole}
-                </p>
-              )}
-            </fieldset>
-          ) : (
-            <Field spec={spec} form={form} onChange={change} problem={whole} />
-          )}
-
-          <div className="q-buttons">
-            {spec.kind === "yes_no" &&
-              [true, false].map((v) => (
-                <Button
-                  key={String(v)}
-                  size="sm"
-                  variant="outline"
-                  disabled={blocked}
-                  onClick={() => void send({ yes: v })}
-                >
-                  {v ? spec.yes_label : spec.no_label} {yes === v && <Recommended />}
-                </Button>
-              ))}
-            {spec.kind === "assumptions" && !corrected && (
-              <Button
-                size="sm"
-                variant="accent"
-                disabled={blocked}
-                onClick={() =>
-                  void send({ items: (spec.assumptions ?? []).map((a) => ({ id: a.id, keep: true })) })
-                }
-              >
-                <Check size={13} /> All correct
-              </Button>
-            )}
-            {spec.kind === "assumptions"
-              ? corrected && sendButton("Send corrections")
-              : spec.kind !== "yes_no" &&
-                sendButton(
-                  spec.kind === "questionnaire"
-                    ? "Send answers"
-                    : spec.kind === "rank"
-                      ? "Send this order"
-                      : "Send answer",
-                )}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={blocked}
-              onClick={() => void send({ you_decide: true })}
-            >
-              {spec.kind === "questionnaire" ? "You decide all of it" : "You decide"}
-            </Button>
-          </div>
-          {shown.expires_at && (
-            <p className="q-note">
-              <Clock size={11} aria-hidden="true" style={{ display: "inline", verticalAlign: "-1px" }} />{" "}
-              {hasRecommendation(spec)
-                ? `Without an answer by ${dateTime(shown.expires_at)}, the agent goes on with its recommendation.`
-                : `Without an answer by ${dateTime(shown.expires_at)}, the run ends.`}
-            </p>
-          )}
-        </form>
+        <AnswerQuestionForm
+          spec={spec}
+          shown={shown}
+          form={form}
+          problems={problems}
+          change={change}
+          send={send}
+          submit={submit}
+          whole={whole}
+          blocked={blocked}
+          corrected={corrected}
+          yes={yes}
+          sendButton={sendButton}
+        />
       ) : (
         <div ref={settledRef} className="q-settled" tabIndex={-1}>
           <p className="q-title">{spec.question}</p>

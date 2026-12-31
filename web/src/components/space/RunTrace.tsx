@@ -15,7 +15,15 @@ import {
   Terminal,
   Users,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { resolveSourceProvider, SourceBadge } from "@/components/affectui/source-badge";
 import { MatrixLoader, ThinkingState } from "@/components/affectui/thinking-state";
@@ -372,26 +380,29 @@ export type RunThinkingTraceProps = {
   onOpenChange?: (open: boolean) => void;
 };
 
-export function RunThinkingTrace({
+type UseTraceContentOptions = {
+  steps: RunStep[];
+  rootTaskId: string | undefined;
+  subagents: SubagentInfo[] | undefined;
+  draft: StreamDraft | undefined;
+  files: Artifact[] | undefined;
+  isActive: boolean;
+  runOutcome: RunOutcome | undefined;
+  stoppedLabel: string | null | undefined;
+  draftPhase: string | undefined;
+};
+
+function useTraceContent({
   steps,
   rootTaskId,
   subagents,
   draft,
   files,
-  startedAt,
-  durationMs,
   isActive,
   runOutcome,
   stoppedLabel,
-  onDetails,
-  onCancel,
-  extraActions,
-  lazyExpandable = false,
-  loadingSteps = false,
-  stepsUnavailable = false,
-  onOpenChange,
-}: RunThinkingTraceProps) {
-  const draftPhase = draft?.phase;
+  draftPhase,
+}: UseTraceContentOptions) {
   const writingTool = draft?.writing?.tool;
   const writingLines = draft?.writing?.lines;
   const writingChars = draft?.writing?.chars;
@@ -464,6 +475,104 @@ export function RunThinkingTrace({
   const hasThinkingText = Boolean(thinkingText.trim());
   const isStopped =
     Boolean(stoppedLabel) || effectiveOutcome === "failed" || effectiveOutcome === "cancelled";
+  return {
+    writingPreview,
+    thinkingText,
+    subagentRuns,
+    leadStepsOnly,
+    hasSubagents,
+    isRunFailed,
+    thinkingSteps,
+    failedStepCount,
+    hasThinkingText,
+    isStopped,
+  };
+}
+
+type ToolDetailsToggleProps = {
+  rootTaskId: string | undefined;
+  subagents: SubagentInfo[] | undefined;
+  hasSubagents: boolean;
+  showToolDetails: boolean;
+  setShowToolDetails: Dispatch<SetStateAction<boolean>>;
+  inspectableSteps: RunStep[];
+};
+
+function ToolDetailsToggle({
+  rootTaskId,
+  subagents,
+  hasSubagents,
+  showToolDetails,
+  setShowToolDetails,
+  inspectableSteps,
+}: ToolDetailsToggleProps) {
+  return (
+    <div>
+      <button
+        type="button"
+        className="link-btn text-[12px] text-muted-foreground"
+        aria-expanded={showToolDetails}
+        onClick={() => setShowToolDetails((v) => !v)}
+      >
+        {showToolDetails
+          ? "Hide tool payloads"
+          : `Inspect ${inspectableSteps.length} ${hasSubagents ? "lead " : ""}tool ${inspectableSteps.length === 1 ? "call" : "calls"}`}
+      </button>
+      {showToolDetails && (
+        <div className="mt-1.5">
+          <RunTrace
+            steps={inspectableSteps}
+            rootTaskId={rootTaskId}
+            subagents={hasSubagents ? undefined : subagents}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function RunThinkingTrace({
+  steps,
+  rootTaskId,
+  subagents,
+  draft,
+  files,
+  startedAt,
+  durationMs,
+  isActive,
+  runOutcome,
+  stoppedLabel,
+  onDetails,
+  onCancel,
+  extraActions,
+  lazyExpandable = false,
+  loadingSteps = false,
+  stepsUnavailable = false,
+  onOpenChange,
+}: RunThinkingTraceProps) {
+  const draftPhase = draft?.phase;
+  const {
+    writingPreview,
+    thinkingText,
+    subagentRuns,
+    leadStepsOnly,
+    hasSubagents,
+    isRunFailed,
+    thinkingSteps,
+    failedStepCount,
+    hasThinkingText,
+    isStopped,
+  } = useTraceContent({
+    steps,
+    rootTaskId,
+    subagents,
+    draft,
+    files,
+    isActive,
+    runOutcome,
+    stoppedLabel,
+    draftPhase,
+  });
   const status = isActive ? "thinking" : isStopped ? "error" : "done";
   const [showToolDetails, setShowToolDetails] = useState(false);
   const [openSubagentSteps, setOpenSubagentSteps] = useState<Record<string, boolean>>({});
@@ -557,27 +666,14 @@ export function RunThinkingTrace({
             )}
 
             {inspectableSteps.length > 0 && (
-              <div>
-                <button
-                  type="button"
-                  className="link-btn text-[12px] text-muted-foreground"
-                  aria-expanded={showToolDetails}
-                  onClick={() => setShowToolDetails((v) => !v)}
-                >
-                  {showToolDetails
-                    ? "Hide tool payloads"
-                    : `Inspect ${inspectableSteps.length} ${hasSubagents ? "lead " : ""}tool ${inspectableSteps.length === 1 ? "call" : "calls"}`}
-                </button>
-                {showToolDetails && (
-                  <div className="mt-1.5">
-                    <RunTrace
-                      steps={inspectableSteps}
-                      rootTaskId={rootTaskId}
-                      subagents={hasSubagents ? undefined : subagents}
-                    />
-                  </div>
-                )}
-              </div>
+              <ToolDetailsToggle
+                rootTaskId={rootTaskId}
+                subagents={subagents}
+                hasSubagents={hasSubagents}
+                showToolDetails={showToolDetails}
+                setShowToolDetails={setShowToolDetails}
+                inspectableSteps={inspectableSteps}
+              />
             )}
           </div>
         )}

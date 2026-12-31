@@ -1,5 +1,5 @@
 import { ShieldAlert, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type Person, type Space } from "@/lib/api";
@@ -13,83 +13,41 @@ type NewRoomViewProps = {
   onJoined: (spaceId: string) => void;
 };
 
-export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProps) {
-  const joinableDivisions = spaces.filter((s) => s.kind === "division" && !s.member);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Person[]>([]);
-  const [selected, setSelected] = useState<Person[]>([]);
-  useEffect(() => {
-    let alive = true;
-    const t = window.setTimeout(() => {
-      void api
-        .people(query.trim())
-        .then((list) => {
-          if (!alive) return;
-          setResults(
-            list.filter(
-              (p) => p.principal_id !== me && !selected.some((s) => s.principal_id === p.principal_id),
-            ),
-          );
-        })
-        .catch(() => {
-          if (alive) setResults([]);
-        });
-    }, 140);
-    return () => {
-      alive = false;
-      window.clearTimeout(t);
-    };
-  }, [query, me, selected]);
-  const [checkingId, setCheckingId] = useState<string | null>(null);
-  const [blockedMsg, setBlockedMsg] = useState<string | null>(null);
-  const addMember = async (person: Person) => {
-    setBlockedMsg(null);
-    setCheckingId(person.principal_id);
-    try {
-      const check = await api.checkInvite(person.principal_id, [me, ...selected.map((s) => s.principal_id)]);
-      if (!check.allowed) {
-        setBlockedMsg(`${person.display_name}: ${check.reason || "Blocked by an information barrier."}`);
-        return;
-      }
-      setSelected((prev) => [...prev, person]);
-    } catch (err) {
-      setBlockedMsg((err as Error).message || "Could not verify invite.");
-    } finally {
-      setCheckingId(null);
-    }
-  };
-  const [name, setName] = useState("");
-  const [creating, setCreating] = useState(false);
-  const createRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || creating) return;
-    setCreating(true);
-    try {
-      const res = await api.newRoom(
-        name.trim(),
-        selected.map((s) => s.principal_id),
-      );
-      toast.success(`Created "${name.trim()}"`);
-      onCreated(res.space_id);
-    } catch (err) {
-      toast.error((err as Error).message || "Could not create space");
-    } finally {
-      setCreating(false);
-    }
-  };
-  const [joiningId, setJoiningId] = useState<string | null>(null);
-  const joinDivision = async (sp: Space) => {
-    setJoiningId(sp.space_id);
-    try {
-      await api.join(sp.space_id);
-      toast.success(`Joined ${sp.name}`);
-      onJoined(sp.space_id);
-    } catch (err) {
-      toast.error((err as Error).message || "Could not join division space");
-    } finally {
-      setJoiningId(null);
-    }
-  };
+type NewRoomFormProps = {
+  joinableDivisions: Space[];
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  results: Person[];
+  selected: Person[];
+  setSelected: Dispatch<SetStateAction<Person[]>>;
+  checkingId: string | null;
+  blockedMsg: string | null;
+  addMember: (person: Person) => Promise<void>;
+  name: string;
+  setName: Dispatch<SetStateAction<string>>;
+  creating: boolean;
+  createRoom: (e: React.FormEvent) => Promise<void>;
+  joiningId: string | null;
+  joinDivision: (sp: Space) => Promise<void>;
+};
+
+function NewRoomForm({
+  joinableDivisions,
+  query,
+  setQuery,
+  results,
+  selected,
+  setSelected,
+  checkingId,
+  blockedMsg,
+  addMember,
+  name,
+  setName,
+  creating,
+  createRoom,
+  joiningId,
+  joinDivision,
+}: NewRoomFormProps) {
   return (
     <Page
       title="New space"
@@ -200,5 +158,103 @@ export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProp
         </section>
       )}
     </Page>
+  );
+}
+
+export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProps) {
+  const joinableDivisions = spaces.filter((s) => s.kind === "division" && !s.member);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Person[]>([]);
+  const [selected, setSelected] = useState<Person[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const t = window.setTimeout(() => {
+      void api
+        .people(query.trim())
+        .then((list) => {
+          if (!alive) return;
+          setResults(
+            list.filter(
+              (p) => p.principal_id !== me && !selected.some((s) => s.principal_id === p.principal_id),
+            ),
+          );
+        })
+        .catch(() => {
+          if (alive) setResults([]);
+        });
+    }, 140);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [query, me, selected]);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [blockedMsg, setBlockedMsg] = useState<string | null>(null);
+  const addMember = async (person: Person) => {
+    setBlockedMsg(null);
+    setCheckingId(person.principal_id);
+    try {
+      const check = await api.checkInvite(person.principal_id, [me, ...selected.map((s) => s.principal_id)]);
+      if (!check.allowed) {
+        setBlockedMsg(`${person.display_name}: ${check.reason || "Blocked by an information barrier."}`);
+        return;
+      }
+      setSelected((prev) => [...prev, person]);
+    } catch (err) {
+      setBlockedMsg((err as Error).message || "Could not verify invite.");
+    } finally {
+      setCheckingId(null);
+    }
+  };
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const createRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || creating) return;
+    setCreating(true);
+    try {
+      const res = await api.newRoom(
+        name.trim(),
+        selected.map((s) => s.principal_id),
+      );
+      toast.success(`Created "${name.trim()}"`);
+      onCreated(res.space_id);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not create space");
+    } finally {
+      setCreating(false);
+    }
+  };
+  const [joiningId, setJoiningId] = useState<string | null>(null);
+  const joinDivision = async (sp: Space) => {
+    setJoiningId(sp.space_id);
+    try {
+      await api.join(sp.space_id);
+      toast.success(`Joined ${sp.name}`);
+      onJoined(sp.space_id);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not join division space");
+    } finally {
+      setJoiningId(null);
+    }
+  };
+  return (
+    <NewRoomForm
+      joinableDivisions={joinableDivisions}
+      query={query}
+      setQuery={setQuery}
+      results={results}
+      selected={selected}
+      setSelected={setSelected}
+      checkingId={checkingId}
+      blockedMsg={blockedMsg}
+      addMember={addMember}
+      name={name}
+      setName={setName}
+      creating={creating}
+      createRoom={createRoom}
+      joiningId={joiningId}
+      joinDivision={joinDivision}
+    />
   );
 }

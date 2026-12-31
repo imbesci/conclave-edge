@@ -35,6 +35,150 @@ type SingleQuestionFormProps = {
   onCancel?: () => void;
 };
 
+type QuestionTitleFieldsProps = {
+  value: GridQuestion;
+  onChange: (next: GridQuestion) => void;
+  lockTypeAndUnit: boolean;
+  setType: (nextType: AnswerType) => void;
+};
+
+function QuestionTitleFields({ value, onChange, lockTypeAndUnit, setType }: QuestionTitleFieldsProps) {
+  return (
+    <div className="grid grid-cols-[1fr_140px_110px] max-[680px]:grid-cols-1 gap-2">
+      <div>
+        <label className="lbl block mb-1">Column title</label>
+        <input
+          className={GRID_INPUT}
+          value={value.title}
+          maxLength={80}
+          placeholder="e.g. Max leverage"
+          onChange={(e) => onChange({ ...value, title: e.target.value })}
+        />
+      </div>
+      <div>
+        <label className="lbl block mb-1">Answer type</label>
+        <select
+          className="grids-select !w-full !max-w-none"
+          value={value.answer_type}
+          disabled={lockTypeAndUnit}
+          onChange={(e) => setType(e.target.value as AnswerType)}
+        >
+          {(Object.keys(ANSWER_TYPE_LABELS) as AnswerType[]).map((t) => (
+            <option key={t} value={t}>
+              {ANSWER_TYPE_LABELS[t]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="lbl block mb-1">Unit</label>
+        <input
+          className={GRID_INPUT}
+          value={value.unit}
+          maxLength={20}
+          disabled={lockTypeAndUnit || value.answer_type !== "number"}
+          placeholder={value.answer_type === "number" ? "e.g. $m, x" : "—"}
+          list="conclave-grid-units"
+          onChange={(e) => onChange({ ...value, unit: e.target.value })}
+        />
+        <datalist id="conclave-grid-units">
+          {UNIT_PRESETS.map((u) => (
+            <option key={u} value={u} />
+          ))}
+        </datalist>
+      </div>
+    </div>
+  );
+}
+
+type FlagRuleFieldsProps = {
+  value: GridQuestion;
+  onChange: (next: GridQuestion) => void;
+  rules: { value: FlagRuleWhen; label: string; needsValue: boolean }[];
+  activeRule: FlagRule | null;
+  selectedRuleMeta: { value: FlagRuleWhen; label: string; needsValue: boolean } | null | undefined;
+  setRuleWhen: (whenStr: string) => void;
+};
+
+function FlagRuleFields({
+  value,
+  onChange,
+  rules,
+  activeRule,
+  selectedRuleMeta,
+  setRuleWhen,
+}: FlagRuleFieldsProps) {
+  return (
+    <div className="flex gap-2 flex-wrap items-end">
+      <div className="min-w-[150px]">
+        <label className="lbl block mb-1">Flag rule (optional)</label>
+        <select
+          className="grids-select !w-full !max-w-none"
+          value={activeRule?.when ?? ""}
+          onChange={(e) => setRuleWhen(e.target.value)}
+        >
+          <option value="">No automatic flag</option>
+          {rules.map((r) => (
+            <option key={r.value} value={r.value}>
+              Flag when: {r.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {activeRule && selectedRuleMeta?.needsValue && (
+        <div className="min-w-[130px] flex-[0_1_160px]">
+          <label className="lbl block mb-1">Threshold / value</label>
+          {value.answer_type === "yes_no" ? (
+            <select
+              className="grids-select !w-full !max-w-none"
+              value={activeRule.value}
+              onChange={(e) => onChange({ ...value, flag_rule: { ...activeRule, value: e.target.value } })}
+            >
+              <option value="Yes">Yes</option>
+              <option value="No">No</option>
+            </select>
+          ) : value.answer_type === "choice" && value.options.length > 0 ? (
+            <select
+              className="grids-select !w-full !max-w-none"
+              value={activeRule.value}
+              onChange={(e) => onChange({ ...value, flag_rule: { ...activeRule, value: e.target.value } })}
+            >
+              <option value="">Pick choice…</option>
+              {value.options.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              className={GRID_INPUT}
+              type={value.answer_type === "date" ? "date" : "text"}
+              value={activeRule.value}
+              placeholder={value.answer_type === "number" ? "e.g. 6" : "Value"}
+              onChange={(e) => onChange({ ...value, flag_rule: { ...activeRule, value: e.target.value } })}
+            />
+          )}
+        </div>
+      )}
+
+      {activeRule && (
+        <div className="flex-[1_1_180px]">
+          <label className="lbl block mb-1">Flag explanation (optional)</label>
+          <input
+            className={GRID_INPUT}
+            value={activeRule.note}
+            maxLength={200}
+            placeholder="e.g. High for a maintenance covenant."
+            onChange={(e) => onChange({ ...value, flag_rule: { ...activeRule, note: e.target.value } })}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SingleQuestionForm({
   value,
   onChange,
@@ -70,50 +214,12 @@ export function SingleQuestionForm({
   const [optionsText, setOptionsText] = useState(value.options.join("\n"));
   return (
     <div className="rounded-[10px] border border-[var(--line)] bg-[var(--surface-subtle)] p-3 flex flex-col gap-2.5">
-      <div className="grid grid-cols-[1fr_140px_110px] max-[680px]:grid-cols-1 gap-2">
-        <div>
-          <label className="lbl block mb-1">Column title</label>
-          <input
-            className={GRID_INPUT}
-            value={value.title}
-            maxLength={80}
-            placeholder="e.g. Max leverage"
-            onChange={(e) => onChange({ ...value, title: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="lbl block mb-1">Answer type</label>
-          <select
-            className="grids-select !w-full !max-w-none"
-            value={value.answer_type}
-            disabled={lockTypeAndUnit}
-            onChange={(e) => setType(e.target.value as AnswerType)}
-          >
-            {(Object.keys(ANSWER_TYPE_LABELS) as AnswerType[]).map((t) => (
-              <option key={t} value={t}>
-                {ANSWER_TYPE_LABELS[t]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="lbl block mb-1">Unit</label>
-          <input
-            className={GRID_INPUT}
-            value={value.unit}
-            maxLength={20}
-            disabled={lockTypeAndUnit || value.answer_type !== "number"}
-            placeholder={value.answer_type === "number" ? "e.g. $m, x" : "—"}
-            list="conclave-grid-units"
-            onChange={(e) => onChange({ ...value, unit: e.target.value })}
-          />
-          <datalist id="conclave-grid-units">
-            {UNIT_PRESETS.map((u) => (
-              <option key={u} value={u} />
-            ))}
-          </datalist>
-        </div>
-      </div>
+      <QuestionTitleFields
+        value={value}
+        onChange={onChange}
+        lockTypeAndUnit={lockTypeAndUnit}
+        setType={setType}
+      />
 
       <div>
         <label className="lbl block mb-1">Question to ask of every file</label>
@@ -165,73 +271,14 @@ export function SingleQuestionForm({
         />
       </div>
 
-      <div className="flex gap-2 flex-wrap items-end">
-        <div className="min-w-[150px]">
-          <label className="lbl block mb-1">Flag rule (optional)</label>
-          <select
-            className="grids-select !w-full !max-w-none"
-            value={activeRule?.when ?? ""}
-            onChange={(e) => setRuleWhen(e.target.value)}
-          >
-            <option value="">No automatic flag</option>
-            {rules.map((r) => (
-              <option key={r.value} value={r.value}>
-                Flag when: {r.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {activeRule && selectedRuleMeta?.needsValue && (
-          <div className="min-w-[130px] flex-[0_1_160px]">
-            <label className="lbl block mb-1">Threshold / value</label>
-            {value.answer_type === "yes_no" ? (
-              <select
-                className="grids-select !w-full !max-w-none"
-                value={activeRule.value}
-                onChange={(e) => onChange({ ...value, flag_rule: { ...activeRule, value: e.target.value } })}
-              >
-                <option value="Yes">Yes</option>
-                <option value="No">No</option>
-              </select>
-            ) : value.answer_type === "choice" && value.options.length > 0 ? (
-              <select
-                className="grids-select !w-full !max-w-none"
-                value={activeRule.value}
-                onChange={(e) => onChange({ ...value, flag_rule: { ...activeRule, value: e.target.value } })}
-              >
-                <option value="">Pick choice…</option>
-                {value.options.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                className={GRID_INPUT}
-                type={value.answer_type === "date" ? "date" : "text"}
-                value={activeRule.value}
-                placeholder={value.answer_type === "number" ? "e.g. 6" : "Value"}
-                onChange={(e) => onChange({ ...value, flag_rule: { ...activeRule, value: e.target.value } })}
-              />
-            )}
-          </div>
-        )}
-
-        {activeRule && (
-          <div className="flex-[1_1_180px]">
-            <label className="lbl block mb-1">Flag explanation (optional)</label>
-            <input
-              className={GRID_INPUT}
-              value={activeRule.note}
-              maxLength={200}
-              placeholder="e.g. High for a maintenance covenant."
-              onChange={(e) => onChange({ ...value, flag_rule: { ...activeRule, note: e.target.value } })}
-            />
-          </div>
-        )}
-      </div>
+      <FlagRuleFields
+        value={value}
+        onChange={onChange}
+        rules={rules}
+        activeRule={activeRule}
+        selectedRuleMeta={selectedRuleMeta}
+        setRuleWhen={setRuleWhen}
+      />
 
       {(onSubmit || onCancel) && (
         <div className="flex justify-end gap-2 mt-0.5">

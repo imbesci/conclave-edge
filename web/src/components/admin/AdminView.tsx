@@ -2,7 +2,15 @@ import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { adminParts, can, divisionsFrom, seesPlatform } from "@/lib/access";
-import { api, getCachedAdmin, getCacheEpoch, setCachedAdmin, type Person, type Space } from "@/lib/api";
+import {
+  type AdminCacheEntry,
+  api,
+  getCachedAdmin,
+  getCacheEpoch,
+  setCachedAdmin,
+  type Person,
+  type Space,
+} from "@/lib/api";
 import { useFeatures } from "@/lib/feature-flags";
 import type { AdminTab } from "@/lib/router";
 import { cn } from "@/lib/utils";
@@ -89,16 +97,23 @@ type AdminViewProps = {
   onOpenTask?: (taskId: string) => void;
 };
 
-export function AdminView({
-  me,
-  spaces,
-  initialTab = "roles",
-  onTabChange,
-  onSpacesChanged,
-  onApprovalsChanged,
-  onOpenTask,
-}: AdminViewProps) {
-  const canViewPlatform = seesPlatform(me);
+function useAdminData(
+  me: Person,
+  initialTab: AdminTab,
+  onTabChange: ((tab: AdminTab) => void) | undefined,
+  canViewPlatform: boolean,
+): {
+  mayManageKeys: boolean;
+  groups: { tabs: { id: AdminTab; label: string }[]; id: string; label: string }[];
+  group: { tabs: { id: AdminTab; label: string }[]; id: string; label: string };
+  tab: AdminTab;
+  opens: (id: AdminTab) => boolean;
+  setTab: (next: AdminTab) => void;
+  refreshing: boolean;
+  loadErrors: string[];
+  data: Omit<AdminCacheEntry, "fetchedAt">;
+  loadAll: () => Promise<void>;
+} {
   const mayManageKeys = can(me, "keys.manage");
   const features = useFeatures();
   const groups = useMemo(() => {
@@ -182,6 +197,10 @@ export function AdminView({
     }
   }, [canViewPlatform, mayManageKeys, canPlaybooks, canTeams]);
   useEffect(() => void loadAll(), [loadAll]);
+  return { mayManageKeys, groups, group, tab, opens, setTab, refreshing, loadErrors, data, loadAll };
+}
+
+function useAdminSelectors(spaces: Space[], data: Omit<AdminCacheEntry, "fetchedAt">) {
   const activeSafeguards = useMemo(() => {
     const p = data.platform;
     return [
@@ -197,6 +216,134 @@ export function AdminView({
     () => [...new Map([...spaces, ...data.adminDivSpaces].map((s) => [s.space_id, s])).values()],
     [spaces, data.adminDivSpaces],
   );
+  return { activeSafeguards, allSpacesForSelectors };
+}
+
+type AdminLoadProblemProps = { loadErrors: string[]; loadAll: () => Promise<void> };
+
+function AdminLoadProblem({ loadErrors, loadAll }: AdminLoadProblemProps) {
+  return (
+    <AdminAlertBanner
+      role="alert"
+      action={
+        <Button size="sm" variant="outline" onClick={() => void loadAll()}>
+          Retry
+        </Button>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <AlertTriangle size={15} />
+        <strong>Could not load:</strong>
+        <span>{loadErrors.join(", ")} — showing last known data.</span>
+      </div>
+    </AdminAlertBanner>
+  );
+}
+
+type FrozenActionsBannerProps = {
+  canViewPlatform: boolean;
+  tab: AdminTab;
+  setTab: (next: AdminTab) => void;
+  data: Omit<AdminCacheEntry, "fetchedAt">;
+  activeSafeguards: string[];
+};
+
+function FrozenActionsBanner({
+  canViewPlatform,
+  tab,
+  setTab,
+  data,
+  activeSafeguards,
+}: FrozenActionsBannerProps) {
+  return (
+    <AdminAlertBanner
+      tone={data.platform?.actions_frozen ? "danger" : "warn"}
+      action={
+        canViewPlatform && tab !== "platform" ? (
+          <Button size="sm" variant="outline" onClick={() => setTab("platform")}>
+            Review
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <AlertTriangle size={15} />
+        <strong>In force for the firm:</strong>
+        <span>{activeSafeguards.join(" · ")}</span>
+      </div>
+    </AdminAlertBanner>
+  );
+}
+
+type DivisionsPanelProps = {
+  me: Person;
+  onSpacesChanged: () => void;
+  tab: AdminTab;
+  data: Omit<AdminCacheEntry, "fetchedAt">;
+  loadAll: () => Promise<void>;
+};
+
+function DivisionsPanel({ me, onSpacesChanged, tab, data, loadAll }: DivisionsPanelProps) {
+  return (
+    <div hidden={tab !== "divisions"}>
+      <AdminDivisionsTab
+        divisions={data.divisions}
+        divisionSpaces={data.adminDivSpaces}
+        settingsIn={divisionsFrom(data.divisions, me, "divisions.manage", "divisions.settings")}
+        spacesIn={divisionsFrom(data.divisions, me, "spaces.manage")}
+        manageIn={divisionsFrom(data.divisions, me, "divisions.manage")}
+        mayRelax={can(me, "sharing.relax")}
+        platform={data.platform}
+        onChanged={() => {
+          void loadAll();
+          onSpacesChanged();
+        }}
+      />
+    </div>
+  );
+}
+
+type PlatformPanelProps = {
+  me: Person;
+  mayManageKeys: boolean;
+  tab: AdminTab;
+  data: Omit<AdminCacheEntry, "fetchedAt">;
+  loadAll: () => Promise<void>;
+};
+
+function PlatformPanel({ me, mayManageKeys, tab, data, loadAll }: PlatformPanelProps) {
+  return (
+    <div hidden={tab !== "platform"}>
+      <AdminPlatformTab
+        platform={data.platform}
+        platformHistory={data.platformHistory ?? []}
+        connectors={data.connectors}
+        secrets={data.secrets}
+        may={{
+          models: can(me, "models.manage"),
+          safety: can(me, "safety.pause"),
+          relax: can(me, "sharing.relax"),
+          keys: mayManageKeys,
+        }}
+        onChanged={() => void loadAll()}
+      />
+    </div>
+  );
+}
+
+export function AdminView({
+  me,
+  spaces,
+  initialTab = "roles",
+  onTabChange,
+  onSpacesChanged,
+  onApprovalsChanged,
+  onOpenTask,
+}: AdminViewProps) {
+  const canViewPlatform = seesPlatform(me);
+  const { mayManageKeys, groups, group, tab, opens, setTab, refreshing, loadErrors, data, loadAll } =
+    useAdminData(me, initialTab, onTabChange, canViewPlatform);
+  const { activeSafeguards, allSpacesForSelectors } = useAdminSelectors(spaces, data);
   const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
   const [citation, setCitation] = useState<CitationTarget | null>(null);
   const [lineageId, setLineageId] = useState<string | null>(null);
@@ -225,40 +372,16 @@ export function AdminView({
         />
       }
     >
-      {loadErrors.length > 0 && (
-        <AdminAlertBanner
-          role="alert"
-          action={
-            <Button size="sm" variant="outline" onClick={() => void loadAll()}>
-              Retry
-            </Button>
-          }
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <AlertTriangle size={15} />
-            <strong>Could not load:</strong>
-            <span>{loadErrors.join(", ")} — showing last known data.</span>
-          </div>
-        </AdminAlertBanner>
-      )}
+      {loadErrors.length > 0 && <AdminLoadProblem loadErrors={loadErrors} loadAll={loadAll} />}
 
       {activeSafeguards.length > 0 && (
-        <AdminAlertBanner
-          tone={data.platform?.actions_frozen ? "danger" : "warn"}
-          action={
-            canViewPlatform && tab !== "platform" ? (
-              <Button size="sm" variant="outline" onClick={() => setTab("platform")}>
-                Review
-              </Button>
-            ) : undefined
-          }
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <AlertTriangle size={15} />
-            <strong>In force for the firm:</strong>
-            <span>{activeSafeguards.join(" · ")}</span>
-          </div>
-        </AdminAlertBanner>
+        <FrozenActionsBanner
+          canViewPlatform={canViewPlatform}
+          tab={tab}
+          setTab={setTab}
+          data={data}
+          activeSafeguards={activeSafeguards}
+        />
       )}
 
       {group && group.tabs.length > 1 && (
@@ -333,38 +456,10 @@ export function AdminView({
         </div>
       )}
       {opens("divisions") && (
-        <div hidden={tab !== "divisions"}>
-          <AdminDivisionsTab
-            divisions={data.divisions}
-            divisionSpaces={data.adminDivSpaces}
-            settingsIn={divisionsFrom(data.divisions, me, "divisions.manage", "divisions.settings")}
-            spacesIn={divisionsFrom(data.divisions, me, "spaces.manage")}
-            manageIn={divisionsFrom(data.divisions, me, "divisions.manage")}
-            mayRelax={can(me, "sharing.relax")}
-            platform={data.platform}
-            onChanged={() => {
-              void loadAll();
-              onSpacesChanged();
-            }}
-          />
-        </div>
+        <DivisionsPanel me={me} onSpacesChanged={onSpacesChanged} tab={tab} data={data} loadAll={loadAll} />
       )}
       {canViewPlatform && (
-        <div hidden={tab !== "platform"}>
-          <AdminPlatformTab
-            platform={data.platform}
-            platformHistory={data.platformHistory ?? []}
-            connectors={data.connectors}
-            secrets={data.secrets}
-            may={{
-              models: can(me, "models.manage"),
-              safety: can(me, "safety.pause"),
-              relax: can(me, "sharing.relax"),
-              keys: mayManageKeys,
-            }}
-            onChanged={() => void loadAll()}
-          />
-        </div>
+        <PlatformPanel me={me} mayManageKeys={mayManageKeys} tab={tab} data={data} loadAll={loadAll} />
       )}
       {tab === "features" && (
         <AdminFeaturesTab

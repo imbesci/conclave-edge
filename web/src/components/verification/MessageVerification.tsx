@@ -10,7 +10,16 @@ import {
   ShieldCheck,
   Stamp,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type JSX,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
@@ -18,12 +27,18 @@ import type { Message } from "@/lib/api";
 import { useAnswerChecks, useFeature } from "@/lib/feature-flags";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
-import { useAnswerVerification, VERDICT_LABELS, type VerifiedClaim } from "@/lib/verification";
+import {
+  type AnswerVerification,
+  type CitationReport,
+  useAnswerVerification,
+  VERDICT_LABELS,
+  type VerifiedClaim,
+} from "@/lib/verification";
 import { InMenu, MenuItem } from "../ui/Menu";
 import { Badge, Button } from "../ui/primitives";
 import { EvidenceLink } from "../viewers/EvidenceViewer";
-import { useMessageVerificationScope } from "./ClaimHighlightContext";
-import { useProofInspector } from "./ProofContext";
+import { useMessageVerificationScope, type ScopeValue } from "./ClaimHighlightContext";
+import { type ProofInspectorApi, useProofInspector } from "./ProofContext";
 import {
   ClaimCalculations,
   ClaimReportsList,
@@ -46,6 +61,355 @@ const TRIGGER_SUBTLE =
   "border-transparent bg-[color-mix(in_srgb,var(--surface-subtle)_70%,transparent)] text-[var(--muted-text)]";
 const TRIGGER_ACTIVE =
   "border-[var(--brand-accent)] shadow-[0_0_0_2px_color-mix(in_srgb,var(--brand-accent)_28%,transparent)]";
+
+type UseInspectorToggleOptions = {
+  message: Message;
+  scope: ScopeValue | null;
+  inspector: ProofInspectorApi | null;
+  state: AnswerVerification;
+  refreshFull: () => Promise<AnswerVerification | undefined>;
+  panelOpen: boolean;
+  setPanelOpen: (open: boolean) => void;
+  setLoadingClaims: Dispatch<SetStateAction<boolean>>;
+  hasCheckedClaims: boolean;
+  isWorking: boolean;
+  isFailed: boolean;
+};
+
+function useInspectorToggle({
+  message,
+  scope,
+  inspector,
+  state,
+  refreshFull,
+  panelOpen,
+  setPanelOpen,
+  setLoadingClaims,
+  hasCheckedClaims,
+  isWorking,
+  isFailed,
+}: UseInspectorToggleOptions) {
+  const openInspectorOrToggle = async (focusClaimN: number | null = null) => {
+    if (inspector) {
+      if (inspector.activeProof?.message.message_id === message.message_id && focusClaimN === null) {
+        inspector.closeProof();
+        return;
+      }
+      inspector.openProof({
+        message,
+        focusedClaim: focusClaimN,
+        citations: scope?.citations,
+        outdatedFiles: scope?.outdatedFiles,
+      });
+      if (!state.claims && (hasCheckedClaims || isWorking || isFailed)) {
+        void refreshFull().catch(() => undefined);
+      }
+      return;
+    }
+    const next = !panelOpen;
+    setPanelOpen(next);
+    if (next && !state.claims && (hasCheckedClaims || isWorking || isFailed)) {
+      setLoadingClaims(true);
+      try {
+        await refreshFull();
+      } catch (err) {
+        toast.error((err as Error).message || "Could not load claim details");
+      } finally {
+        setLoadingClaims(false);
+      }
+    }
+  };
+  return openInspectorOrToggle;
+}
+
+type ClaimRowProps = {
+  message: Message;
+  spaceId: string;
+  closed: boolean | undefined;
+  focusedClaim: number | null;
+  actions: ReturnType<typeof useVerificationActions>;
+  claimRefs: RefObject<Record<number, HTMLDivElement | null>>;
+  reports: CitationReport[];
+  c: VerifiedClaim;
+  allowReport: boolean;
+};
+
+function ClaimRow({
+  message,
+  spaceId,
+  closed,
+  focusedClaim,
+  actions,
+  claimRefs,
+  reports,
+  c,
+  allowReport,
+}: ClaimRowProps) {
+  return (
+    <div
+      ref={(el) => {
+        claimRefs.current[c.n] = el;
+      }}
+      className={cn(
+        "flex flex-col gap-[5px] rounded-lg border px-2.5 py-2",
+        c.passes
+          ? "border-[var(--line)] bg-[var(--bg)]"
+          : c.verdict === "unsupported"
+            ? "border-[var(--alert-line)] bg-[var(--alert-bg)]"
+            : c.verdict === "partial"
+              ? "border-[var(--warn-line)] bg-[var(--warn-bg)]"
+              : "border-[var(--line)] bg-[var(--bg)]",
+        focusedClaim === c.n && "shadow-[0_0_0_2px_var(--brand-accent)]",
+      )}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={c.passes ? "success" : verdictVariant(c.verdict)}>
+            {VERDICT_LABELS[c.verdict]}
+          </Badge>
+          {c.context && <span className="text-[11px] font-medium text-[var(--muted-text)]">{c.context}</span>}
+        </div>
+        {allowReport && !closed && (
+          <button
+            type="button"
+            className="verif-quiet-btn"
+            onClick={() => {
+              actions.setReportingClaim(actions.reportingClaim === c.n ? null : c.n);
+              actions.setReportReason("");
+            }}
+          >
+            <Flag size={11} />
+            Report
+          </button>
+        )}
+      </div>
+      <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">{c.text}</div>
+      {c.note && <div className="text-[12px] leading-[1.45] text-[var(--soft)]">{c.note}</div>}
+      {c.passes && (
+        <ClaimCalculations calculations={c.calculations} spaceId={spaceId} messageId={message.message_id} />
+      )}
+      {c.evidence && c.evidence.length > 0 && (
+        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+          {c.evidence.map((ev, idx) => (
+            <EvidenceLink
+              key={`${ev.server}:${ev.object_ref}:${idx}`}
+              evidence={ev}
+              context={{ spaceId, messageId: message.message_id }}
+            />
+          ))}
+        </div>
+      )}
+      {allowReport && <ClaimReportsList reports={reports} claimN={c.n} />}
+      {allowReport && actions.reportingClaim === c.n && (
+        <ReportCitationForm
+          claimN={c.n}
+          reason={actions.reportReason}
+          submitting={actions.submittingReport}
+          onReasonChange={actions.setReportReason}
+          onCancel={() => actions.setReportingClaim(null)}
+          onSubmit={(e) => void actions.handleReportSubmit(e, c)}
+        />
+      )}
+    </div>
+  );
+}
+
+type VerifiedSummaryButtonProps = {
+  inspector: ProofInspectorApi | null;
+  state: AnswerVerification;
+  panelOpen: boolean;
+  openInspectorOrToggle: (focusClaimN?: number | null) => Promise<void>;
+  allPassed: boolean;
+  inspectorOpenForThis: boolean;
+};
+
+function VerifiedSummaryButton({
+  inspector,
+  state,
+  panelOpen,
+  openInspectorOrToggle,
+  allPassed,
+  inspectorOpenForThis,
+}: VerifiedSummaryButtonProps) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        VERIF_TRIGGER_BASE,
+        allPassed ? TRIGGER_OK : TRIGGER_WARN,
+        inspectorOpenForThis && TRIGGER_ACTIVE,
+      )}
+      aria-expanded={inspector ? inspectorOpenForThis : panelOpen}
+      onClick={() => void openInspectorOrToggle()}
+    >
+      {allPassed ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
+      <span>{scoreLabel(state.passed, state.total)}</span>
+      {!inspector && (panelOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />)}
+    </button>
+  );
+}
+
+type UncheckedNoticeProps = {
+  state: AnswerVerification;
+  actions: ReturnType<typeof useVerificationActions>;
+  isFailed: boolean;
+};
+
+function UncheckedNotice({ state, actions, isFailed }: UncheckedNoticeProps) {
+  return (
+    <>
+      <span className={cn(VERIF_TRIGGER_BASE, isFailed ? TRIGGER_ERR : TRIGGER_WARN)} role="status">
+        {isFailed ? <AlertCircle size={12} /> : <AlertTriangle size={12} />}
+        <span>
+          {isFailed ? state.error || "Couldn't finish checking" : "Answer changed since last check"}
+        </span>
+      </span>
+      {state.can_check && (
+        <button
+          type="button"
+          className="verif-quiet-btn"
+          disabled={actions.startingCheck}
+          onClick={() => void actions.handleCheckNow()}
+        >
+          <RotateCcw size={11} />
+          {actions.startingCheck ? "Starting…" : isFailed ? "Try again" : "Check again"}
+        </button>
+      )}
+    </>
+  );
+}
+
+type CheckAnswerButtonProps = { actions: ReturnType<typeof useVerificationActions>; hasSources: boolean };
+
+function CheckAnswerButton({ actions, hasSources }: CheckAnswerButtonProps) {
+  return (
+    <>
+      <button
+        type="button"
+        className={cn(VERIF_TRIGGER_BASE, TRIGGER_SUBTLE)}
+        disabled={actions.startingCheck}
+        title={
+          hasSources
+            ? "Check figures, dates, and quotes against cited sources"
+            : "No sources were read — verify figures independently or run a check"
+        }
+        onClick={() => void actions.handleCheckNow()}
+      >
+        <ShieldCheck size={12} />
+        <span>{actions.startingCheck ? "Verifying…" : hasSources ? "Verify" : "No sources · Verify"}</span>
+      </button>
+      <InMenu>
+        <MenuItem
+          icon={<ShieldCheck size={14} />}
+          title="Check every figure against its source"
+          disabled={actions.startingCheck}
+          onClick={() => void actions.handleCheckNow()}
+        >
+          {actions.startingCheck ? "Starting…" : "Check this answer"}
+        </MenuItem>
+      </InMenu>
+    </>
+  );
+}
+
+type VerificationPanelProps = {
+  state: AnswerVerification;
+  setPanelOpen: (open: boolean) => void;
+  actions: ReturnType<typeof useVerificationActions>;
+  claims: VerifiedClaim[];
+  flaggedInline: VerifiedClaim[];
+  passingInline: VerifiedClaim[];
+  loadingClaims: boolean;
+  showInlineVerified: boolean;
+  setShowInlineVerified: Dispatch<SetStateAction<boolean>>;
+  hasCheckedClaims: boolean;
+  isWorking: boolean;
+  renderInlineClaim: (c: VerifiedClaim, allowReport: boolean) => JSX.Element;
+};
+
+function VerificationPanel({
+  state,
+  setPanelOpen,
+  actions,
+  claims,
+  flaggedInline,
+  passingInline,
+  loadingClaims,
+  showInlineVerified,
+  setShowInlineVerified,
+  hasCheckedClaims,
+  isWorking,
+  renderInlineClaim,
+}: VerificationPanelProps) {
+  return (
+    <div
+      className="verif-panel flex flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5"
+      role="region"
+      aria-label="Claim verification details"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="text-[12.5px]">
+            {hasCheckedClaims
+              ? scoreLabel(state.passed, state.total)
+              : isWorking
+                ? "Checking claims…"
+                : "Verification details"}
+          </strong>
+          {state.finished_at && <span className="lbl">Checked {dateTime(state.finished_at)}</span>}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {state.can_check && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={actions.startingCheck}
+              onClick={() => void actions.handleCheckNow()}
+            >
+              <RotateCcw size={11} />
+              Re-check
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => setPanelOpen(false)}>
+            Hide
+          </Button>
+        </div>
+      </div>
+
+      {loadingClaims && claims.length === 0 && (
+        <div className="lbl flex items-center gap-1.5">
+          <MatrixLoader size={12} active /> <ShimmerText active>Loading claims…</ShimmerText>
+        </div>
+      )}
+
+      {flaggedInline.length > 0 && (
+        <div className="flex flex-col gap-2">{flaggedInline.map((c) => renderInlineClaim(c, true))}</div>
+      )}
+
+      {passingInline.length > 0 && (
+        <>
+          {flaggedInline.length > 0 && (
+            <button
+              type="button"
+              className="verif-quiet-btn"
+              aria-expanded={showInlineVerified}
+              onClick={() => setShowInlineVerified((v) => !v)}
+            >
+              {showInlineVerified ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              <span>
+                {showInlineVerified ? "Hide" : "Show"} {passingInline.length} verified claim
+                {passingInline.length === 1 ? "" : "s"}
+              </span>
+            </button>
+          )}
+          {(flaggedInline.length === 0 || showInlineVerified) && (
+            <div className="flex flex-col gap-2">{passingInline.map((c) => renderInlineClaim(c, false))}</div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 export function MessageVerification({ message }: { message: Message }) {
   const { spaceId, closed } = useSpace();
@@ -115,105 +479,34 @@ export function MessageVerification({ message }: { message: Message }) {
   )) {
     return null;
   }
-  const openInspectorOrToggle = async (focusClaimN: number | null = null) => {
-    if (inspector) {
-      if (inspector.activeProof?.message.message_id === message.message_id && focusClaimN === null) {
-        inspector.closeProof();
-        return;
-      }
-      inspector.openProof({
-        message,
-        focusedClaim: focusClaimN,
-        citations: scope?.citations,
-        outdatedFiles: scope?.outdatedFiles,
-      });
-      if (!state.claims && (hasCheckedClaims || isWorking || isFailed)) {
-        void refreshFull().catch(() => undefined);
-      }
-      return;
-    }
-    const next = !panelOpen;
-    setPanelOpen(next);
-    if (next && !state.claims && (hasCheckedClaims || isWorking || isFailed)) {
-      setLoadingClaims(true);
-      try {
-        await refreshFull();
-      } catch (err) {
-        toast.error((err as Error).message || "Could not load claim details");
-      } finally {
-        setLoadingClaims(false);
-      }
-    }
-  };
+  const openInspectorOrToggle = useInspectorToggle({
+    message,
+    scope,
+    inspector,
+    state,
+    refreshFull,
+    panelOpen,
+    setPanelOpen,
+    setLoadingClaims,
+    hasCheckedClaims,
+    isWorking,
+    isFailed,
+  });
   const allPassed = hasCheckedClaims && state.passed === state.total;
   const inspectorOpenForThis = Boolean(inspector?.activeProof?.message.message_id === message.message_id);
   const renderInlineClaim = (c: VerifiedClaim, allowReport: boolean) => (
-    <div
+    <ClaimRow
       key={c.n}
-      ref={(el) => {
-        claimRefs.current[c.n] = el;
-      }}
-      className={cn(
-        "flex flex-col gap-[5px] rounded-lg border px-2.5 py-2",
-        c.passes
-          ? "border-[var(--line)] bg-[var(--bg)]"
-          : c.verdict === "unsupported"
-            ? "border-[var(--alert-line)] bg-[var(--alert-bg)]"
-            : c.verdict === "partial"
-              ? "border-[var(--warn-line)] bg-[var(--warn-bg)]"
-              : "border-[var(--line)] bg-[var(--bg)]",
-        focusedClaim === c.n && "shadow-[0_0_0_2px_var(--brand-accent)]",
-      )}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={c.passes ? "success" : verdictVariant(c.verdict)}>
-            {VERDICT_LABELS[c.verdict]}
-          </Badge>
-          {c.context && <span className="text-[11px] font-medium text-[var(--muted-text)]">{c.context}</span>}
-        </div>
-        {allowReport && !closed && (
-          <button
-            type="button"
-            className="verif-quiet-btn"
-            onClick={() => {
-              actions.setReportingClaim(actions.reportingClaim === c.n ? null : c.n);
-              actions.setReportReason("");
-            }}
-          >
-            <Flag size={11} />
-            Report
-          </button>
-        )}
-      </div>
-      <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">{c.text}</div>
-      {c.note && <div className="text-[12px] leading-[1.45] text-[var(--soft)]">{c.note}</div>}
-      {c.passes && (
-        <ClaimCalculations calculations={c.calculations} spaceId={spaceId} messageId={message.message_id} />
-      )}
-      {c.evidence && c.evidence.length > 0 && (
-        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-          {c.evidence.map((ev, idx) => (
-            <EvidenceLink
-              key={`${ev.server}:${ev.object_ref}:${idx}`}
-              evidence={ev}
-              context={{ spaceId, messageId: message.message_id }}
-            />
-          ))}
-        </div>
-      )}
-      {allowReport && <ClaimReportsList reports={reports} claimN={c.n} />}
-      {allowReport && actions.reportingClaim === c.n && (
-        <ReportCitationForm
-          claimN={c.n}
-          reason={actions.reportReason}
-          submitting={actions.submittingReport}
-          onReasonChange={actions.setReportReason}
-          onCancel={() => actions.setReportingClaim(null)}
-          onSubmit={(e) => void actions.handleReportSubmit(e, c)}
-        />
-      )}
-    </div>
+      message={message}
+      spaceId={spaceId}
+      closed={closed}
+      focusedClaim={focusedClaim}
+      actions={actions}
+      claimRefs={claimRefs}
+      reports={reports}
+      c={c}
+      allowReport={allowReport}
+    />
   );
   return (
     <div
@@ -222,20 +515,14 @@ export function MessageVerification({ message }: { message: Message }) {
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-[var(--muted-text)]">
         {hasCheckedClaims && (
-          <button
-            type="button"
-            className={cn(
-              VERIF_TRIGGER_BASE,
-              allPassed ? TRIGGER_OK : TRIGGER_WARN,
-              inspectorOpenForThis && TRIGGER_ACTIVE,
-            )}
-            aria-expanded={inspector ? inspectorOpenForThis : panelOpen}
-            onClick={() => void openInspectorOrToggle()}
-          >
-            {allPassed ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
-            <span>{scoreLabel(state.passed, state.total)}</span>
-            {!inspector && (panelOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />)}
-          </button>
+          <VerifiedSummaryButton
+            inspector={inspector}
+            state={state}
+            panelOpen={panelOpen}
+            openInspectorOrToggle={openInspectorOrToggle}
+            allPassed={allPassed}
+            inspectorOpenForThis={inspectorOpenForThis}
+          />
         )}
 
         {nothingToCheck && (
@@ -260,58 +547,9 @@ export function MessageVerification({ message }: { message: Message }) {
           </button>
         )}
 
-        {(isFailed || isStale) && (
-          <>
-            <span className={cn(VERIF_TRIGGER_BASE, isFailed ? TRIGGER_ERR : TRIGGER_WARN)} role="status">
-              {isFailed ? <AlertCircle size={12} /> : <AlertTriangle size={12} />}
-              <span>
-                {isFailed ? state.error || "Couldn't finish checking" : "Answer changed since last check"}
-              </span>
-            </span>
-            {state.can_check && (
-              <button
-                type="button"
-                className="verif-quiet-btn"
-                disabled={actions.startingCheck}
-                onClick={() => void actions.handleCheckNow()}
-              >
-                <RotateCcw size={11} />
-                {actions.startingCheck ? "Starting…" : isFailed ? "Try again" : "Check again"}
-              </button>
-            )}
-          </>
-        )}
+        {(isFailed || isStale) && <UncheckedNotice state={state} actions={actions} isFailed={isFailed} />}
 
-        {canManualCheck && (
-          <>
-            <button
-              type="button"
-              className={cn(VERIF_TRIGGER_BASE, TRIGGER_SUBTLE)}
-              disabled={actions.startingCheck}
-              title={
-                hasSources
-                  ? "Check figures, dates, and quotes against cited sources"
-                  : "No sources were read — verify figures independently or run a check"
-              }
-              onClick={() => void actions.handleCheckNow()}
-            >
-              <ShieldCheck size={12} />
-              <span>
-                {actions.startingCheck ? "Verifying…" : hasSources ? "Verify" : "No sources · Verify"}
-              </span>
-            </button>
-            <InMenu>
-              <MenuItem
-                icon={<ShieldCheck size={14} />}
-                title="Check every figure against its source"
-                disabled={actions.startingCheck}
-                onClick={() => void actions.handleCheckNow()}
-              >
-                {actions.startingCheck ? "Starting…" : "Check this answer"}
-              </MenuItem>
-            </InMenu>
-          </>
-        )}
+        {canManualCheck && <CheckAnswerButton actions={actions} hasSources={hasSources} />}
 
         {approvals.length > 0 && (
           <DeskSignoffPill
@@ -372,74 +610,20 @@ export function MessageVerification({ message }: { message: Message }) {
       )}
 
       {!inspector && panelOpen && (
-        <div
-          className="verif-panel flex flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5"
-          role="region"
-          aria-label="Claim verification details"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <strong className="text-[12.5px]">
-                {hasCheckedClaims
-                  ? scoreLabel(state.passed, state.total)
-                  : isWorking
-                    ? "Checking claims…"
-                    : "Verification details"}
-              </strong>
-              {state.finished_at && <span className="lbl">Checked {dateTime(state.finished_at)}</span>}
-            </div>
-            <div className="flex items-center gap-1.5">
-              {state.can_check && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={actions.startingCheck}
-                  onClick={() => void actions.handleCheckNow()}
-                >
-                  <RotateCcw size={11} />
-                  Re-check
-                </Button>
-              )}
-              <Button size="sm" variant="ghost" onClick={() => setPanelOpen(false)}>
-                Hide
-              </Button>
-            </div>
-          </div>
-
-          {loadingClaims && claims.length === 0 && (
-            <div className="lbl flex items-center gap-1.5">
-              <MatrixLoader size={12} active /> <ShimmerText active>Loading claims…</ShimmerText>
-            </div>
-          )}
-
-          {flaggedInline.length > 0 && (
-            <div className="flex flex-col gap-2">{flaggedInline.map((c) => renderInlineClaim(c, true))}</div>
-          )}
-
-          {passingInline.length > 0 && (
-            <>
-              {flaggedInline.length > 0 && (
-                <button
-                  type="button"
-                  className="verif-quiet-btn"
-                  aria-expanded={showInlineVerified}
-                  onClick={() => setShowInlineVerified((v) => !v)}
-                >
-                  {showInlineVerified ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                  <span>
-                    {showInlineVerified ? "Hide" : "Show"} {passingInline.length} verified claim
-                    {passingInline.length === 1 ? "" : "s"}
-                  </span>
-                </button>
-              )}
-              {(flaggedInline.length === 0 || showInlineVerified) && (
-                <div className="flex flex-col gap-2">
-                  {passingInline.map((c) => renderInlineClaim(c, false))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
+        <VerificationPanel
+          state={state}
+          setPanelOpen={setPanelOpen}
+          actions={actions}
+          claims={claims}
+          flaggedInline={flaggedInline}
+          passingInline={passingInline}
+          loadingClaims={loadingClaims}
+          showInlineVerified={showInlineVerified}
+          setShowInlineVerified={setShowInlineVerified}
+          hasCheckedClaims={hasCheckedClaims}
+          isWorking={isWorking}
+          renderInlineClaim={renderInlineClaim}
+        />
       )}
     </div>
   );

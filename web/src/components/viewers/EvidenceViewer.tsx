@@ -1,6 +1,8 @@
 import {
   createContext,
+  type Dispatch,
   lazy,
+  type SetStateAction,
   Suspense,
   useCallback,
   useContext,
@@ -94,22 +96,15 @@ export function evidenceLabel(e: EvidenceRef): string {
   return fileOf(e) ? "Open file" : e.object_ref;
 }
 
-export function EvidenceProvider({
-  me = "",
-  routeKey = "",
-  escapeDisabled = false,
-  children,
-}: {
-  me?: string;
-  routeKey?: string;
-  escapeDisabled?: boolean;
-  children: ReactNode;
-}) {
-  const [opened, setOpened] = useState<Opened | null>(null);
-  useEffect(() => {
-    setEvidencePanelOpen(Boolean(opened));
-    return () => setEvidencePanelOpen(false);
-  }, [opened]);
+type UseEvidencePanelOptions = {
+  me: string;
+  routeKey: string;
+  escapeDisabled: boolean;
+  opened: Opened | null;
+  setOpened: Dispatch<SetStateAction<Opened | null>>;
+};
+
+function useEvidencePanel({ me, routeKey, escapeDisabled, opened, setOpened }: UseEvidencePanelOptions) {
   const seqRef = useRef(0);
   const artifactRef = useRef<ArtifactDrawerHandle>(null);
   const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
@@ -290,6 +285,32 @@ export function EvidenceProvider({
       )}
     </>
   );
+  return { diffReq, lineageReq, open, close, panelSpaceContext, panelBody };
+}
+
+export function EvidenceProvider({
+  me = "",
+  routeKey = "",
+  escapeDisabled = false,
+  children,
+}: {
+  me?: string;
+  routeKey?: string;
+  escapeDisabled?: boolean;
+  children: ReactNode;
+}) {
+  const [opened, setOpened] = useState<Opened | null>(null);
+  useEffect(() => {
+    setEvidencePanelOpen(Boolean(opened));
+    return () => setEvidencePanelOpen(false);
+  }, [opened]);
+  const { diffReq, lineageReq, open, close, panelSpaceContext, panelBody } = useEvidencePanel({
+    me,
+    routeKey,
+    escapeDisabled,
+    opened,
+    setOpened,
+  });
   return (
     <OpenEvidence.Provider value={open}>
       {children}

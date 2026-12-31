@@ -40,65 +40,28 @@ function stateBadge(ch: AdminChannelStatus) {
   return <Badge variant="secondary">Not configured</Badge>;
 }
 
-export function AdminChannelsSection() {
-  const [data, setData] = useState<AdminNotificationChannels | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setData(await notificationsApi.adminChannels());
-    } catch (err) {
-      setError((err as Error).message || "Could not load notification channels.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const patchChannel = async (
+type ChannelSettingsProps = {
+  data: AdminNotificationChannels | null;
+  loading: boolean;
+  error: string | null;
+  load: () => Promise<void>;
+  busyKey: string | null;
+  patchChannel: (
     channel: OutsideChannel,
     patch: { enabled?: boolean; allow_body?: boolean; allow_decisions?: boolean },
-  ) => {
-    setBusyKey(`ch:${channel}`);
-    try {
-      const res = await notificationsApi.patchAdminChannel(channel, patch);
-      setData((prev) => (prev ? { ...prev, channels: res.channels } : prev));
-      toast.success(`Updated ${CHANNEL_LABELS[channel]} channel settings`);
-    } catch (err) {
-      toast.error((err as Error).message || "Could not update channel settings");
-    } finally {
-      setBusyKey(null);
-    }
-  };
-  const togglePolicyOutside = async (policyId: string, allowed: boolean) => {
-    setBusyKey(`pol:${policyId}`);
-    try {
-      const res = await notificationsApi.setPolicyOutside(policyId, allowed);
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              policies: prev.policies.map((p) =>
-                p.policy_id === policyId ? { ...p, decide_outside_app: res.decide_outside_app } : p,
-              ),
-            }
-          : prev,
-      );
-      toast.success(
-        allowed
-          ? "Approvals under this rule may be decided in Teams"
-          : "Approvals under this rule must be decided in Conclave",
-      );
-    } catch (err) {
-      toast.error((err as Error).message || "Could not update policy setting");
-    } finally {
-      setBusyKey(null);
-    }
-  };
+  ) => Promise<void>;
+  togglePolicyOutside: (policyId: string, allowed: boolean) => Promise<void>;
+};
+
+function ChannelSettings({
+  data,
+  loading,
+  error,
+  load,
+  busyKey,
+  patchChannel,
+  togglePolicyOutside,
+}: ChannelSettingsProps) {
   return (
     <section
       className="mb-1 flex min-w-0 max-w-full flex-col gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[18px] py-4 max-[540px]:px-3 max-[540px]:py-[13px]"
@@ -241,5 +204,77 @@ export function AdminChannelsSection() {
         </>
       ) : null}
     </section>
+  );
+}
+
+export function AdminChannelsSection() {
+  const [data, setData] = useState<AdminNotificationChannels | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await notificationsApi.adminChannels());
+    } catch (err) {
+      setError((err as Error).message || "Could not load notification channels.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const patchChannel = async (
+    channel: OutsideChannel,
+    patch: { enabled?: boolean; allow_body?: boolean; allow_decisions?: boolean },
+  ) => {
+    setBusyKey(`ch:${channel}`);
+    try {
+      const res = await notificationsApi.patchAdminChannel(channel, patch);
+      setData((prev) => (prev ? { ...prev, channels: res.channels } : prev));
+      toast.success(`Updated ${CHANNEL_LABELS[channel]} channel settings`);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not update channel settings");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+  const togglePolicyOutside = async (policyId: string, allowed: boolean) => {
+    setBusyKey(`pol:${policyId}`);
+    try {
+      const res = await notificationsApi.setPolicyOutside(policyId, allowed);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              policies: prev.policies.map((p) =>
+                p.policy_id === policyId ? { ...p, decide_outside_app: res.decide_outside_app } : p,
+              ),
+            }
+          : prev,
+      );
+      toast.success(
+        allowed
+          ? "Approvals under this rule may be decided in Teams"
+          : "Approvals under this rule must be decided in Conclave",
+      );
+    } catch (err) {
+      toast.error((err as Error).message || "Could not update policy setting");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+  return (
+    <ChannelSettings
+      data={data}
+      loading={loading}
+      error={error}
+      load={load}
+      busyKey={busyKey}
+      patchChannel={patchChannel}
+      togglePolicyOutside={togglePolicyOutside}
+    />
   );
 }

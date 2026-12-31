@@ -1,5 +1,5 @@
 import { BadgeCheck, Bot, CheckCircle2, Send, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
 import type { Space } from "@/lib/api";
@@ -8,45 +8,37 @@ import { cn } from "@/lib/utils";
 import { Badge, Button, Input } from "../ui/primitives";
 import { SC_TEXTAREA, ScDialog, ScField } from "./ui";
 
-export function PromoteCalculatorModal({
-  calculator,
-  requestKind = "publish",
-  spaces,
-  divisions,
-  groups,
-  agentsEnabled,
-  onClose,
-  onSubmitted,
-}: {
+type UsePromotionRequestOptions = {
   calculator: LibraryCalculatorSummary;
-  requestKind?: "publish" | "update" | "enable_discovery";
-  spaces: Space[];
-  divisions: { division_id: string; name: string }[];
-  groups: { group_id: string; display_name: string }[];
-  agentsEnabled: boolean;
+  requestKind: "publish" | "update" | "enable_discovery";
   onClose: () => void;
   onSubmitted: () => void;
-}) {
-  const sharedSpaces = spaces.filter((s) => s.member && !s.archived_at && s.kind !== "personal");
-  const isEnableDiscovery = requestKind === "enable_discovery";
-  const initialScope: PromotionScope = isEnableDiscovery
-    ? ((calculator.scope === "personal" ? "division" : calculator.scope) as PromotionScope)
-    : divisions.length > 0
-      ? "division"
-      : groups.length > 0
-        ? "group"
-        : sharedSpaces.length > 0
-          ? "space"
-          : "global";
-  const figuresBefore = (calculator.required_for ?? []).join(", ");
-  const [submitting, setSubmitting] = useState(false);
-  const [targetScope, setTargetScope] = useState<PromotionScope>(initialScope);
-  const [targetDivisionId, setTargetDivisionId] = useState(
-    calculator.division_id || divisions[0]?.division_id || "",
-  );
-  const [targetGroupId, setTargetGroupId] = useState(calculator.group_id || groups[0]?.group_id || "");
-  const [targetSpaceId, setTargetSpaceId] = useState(calculator.space_id || sharedSpaces[0]?.space_id || "");
-  const [targetSlug, setTargetSlug] = useState(calculator.slug);
+  isEnableDiscovery: boolean;
+  figuresBefore: string;
+  submitting: boolean;
+  setSubmitting: Dispatch<SetStateAction<boolean>>;
+  targetScope: PromotionScope;
+  targetDivisionId: string;
+  targetGroupId: string;
+  targetSpaceId: string;
+  targetSlug: string;
+};
+
+function usePromotionRequest({
+  calculator,
+  requestKind,
+  onClose,
+  onSubmitted,
+  isEnableDiscovery,
+  figuresBefore,
+  submitting,
+  setSubmitting,
+  targetScope,
+  targetDivisionId,
+  targetGroupId,
+  targetSpaceId,
+  targetSlug,
+}: UsePromotionRequestOptions) {
   const canSubmit =
     !submitting &&
     Boolean(targetSlug.trim()) &&
@@ -96,6 +88,278 @@ export function PromoteCalculatorModal({
       setSubmitting(false);
     }
   };
+  return {
+    canSubmit,
+    whenToUse,
+    setWhenToUse,
+    desiredDiscoverable,
+    setDesiredDiscoverable,
+    figures,
+    setFigures,
+    rationale,
+    setRationale,
+    handleSubmit,
+  };
+}
+
+type PromotionScopeFieldProps = {
+  divisions: { division_id: string; name: string }[];
+  groups: { group_id: string; display_name: string }[];
+  sharedSpaces: Space[];
+  targetScope: PromotionScope;
+  setTargetScope: Dispatch<SetStateAction<PromotionScope>>;
+  targetDivisionId: string;
+  setTargetDivisionId: Dispatch<SetStateAction<string>>;
+  targetGroupId: string;
+  setTargetGroupId: Dispatch<SetStateAction<string>>;
+  targetSpaceId: string;
+  setTargetSpaceId: Dispatch<SetStateAction<string>>;
+  targetSlug: string;
+  setTargetSlug: Dispatch<SetStateAction<string>>;
+};
+
+function PromotionScopeField({
+  divisions,
+  groups,
+  sharedSpaces,
+  targetScope,
+  setTargetScope,
+  targetDivisionId,
+  setTargetDivisionId,
+  targetGroupId,
+  setTargetGroupId,
+  targetSpaceId,
+  setTargetSpaceId,
+  targetSlug,
+  setTargetSlug,
+}: PromotionScopeFieldProps) {
+  return (
+    <>
+      <ScField label="Target audience" htmlFor="promo-scope">
+        <select
+          id="promo-scope"
+          className="sc-select !w-full !max-w-none"
+          value={targetScope}
+          onChange={(e) => setTargetScope(e.target.value as PromotionScope)}
+        >
+          {divisions.length > 0 && <option value="division">Division</option>}
+          {groups.length > 0 && <option value="group">Group (ACG)</option>}
+          {sharedSpaces.length > 0 && <option value="space">Single shared space</option>}
+          <option value="global">Firm-wide (Global)</option>
+        </select>
+      </ScField>
+
+      {targetScope === "division" && (
+        <ScField label="Division" htmlFor="promo-division">
+          <select
+            id="promo-division"
+            className="sc-select !w-full !max-w-none"
+            value={targetDivisionId}
+            onChange={(e) => setTargetDivisionId(e.target.value)}
+          >
+            {divisions.map((d) => (
+              <option key={d.division_id} value={d.division_id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </ScField>
+      )}
+
+      {targetScope === "group" && (
+        <ScField label="Group" htmlFor="promo-group">
+          <select
+            id="promo-group"
+            className="sc-select !w-full !max-w-none"
+            value={targetGroupId}
+            onChange={(e) => setTargetGroupId(e.target.value)}
+          >
+            {groups.map((g) => (
+              <option key={g.group_id} value={g.group_id}>
+                {g.display_name}
+              </option>
+            ))}
+          </select>
+        </ScField>
+      )}
+
+      {targetScope === "space" && (
+        <ScField label="Shared space" htmlFor="promo-space">
+          <select
+            id="promo-space"
+            className="sc-select !w-full !max-w-none"
+            value={targetSpaceId}
+            onChange={(e) => setTargetSpaceId(e.target.value)}
+          >
+            {sharedSpaces.map((sp) => (
+              <option key={sp.space_id} value={sp.space_id}>
+                {sp.name}
+              </option>
+            ))}
+          </select>
+        </ScField>
+      )}
+
+      <ScField
+        label="Published slug (how agents & users reference it)"
+        htmlFor="promo-slug"
+        hint="If this slug already exists at the target scope, approval publishes a new version."
+      >
+        <Input
+          id="promo-slug"
+          value={targetSlug}
+          onChange={(e) => setTargetSlug(e.target.value)}
+          placeholder="e.g. fund-iv-carry-waterfall"
+          maxLength={48}
+        />
+      </ScField>
+    </>
+  );
+}
+
+type PromotionFiguresProps = {
+  agentsEnabled: boolean;
+  isEnableDiscovery: boolean;
+  whenToUse: string;
+  setWhenToUse: Dispatch<SetStateAction<string>>;
+  desiredDiscoverable: boolean;
+  setDesiredDiscoverable: Dispatch<SetStateAction<boolean>>;
+  figures: string;
+  setFigures: Dispatch<SetStateAction<string>>;
+};
+
+function PromotionFigures({
+  agentsEnabled,
+  isEnableDiscovery,
+  whenToUse,
+  setWhenToUse,
+  desiredDiscoverable,
+  setDesiredDiscoverable,
+  figures,
+  setFigures,
+}: PromotionFiguresProps) {
+  return (
+    <div className="border border-[var(--line)] rounded-lg px-3 py-2.5 flex flex-col gap-2 bg-[var(--card)]">
+      <label
+        className={cn(
+          "flex items-center justify-between gap-2 text-[13px] font-[550]",
+          isEnableDiscovery ? "cursor-default" : "cursor-pointer",
+        )}
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <Bot size={14} className="text-[var(--brand-accent)]" />
+          Discoverable by agents once approved
+        </span>
+        <input
+          type="checkbox"
+          checked={desiredDiscoverable}
+          disabled={isEnableDiscovery}
+          onChange={(e) => setDesiredDiscoverable(e.target.checked)}
+        />
+      </label>
+      {!agentsEnabled && desiredDiscoverable && (
+        <span className="lbl text-[11.5px]">
+          Note: &ldquo;Agent calculator use &amp; discovery&rdquo; is currently disabled by your admin; once
+          enabled, agents will discover this calculator automatically.
+        </span>
+      )}
+      <ScField label="When should agents use this calculator?" htmlFor="promo-when">
+        <Input
+          id="promo-when"
+          value={whenToUse}
+          onChange={(e) => setWhenToUse(e.target.value)}
+          placeholder="e.g. Use whenever calculating adjusted EBITDA or covenant headroom for Credit funds"
+          maxLength={400}
+        />
+      </ScField>
+      {desiredDiscoverable && (
+        <ScField
+          label={
+            <span className="inline-flex items-center gap-1.5">
+              <BadgeCheck size={13} className="text-[var(--brand-accent)]" /> Required for these figures
+            </span>
+          }
+          htmlFor="promo-required"
+          hint={`Optional. Agents must then use this calculator whenever they state one of them, and an answer that doesn't is marked. Write each name the way people do, separated by commas: Net IRR, not just IRR.${isEnableDiscovery ? "" : " If this updates a calculator that is already required, leave it empty to keep its figures."}`}
+        >
+          <Input
+            id="promo-required"
+            value={figures}
+            onChange={(e) => setFigures(e.target.value)}
+            placeholder="e.g. Net IRR, Covenant headroom"
+            maxLength={620}
+          />
+        </ScField>
+      )}
+    </div>
+  );
+}
+
+export function PromoteCalculatorModal({
+  calculator,
+  requestKind = "publish",
+  spaces,
+  divisions,
+  groups,
+  agentsEnabled,
+  onClose,
+  onSubmitted,
+}: {
+  calculator: LibraryCalculatorSummary;
+  requestKind?: "publish" | "update" | "enable_discovery";
+  spaces: Space[];
+  divisions: { division_id: string; name: string }[];
+  groups: { group_id: string; display_name: string }[];
+  agentsEnabled: boolean;
+  onClose: () => void;
+  onSubmitted: () => void;
+}) {
+  const sharedSpaces = spaces.filter((s) => s.member && !s.archived_at && s.kind !== "personal");
+  const isEnableDiscovery = requestKind === "enable_discovery";
+  const initialScope: PromotionScope = isEnableDiscovery
+    ? ((calculator.scope === "personal" ? "division" : calculator.scope) as PromotionScope)
+    : divisions.length > 0
+      ? "division"
+      : groups.length > 0
+        ? "group"
+        : sharedSpaces.length > 0
+          ? "space"
+          : "global";
+  const figuresBefore = (calculator.required_for ?? []).join(", ");
+  const [submitting, setSubmitting] = useState(false);
+  const [targetScope, setTargetScope] = useState<PromotionScope>(initialScope);
+  const [targetDivisionId, setTargetDivisionId] = useState(
+    calculator.division_id || divisions[0]?.division_id || "",
+  );
+  const [targetGroupId, setTargetGroupId] = useState(calculator.group_id || groups[0]?.group_id || "");
+  const [targetSpaceId, setTargetSpaceId] = useState(calculator.space_id || sharedSpaces[0]?.space_id || "");
+  const [targetSlug, setTargetSlug] = useState(calculator.slug);
+  const {
+    canSubmit,
+    whenToUse,
+    setWhenToUse,
+    desiredDiscoverable,
+    setDesiredDiscoverable,
+    figures,
+    setFigures,
+    rationale,
+    setRationale,
+    handleSubmit,
+  } = usePromotionRequest({
+    calculator,
+    requestKind,
+    onClose,
+    onSubmitted,
+    isEnableDiscovery,
+    figuresBefore,
+    submitting,
+    setSubmitting,
+    targetScope,
+    targetDivisionId,
+    targetGroupId,
+    targetSpaceId,
+    targetSlug,
+  });
   return (
     <ScDialog
       open
@@ -121,141 +385,33 @@ export function PromoteCalculatorModal({
 
       <div className="flex flex-col gap-3 mt-3">
         {!isEnableDiscovery && (
-          <>
-            <ScField label="Target audience" htmlFor="promo-scope">
-              <select
-                id="promo-scope"
-                className="sc-select !w-full !max-w-none"
-                value={targetScope}
-                onChange={(e) => setTargetScope(e.target.value as PromotionScope)}
-              >
-                {divisions.length > 0 && <option value="division">Division</option>}
-                {groups.length > 0 && <option value="group">Group (ACG)</option>}
-                {sharedSpaces.length > 0 && <option value="space">Single shared space</option>}
-                <option value="global">Firm-wide (Global)</option>
-              </select>
-            </ScField>
-
-            {targetScope === "division" && (
-              <ScField label="Division" htmlFor="promo-division">
-                <select
-                  id="promo-division"
-                  className="sc-select !w-full !max-w-none"
-                  value={targetDivisionId}
-                  onChange={(e) => setTargetDivisionId(e.target.value)}
-                >
-                  {divisions.map((d) => (
-                    <option key={d.division_id} value={d.division_id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </ScField>
-            )}
-
-            {targetScope === "group" && (
-              <ScField label="Group" htmlFor="promo-group">
-                <select
-                  id="promo-group"
-                  className="sc-select !w-full !max-w-none"
-                  value={targetGroupId}
-                  onChange={(e) => setTargetGroupId(e.target.value)}
-                >
-                  {groups.map((g) => (
-                    <option key={g.group_id} value={g.group_id}>
-                      {g.display_name}
-                    </option>
-                  ))}
-                </select>
-              </ScField>
-            )}
-
-            {targetScope === "space" && (
-              <ScField label="Shared space" htmlFor="promo-space">
-                <select
-                  id="promo-space"
-                  className="sc-select !w-full !max-w-none"
-                  value={targetSpaceId}
-                  onChange={(e) => setTargetSpaceId(e.target.value)}
-                >
-                  {sharedSpaces.map((sp) => (
-                    <option key={sp.space_id} value={sp.space_id}>
-                      {sp.name}
-                    </option>
-                  ))}
-                </select>
-              </ScField>
-            )}
-
-            <ScField
-              label="Published slug (how agents & users reference it)"
-              htmlFor="promo-slug"
-              hint="If this slug already exists at the target scope, approval publishes a new version."
-            >
-              <Input
-                id="promo-slug"
-                value={targetSlug}
-                onChange={(e) => setTargetSlug(e.target.value)}
-                placeholder="e.g. fund-iv-carry-waterfall"
-                maxLength={48}
-              />
-            </ScField>
-          </>
+          <PromotionScopeField
+            divisions={divisions}
+            groups={groups}
+            sharedSpaces={sharedSpaces}
+            targetScope={targetScope}
+            setTargetScope={setTargetScope}
+            targetDivisionId={targetDivisionId}
+            setTargetDivisionId={setTargetDivisionId}
+            targetGroupId={targetGroupId}
+            setTargetGroupId={setTargetGroupId}
+            targetSpaceId={targetSpaceId}
+            setTargetSpaceId={setTargetSpaceId}
+            targetSlug={targetSlug}
+            setTargetSlug={setTargetSlug}
+          />
         )}
 
-        <div className="border border-[var(--line)] rounded-lg px-3 py-2.5 flex flex-col gap-2 bg-[var(--card)]">
-          <label
-            className={cn(
-              "flex items-center justify-between gap-2 text-[13px] font-[550]",
-              isEnableDiscovery ? "cursor-default" : "cursor-pointer",
-            )}
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <Bot size={14} className="text-[var(--brand-accent)]" />
-              Discoverable by agents once approved
-            </span>
-            <input
-              type="checkbox"
-              checked={desiredDiscoverable}
-              disabled={isEnableDiscovery}
-              onChange={(e) => setDesiredDiscoverable(e.target.checked)}
-            />
-          </label>
-          {!agentsEnabled && desiredDiscoverable && (
-            <span className="lbl text-[11.5px]">
-              Note: &ldquo;Agent calculator use &amp; discovery&rdquo; is currently disabled by your admin;
-              once enabled, agents will discover this calculator automatically.
-            </span>
-          )}
-          <ScField label="When should agents use this calculator?" htmlFor="promo-when">
-            <Input
-              id="promo-when"
-              value={whenToUse}
-              onChange={(e) => setWhenToUse(e.target.value)}
-              placeholder="e.g. Use whenever calculating adjusted EBITDA or covenant headroom for Credit funds"
-              maxLength={400}
-            />
-          </ScField>
-          {desiredDiscoverable && (
-            <ScField
-              label={
-                <span className="inline-flex items-center gap-1.5">
-                  <BadgeCheck size={13} className="text-[var(--brand-accent)]" /> Required for these figures
-                </span>
-              }
-              htmlFor="promo-required"
-              hint={`Optional. Agents must then use this calculator whenever they state one of them, and an answer that doesn't is marked. Write each name the way people do, separated by commas: Net IRR, not just IRR.${isEnableDiscovery ? "" : " If this updates a calculator that is already required, leave it empty to keep its figures."}`}
-            >
-              <Input
-                id="promo-required"
-                value={figures}
-                onChange={(e) => setFigures(e.target.value)}
-                placeholder="e.g. Net IRR, Covenant headroom"
-                maxLength={620}
-              />
-            </ScField>
-          )}
-        </div>
+        <PromotionFigures
+          agentsEnabled={agentsEnabled}
+          isEnableDiscovery={isEnableDiscovery}
+          whenToUse={whenToUse}
+          setWhenToUse={setWhenToUse}
+          desiredDiscoverable={desiredDiscoverable}
+          setDesiredDiscoverable={setDesiredDiscoverable}
+          figures={figures}
+          setFigures={setFigures}
+        />
 
         <ScField label="Rationale for reviewers" htmlFor="promo-rationale">
           <textarea

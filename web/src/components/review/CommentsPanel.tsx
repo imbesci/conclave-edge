@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type {
@@ -287,40 +287,25 @@ function InlineEditForm({
   );
 }
 
-export function CommentsPanel({
+type UseApplyTargetOptions = {
+  spaceId: string;
+  artifact: Artifact;
+  mode: string;
+  reviews: ArtifactReview[];
+  selectedCommentId: string | null;
+  openComments: ArtifactComment[];
+  setCheckedIds: Dispatch<SetStateAction<Set<string>>>;
+};
+
+function useApplyTarget({
   spaceId,
-  me,
   artifact,
   mode,
-  versions,
-  comments,
   reviews,
-  people,
-  textContent,
-  blocks,
-  chartSpec,
-  modelPref,
-  pendingAnchor,
   selectedCommentId,
-  onClearPendingAnchor,
-  onSelectComment,
-  onCommentsChanged,
-  onReviewsChanged,
-  onOpenVersion,
-  onCompareVersions,
-}: CommentsPanelProps) {
-  const { closed } = useSpace();
-  const otherPeople = useMemo(() => people.filter((p) => p.principal_id !== me), [people, me]);
-  const openComments = useMemo(
-    () => comments.filter((c) => c.status === "open" && !c.deleted_at),
-    [comments],
-  );
-  const resolvedComments = useMemo(() => comments.filter((c) => c.status === "resolved"), [comments]);
-  const [filter, setFilter] = useState<"all" | "open" | "resolved">("all");
-  const visibleComments =
-    filter === "open" ? openComments : filter === "resolved" ? resolvedComments : comments;
-  const versionById = useMemo(() => new Map(versions.map((v) => [v.artifact_id, v])), [versions]);
-  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+  openComments,
+  setCheckedIds,
+}: UseApplyTargetOptions) {
   useEffect(() => {
     const valid = new Set(openComments.map((c) => c.comment_id));
     setCheckedIds((prev) => {
@@ -363,30 +348,40 @@ export function CommentsPanel({
         ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }, [selectedCommentId]);
-  const [draftBody, setDraftBody] = useState("");
-  const [manualAnchorRef, setManualAnchorRef] = useState("");
-  const [posting, setPosting] = useState(false);
-  const submitComment = async () => {
-    const trimmed = draftBody.trim();
-    if (!trimmed || posting) return;
-    setPosting(true);
-    try {
-      const anchor = pendingAnchor ?? parseManualAnchor(mode, manualAnchorRef);
-      await reviewApi.addComment(spaceId, artifact.artifact_id, { body: trimmed, anchor });
-      setDraftBody("");
-      setManualAnchorRef("");
-      onClearPendingAnchor();
-      onCommentsChanged();
-      toast.success("Comment added");
-    } catch (err) {
-      toast.error((err as Error).message || "Could not add comment");
-    } finally {
-      setPosting(false);
-    }
+  return {
+    sourceDocs,
+    selectedSourceId,
+    setSelectedSourceId,
+    latestReview,
+    activeReview,
+    canApplyToSource,
+    canApply,
   };
-  const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
-  const [replyDraft, setReplyDraft] = useState("");
-  const [postingReply, setPostingReply] = useState(false);
+}
+
+type UseCommentActionsOptions = {
+  spaceId: string;
+  artifact: Artifact;
+  onCommentsChanged: () => void;
+  setCheckedIds: Dispatch<SetStateAction<Set<string>>>;
+  setReplyTargetId: Dispatch<SetStateAction<string | null>>;
+  replyDraft: string;
+  setReplyDraft: Dispatch<SetStateAction<string>>;
+  postingReply: boolean;
+  setPostingReply: Dispatch<SetStateAction<boolean>>;
+};
+
+function useCommentActions({
+  spaceId,
+  artifact,
+  onCommentsChanged,
+  setCheckedIds,
+  setReplyTargetId,
+  replyDraft,
+  setReplyDraft,
+  postingReply,
+  setPostingReply,
+}: UseCommentActionsOptions) {
   const submitReply = async (parentId: string) => {
     const trimmed = replyDraft.trim();
     if (!trimmed || postingReply) return;
@@ -459,14 +454,62 @@ export function CommentsPanel({
       else next.add(id);
       return next;
     });
-  const toggleAllOpen = () =>
-    setCheckedIds(
-      checkedIds.size === openComments.length ? new Set() : new Set(openComments.map((c) => c.comment_id)),
-    );
-  const applyIds = checkedIds.size > 0 ? Array.from(checkedIds) : openComments.map((c) => c.comment_id);
-  const applyCount = Math.min(applyIds.length, MAX_APPLY);
-  const canModelPicker = useFeature("model_picker");
-  const [applyOpen, setApplyOpen] = useState(false);
+  return {
+    submitReply,
+    editingId,
+    setEditingId,
+    editDraft,
+    setEditDraft,
+    savingEdit,
+    submitEdit,
+    toggleStatus,
+    deleteComment,
+    toggleChecked,
+  };
+}
+
+type UseApplyCommentsOptions = {
+  spaceId: string;
+  artifact: Artifact;
+  mode: string;
+  modelPref: ThreadModelPref | undefined;
+  onCommentsChanged: () => void;
+  onReviewsChanged: () => void;
+  onOpenVersion: (artifactId: string) => void;
+  checkedIds: Set<string>;
+  setCheckedIds: Dispatch<SetStateAction<Set<string>>>;
+  selectedSourceId: string;
+  applyIds: string[];
+  canModelPicker: boolean;
+  setApplyOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function useApplyComments({
+  spaceId,
+  artifact,
+  mode,
+  modelPref,
+  onCommentsChanged,
+  onReviewsChanged,
+  onOpenVersion,
+  checkedIds,
+  setCheckedIds,
+  selectedSourceId,
+  applyIds,
+  canModelPicker,
+  setApplyOpen,
+}: UseApplyCommentsOptions): {
+  applyInstruction: string;
+  setApplyInstruction: Dispatch<SetStateAction<string>>;
+  applyRole: ReviewRole;
+  setApplyRole: Dispatch<SetStateAction<ReviewRole>>;
+  applying: boolean;
+  applyError: string | null;
+  startApply: () => Promise<void>;
+  cancellingId: string | null;
+  cancelReview: (reviewId: string) => Promise<void>;
+  reapplyReview: (reviewId: string) => Promise<void>;
+} {
   const [applyInstruction, setApplyInstruction] = useState("");
   const [applyRole, setApplyRole] = useState<ReviewRole>("lead");
   const [applying, setApplying] = useState(false);
@@ -534,6 +577,797 @@ export function CommentsPanel({
       toast.error((err as Error).message || "Could not reapply edits");
     }
   };
+  return {
+    applyInstruction,
+    setApplyInstruction,
+    applyRole,
+    setApplyRole,
+    applying,
+    applyError,
+    startApply,
+    cancellingId,
+    cancelReview,
+    reapplyReview,
+  };
+}
+
+type NewCommentFormProps = {
+  mode: string;
+  pendingAnchor: ReviewAnchor | null;
+  onClearPendingAnchor: () => void;
+  otherPeople: Person[];
+  draftBody: string;
+  setDraftBody: Dispatch<SetStateAction<string>>;
+  manualAnchorRef: string;
+  setManualAnchorRef: Dispatch<SetStateAction<string>>;
+  posting: boolean;
+  submitComment: () => Promise<void>;
+  anchorLabel: string;
+};
+
+function NewCommentForm({
+  mode,
+  pendingAnchor,
+  onClearPendingAnchor,
+  otherPeople,
+  draftBody,
+  setDraftBody,
+  manualAnchorRef,
+  setManualAnchorRef,
+  posting,
+  submitComment,
+  anchorLabel,
+}: NewCommentFormProps) {
+  return (
+    <form
+      className="relative flex flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submitComment();
+      }}
+    >
+      {pendingAnchor ? (
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="review-anchor-pill">
+            <MapPin size={11} />
+            <span>{anchorLabel || "Selected place"}</span>
+          </span>
+          <button
+            type="button"
+            className="link-btn"
+            onClick={onClearPendingAnchor}
+            aria-label="Clear selected location"
+          >
+            Clear place
+          </button>
+        </div>
+      ) : (
+        <input
+          className={INPUT_CLS}
+          value={manualAnchorRef}
+          onChange={(e) => setManualAnchorRef(e.target.value)}
+          placeholder={
+            mode === "xlsx"
+              ? "Click a cell in the sheet, or type e.g. Model!C14"
+              : mode === "pdf"
+                ? "Select a page or region in the preview, or type Page 3"
+                : mode === "pptx"
+                  ? "Pick a slide in the preview, or type Slide 2"
+                  : "Click or select text in the preview to anchor, or add a note…"
+          }
+          aria-label="Optional document location"
+        />
+      )}
+      {pendingAnchor?.quote && <div className={QUOTE_CLS}>“{String(pendingAnchor.quote).slice(0, 220)}”</div>}
+      <MentionTextarea
+        value={draftBody}
+        onChange={setDraftBody}
+        people={otherPeople}
+        placeholder="Write a review comment (type @ to notify a teammate)…"
+        ariaLabel="New review comment"
+        onSubmitShortcut={() => void submitComment()}
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span className="lbl text-[11px]">⌘Enter to post</span>
+        <Button type="submit" size="sm" variant="default" disabled={!draftBody.trim() || posting}>
+          {posting ? "Posting…" : "Add comment"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+type LatestReviewCardProps = {
+  me: string;
+  artifact: Artifact;
+  onOpenVersion: (artifactId: string) => void;
+  onCompareVersions: ((pair: { leftId: string; rightId: string }) => void) | undefined;
+  closed: boolean | undefined;
+  latestReview: ArtifactReview;
+  cancellingId: string | null;
+  cancelReview: (reviewId: string) => Promise<void>;
+  reapplyReview: (reviewId: string) => Promise<void>;
+  latestRunning: boolean;
+};
+
+function LatestReviewCard({
+  me,
+  artifact,
+  onOpenVersion,
+  onCompareVersions,
+  closed,
+  latestReview,
+  cancellingId,
+  cancelReview,
+  reapplyReview,
+  latestRunning,
+}: LatestReviewCardProps) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-2 rounded-[10px] border px-3 py-2.5",
+        latestReview.status === "stale" || latestReview.status === "failed"
+          ? "border-[var(--warn-line)] bg-[var(--warn-bg)]"
+          : "border-[var(--line)] bg-[var(--card)]",
+      )}
+      data-testid="review-status-card"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          {latestRunning ? (
+            <Loader2 size={13} className="animate-spin text-blue-500" />
+          ) : (
+            <Sparkles size={13} className="text-[var(--brand-accent)]" />
+          )}
+          <strong className="text-[12.5px]">{reviewHeadline(latestReview)}</strong>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {latestRunning && latestReview.requested_by === me && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={cancellingId === latestReview.review_id}
+              onClick={() => void cancelReview(latestReview.review_id)}
+            >
+              <Square size={11} />
+              {cancellingId === latestReview.review_id ? "Stopping…" : "Stop"}
+            </Button>
+          )}
+          {latestReview.status === "stale" && !closed && (
+            <Button size="sm" variant="accent" onClick={() => void reapplyReview(latestReview.review_id)}>
+              Apply to latest version
+            </Button>
+          )}
+          {latestReview.status === "done" && latestReview.new_artifact_id && (
+            <>
+              {latestReview.new_artifact_id !== artifact.artifact_id && (
+                <Button
+                  size="sm"
+                  variant="accent"
+                  onClick={() => onOpenVersion(latestReview.new_artifact_id!)}
+                >
+                  Open v{latestReview.new_version ?? ""}
+                </Button>
+              )}
+              {onCompareVersions && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    onCompareVersions({
+                      leftId: latestReview.artifact_id,
+                      rightId: latestReview.new_artifact_id!,
+                    })
+                  }
+                >
+                  <GitCompare size={12} />
+                  Compare
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {latestReview.error && (
+        <div className="text-[12.5px] text-[var(--alert-ink)]">{latestReview.error}</div>
+      )}
+
+      {latestReview.changes.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          {latestReview.changes.map((ch, idx) => (
+            <div
+              key={`${ch.comment_id}-${idx}`}
+              className="flex flex-col gap-[3px] rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 py-1.5 text-[12px]"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="font-semibold">{ch.place || "Document"}</span>
+                <Badge variant={ch.status === "applied" ? "success" : "warning"}>
+                  {ch.status === "applied" ? "Applied" : "Refused"}
+                </Badge>
+              </div>
+              {ch.status === "applied" ? (
+                <div className="[overflow-wrap:anywhere]">
+                  {ch.before && <span className={DEL_CLS}>{ch.before}</span>}{" "}
+                  {ch.after && <span className={INS_CLS}>{ch.after}</span>}
+                </div>
+              ) : (
+                <div className="lbl">{ch.reason}</div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {latestReview.not_done.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          {latestReview.not_done.map((nd) => (
+            <div
+              key={nd.comment_id}
+              className="flex flex-col gap-[3px] rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 py-1.5 text-[12px]"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="lbl">Left open</span>
+                <Badge variant="outline">Not edited</Badge>
+              </div>
+              <div className="text-[12px]">{nd.reason}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type CommentFiltersProps = {
+  comments: ArtifactComment[];
+  closed: boolean | undefined;
+  openComments: ArtifactComment[];
+  resolvedComments: ArtifactComment[];
+  filter: "open" | "resolved" | "all";
+  setFilter: Dispatch<SetStateAction<"open" | "resolved" | "all">>;
+  checkedIds: Set<string>;
+  activeReview: ArtifactReview | null;
+  canApply: boolean;
+  toggleAllOpen: () => void;
+  applyOpen: boolean;
+  setApplyOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function CommentFilters({
+  comments,
+  closed,
+  openComments,
+  resolvedComments,
+  filter,
+  setFilter,
+  checkedIds,
+  activeReview,
+  canApply,
+  toggleAllOpen,
+  applyOpen,
+  setApplyOpen,
+}: CommentFiltersProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="tab-strip compact">
+        {(
+          [
+            ["all", `All (${comments.length})`],
+            ["open", `Open (${openComments.length})`],
+            ["resolved", `Resolved (${resolvedComments.length})`],
+          ] as const
+        ).map(([id, lbl]) => (
+          <button key={id} type="button" className={cn(filter === id && "on")} onClick={() => setFilter(id)}>
+            {lbl}
+          </button>
+        ))}
+      </div>
+
+      {!closed && openComments.length > 0 && canApply && (
+        <div className="flex items-center gap-1.5">
+          <button type="button" className="link-btn" onClick={toggleAllOpen}>
+            {checkedIds.size === openComments.length ? "Clear ticks" : "Tick all open"}
+          </button>
+          <Button
+            size="sm"
+            variant={applyOpen ? "accent" : "outline"}
+            disabled={Boolean(activeReview)}
+            onClick={() => setApplyOpen((o) => !o)}
+            data-testid="apply-comments-toggle"
+          >
+            <Sparkles size={12} />
+            Apply comments{checkedIds.size > 0 ? ` (${checkedIds.size})` : ""}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type ApplyCommentsBoxProps = {
+  mode: string;
+  sourceDocs: SourceDocumentCandidate[];
+  selectedSourceId: string;
+  setSelectedSourceId: Dispatch<SetStateAction<string>>;
+  canApplyToSource: boolean;
+  applyIds: string[];
+  applyCount: number;
+  setApplyOpen: Dispatch<SetStateAction<boolean>>;
+  applyInstruction: string;
+  setApplyInstruction: Dispatch<SetStateAction<string>>;
+  applyRole: ReviewRole;
+  setApplyRole: Dispatch<SetStateAction<ReviewRole>>;
+  applying: boolean;
+  applyError: string | null;
+  startApply: () => Promise<void>;
+};
+
+function ApplyCommentsBox({
+  mode,
+  sourceDocs,
+  selectedSourceId,
+  setSelectedSourceId,
+  canApplyToSource,
+  applyIds,
+  applyCount,
+  setApplyOpen,
+  applyInstruction,
+  setApplyInstruction,
+  applyRole,
+  setApplyRole,
+  applying,
+  applyError,
+  startApply,
+}: ApplyCommentsBoxProps) {
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-[10px] border border-[var(--line-strong)] bg-[var(--accent-bg)] px-3 py-2.5"
+      data-testid="apply-comments-box"
+    >
+      <div className="text-[12.5px] font-semibold">
+        Apply {applyIds.length > MAX_APPLY ? `the first ${MAX_APPLY} of ${applyIds.length}` : applyCount} open
+        comment
+        {applyIds.length === 1 ? "" : "s"}
+        {mode === "docx" ? " as Word tracked changes" : " as a new version"}
+      </div>
+      {applyIds.length > MAX_APPLY && (
+        <div className="safe-note text-[12px]">
+          Up to {MAX_APPLY} comments can be applied at a time. The other {applyIds.length - MAX_APPLY} stay
+          open. Apply again for them.
+        </div>
+      )}
+      {canApplyToSource && (
+        <label className="lbl flex items-center gap-1.5">
+          Apply to source document:
+          <select
+            className="version-select"
+            value={selectedSourceId}
+            onChange={(e) => setSelectedSourceId(e.target.value)}
+          >
+            {sourceDocs.map((d) => (
+              <option key={d.artifact_id} value={d.artifact_id}>
+                {d.title} (v{d.version}, {d.render_mode.toUpperCase()})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <textarea
+        rows={2}
+        className="review-textarea"
+        value={applyInstruction}
+        onChange={(e) => setApplyInstruction(e.target.value)}
+        placeholder="Optional instruction for the agent (e.g., keep tone concise)…"
+      />
+      {applyError && <div className="text-[12px] text-[var(--alert-ink)]">{applyError}</div>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="lbl inline-flex items-center gap-1.5">
+          Mode:
+          <ModeSelect className="version-select" value={applyRole} onChange={setApplyRole} />
+        </label>
+        <div className="flex gap-1.5">
+          <Button size="sm" variant="ghost" onClick={() => setApplyOpen(false)}>
+            Cancel
+          </Button>
+          <Button size="sm" variant="accent" disabled={applying} onClick={() => void startApply()}>
+            {applying ? "Starting…" : "Apply now"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type CommentHeaderProps = {
+  me: string;
+  onSelectComment: (comment: ArtifactComment) => void;
+  closed: boolean | undefined;
+  checkedIds: Set<string>;
+  canApply: boolean;
+  setEditingId: Dispatch<SetStateAction<string | null>>;
+  setEditDraft: Dispatch<SetStateAction<string>>;
+  toggleStatus: (c: ArtifactComment) => Promise<void>;
+  deleteComment: (c: ArtifactComment) => Promise<void>;
+  toggleChecked: (id: string) => void;
+  c: ArtifactComment;
+  matchState: "exact" | "matched" | "earlier";
+  label: string;
+  isDeleted: boolean;
+};
+
+function CommentHeader({
+  me,
+  onSelectComment,
+  closed,
+  checkedIds,
+  canApply,
+  setEditingId,
+  setEditDraft,
+  toggleStatus,
+  deleteComment,
+  toggleChecked,
+  c,
+  matchState,
+  label,
+  isDeleted,
+}: CommentHeaderProps) {
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {!closed && c.status === "open" && !isDeleted && canApply && (
+          <input
+            type="checkbox"
+            aria-label={`Select comment by ${c.author_name || c.author}`}
+            checked={checkedIds.has(c.comment_id)}
+            onChange={() => toggleChecked(c.comment_id)}
+          />
+        )}
+        <strong className="text-[12.5px]">{c.author_name || c.author}</strong>
+        {label && (
+          <button
+            type="button"
+            className="review-anchor-pill is-clickable"
+            title="Jump to this place in the document"
+            onClick={() => onSelectComment(c)}
+          >
+            <MapPin size={10} />
+            <span>{label}</span>
+          </button>
+        )}
+        {matchState === "earlier" && (
+          <Badge variant="outline">On {c.version ? `v${c.version}` : "earlier version"}</Badge>
+        )}
+        <Badge variant={c.status === "open" ? "warning" : "success"}>
+          {c.status === "open" ? "Open" : "Resolved"}
+        </Badge>
+        <span className="lbl text-[11px]">
+          {dateTime(c.created_at)}
+          {c.edited_at ? " · edited" : ""}
+        </span>
+      </div>
+
+      {!isDeleted && !closed && (
+        <div className="flex shrink-0 items-center gap-0.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            title={c.status === "open" ? "Resolve comment" : "Reopen comment"}
+            onClick={() => void toggleStatus(c)}
+          >
+            {c.status === "open" ? <Check size={12} /> : <RotateCcw size={12} />}
+          </Button>
+          {c.author === me && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Edit comment"
+                aria-label="Edit comment"
+                onClick={() => {
+                  setEditingId(c.comment_id);
+                  setEditDraft(c.body);
+                }}
+              >
+                <Pencil size={12} />
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Delete comment"
+                aria-label="Delete comment"
+                onClick={() => void deleteComment(c)}
+              >
+                <Trash2 size={12} />
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type CommentRepliesProps = {
+  me: string;
+  closed: boolean | undefined;
+  otherPeople: Person[];
+  editingId: string | null;
+  setEditingId: Dispatch<SetStateAction<string | null>>;
+  editDraft: string;
+  setEditDraft: Dispatch<SetStateAction<string>>;
+  savingEdit: boolean;
+  submitEdit: (commentId: string) => Promise<void>;
+  deleteComment: (c: ArtifactComment) => Promise<void>;
+  replies: ArtifactComment[];
+};
+
+function CommentReplies({
+  me,
+  closed,
+  otherPeople,
+  editingId,
+  setEditingId,
+  editDraft,
+  setEditDraft,
+  savingEdit,
+  submitEdit,
+  deleteComment,
+  replies,
+}: CommentRepliesProps) {
+  return (
+    <div className="mt-1 flex flex-col gap-2 border-l-2 border-l-[var(--line)] pl-3">
+      {replies.map((r) => (
+        <div key={r.comment_id} className="flex flex-col gap-0.5 text-[12.5px]">
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5">
+              <strong className="text-[12px]">{r.author_name || r.author}</strong>
+              <span className="lbl text-[11px]">
+                {dateTime(r.created_at)}
+                {r.edited_at ? " · edited" : ""}
+              </span>
+            </div>
+            {r.author === me && !closed && (
+              <div className="flex gap-0.5">
+                <button
+                  type="button"
+                  className="icon-tiny"
+                  aria-label="Edit reply"
+                  onClick={() => {
+                    setEditingId(r.comment_id);
+                    setEditDraft(r.body);
+                  }}
+                >
+                  <Pencil size={11} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-tiny"
+                  aria-label="Delete reply"
+                  onClick={() => void deleteComment(r)}
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
+            )}
+          </div>
+          {editingId === r.comment_id ? (
+            <InlineEditForm
+              value={editDraft}
+              onChange={setEditDraft}
+              people={otherPeople}
+              placeholder="Edit reply…"
+              ariaLabel="Edit reply"
+              saving={savingEdit}
+              className="mt-1"
+              onCancel={() => setEditingId(null)}
+              onSave={() => void submitEdit(r.comment_id)}
+            />
+          ) : (
+            <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{r.body}</div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type CommentReplyBoxProps = {
+  otherPeople: Person[];
+  replyTargetId: string | null;
+  setReplyTargetId: Dispatch<SetStateAction<string | null>>;
+  replyDraft: string;
+  setReplyDraft: Dispatch<SetStateAction<string>>;
+  postingReply: boolean;
+  submitReply: (parentId: string) => Promise<void>;
+  c: ArtifactComment;
+};
+
+function CommentReplyBox({
+  otherPeople,
+  replyTargetId,
+  setReplyTargetId,
+  replyDraft,
+  setReplyDraft,
+  postingReply,
+  submitReply,
+  c,
+}: CommentReplyBoxProps) {
+  return (
+    <div>
+      {replyTargetId === c.comment_id ? (
+        <div className="mt-1 flex flex-col gap-1.5">
+          <MentionTextarea
+            value={replyDraft}
+            onChange={setReplyDraft}
+            people={otherPeople}
+            placeholder="Write a reply…"
+            ariaLabel="Write a reply"
+            autoFocus
+            onSubmitShortcut={() => void submitReply(c.comment_id)}
+          />
+          <div className="flex justify-end gap-1.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setReplyTargetId(null);
+                setReplyDraft("");
+              }}
+            >
+              <X size={12} />
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="accent"
+              disabled={!replyDraft.trim() || postingReply}
+              onClick={() => void submitReply(c.comment_id)}
+            >
+              {postingReply ? "Replying…" : "Reply"}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="link-btn inline-flex items-center gap-1 text-[11.5px]"
+          onClick={() => {
+            setReplyTargetId(c.comment_id);
+            setReplyDraft("");
+          }}
+        >
+          <Reply size={11} />
+          Reply
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function CommentsPanel({
+  spaceId,
+  me,
+  artifact,
+  mode,
+  versions,
+  comments,
+  reviews,
+  people,
+  textContent,
+  blocks,
+  chartSpec,
+  modelPref,
+  pendingAnchor,
+  selectedCommentId,
+  onClearPendingAnchor,
+  onSelectComment,
+  onCommentsChanged,
+  onReviewsChanged,
+  onOpenVersion,
+  onCompareVersions,
+}: CommentsPanelProps) {
+  const { closed } = useSpace();
+  const otherPeople = useMemo(() => people.filter((p) => p.principal_id !== me), [people, me]);
+  const openComments = useMemo(
+    () => comments.filter((c) => c.status === "open" && !c.deleted_at),
+    [comments],
+  );
+  const resolvedComments = useMemo(() => comments.filter((c) => c.status === "resolved"), [comments]);
+  const [filter, setFilter] = useState<"all" | "open" | "resolved">("all");
+  const visibleComments =
+    filter === "open" ? openComments : filter === "resolved" ? resolvedComments : comments;
+  const versionById = useMemo(() => new Map(versions.map((v) => [v.artifact_id, v])), [versions]);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+  const {
+    sourceDocs,
+    selectedSourceId,
+    setSelectedSourceId,
+    latestReview,
+    activeReview,
+    canApplyToSource,
+    canApply,
+  } = useApplyTarget({ spaceId, artifact, mode, reviews, selectedCommentId, openComments, setCheckedIds });
+  const [draftBody, setDraftBody] = useState("");
+  const [manualAnchorRef, setManualAnchorRef] = useState("");
+  const [posting, setPosting] = useState(false);
+  const submitComment = async () => {
+    const trimmed = draftBody.trim();
+    if (!trimmed || posting) return;
+    setPosting(true);
+    try {
+      const anchor = pendingAnchor ?? parseManualAnchor(mode, manualAnchorRef);
+      await reviewApi.addComment(spaceId, artifact.artifact_id, { body: trimmed, anchor });
+      setDraftBody("");
+      setManualAnchorRef("");
+      onClearPendingAnchor();
+      onCommentsChanged();
+      toast.success("Comment added");
+    } catch (err) {
+      toast.error((err as Error).message || "Could not add comment");
+    } finally {
+      setPosting(false);
+    }
+  };
+  const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
+  const [postingReply, setPostingReply] = useState(false);
+  const {
+    submitReply,
+    editingId,
+    setEditingId,
+    editDraft,
+    setEditDraft,
+    savingEdit,
+    submitEdit,
+    toggleStatus,
+    deleteComment,
+    toggleChecked,
+  } = useCommentActions({
+    spaceId,
+    artifact,
+    onCommentsChanged,
+    setCheckedIds,
+    setReplyTargetId,
+    replyDraft,
+    setReplyDraft,
+    postingReply,
+    setPostingReply,
+  });
+  const toggleAllOpen = () =>
+    setCheckedIds(
+      checkedIds.size === openComments.length ? new Set() : new Set(openComments.map((c) => c.comment_id)),
+    );
+  const applyIds = checkedIds.size > 0 ? Array.from(checkedIds) : openComments.map((c) => c.comment_id);
+  const applyCount = Math.min(applyIds.length, MAX_APPLY);
+  const canModelPicker = useFeature("model_picker");
+  const [applyOpen, setApplyOpen] = useState(false);
+  const {
+    applyInstruction,
+    setApplyInstruction,
+    applyRole,
+    setApplyRole,
+    applying,
+    applyError,
+    startApply,
+    cancellingId,
+    cancelReview,
+    reapplyReview,
+  } = useApplyComments({
+    spaceId,
+    artifact,
+    mode,
+    modelPref,
+    onCommentsChanged,
+    onReviewsChanged,
+    onOpenVersion,
+    checkedIds,
+    setCheckedIds,
+    selectedSourceId,
+    applyIds,
+    canModelPicker,
+    setApplyOpen,
+  });
   const anchorLabel = formatAnchorLabel(pendingAnchor);
   const latestRunning = Boolean(
     latestReview && ["running", "ready", "applying"].includes(latestReview.status),
@@ -541,219 +1375,50 @@ export function CommentsPanel({
   return (
     <div className="flex flex-col gap-3 p-3.5" data-testid="review-comments-panel">
       {!closed && (
-        <form
-          className="relative flex flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submitComment();
-          }}
-        >
-          {pendingAnchor ? (
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="review-anchor-pill">
-                <MapPin size={11} />
-                <span>{anchorLabel || "Selected place"}</span>
-              </span>
-              <button
-                type="button"
-                className="link-btn"
-                onClick={onClearPendingAnchor}
-                aria-label="Clear selected location"
-              >
-                Clear place
-              </button>
-            </div>
-          ) : (
-            <input
-              className={INPUT_CLS}
-              value={manualAnchorRef}
-              onChange={(e) => setManualAnchorRef(e.target.value)}
-              placeholder={
-                mode === "xlsx"
-                  ? "Click a cell in the sheet, or type e.g. Model!C14"
-                  : mode === "pdf"
-                    ? "Select a page or region in the preview, or type Page 3"
-                    : mode === "pptx"
-                      ? "Pick a slide in the preview, or type Slide 2"
-                      : "Click or select text in the preview to anchor, or add a note…"
-              }
-              aria-label="Optional document location"
-            />
-          )}
-          {pendingAnchor?.quote && (
-            <div className={QUOTE_CLS}>“{String(pendingAnchor.quote).slice(0, 220)}”</div>
-          )}
-          <MentionTextarea
-            value={draftBody}
-            onChange={setDraftBody}
-            people={otherPeople}
-            placeholder="Write a review comment (type @ to notify a teammate)…"
-            ariaLabel="New review comment"
-            onSubmitShortcut={() => void submitComment()}
-          />
-          <div className="flex items-center justify-between gap-2">
-            <span className="lbl text-[11px]">⌘Enter to post</span>
-            <Button type="submit" size="sm" variant="default" disabled={!draftBody.trim() || posting}>
-              {posting ? "Posting…" : "Add comment"}
-            </Button>
-          </div>
-        </form>
+        <NewCommentForm
+          mode={mode}
+          pendingAnchor={pendingAnchor}
+          onClearPendingAnchor={onClearPendingAnchor}
+          otherPeople={otherPeople}
+          draftBody={draftBody}
+          setDraftBody={setDraftBody}
+          manualAnchorRef={manualAnchorRef}
+          setManualAnchorRef={setManualAnchorRef}
+          posting={posting}
+          submitComment={submitComment}
+          anchorLabel={anchorLabel}
+        />
       )}
 
       {latestReview && (
-        <div
-          className={cn(
-            "flex flex-col gap-2 rounded-[10px] border px-3 py-2.5",
-            latestReview.status === "stale" || latestReview.status === "failed"
-              ? "border-[var(--warn-line)] bg-[var(--warn-bg)]"
-              : "border-[var(--line)] bg-[var(--card)]",
-          )}
-          data-testid="review-status-card"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              {latestRunning ? (
-                <Loader2 size={13} className="animate-spin text-blue-500" />
-              ) : (
-                <Sparkles size={13} className="text-[var(--brand-accent)]" />
-              )}
-              <strong className="text-[12.5px]">{reviewHeadline(latestReview)}</strong>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {latestRunning && latestReview.requested_by === me && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={cancellingId === latestReview.review_id}
-                  onClick={() => void cancelReview(latestReview.review_id)}
-                >
-                  <Square size={11} />
-                  {cancellingId === latestReview.review_id ? "Stopping…" : "Stop"}
-                </Button>
-              )}
-              {latestReview.status === "stale" && !closed && (
-                <Button size="sm" variant="accent" onClick={() => void reapplyReview(latestReview.review_id)}>
-                  Apply to latest version
-                </Button>
-              )}
-              {latestReview.status === "done" && latestReview.new_artifact_id && (
-                <>
-                  {latestReview.new_artifact_id !== artifact.artifact_id && (
-                    <Button
-                      size="sm"
-                      variant="accent"
-                      onClick={() => onOpenVersion(latestReview.new_artifact_id!)}
-                    >
-                      Open v{latestReview.new_version ?? ""}
-                    </Button>
-                  )}
-                  {onCompareVersions && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        onCompareVersions({
-                          leftId: latestReview.artifact_id,
-                          rightId: latestReview.new_artifact_id!,
-                        })
-                      }
-                    >
-                      <GitCompare size={12} />
-                      Compare
-                    </Button>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-
-          {latestReview.error && (
-            <div className="text-[12.5px] text-[var(--alert-ink)]">{latestReview.error}</div>
-          )}
-
-          {latestReview.changes.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              {latestReview.changes.map((ch, idx) => (
-                <div
-                  key={`${ch.comment_id}-${idx}`}
-                  className="flex flex-col gap-[3px] rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 py-1.5 text-[12px]"
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="font-semibold">{ch.place || "Document"}</span>
-                    <Badge variant={ch.status === "applied" ? "success" : "warning"}>
-                      {ch.status === "applied" ? "Applied" : "Refused"}
-                    </Badge>
-                  </div>
-                  {ch.status === "applied" ? (
-                    <div className="[overflow-wrap:anywhere]">
-                      {ch.before && <span className={DEL_CLS}>{ch.before}</span>}{" "}
-                      {ch.after && <span className={INS_CLS}>{ch.after}</span>}
-                    </div>
-                  ) : (
-                    <div className="lbl">{ch.reason}</div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {latestReview.not_done.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              {latestReview.not_done.map((nd) => (
-                <div
-                  key={nd.comment_id}
-                  className="flex flex-col gap-[3px] rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 py-1.5 text-[12px]"
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="lbl">Left open</span>
-                    <Badge variant="outline">Not edited</Badge>
-                  </div>
-                  <div className="text-[12px]">{nd.reason}</div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <LatestReviewCard
+          me={me}
+          artifact={artifact}
+          onOpenVersion={onOpenVersion}
+          onCompareVersions={onCompareVersions}
+          closed={closed}
+          latestReview={latestReview}
+          cancellingId={cancellingId}
+          cancelReview={cancelReview}
+          reapplyReview={reapplyReview}
+          latestRunning={latestRunning}
+        />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="tab-strip compact">
-          {(
-            [
-              ["all", `All (${comments.length})`],
-              ["open", `Open (${openComments.length})`],
-              ["resolved", `Resolved (${resolvedComments.length})`],
-            ] as const
-          ).map(([id, lbl]) => (
-            <button
-              key={id}
-              type="button"
-              className={cn(filter === id && "on")}
-              onClick={() => setFilter(id)}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
-
-        {!closed && openComments.length > 0 && canApply && (
-          <div className="flex items-center gap-1.5">
-            <button type="button" className="link-btn" onClick={toggleAllOpen}>
-              {checkedIds.size === openComments.length ? "Clear ticks" : "Tick all open"}
-            </button>
-            <Button
-              size="sm"
-              variant={applyOpen ? "accent" : "outline"}
-              disabled={Boolean(activeReview)}
-              onClick={() => setApplyOpen((o) => !o)}
-              data-testid="apply-comments-toggle"
-            >
-              <Sparkles size={12} />
-              Apply comments{checkedIds.size > 0 ? ` (${checkedIds.size})` : ""}
-            </Button>
-          </div>
-        )}
-      </div>
+      <CommentFilters
+        comments={comments}
+        closed={closed}
+        openComments={openComments}
+        resolvedComments={resolvedComments}
+        filter={filter}
+        setFilter={setFilter}
+        checkedIds={checkedIds}
+        activeReview={activeReview}
+        canApply={canApply}
+        toggleAllOpen={toggleAllOpen}
+        applyOpen={applyOpen}
+        setApplyOpen={setApplyOpen}
+      />
 
       {!closed && mode === "pdf" && openComments.length > 0 && sourceDocs.length === 0 && (
         <div className="safe-note text-[12px]">
@@ -763,61 +1428,23 @@ export function CommentsPanel({
       )}
 
       {applyOpen && !closed && openComments.length > 0 && (
-        <div
-          className="flex flex-col gap-2 rounded-[10px] border border-[var(--line-strong)] bg-[var(--accent-bg)] px-3 py-2.5"
-          data-testid="apply-comments-box"
-        >
-          <div className="text-[12.5px] font-semibold">
-            Apply {applyIds.length > MAX_APPLY ? `the first ${MAX_APPLY} of ${applyIds.length}` : applyCount}{" "}
-            open comment
-            {applyIds.length === 1 ? "" : "s"}
-            {mode === "docx" ? " as Word tracked changes" : " as a new version"}
-          </div>
-          {applyIds.length > MAX_APPLY && (
-            <div className="safe-note text-[12px]">
-              Up to {MAX_APPLY} comments can be applied at a time. The other {applyIds.length - MAX_APPLY}{" "}
-              stay open. Apply again for them.
-            </div>
-          )}
-          {canApplyToSource && (
-            <label className="lbl flex items-center gap-1.5">
-              Apply to source document:
-              <select
-                className="version-select"
-                value={selectedSourceId}
-                onChange={(e) => setSelectedSourceId(e.target.value)}
-              >
-                {sourceDocs.map((d) => (
-                  <option key={d.artifact_id} value={d.artifact_id}>
-                    {d.title} (v{d.version}, {d.render_mode.toUpperCase()})
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <textarea
-            rows={2}
-            className="review-textarea"
-            value={applyInstruction}
-            onChange={(e) => setApplyInstruction(e.target.value)}
-            placeholder="Optional instruction for the agent (e.g., keep tone concise)…"
-          />
-          {applyError && <div className="text-[12px] text-[var(--alert-ink)]">{applyError}</div>}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="lbl inline-flex items-center gap-1.5">
-              Mode:
-              <ModeSelect className="version-select" value={applyRole} onChange={setApplyRole} />
-            </label>
-            <div className="flex gap-1.5">
-              <Button size="sm" variant="ghost" onClick={() => setApplyOpen(false)}>
-                Cancel
-              </Button>
-              <Button size="sm" variant="accent" disabled={applying} onClick={() => void startApply()}>
-                {applying ? "Starting…" : "Apply now"}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <ApplyCommentsBox
+          mode={mode}
+          sourceDocs={sourceDocs}
+          selectedSourceId={selectedSourceId}
+          setSelectedSourceId={setSelectedSourceId}
+          canApplyToSource={canApplyToSource}
+          applyIds={applyIds}
+          applyCount={applyCount}
+          setApplyOpen={setApplyOpen}
+          applyInstruction={applyInstruction}
+          setApplyInstruction={setApplyInstruction}
+          applyRole={applyRole}
+          setApplyRole={setApplyRole}
+          applying={applying}
+          applyError={applyError}
+          startApply={startApply}
+        />
       )}
 
       {visibleComments.length === 0 ? (
@@ -857,78 +1484,22 @@ export function CommentsPanel({
               )}
               data-testid={`review-comment-${c.comment_id}`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  {!closed && c.status === "open" && !isDeleted && canApply && (
-                    <input
-                      type="checkbox"
-                      aria-label={`Select comment by ${c.author_name || c.author}`}
-                      checked={checkedIds.has(c.comment_id)}
-                      onChange={() => toggleChecked(c.comment_id)}
-                    />
-                  )}
-                  <strong className="text-[12.5px]">{c.author_name || c.author}</strong>
-                  {label && (
-                    <button
-                      type="button"
-                      className="review-anchor-pill is-clickable"
-                      title="Jump to this place in the document"
-                      onClick={() => onSelectComment(c)}
-                    >
-                      <MapPin size={10} />
-                      <span>{label}</span>
-                    </button>
-                  )}
-                  {matchState === "earlier" && (
-                    <Badge variant="outline">On {c.version ? `v${c.version}` : "earlier version"}</Badge>
-                  )}
-                  <Badge variant={c.status === "open" ? "warning" : "success"}>
-                    {c.status === "open" ? "Open" : "Resolved"}
-                  </Badge>
-                  <span className="lbl text-[11px]">
-                    {dateTime(c.created_at)}
-                    {c.edited_at ? " · edited" : ""}
-                  </span>
-                </div>
-
-                {!isDeleted && !closed && (
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title={c.status === "open" ? "Resolve comment" : "Reopen comment"}
-                      onClick={() => void toggleStatus(c)}
-                    >
-                      {c.status === "open" ? <Check size={12} /> : <RotateCcw size={12} />}
-                    </Button>
-                    {c.author === me && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          title="Edit comment"
-                          aria-label="Edit comment"
-                          onClick={() => {
-                            setEditingId(c.comment_id);
-                            setEditDraft(c.body);
-                          }}
-                        >
-                          <Pencil size={12} />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          title="Delete comment"
-                          aria-label="Delete comment"
-                          onClick={() => void deleteComment(c)}
-                        >
-                          <Trash2 size={12} />
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
+              <CommentHeader
+                me={me}
+                onSelectComment={onSelectComment}
+                closed={closed}
+                checkedIds={checkedIds}
+                canApply={canApply}
+                setEditingId={setEditingId}
+                setEditDraft={setEditDraft}
+                toggleStatus={toggleStatus}
+                deleteComment={deleteComment}
+                toggleChecked={toggleChecked}
+                c={c}
+                matchState={matchState}
+                label={label}
+                isDeleted={isDeleted}
+              />
 
               {quote && (
                 <button
@@ -970,110 +1541,32 @@ export function CommentsPanel({
               )}
 
               {replies.length > 0 && (
-                <div className="mt-1 flex flex-col gap-2 border-l-2 border-l-[var(--line)] pl-3">
-                  {replies.map((r) => (
-                    <div key={r.comment_id} className="flex flex-col gap-0.5 text-[12.5px]">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex items-center gap-1.5">
-                          <strong className="text-[12px]">{r.author_name || r.author}</strong>
-                          <span className="lbl text-[11px]">
-                            {dateTime(r.created_at)}
-                            {r.edited_at ? " · edited" : ""}
-                          </span>
-                        </div>
-                        {r.author === me && !closed && (
-                          <div className="flex gap-0.5">
-                            <button
-                              type="button"
-                              className="icon-tiny"
-                              aria-label="Edit reply"
-                              onClick={() => {
-                                setEditingId(r.comment_id);
-                                setEditDraft(r.body);
-                              }}
-                            >
-                              <Pencil size={11} />
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-tiny"
-                              aria-label="Delete reply"
-                              onClick={() => void deleteComment(r)}
-                            >
-                              <Trash2 size={11} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                      {editingId === r.comment_id ? (
-                        <InlineEditForm
-                          value={editDraft}
-                          onChange={setEditDraft}
-                          people={otherPeople}
-                          placeholder="Edit reply…"
-                          ariaLabel="Edit reply"
-                          saving={savingEdit}
-                          className="mt-1"
-                          onCancel={() => setEditingId(null)}
-                          onSave={() => void submitEdit(r.comment_id)}
-                        />
-                      ) : (
-                        <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{r.body}</div>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                <CommentReplies
+                  me={me}
+                  closed={closed}
+                  otherPeople={otherPeople}
+                  editingId={editingId}
+                  setEditingId={setEditingId}
+                  editDraft={editDraft}
+                  setEditDraft={setEditDraft}
+                  savingEdit={savingEdit}
+                  submitEdit={submitEdit}
+                  deleteComment={deleteComment}
+                  replies={replies}
+                />
               )}
 
               {!isDeleted && !closed && (
-                <div>
-                  {replyTargetId === c.comment_id ? (
-                    <div className="mt-1 flex flex-col gap-1.5">
-                      <MentionTextarea
-                        value={replyDraft}
-                        onChange={setReplyDraft}
-                        people={otherPeople}
-                        placeholder="Write a reply…"
-                        ariaLabel="Write a reply"
-                        autoFocus
-                        onSubmitShortcut={() => void submitReply(c.comment_id)}
-                      />
-                      <div className="flex justify-end gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setReplyTargetId(null);
-                            setReplyDraft("");
-                          }}
-                        >
-                          <X size={12} />
-                          Cancel
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="accent"
-                          disabled={!replyDraft.trim() || postingReply}
-                          onClick={() => void submitReply(c.comment_id)}
-                        >
-                          {postingReply ? "Replying…" : "Reply"}
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="link-btn inline-flex items-center gap-1 text-[11.5px]"
-                      onClick={() => {
-                        setReplyTargetId(c.comment_id);
-                        setReplyDraft("");
-                      }}
-                    >
-                      <Reply size={11} />
-                      Reply
-                    </button>
-                  )}
-                </div>
+                <CommentReplyBox
+                  otherPeople={otherPeople}
+                  replyTargetId={replyTargetId}
+                  setReplyTargetId={setReplyTargetId}
+                  replyDraft={replyDraft}
+                  setReplyDraft={setReplyDraft}
+                  postingReply={postingReply}
+                  submitReply={submitReply}
+                  c={c}
+                />
               )}
             </div>
           );

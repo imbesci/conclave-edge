@@ -14,12 +14,23 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { api, type ArtifactComment, type ArtifactDetail, type Person } from "@/lib/api";
 import {
+  type DiagramLiveStatus,
   diagramsApi,
+  type DiagramVersionItem,
   parseDiagramVersionConflict,
   triggerBlobDownload,
   type DiagramCollaboratorWire,
@@ -46,24 +57,35 @@ import {
   DiagramConflictBanner,
   LiveStatusPill,
 } from "./DiagramCard";
+import type { AppRoute } from "@/lib/router";
 
-export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { diagramId: string }) {
-  const [dirty, setDirty] = useState(false);
-  const dirtyRef = useRef(false);
-  dirtyRef.current = dirty;
-  useEffect(() => {
-    return registerUnsavedSource(() =>
-      dirtyRef.current ? "You have unsaved diagram changes. Save a new version or discard them?" : null,
-    );
-  }, []);
-  const shownIdRef = useRef<string | null>(null);
-  const loadSeqRef = useRef(0);
-  const [detail, setDetail] = useState<DiagramDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [titleDraft, setTitleDraft] = useState("");
-  const [conflict, setConflict] = useState<DiagramVersionConflict | null>(null);
-  const [selectedElements, setSelectedElements] = useState<SelectedDiagramElement[]>([]);
+type UseDiagramDetailOptions = {
+  diagramId: string;
+  setDirty: Dispatch<SetStateAction<boolean>>;
+  shownIdRef: RefObject<string | null>;
+  loadSeqRef: RefObject<number>;
+  detail: DiagramDetail | null;
+  setDetail: Dispatch<SetStateAction<DiagramDetail | null>>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
+  setError: Dispatch<SetStateAction<string | null>>;
+  setTitleDraft: Dispatch<SetStateAction<string>>;
+  setConflict: Dispatch<SetStateAction<DiagramVersionConflict | null>>;
+  setSelectedElements: Dispatch<SetStateAction<SelectedDiagramElement[]>>;
+};
+
+function useDiagramDetail({
+  diagramId,
+  setDirty,
+  shownIdRef,
+  loadSeqRef,
+  detail,
+  setDetail,
+  setLoading,
+  setError,
+  setTitleDraft,
+  setConflict,
+  setSelectedElements,
+}: UseDiagramDetailOptions) {
   const [artifactDetail, setArtifactDetail] = useState<ArtifactDetail | null>(null);
   const [comments, setComments] = useState<ArtifactComment[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
@@ -119,14 +141,42 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       setComments(ad.comments ?? []);
     } catch {}
   }, [detail]);
-  const isOldVersion = Boolean(detail && detail.diagram_id !== detail.latest_diagram_id);
-  const [connStatus, setConnStatus] = useState<DiagramConnectionStatus>("connecting");
-  const livePaused = connStatus === "paused" || connStatus === "expired" || connStatus === "revoked";
-  const canEditLive = Boolean(detail?.can_edit && !isOldVersion && !livePaused);
-  const canvasRef = useRef<DiagramCanvasHandle>(null);
-  const [saveOpen, setSaveOpen] = useState(false);
-  const [saveNote, setSaveNote] = useState("");
-  const [postToRoom, setPostToRoom] = useState(true);
+  return { artifactDetail, comments, people, loadDiagram, refreshComments };
+}
+
+type UseDiagramVersionsOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  setDirty: Dispatch<SetStateAction<boolean>>;
+  shownIdRef: RefObject<string | null>;
+  detail: DiagramDetail | null;
+  setDetail: Dispatch<SetStateAction<DiagramDetail | null>>;
+  titleDraft: string;
+  setTitleDraft: Dispatch<SetStateAction<string>>;
+  setConflict: Dispatch<SetStateAction<DiagramVersionConflict | null>>;
+  isOldVersion: boolean;
+  canvasRef: RefObject<DiagramCanvasHandle | null>;
+  setSaveOpen: Dispatch<SetStateAction<boolean>>;
+  saveNote: string;
+  setSaveNote: Dispatch<SetStateAction<string>>;
+  postToRoom: boolean;
+};
+
+function useDiagramVersions({
+  navigate,
+  setDirty,
+  shownIdRef,
+  detail,
+  setDetail,
+  titleDraft,
+  setTitleDraft,
+  setConflict,
+  isOldVersion,
+  canvasRef,
+  setSaveOpen,
+  saveNote,
+  setSaveNote,
+  postToRoom,
+}: UseDiagramVersionsOptions) {
   const [saving, setSaving] = useState(false);
   const handleSaveVersion = async (overwriteNewer = false) => {
     if (!detail || saving || isOldVersion) return;
@@ -200,6 +250,36 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       setSaving(false);
     }
   };
+  return { saving, handleSaveVersion, handleRestoreVersion };
+}
+
+type UseDiagramAgentOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  shownIdRef: RefObject<string | null>;
+  detail: DiagramDetail | null;
+  setDetail: Dispatch<SetStateAction<DiagramDetail | null>>;
+  titleDraft: string;
+  setTitleDraft: Dispatch<SetStateAction<string>>;
+  setConflict: Dispatch<SetStateAction<DiagramVersionConflict | null>>;
+  selectedElements: SelectedDiagramElement[];
+  comments: ArtifactComment[];
+  isOldVersion: boolean;
+  canvasRef: RefObject<DiagramCanvasHandle | null>;
+};
+
+function useDiagramAgent({
+  navigate,
+  shownIdRef,
+  detail,
+  setDetail,
+  titleDraft,
+  setTitleDraft,
+  setConflict,
+  selectedElements,
+  comments,
+  isOldVersion,
+  canvasRef,
+}: UseDiagramAgentOptions) {
   const handleRemoteVersion = useCallback(
     (ev: RemoteVersionEvent) => {
       if (!detail) return;
@@ -276,6 +356,613 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       toast.error((err as Error).message || `Could not export ${fmt.toUpperCase()}.`);
     }
   };
+  return {
+    handleRemoteVersion,
+    agentOpen,
+    setAgentOpen,
+    agentPrompt,
+    setAgentPrompt,
+    agentBusy,
+    scopeToSelection,
+    setScopeToSelection,
+    handleAskAgent,
+    handleExport,
+  };
+}
+
+type DiagramTitleBarProps = {
+  me: Person;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  setDirty: Dispatch<SetStateAction<boolean>>;
+  detail: DiagramDetail;
+  titleDraft: string;
+  setTitleDraft: Dispatch<SetStateAction<string>>;
+  isOldVersion: boolean;
+  connStatus: DiagramLiveStatus;
+  canEditLive: boolean;
+  uniquePeopleOnline: DiagramCollaboratorWire[];
+};
+
+function DiagramTitleBar({
+  me,
+  navigate,
+  setDirty,
+  detail,
+  titleDraft,
+  setTitleDraft,
+  isOldVersion,
+  connStatus,
+  canEditLive,
+  uniquePeopleOnline,
+}: DiagramTitleBarProps) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2 max-[740px]:w-full max-[740px]:flex-nowrap max-[740px]:gap-1.5">
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => ifDiscardable(() => navigate({ view: "space", spaceId: detail.space_id }))}
+        title={`Back to ${detail.space_name}`}
+        aria-label={`Back to ${detail.space_name}`}
+      >
+        <ArrowLeft size={14} />
+        <span className="max-[740px]:hidden">{detail.space_name}</span>
+      </Button>
+      <input
+        aria-label="Diagram title"
+        className="min-w-[140px] max-w-[300px] rounded-md border border-transparent bg-transparent px-[7px] py-[3px] text-[14.5px] font-[620] text-[var(--text)] hover:border-[var(--line)] focus:border-[var(--brand-accent)] focus:bg-[var(--bg)] focus:outline-none max-[740px]:flex-1 max-[740px]:min-w-0 max-[740px]:max-w-none max-[740px]:px-[5px] max-[740px]:text-ellipsis"
+        value={titleDraft}
+        disabled={!canEditLive}
+        onChange={(e) => {
+          setTitleDraft(e.target.value);
+          setDirty(true);
+        }}
+      />
+      {detail.versions.length > 1 ? (
+        <select
+          aria-label="Diagram version"
+          className="version-select"
+          value={detail.diagram_id}
+          onChange={(e) => {
+            const nextId = e.target.value;
+            ifDiscardable(() => navigate({ view: "diagram", diagramId: nextId }));
+          }}
+        >
+          {detail.versions.map((v) => (
+            <option key={v.diagram_id} value={v.diagram_id}>
+              v{v.version} · {v.saved_by_name || v.saved_by || "Saved"} · {dateTime(v.created_at)}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <Badge variant="outline">v{detail.version}</Badge>
+      )}
+      <LiveStatusPill isLatest={!isOldVersion} status={connStatus} hideLabelOnMobile />
+      {!isOldVersion && uniquePeopleOnline.length > 0 && (
+        <div className="inline-flex items-center gap-1 max-[740px]:hidden" aria-label="Active collaborators">
+          <Users size={12} className="text-muted-foreground" />
+          {uniquePeopleOnline.slice(0, 5).map((c) => (
+            <span
+              key={c.principal_id}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] px-[7px] py-0.5 text-[11.5px] font-medium"
+              style={{ borderColor: c.color.stroke, background: c.color.background, color: "#0f172a" }}
+            >
+              <span className="size-1.5 rounded-full" style={{ background: c.color.stroke }} />
+              {c.principal_id === me.principal_id ? `${c.display_name} (you)` : c.display_name}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type DiagramActionsProps = {
+  dirty: boolean;
+  detail: DiagramDetail;
+  selectedElements: SelectedDiagramElement[];
+  isOldVersion: boolean;
+  canEditLive: boolean;
+  canvasRef: RefObject<DiagramCanvasHandle | null>;
+  setSaveOpen: Dispatch<SetStateAction<boolean>>;
+  saving: boolean;
+  handleRestoreVersion: () => Promise<void>;
+  agentOpen: boolean;
+  setAgentOpen: Dispatch<SetStateAction<boolean>>;
+  handleExport: (fmt: "png" | "jpeg" | "svg" | "json") => Promise<void>;
+  openCommentsCount: number;
+  commentsOpen: boolean;
+  setCommentsOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function DiagramActions({
+  dirty,
+  detail,
+  selectedElements,
+  isOldVersion,
+  canEditLive,
+  canvasRef,
+  setSaveOpen,
+  saving,
+  handleRestoreVersion,
+  agentOpen,
+  setAgentOpen,
+  handleExport,
+  openCommentsCount,
+  commentsOpen,
+  setCommentsOpen,
+}: DiagramActionsProps) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2 max-[740px]:w-full max-[740px]:flex-nowrap max-[740px]:gap-1.5 max-[740px]:overflow-x-auto max-[740px]:pb-px max-[740px]:[scrollbar-width:none] max-[740px]:[&::-webkit-scrollbar]:hidden max-[740px]:[&>*]:shrink-0">
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => canvasRef.current?.zoomToFit()}
+        title="Fit diagram to view"
+      >
+        <Maximize2 size={13} />
+        Fit
+      </Button>
+      <Button
+        size="sm"
+        variant={agentOpen || selectedElements.length > 0 ? "accent" : "outline"}
+        onClick={() => setAgentOpen((o) => !o)}
+        disabled={!canEditLive}
+      >
+        <Sparkles size={13} />
+        {selectedElements.length > 0
+          ? `Edit with agent (${selectedElements.length} selected)`
+          : "Edit with agent"}
+      </Button>
+      <Button
+        size="sm"
+        variant={commentsOpen ? "accent" : "outline"}
+        onClick={() => setCommentsOpen((o) => !o)}
+      >
+        <MessageSquare size={13} />
+        Comments{openCommentsCount ? ` (${openCommentsCount})` : ""}
+      </Button>
+      <Menu
+        label="Download diagram"
+        align="end"
+        triggerClassName="btn small"
+        trigger={
+          <>
+            <Download size={13} />
+            Download
+            <ChevronDown size={12} />
+          </>
+        }
+      >
+        <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("png")}>
+          Download PNG (.png)
+        </MenuItem>
+        <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("jpeg")}>
+          Download JPEG (.jpg)
+        </MenuItem>
+        <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("svg")}>
+          Download SVG (.svg)
+        </MenuItem>
+        <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("json")}>
+          Download raw (.excalidraw)
+        </MenuItem>
+      </Menu>
+      {isOldVersion ? (
+        <Button
+          size="sm"
+          variant="accent"
+          disabled={!detail.can_edit || saving}
+          onClick={() => void handleRestoreVersion()}
+        >
+          <RotateCcw size={13} />
+          {saving ? "Restoring…" : `Restore v${detail.version}`}
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          variant={dirty ? "accent" : "outline"}
+          disabled={!canEditLive || saving}
+          onClick={() => setSaveOpen(true)}
+          data-testid="diagram-save-btn"
+        >
+          <Save size={13} />
+          {dirty ? `Save v${detail.version + 1}` : "Save version"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type OldVersionBannerProps = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  detail: DiagramDetail;
+  saving: boolean;
+  handleRestoreVersion: () => Promise<void>;
+  latestVersionObj: DiagramVersionItem;
+};
+
+function OldVersionBanner({
+  navigate,
+  detail,
+  saving,
+  handleRestoreVersion,
+  latestVersionObj,
+}: OldVersionBannerProps) {
+  return (
+    <div className={DG_BANNER_CLS} role="status">
+      <div className="flex items-center gap-2">
+        <History size={15} />
+        <span>
+          Viewing historical snapshot <strong>v{detail.version}</strong> (read-only). Live edits happen on the
+          latest version{latestVersionObj ? ` (v${latestVersionObj.version})` : ""}.
+        </span>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => navigate({ view: "diagram", diagramId: detail.latest_diagram_id })}
+        >
+          <ExternalLink size={12} />
+          Open latest{latestVersionObj ? ` (v${latestVersionObj.version})` : ""}
+        </Button>
+        {detail.can_edit && (
+          <Button size="sm" variant="accent" onClick={() => void handleRestoreVersion()} disabled={saving}>
+            <RotateCcw size={12} />
+            Restore v{detail.version}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type NewerVersionBannerProps = {
+  detail: DiagramDetail;
+  loadDiagram: (id: string) => Promise<void>;
+  setReconnectKey: Dispatch<SetStateAction<number>>;
+};
+
+function NewerVersionBanner({ detail, loadDiagram, setReconnectKey }: NewerVersionBannerProps) {
+  return (
+    <div className={DG_BANNER_CLS} role="status">
+      <div className="flex items-center gap-2">
+        <AlertTriangle size={15} />
+        <span>
+          This diagram was updated and live editing on this view is paused. Refresh to view available
+          versions.
+        </span>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          setReconnectKey((k) => k + 1);
+          void loadDiagram(detail.diagram_id);
+        }}
+      >
+        Refresh
+      </Button>
+    </div>
+  );
+}
+
+type AskAgentFormProps = {
+  selectedElements: SelectedDiagramElement[];
+  setAgentOpen: Dispatch<SetStateAction<boolean>>;
+  agentPrompt: string;
+  setAgentPrompt: Dispatch<SetStateAction<string>>;
+  agentBusy: boolean;
+  scopeToSelection: boolean;
+  setScopeToSelection: Dispatch<SetStateAction<boolean>>;
+  handleAskAgent: (e: React.FormEvent) => Promise<void>;
+};
+
+function AskAgentForm({
+  selectedElements,
+  setAgentOpen,
+  agentPrompt,
+  setAgentPrompt,
+  agentBusy,
+  scopeToSelection,
+  setScopeToSelection,
+  handleAskAgent,
+}: AskAgentFormProps) {
+  return (
+    <form
+      className="flex flex-col gap-2 border-b border-[var(--line)] bg-[var(--card)] px-3.5 py-2.5 max-[740px]:px-2.5 max-[740px]:py-2"
+      onSubmit={(e) => void handleAskAgent(e)}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          value={agentPrompt}
+          onChange={(e) => setAgentPrompt(e.target.value)}
+          placeholder={
+            selectedElements.length > 0
+              ? "Ask Conclave to review, explain, or revise the selected elements…"
+              : "Ask Conclave to add components, connect services, reorganize, or annotate this diagram…"
+          }
+          className="flex-[1_1_320px]"
+          autoFocus
+        />
+        <Button type="submit" size="sm" variant="accent" disabled={!agentPrompt.trim() || agentBusy}>
+          {agentBusy ? "Starting…" : "Ask agent"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setAgentOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+      {selectedElements.length > 0 && (
+        <label className="lbl inline-flex items-center gap-1.5 text-[12px]">
+          <input
+            type="checkbox"
+            checked={scopeToSelection}
+            onChange={(e) => setScopeToSelection(e.target.checked)}
+          />
+          <span>
+            Focus on {selectedElements.length} selected element{selectedElements.length === 1 ? "" : "s"}:{" "}
+            {selectedElements
+              .slice(0, 3)
+              .map((el) => el.label || el.type)
+              .join(", ")}
+            {selectedElements.length > 3 ? ` +${selectedElements.length - 3} more` : ""}
+          </span>
+        </label>
+      )}
+      <div className="lbl text-[11.5px]">
+        Your live canvas edits are visible to the agent and preserved when it applies updates.
+      </div>
+    </form>
+  );
+}
+
+type DiagramCanvasPaneProps = {
+  setDirty: Dispatch<SetStateAction<boolean>>;
+  detail: DiagramDetail;
+  setSelectedElements: Dispatch<SetStateAction<SelectedDiagramElement[]>>;
+  isOldVersion: boolean;
+  setConnStatus: Dispatch<SetStateAction<DiagramLiveStatus>>;
+  canEditLive: boolean;
+  canvasRef: RefObject<DiagramCanvasHandle | null>;
+  handleRemoteVersion: (ev: RemoteVersionEvent) => void;
+  setScopeToSelection: Dispatch<SetStateAction<boolean>>;
+  setCollaborators: Dispatch<SetStateAction<DiagramCollaboratorWire[]>>;
+  reconnectKey: number;
+};
+
+function DiagramCanvasPane({
+  setDirty,
+  detail,
+  setSelectedElements,
+  isOldVersion,
+  setConnStatus,
+  canEditLive,
+  canvasRef,
+  handleRemoteVersion,
+  setScopeToSelection,
+  setCollaborators,
+  reconnectKey,
+}: DiagramCanvasPaneProps) {
+  return (
+    <DiagramCanvas
+      ref={canvasRef}
+      diagramId={detail.diagram_id}
+      seriesId={detail.series_id}
+      initialDocument={detail.document}
+      readOnly={!canEditLive}
+      liveEnabled={Boolean(detail.can_edit && !isOldVersion)}
+      reconnectKey={reconnectKey}
+      onDirtyChange={setDirty}
+      onSelectionChange={(els) => {
+        setSelectedElements(els);
+        if (els.length > 0) setScopeToSelection(true);
+      }}
+      onCollaboratorsChange={setCollaborators}
+      onStatusChange={setConnStatus}
+      onRemoteVersion={handleRemoteVersion}
+    />
+  );
+}
+
+type DiagramCommentsProps = {
+  me: Person;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  detail: DiagramDetail;
+  artifactDetail: ArtifactDetail;
+  comments: ArtifactComment[];
+  people: Person[];
+  refreshComments: () => Promise<void>;
+  setCommentsOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function DiagramComments({
+  me,
+  navigate,
+  detail,
+  artifactDetail,
+  comments,
+  people,
+  refreshComments,
+  setCommentsOpen,
+}: DiagramCommentsProps) {
+  return (
+    <aside
+      className="flex w-[340px] max-w-[42vw] min-h-0 flex-col overflow-auto border-l border-[var(--line)] bg-[var(--card)] max-[740px]:fixed max-[740px]:inset-0 max-[740px]:z-[70] max-[740px]:w-full max-[740px]:max-w-[100vw] max-[740px]:border-l-0 max-[740px]:pt-[env(safe-area-inset-top)] max-[740px]:pb-[env(safe-area-inset-bottom)]"
+      aria-label="Diagram comments"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] px-3.5 py-3 text-[13px] font-semibold">
+        <span>Review comments</span>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="hidden max-[740px]:inline-flex"
+          aria-label="Close comments"
+          onClick={() => setCommentsOpen(false)}
+        >
+          <X size={15} />
+        </Button>
+      </div>
+      <div className="flex-1 p-3">
+        <CommentsPanel
+          spaceId={detail.space_id}
+          me={me.principal_id}
+          artifact={artifactDetail.artifact}
+          mode="diagram"
+          versions={artifactDetail.versions}
+          comments={comments}
+          reviews={[]}
+          people={people}
+          pendingAnchor={null}
+          selectedCommentId={null}
+          onClearPendingAnchor={() => undefined}
+          onSelectComment={() => undefined}
+          onCommentsChanged={() => void refreshComments()}
+          onReviewsChanged={() => undefined}
+          onOpenVersion={(id) => ifDiscardable(() => navigate({ view: "diagram", diagramId: id }))}
+        />
+      </div>
+    </aside>
+  );
+}
+
+type SaveDiagramDialogProps = {
+  detail: DiagramDetail;
+  setSaveOpen: Dispatch<SetStateAction<boolean>>;
+  saveNote: string;
+  setSaveNote: Dispatch<SetStateAction<string>>;
+  postToRoom: boolean;
+  setPostToRoom: Dispatch<SetStateAction<boolean>>;
+  saving: boolean;
+  handleSaveVersion: (overwriteNewer?: boolean) => Promise<void>;
+};
+
+function SaveDiagramDialog({
+  detail,
+  setSaveOpen,
+  saveNote,
+  setSaveNote,
+  postToRoom,
+  setPostToRoom,
+  saving,
+  handleSaveVersion,
+}: SaveDiagramDialogProps) {
+  return (
+    <div className={DG_MODAL_BACKDROP} onClick={() => !saving && setSaveOpen(false)}>
+      <form
+        className={DG_MODAL_BOX}
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSaveVersion(false);
+        }}
+      >
+        <strong className="text-[15.5px]">Save diagram as v{detail.version + 1}</strong>
+        <div className="lbl text-[12.5px]">
+          Saves an immutable version snapshot to {detail.space_name} with full provenance and version history.
+        </div>
+        <label className="flex flex-col gap-[5px] text-[12.5px]">
+          <span>Version note (optional)</span>
+          <Input
+            value={saveNote}
+            onChange={(e) => setSaveNote(e.target.value)}
+            placeholder="e.g. Added Redis cache and failover path"
+            autoFocus
+          />
+        </label>
+        <label className="flex items-center gap-[7px] text-[12.5px]">
+          <input type="checkbox" checked={postToRoom} onChange={(e) => setPostToRoom(e.target.checked)} />
+          Post updated diagram card to room feed
+        </label>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={() => setSaveOpen(false)} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="accent" disabled={saving}>
+            {saving ? "Saving…" : `Save v${detail.version + 1}`}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { diagramId: string }) {
+  const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+  useEffect(() => {
+    return registerUnsavedSource(() =>
+      dirtyRef.current ? "You have unsaved diagram changes. Save a new version or discard them?" : null,
+    );
+  }, []);
+  const shownIdRef = useRef<string | null>(null);
+  const loadSeqRef = useRef(0);
+  const [detail, setDetail] = useState<DiagramDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [conflict, setConflict] = useState<DiagramVersionConflict | null>(null);
+  const [selectedElements, setSelectedElements] = useState<SelectedDiagramElement[]>([]);
+  const { artifactDetail, comments, people, loadDiagram, refreshComments } = useDiagramDetail({
+    diagramId,
+    setDirty,
+    shownIdRef,
+    loadSeqRef,
+    detail,
+    setDetail,
+    setLoading,
+    setError,
+    setTitleDraft,
+    setConflict,
+    setSelectedElements,
+  });
+  const isOldVersion = Boolean(detail && detail.diagram_id !== detail.latest_diagram_id);
+  const [connStatus, setConnStatus] = useState<DiagramConnectionStatus>("connecting");
+  const livePaused = connStatus === "paused" || connStatus === "expired" || connStatus === "revoked";
+  const canEditLive = Boolean(detail?.can_edit && !isOldVersion && !livePaused);
+  const canvasRef = useRef<DiagramCanvasHandle>(null);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveNote, setSaveNote] = useState("");
+  const [postToRoom, setPostToRoom] = useState(true);
+  const { saving, handleSaveVersion, handleRestoreVersion } = useDiagramVersions({
+    navigate,
+    setDirty,
+    shownIdRef,
+    detail,
+    setDetail,
+    titleDraft,
+    setTitleDraft,
+    setConflict,
+    isOldVersion,
+    canvasRef,
+    setSaveOpen,
+    saveNote,
+    setSaveNote,
+    postToRoom,
+  });
+  const {
+    handleRemoteVersion,
+    agentOpen,
+    setAgentOpen,
+    agentPrompt,
+    setAgentPrompt,
+    agentBusy,
+    scopeToSelection,
+    setScopeToSelection,
+    handleAskAgent,
+    handleExport,
+  } = useDiagramAgent({
+    navigate,
+    shownIdRef,
+    detail,
+    setDetail,
+    titleDraft,
+    setTitleDraft,
+    setConflict,
+    selectedElements,
+    comments,
+    isOldVersion,
+    canvasRef,
+  });
   const [collaborators, setCollaborators] = useState<DiagramCollaboratorWire[]>([]);
   const uniquePeopleOnline = useMemo(() => {
     const byPid = new Map<string, DiagramCollaboratorWire>();
@@ -319,177 +1006,46 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--bg)]" data-testid="diagram-workspace">
       <header className="z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--card)] px-3.5 py-2 max-[740px]:gap-1.5 max-[740px]:px-2.5 max-[740px]:py-1.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 max-[740px]:w-full max-[740px]:flex-nowrap max-[740px]:gap-1.5">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => ifDiscardable(() => navigate({ view: "space", spaceId: detail.space_id }))}
-            title={`Back to ${detail.space_name}`}
-            aria-label={`Back to ${detail.space_name}`}
-          >
-            <ArrowLeft size={14} />
-            <span className="max-[740px]:hidden">{detail.space_name}</span>
-          </Button>
-          <input
-            aria-label="Diagram title"
-            className="min-w-[140px] max-w-[300px] rounded-md border border-transparent bg-transparent px-[7px] py-[3px] text-[14.5px] font-[620] text-[var(--text)] hover:border-[var(--line)] focus:border-[var(--brand-accent)] focus:bg-[var(--bg)] focus:outline-none max-[740px]:flex-1 max-[740px]:min-w-0 max-[740px]:max-w-none max-[740px]:px-[5px] max-[740px]:text-ellipsis"
-            value={titleDraft}
-            disabled={!canEditLive}
-            onChange={(e) => {
-              setTitleDraft(e.target.value);
-              setDirty(true);
-            }}
-          />
-          {detail.versions.length > 1 ? (
-            <select
-              aria-label="Diagram version"
-              className="version-select"
-              value={detail.diagram_id}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                ifDiscardable(() => navigate({ view: "diagram", diagramId: nextId }));
-              }}
-            >
-              {detail.versions.map((v) => (
-                <option key={v.diagram_id} value={v.diagram_id}>
-                  v{v.version} · {v.saved_by_name || v.saved_by || "Saved"} · {dateTime(v.created_at)}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <Badge variant="outline">v{detail.version}</Badge>
-          )}
-          <LiveStatusPill isLatest={!isOldVersion} status={connStatus} hideLabelOnMobile />
-          {!isOldVersion && uniquePeopleOnline.length > 0 && (
-            <div
-              className="inline-flex items-center gap-1 max-[740px]:hidden"
-              aria-label="Active collaborators"
-            >
-              <Users size={12} className="text-muted-foreground" />
-              {uniquePeopleOnline.slice(0, 5).map((c) => (
-                <span
-                  key={c.principal_id}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] px-[7px] py-0.5 text-[11.5px] font-medium"
-                  style={{ borderColor: c.color.stroke, background: c.color.background, color: "#0f172a" }}
-                >
-                  <span className="size-1.5 rounded-full" style={{ background: c.color.stroke }} />
-                  {c.principal_id === me.principal_id ? `${c.display_name} (you)` : c.display_name}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        <DiagramTitleBar
+          me={me}
+          navigate={navigate}
+          setDirty={setDirty}
+          detail={detail}
+          titleDraft={titleDraft}
+          setTitleDraft={setTitleDraft}
+          isOldVersion={isOldVersion}
+          connStatus={connStatus}
+          canEditLive={canEditLive}
+          uniquePeopleOnline={uniquePeopleOnline}
+        />
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2 max-[740px]:w-full max-[740px]:flex-nowrap max-[740px]:gap-1.5 max-[740px]:overflow-x-auto max-[740px]:pb-px max-[740px]:[scrollbar-width:none] max-[740px]:[&::-webkit-scrollbar]:hidden max-[740px]:[&>*]:shrink-0">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => canvasRef.current?.zoomToFit()}
-            title="Fit diagram to view"
-          >
-            <Maximize2 size={13} />
-            Fit
-          </Button>
-          <Button
-            size="sm"
-            variant={agentOpen || selectedElements.length > 0 ? "accent" : "outline"}
-            onClick={() => setAgentOpen((o) => !o)}
-            disabled={!canEditLive}
-          >
-            <Sparkles size={13} />
-            {selectedElements.length > 0
-              ? `Edit with agent (${selectedElements.length} selected)`
-              : "Edit with agent"}
-          </Button>
-          <Button
-            size="sm"
-            variant={commentsOpen ? "accent" : "outline"}
-            onClick={() => setCommentsOpen((o) => !o)}
-          >
-            <MessageSquare size={13} />
-            Comments{openCommentsCount ? ` (${openCommentsCount})` : ""}
-          </Button>
-          <Menu
-            label="Download diagram"
-            align="end"
-            triggerClassName="btn small"
-            trigger={
-              <>
-                <Download size={13} />
-                Download
-                <ChevronDown size={12} />
-              </>
-            }
-          >
-            <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("png")}>
-              Download PNG (.png)
-            </MenuItem>
-            <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("jpeg")}>
-              Download JPEG (.jpg)
-            </MenuItem>
-            <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("svg")}>
-              Download SVG (.svg)
-            </MenuItem>
-            <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("json")}>
-              Download raw (.excalidraw)
-            </MenuItem>
-          </Menu>
-          {isOldVersion ? (
-            <Button
-              size="sm"
-              variant="accent"
-              disabled={!detail.can_edit || saving}
-              onClick={() => void handleRestoreVersion()}
-            >
-              <RotateCcw size={13} />
-              {saving ? "Restoring…" : `Restore v${detail.version}`}
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant={dirty ? "accent" : "outline"}
-              disabled={!canEditLive || saving}
-              onClick={() => setSaveOpen(true)}
-              data-testid="diagram-save-btn"
-            >
-              <Save size={13} />
-              {dirty ? `Save v${detail.version + 1}` : "Save version"}
-            </Button>
-          )}
-        </div>
+        <DiagramActions
+          dirty={dirty}
+          detail={detail}
+          selectedElements={selectedElements}
+          isOldVersion={isOldVersion}
+          canEditLive={canEditLive}
+          canvasRef={canvasRef}
+          setSaveOpen={setSaveOpen}
+          saving={saving}
+          handleRestoreVersion={handleRestoreVersion}
+          agentOpen={agentOpen}
+          setAgentOpen={setAgentOpen}
+          handleExport={handleExport}
+          openCommentsCount={openCommentsCount}
+          commentsOpen={commentsOpen}
+          setCommentsOpen={setCommentsOpen}
+        />
       </header>
 
       {isOldVersion && (
-        <div className={DG_BANNER_CLS} role="status">
-          <div className="flex items-center gap-2">
-            <History size={15} />
-            <span>
-              Viewing historical snapshot <strong>v{detail.version}</strong> (read-only). Live edits happen on
-              the latest version{latestVersionObj ? ` (v${latestVersionObj.version})` : ""}.
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => navigate({ view: "diagram", diagramId: detail.latest_diagram_id })}
-            >
-              <ExternalLink size={12} />
-              Open latest{latestVersionObj ? ` (v${latestVersionObj.version})` : ""}
-            </Button>
-            {detail.can_edit && (
-              <Button
-                size="sm"
-                variant="accent"
-                onClick={() => void handleRestoreVersion()}
-                disabled={saving}
-              >
-                <RotateCcw size={12} />
-                Restore v{detail.version}
-              </Button>
-            )}
-          </div>
-        </div>
+        <OldVersionBanner
+          navigate={navigate}
+          detail={detail}
+          saving={saving}
+          handleRestoreVersion={handleRestoreVersion}
+          latestVersionObj={latestVersionObj}
+        />
       )}
 
       {!isOldVersion && connStatus === "expired" && (
@@ -505,25 +1061,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       )}
 
       {!isOldVersion && connStatus === "paused" && (
-        <div className={DG_BANNER_CLS} role="status">
-          <div className="flex items-center gap-2">
-            <AlertTriangle size={15} />
-            <span>
-              This diagram was updated and live editing on this view is paused. Refresh to view available
-              versions.
-            </span>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setReconnectKey((k) => k + 1);
-              void loadDiagram(detail.diagram_id);
-            }}
-          >
-            Refresh
-          </Button>
-        </div>
+        <NewerVersionBanner detail={detail} loadDiagram={loadDiagram} setReconnectKey={setReconnectKey} />
       )}
 
       {conflict && (
@@ -536,149 +1074,58 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       )}
 
       {agentOpen && canEditLive && (
-        <form
-          className="flex flex-col gap-2 border-b border-[var(--line)] bg-[var(--card)] px-3.5 py-2.5 max-[740px]:px-2.5 max-[740px]:py-2"
-          onSubmit={(e) => void handleAskAgent(e)}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              value={agentPrompt}
-              onChange={(e) => setAgentPrompt(e.target.value)}
-              placeholder={
-                selectedElements.length > 0
-                  ? "Ask Conclave to review, explain, or revise the selected elements…"
-                  : "Ask Conclave to add components, connect services, reorganize, or annotate this diagram…"
-              }
-              className="flex-[1_1_320px]"
-              autoFocus
-            />
-            <Button type="submit" size="sm" variant="accent" disabled={!agentPrompt.trim() || agentBusy}>
-              {agentBusy ? "Starting…" : "Ask agent"}
-            </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setAgentOpen(false)}>
-              Cancel
-            </Button>
-          </div>
-          {selectedElements.length > 0 && (
-            <label className="lbl inline-flex items-center gap-1.5 text-[12px]">
-              <input
-                type="checkbox"
-                checked={scopeToSelection}
-                onChange={(e) => setScopeToSelection(e.target.checked)}
-              />
-              <span>
-                Focus on {selectedElements.length} selected element{selectedElements.length === 1 ? "" : "s"}:{" "}
-                {selectedElements
-                  .slice(0, 3)
-                  .map((el) => el.label || el.type)
-                  .join(", ")}
-                {selectedElements.length > 3 ? ` +${selectedElements.length - 3} more` : ""}
-              </span>
-            </label>
-          )}
-          <div className="lbl text-[11.5px]">
-            Your live canvas edits are visible to the agent and preserved when it applies updates.
-          </div>
-        </form>
+        <AskAgentForm
+          selectedElements={selectedElements}
+          setAgentOpen={setAgentOpen}
+          agentPrompt={agentPrompt}
+          setAgentPrompt={setAgentPrompt}
+          agentBusy={agentBusy}
+          scopeToSelection={scopeToSelection}
+          setScopeToSelection={setScopeToSelection}
+          handleAskAgent={handleAskAgent}
+        />
       )}
 
       <div className="relative flex flex-1 min-h-0 overflow-hidden">
-        <DiagramCanvas
-          ref={canvasRef}
-          diagramId={detail.diagram_id}
-          seriesId={detail.series_id}
-          initialDocument={detail.document}
-          readOnly={!canEditLive}
-          liveEnabled={Boolean(detail.can_edit && !isOldVersion)}
+        <DiagramCanvasPane
+          setDirty={setDirty}
+          detail={detail}
+          setSelectedElements={setSelectedElements}
+          isOldVersion={isOldVersion}
+          setConnStatus={setConnStatus}
+          canEditLive={canEditLive}
+          canvasRef={canvasRef}
+          handleRemoteVersion={handleRemoteVersion}
+          setScopeToSelection={setScopeToSelection}
+          setCollaborators={setCollaborators}
           reconnectKey={reconnectKey}
-          onDirtyChange={setDirty}
-          onSelectionChange={(els) => {
-            setSelectedElements(els);
-            if (els.length > 0) setScopeToSelection(true);
-          }}
-          onCollaboratorsChange={setCollaborators}
-          onStatusChange={setConnStatus}
-          onRemoteVersion={handleRemoteVersion}
         />
 
         {commentsOpen && artifactDetail && (
-          <aside
-            className="flex w-[340px] max-w-[42vw] min-h-0 flex-col overflow-auto border-l border-[var(--line)] bg-[var(--card)] max-[740px]:fixed max-[740px]:inset-0 max-[740px]:z-[70] max-[740px]:w-full max-[740px]:max-w-[100vw] max-[740px]:border-l-0 max-[740px]:pt-[env(safe-area-inset-top)] max-[740px]:pb-[env(safe-area-inset-bottom)]"
-            aria-label="Diagram comments"
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] px-3.5 py-3 text-[13px] font-semibold">
-              <span>Review comments</span>
-              <Button
-                size="icon"
-                variant="ghost"
-                className="hidden max-[740px]:inline-flex"
-                aria-label="Close comments"
-                onClick={() => setCommentsOpen(false)}
-              >
-                <X size={15} />
-              </Button>
-            </div>
-            <div className="flex-1 p-3">
-              <CommentsPanel
-                spaceId={detail.space_id}
-                me={me.principal_id}
-                artifact={artifactDetail.artifact}
-                mode="diagram"
-                versions={artifactDetail.versions}
-                comments={comments}
-                reviews={[]}
-                people={people}
-                pendingAnchor={null}
-                selectedCommentId={null}
-                onClearPendingAnchor={() => undefined}
-                onSelectComment={() => undefined}
-                onCommentsChanged={() => void refreshComments()}
-                onReviewsChanged={() => undefined}
-                onOpenVersion={(id) => ifDiscardable(() => navigate({ view: "diagram", diagramId: id }))}
-              />
-            </div>
-          </aside>
+          <DiagramComments
+            me={me}
+            navigate={navigate}
+            detail={detail}
+            artifactDetail={artifactDetail}
+            comments={comments}
+            people={people}
+            refreshComments={refreshComments}
+            setCommentsOpen={setCommentsOpen}
+          />
         )}
       </div>
 
       {saveOpen && (
-        <div className={DG_MODAL_BACKDROP} onClick={() => !saving && setSaveOpen(false)}>
-          <form
-            className={DG_MODAL_BOX}
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleSaveVersion(false);
-            }}
-          >
-            <strong className="text-[15.5px]">Save diagram as v{detail.version + 1}</strong>
-            <div className="lbl text-[12.5px]">
-              Saves an immutable version snapshot to {detail.space_name} with full provenance and version
-              history.
-            </div>
-            <label className="flex flex-col gap-[5px] text-[12.5px]">
-              <span>Version note (optional)</span>
-              <Input
-                value={saveNote}
-                onChange={(e) => setSaveNote(e.target.value)}
-                placeholder="e.g. Added Redis cache and failover path"
-                autoFocus
-              />
-            </label>
-            <label className="flex items-center gap-[7px] text-[12.5px]">
-              <input type="checkbox" checked={postToRoom} onChange={(e) => setPostToRoom(e.target.checked)} />
-              Post updated diagram card to room feed
-            </label>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="ghost" onClick={() => setSaveOpen(false)} disabled={saving}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="accent" disabled={saving}>
-                {saving ? "Saving…" : `Save v${detail.version + 1}`}
-              </Button>
-            </div>
-          </form>
-        </div>
+        <SaveDiagramDialog
+          detail={detail}
+          setSaveOpen={setSaveOpen}
+          saveNote={saveNote}
+          setSaveNote={setSaveNote}
+          postToRoom={postToRoom}
+          setPostToRoom={setPostToRoom}
+          saving={saving}
+          handleSaveVersion={handleSaveVersion}
+        />
       )}
     </div>
   );

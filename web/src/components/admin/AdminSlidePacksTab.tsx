@@ -9,7 +9,15 @@ import {
   Star,
   Upload,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
 
 import type { Space } from "@/lib/api";
 import {
@@ -38,13 +46,37 @@ function formatBytes(n: number): string {
   return `${n} B`;
 }
 
-export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
-  const [res, setRes] = useState<SlidePacksListResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [scope, setScope] = useState<SlidePackScope>("global");
-  const [divisionId, setDivisionId] = useState("");
-  const [groupId, setGroupId] = useState("");
+type UseSlidePacksOptions = {
+  spaces: Space[];
+  res: SlidePacksListResponse | null;
+  setRes: Dispatch<SetStateAction<SlidePacksListResponse | null>>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
+  setError: Dispatch<SetStateAction<string | null>>;
+  setScope: Dispatch<SetStateAction<SlidePackScope>>;
+  setDivisionId: Dispatch<SetStateAction<string>>;
+  setGroupId: Dispatch<SetStateAction<string>>;
+};
+
+function useSlidePacks({
+  spaces,
+  res,
+  setRes,
+  setLoading,
+  setError,
+  setScope,
+  setDivisionId,
+  setGroupId,
+}: UseSlidePacksOptions): {
+  load: () => Promise<void>;
+  packs: SlidePack[];
+  scopeFilter: "all" | SlidePackScope;
+  setScopeFilter: Dispatch<SetStateAction<"all" | SlidePackScope>>;
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  filtered: SlidePack[];
+  counts: { all: number; global: number; division: number; group: number; space: number };
+  canCreate: boolean;
+} {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -98,9 +130,28 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
     (res?.manageable_groups.length ?? 0) > 0 ||
     spaces.length > 0,
   );
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [details, setDetails] = useState<Record<string, SlidePackDetail>>({});
-  const [iconQuery, setIconQuery] = useState("");
+  return { load, packs, scopeFilter, setScopeFilter, query, setQuery, filtered, counts, canCreate };
+}
+
+type UseSlidePackActionsOptions = {
+  setError: Dispatch<SetStateAction<string | null>>;
+  load: () => Promise<void>;
+  expandedId: string | null;
+  setExpandedId: Dispatch<SetStateAction<string | null>>;
+  details: Record<string, SlidePackDetail>;
+  setDetails: Dispatch<SetStateAction<Record<string, SlidePackDetail>>>;
+  setIconQuery: Dispatch<SetStateAction<string>>;
+};
+
+function useSlidePackActions({
+  setError,
+  load,
+  expandedId,
+  setExpandedId,
+  details,
+  setDetails,
+  setIconQuery,
+}: UseSlidePackActionsOptions) {
   async function toggleExpand(packId: string) {
     if (expandedId === packId) {
       setExpandedId(null);
@@ -166,6 +217,435 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
       setBusyId(null);
     }
   }
+  return { toggleExpand, notice, setNotice, busyId, handleSetDefault, handleToggleEnabled, handleArchive };
+}
+
+type SlidePacksHeaderProps = {
+  canCreate: boolean;
+  showCreate: boolean;
+  setShowCreate: Dispatch<SetStateAction<boolean>>;
+};
+
+function SlidePacksHeader({ canCreate, showCreate, setShowCreate }: SlidePacksHeaderProps) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="max-w-[680px]">
+        <h2 className="m-0 text-[15px] font-semibold text-[var(--text)]">Corporate Slide Packs</h2>
+        <p className="mt-1 mb-0 text-[13px] text-[var(--muted-text)]">
+          Upload your company&apos;s official <code>.pptx</code> or <code>.potx</code> slide packs once.
+          Conclave automatically indexes their Slide Masters, layouts, theme colors, fonts, and
+          accessibility-labeled corporate icons — and applies the active default (Space &gt; Group &gt;
+          Division &gt; Firm) whenever an agent creates a PowerPoint deck.
+        </p>
+      </div>
+      {canCreate && (
+        <Button variant="default" size="sm" onClick={() => setShowCreate((v) => !v)}>
+          <Plus size={14} />
+          {showCreate ? "Cancel" : "Upload slide pack"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type PackNameFieldProps = {
+  name: string;
+  setName: Dispatch<SetStateAction<string>>;
+  setSlug: Dispatch<SetStateAction<string>>;
+  slugEdited: boolean;
+};
+
+function PackNameField({ name, setName, setSlug, slugEdited }: PackNameFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+      <span>Pack name *</span>
+      <input
+        required
+        className="inp"
+        placeholder="e.g. Acme Corporate Master"
+        value={name}
+        onChange={(e) => {
+          const v = e.target.value;
+          setName(v);
+          if (!slugEdited) setSlug(slugify(v));
+        }}
+      />
+    </label>
+  );
+}
+
+type PackDivisionFieldProps = {
+  res: SlidePacksListResponse | null;
+  divisionId: string;
+  setDivisionId: Dispatch<SetStateAction<string>>;
+};
+
+function PackDivisionField({ res, divisionId, setDivisionId }: PackDivisionFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+      <span>Division *</span>
+      <select className="inp" required value={divisionId} onChange={(e) => setDivisionId(e.target.value)}>
+        <option value="">Select division…</option>
+        {(res?.manageable_divisions ?? []).map((d) => (
+          <option key={d.division_id} value={d.division_id}>
+            {d.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+type PackGroupFieldProps = {
+  res: SlidePacksListResponse | null;
+  groupId: string;
+  setGroupId: Dispatch<SetStateAction<string>>;
+};
+
+function PackGroupField({ res, groupId, setGroupId }: PackGroupFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+      <span>Group *</span>
+      <select className="inp" required value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+        <option value="">Select group…</option>
+        {(res?.manageable_groups ?? []).map((g) => (
+          <option key={g.group_id} value={g.group_id}>
+            {g.display_name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+type PackSpaceFieldProps = { spaces: Space[]; spaceId: string; setSpaceId: Dispatch<SetStateAction<string>> };
+
+function PackSpaceField({ spaces, spaceId, setSpaceId }: PackSpaceFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+      <span>Space *</span>
+      <select className="inp" required value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
+        <option value="">Select space…</option>
+        {spaces.map((s) => (
+          <option key={s.space_id} value={s.space_id}>
+            {s.name} ({s.kind})
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+type LogoPlacementFieldProps = {
+  logoPosition: LogoPosition;
+  setLogoPosition: Dispatch<SetStateAction<LogoPosition>>;
+};
+
+function LogoPlacementField({ logoPosition, setLogoPosition }: LogoPlacementFieldProps) {
+  return (
+    <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+      <span>Logo placement</span>
+      <select
+        className="inp"
+        value={logoPosition}
+        onChange={(e) => setLogoPosition(e.target.value as LogoPosition)}
+      >
+        <option value="top_right">Top right</option>
+        <option value="top_left">Top left</option>
+        <option value="bottom_right">Bottom right</option>
+        <option value="bottom_left">Bottom left</option>
+        <option value="none">Do not overlay logo (template already has one)</option>
+      </select>
+    </label>
+  );
+}
+
+type SlidePackFilterBarProps = {
+  scopeFilter: "all" | SlidePackScope;
+  setScopeFilter: Dispatch<SetStateAction<"all" | SlidePackScope>>;
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  counts: { all: number; global: number; division: number; group: number; space: number };
+};
+
+function SlidePackFilterBar({
+  scopeFilter,
+  setScopeFilter,
+  query,
+  setQuery,
+  counts,
+}: SlidePackFilterBarProps) {
+  return (
+    <AdminFilterBar
+      statusLabel="Slide pack scope"
+      status={scopeFilter}
+      onStatusChange={setScopeFilter}
+      statusTabs={[
+        { id: "all", label: "All", count: counts.all },
+        { id: "global", label: "Firm", count: counts.global },
+        { id: "division", label: "Division", count: counts.division },
+        { id: "group", label: "Group", count: counts.group },
+        { id: "space", label: "Space", count: counts.space },
+      ]}
+      search={query}
+      onSearchChange={setQuery}
+      searchPlaceholder="Filter by name, slug, or icon category…"
+    />
+  );
+}
+
+type SlidePackListProps = {
+  filtered: SlidePack[];
+  expandedId: string | null;
+  details: Record<string, SlidePackDetail>;
+  iconQuery: string;
+  setIconQuery: Dispatch<SetStateAction<string>>;
+  toggleExpand: (packId: string) => Promise<void>;
+  busyId: string | null;
+  handleSetDefault: (pack: SlidePack, nextDefault: boolean) => Promise<void>;
+  handleToggleEnabled: (pack: SlidePack) => Promise<void>;
+  handleArchive: (pack: SlidePack) => Promise<void>;
+};
+
+function SlidePackList({
+  filtered,
+  expandedId,
+  details,
+  iconQuery,
+  setIconQuery,
+  toggleExpand,
+  busyId,
+  handleSetDefault,
+  handleToggleEnabled,
+  handleArchive,
+}: SlidePackListProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      {filtered.map((pack) => {
+        const expanded = expandedId === pack.pack_id;
+        const detail = details[pack.pack_id];
+        const swatches = Object.entries(pack.theme_summary?.colors ?? {}).slice(0, 6);
+        const allIcons = detail?.catalog?.icons ?? [];
+        const filteredIcons = iconQuery.trim()
+          ? allIcons.filter((ic) => {
+              const q = iconQuery.trim().toLowerCase();
+              return (
+                ic.label.toLowerCase().includes(q) ||
+                ic.id.toLowerCase().includes(q) ||
+                (ic.alt_text ?? "").toLowerCase().includes(q) ||
+                (ic.category ?? "").toLowerCase().includes(q)
+              );
+            })
+          : allIcons;
+
+        return (
+          <div
+            key={pack.pack_id}
+            className={cn(
+              "rounded-xl border border-[var(--line)] bg-[var(--card)] p-3.5",
+              !pack.enabled && "opacity-70",
+            )}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left text-[14px] font-semibold text-[var(--text)] hover:underline"
+                    onClick={() => void toggleExpand(pack.pack_id)}
+                  >
+                    {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    <span>{pack.name}</span>
+                  </button>
+                  <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--muted-text)]">
+                    {pack.slug}
+                  </code>
+                  <Badge variant="secondary">{pack.scope_label}</Badge>
+                  {pack.is_default && pack.enabled && !pack.epoch_restricted && (
+                    <Badge variant="accent">
+                      <Star size={11} className="mr-1 inline" />
+                      Default
+                    </Badge>
+                  )}
+                  {pack.epoch_restricted && (
+                    <Badge
+                      variant="warning"
+                      title="A new member joined after this room pack was uploaded; re-upload or re-confirm Default to restore it for room tasks"
+                    >
+                      Epoch-restricted
+                    </Badge>
+                  )}
+                  {!pack.enabled && <Badge variant="warning">Disabled</Badge>}
+                </div>
+
+                {(pack.when_to_use || pack.description) && (
+                  <p className="mt-1 mb-0 text-[13px] text-[var(--muted-text)]">
+                    {pack.when_to_use || pack.description}
+                  </p>
+                )}
+
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-[var(--muted-text)]">
+                  <span>
+                    {pack.template_filename} ({formatBytes(pack.template_size_bytes)})
+                  </span>
+                  <span>· {pack.layout_count} layouts</span>
+                  <span>· {pack.sample_slide_count} sample slides</span>
+                  <span className="inline-flex items-center gap-1 text-[var(--text)]">
+                    <Sparkles size={12} />
+                    {pack.icon_count} corporate icons
+                  </span>
+                  {pack.theme_summary?.heading_font && (
+                    <span>
+                      · {pack.theme_summary.heading_font}
+                      {pack.theme_summary.body_font &&
+                      pack.theme_summary.body_font !== pack.theme_summary.heading_font
+                        ? ` / ${pack.theme_summary.body_font}`
+                        : ""}
+                    </span>
+                  )}
+                  {swatches.length > 0 && (
+                    <span
+                      className="inline-flex items-center gap-1"
+                      title="Extracted corporate theme palette"
+                    >
+                      {swatches.map(([slot, hex]) => (
+                        <span
+                          key={slot}
+                          title={`${slot}: #${hex}`}
+                          className="inline-block h-3.5 w-3.5 rounded-full border border-[var(--line-strong)]"
+                          style={{ backgroundColor: `#${hex}` }}
+                        />
+                      ))}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                {pack.can_edit && (
+                  <Button
+                    size="sm"
+                    variant={pack.is_default ? "outline" : "ghost"}
+                    disabled={busyId === pack.pack_id}
+                    onClick={() => void handleSetDefault(pack, !pack.is_default)}
+                  >
+                    <Star size={13} />
+                    {pack.is_default ? "Default" : "Set default"}
+                  </Button>
+                )}
+                {pack.can_edit && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busyId === pack.pack_id}
+                    onClick={() => void handleToggleEnabled(pack)}
+                  >
+                    {pack.enabled ? "Disable" : "Enable"}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title="Download original template"
+                  onClick={() => void slidePacksApi.download(pack.pack_id, pack.template_filename)}
+                >
+                  <Download size={13} />
+                </Button>
+                {pack.can_edit && (
+                  <ConfirmDeleteAction
+                    busy={busyId === pack.pack_id}
+                    ariaLabel={`Archive ${pack.name}`}
+                    confirmLabel="Archive"
+                    onConfirm={() => handleArchive(pack)}
+                  />
+                )}
+              </div>
+            </div>
+
+            {expanded && (
+              <div className="mt-3 flex flex-col gap-3 border-t border-[var(--line)] pt-3">
+                {!detail ? (
+                  <div className="text-[12px] text-[var(--muted-text)]">
+                    Loading indexed layouts and corporate icons…
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap gap-2 text-[12px]">
+                      {(detail.catalog.layouts ?? []).slice(0, 16).map((lay) => (
+                        <span
+                          key={lay.index}
+                          className="rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[var(--text)]"
+                        >
+                          {lay.name} <span className="text-[var(--muted-text)]">({lay.role})</span>
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12px] font-medium text-[var(--text)]">
+                          Indexed Accessible Corporate Icons ({allIcons.length})
+                        </span>
+                        {allIcons.length > 0 && (
+                          <div className="relative w-[240px]">
+                            <Search
+                              size={12}
+                              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-text)]"
+                            />
+                            <input
+                              className="h-[28px] w-full rounded-md border border-[var(--line-strong)] bg-[var(--card)] pl-7 pr-2 text-[12px] text-[var(--text)]"
+                              placeholder="Search icons by label or alt text…"
+                              value={iconQuery}
+                              onChange={(e) => setIconQuery(e.target.value)}
+                            />
+                          </div>
+                        )}
+                      </div>
+                      {allIcons.length === 0 ? (
+                        <div className="text-[12px] text-[var(--muted-text)]">
+                          No labeled icon shapes were detected in this pack (agents will use Conclave&apos;s
+                          built-in vector icon library).
+                        </div>
+                      ) : (
+                        <div className="flex max-h-[180px] flex-wrap gap-1.5 overflow-y-auto">
+                          {filteredIcons.slice(0, 80).map((ic) => (
+                            <span
+                              key={ic.id}
+                              title={ic.alt_text || ic.label}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--card)] px-2 py-0.5 text-[11px] text-[var(--text)]"
+                            >
+                              <span>{ic.label}</span>
+                              <code className="text-[10px] text-[var(--muted-text)]">{ic.id}</code>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
+  const [res, setRes] = useState<SlidePacksListResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [scope, setScope] = useState<SlidePackScope>("global");
+  const [divisionId, setDivisionId] = useState("");
+  const [groupId, setGroupId] = useState("");
+  const { load, packs, scopeFilter, setScopeFilter, query, setQuery, filtered, counts, canCreate } =
+    useSlidePacks({ spaces, res, setRes, setLoading, setError, setScope, setDivisionId, setGroupId });
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, SlidePackDetail>>({});
+  const [iconQuery, setIconQuery] = useState("");
+  const { toggleExpand, notice, setNotice, busyId, handleSetDefault, handleToggleEnabled, handleArchive } =
+    useSlidePackActions({ setError, load, expandedId, setExpandedId, details, setDetails, setIconQuery });
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -244,23 +724,7 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
   }
   return (
     <div className="flex flex-col gap-4" data-testid="admin-slide-packs-tab">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="max-w-[680px]">
-          <h2 className="m-0 text-[15px] font-semibold text-[var(--text)]">Corporate Slide Packs</h2>
-          <p className="mt-1 mb-0 text-[13px] text-[var(--muted-text)]">
-            Upload your company&apos;s official <code>.pptx</code> or <code>.potx</code> slide packs once.
-            Conclave automatically indexes their Slide Masters, layouts, theme colors, fonts, and
-            accessibility-labeled corporate icons — and applies the active default (Space &gt; Group &gt;
-            Division &gt; Firm) whenever an agent creates a PowerPoint deck.
-          </p>
-        </div>
-        {canCreate && (
-          <Button variant="default" size="sm" onClick={() => setShowCreate((v) => !v)}>
-            <Plus size={14} />
-            {showCreate ? "Cancel" : "Upload slide pack"}
-          </Button>
-        )}
-      </div>
+      <SlidePacksHeader canCreate={canCreate} showCreate={showCreate} setShowCreate={setShowCreate} />
 
       {error && (
         <AdminAlertBanner role="alert" onDismiss={() => setError(null)}>
@@ -282,20 +746,7 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                <span>Pack name *</span>
-                <input
-                  required
-                  className="inp"
-                  placeholder="e.g. Acme Corporate Master"
-                  value={name}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setName(v);
-                    if (!slugEdited) setSlug(slugify(v));
-                  }}
-                />
-              </label>
+              <PackNameField name={name} setName={setName} setSlug={setSlug} slugEdited={slugEdited} />
               <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
                 <span>Slug (used by agents) *</span>
                 <input
@@ -325,60 +776,13 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
               </label>
 
               {scope === "division" && (
-                <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                  <span>Division *</span>
-                  <select
-                    className="inp"
-                    required
-                    value={divisionId}
-                    onChange={(e) => setDivisionId(e.target.value)}
-                  >
-                    <option value="">Select division…</option>
-                    {(res?.manageable_divisions ?? []).map((d) => (
-                      <option key={d.division_id} value={d.division_id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <PackDivisionField res={res} divisionId={divisionId} setDivisionId={setDivisionId} />
               )}
 
-              {scope === "group" && (
-                <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                  <span>Group *</span>
-                  <select
-                    className="inp"
-                    required
-                    value={groupId}
-                    onChange={(e) => setGroupId(e.target.value)}
-                  >
-                    <option value="">Select group…</option>
-                    {(res?.manageable_groups ?? []).map((g) => (
-                      <option key={g.group_id} value={g.group_id}>
-                        {g.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              {scope === "group" && <PackGroupField res={res} groupId={groupId} setGroupId={setGroupId} />}
 
               {scope === "space" && (
-                <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                  <span>Space *</span>
-                  <select
-                    className="inp"
-                    required
-                    value={spaceId}
-                    onChange={(e) => setSpaceId(e.target.value)}
-                  >
-                    <option value="">Select space…</option>
-                    {spaces.map((s) => (
-                      <option key={s.space_id} value={s.space_id}>
-                        {s.name} ({s.kind})
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <PackSpaceField spaces={spaces} spaceId={spaceId} setSpaceId={setSpaceId} />
               )}
 
               <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)] sm:col-span-2">
@@ -437,20 +841,7 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
                 />
               </label>
 
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                <span>Logo placement</span>
-                <select
-                  className="inp"
-                  value={logoPosition}
-                  onChange={(e) => setLogoPosition(e.target.value as LogoPosition)}
-                >
-                  <option value="top_right">Top right</option>
-                  <option value="top_left">Top left</option>
-                  <option value="bottom_right">Bottom right</option>
-                  <option value="bottom_left">Bottom left</option>
-                  <option value="none">Do not overlay logo (template already has one)</option>
-                </select>
-              </label>
+              <LogoPlacementField logoPosition={logoPosition} setLogoPosition={setLogoPosition} />
               <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
                 <span>Custom chart fonts (.ttf / .otf, up to 4, optional)</span>
                 <input
@@ -481,20 +872,12 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
         </div>
       )}
 
-      <AdminFilterBar
-        statusLabel="Slide pack scope"
-        status={scopeFilter}
-        onStatusChange={setScopeFilter}
-        statusTabs={[
-          { id: "all", label: "All", count: counts.all },
-          { id: "global", label: "Firm", count: counts.global },
-          { id: "division", label: "Division", count: counts.division },
-          { id: "group", label: "Group", count: counts.group },
-          { id: "space", label: "Space", count: counts.space },
-        ]}
-        search={query}
-        onSearchChange={setQuery}
-        searchPlaceholder="Filter by name, slug, or icon category…"
+      <SlidePackFilterBar
+        scopeFilter={scopeFilter}
+        setScopeFilter={setScopeFilter}
+        query={query}
+        setQuery={setQuery}
+        counts={counts}
       />
 
       {loading && !packs.length ? (
@@ -506,215 +889,18 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
           description="Upload your company's .pptx or .potx packs here so agents automatically inherit your masters, layouts, colors, and labeled corporate icons."
         />
       ) : (
-        <div className="flex flex-col gap-3">
-          {filtered.map((pack) => {
-            const expanded = expandedId === pack.pack_id;
-            const detail = details[pack.pack_id];
-            const swatches = Object.entries(pack.theme_summary?.colors ?? {}).slice(0, 6);
-            const allIcons = detail?.catalog?.icons ?? [];
-            const filteredIcons = iconQuery.trim()
-              ? allIcons.filter((ic) => {
-                  const q = iconQuery.trim().toLowerCase();
-                  return (
-                    ic.label.toLowerCase().includes(q) ||
-                    ic.id.toLowerCase().includes(q) ||
-                    (ic.alt_text ?? "").toLowerCase().includes(q) ||
-                    (ic.category ?? "").toLowerCase().includes(q)
-                  );
-                })
-              : allIcons;
-
-            return (
-              <div
-                key={pack.pack_id}
-                className={cn(
-                  "rounded-xl border border-[var(--line)] bg-[var(--card)] p-3.5",
-                  !pack.enabled && "opacity-70",
-                )}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left text-[14px] font-semibold text-[var(--text)] hover:underline"
-                        onClick={() => void toggleExpand(pack.pack_id)}
-                      >
-                        {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                        <span>{pack.name}</span>
-                      </button>
-                      <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--muted-text)]">
-                        {pack.slug}
-                      </code>
-                      <Badge variant="secondary">{pack.scope_label}</Badge>
-                      {pack.is_default && pack.enabled && !pack.epoch_restricted && (
-                        <Badge variant="accent">
-                          <Star size={11} className="mr-1 inline" />
-                          Default
-                        </Badge>
-                      )}
-                      {pack.epoch_restricted && (
-                        <Badge
-                          variant="warning"
-                          title="A new member joined after this room pack was uploaded; re-upload or re-confirm Default to restore it for room tasks"
-                        >
-                          Epoch-restricted
-                        </Badge>
-                      )}
-                      {!pack.enabled && <Badge variant="warning">Disabled</Badge>}
-                    </div>
-
-                    {(pack.when_to_use || pack.description) && (
-                      <p className="mt-1 mb-0 text-[13px] text-[var(--muted-text)]">
-                        {pack.when_to_use || pack.description}
-                      </p>
-                    )}
-
-                    <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-[var(--muted-text)]">
-                      <span>
-                        {pack.template_filename} ({formatBytes(pack.template_size_bytes)})
-                      </span>
-                      <span>· {pack.layout_count} layouts</span>
-                      <span>· {pack.sample_slide_count} sample slides</span>
-                      <span className="inline-flex items-center gap-1 text-[var(--text)]">
-                        <Sparkles size={12} />
-                        {pack.icon_count} corporate icons
-                      </span>
-                      {pack.theme_summary?.heading_font && (
-                        <span>
-                          · {pack.theme_summary.heading_font}
-                          {pack.theme_summary.body_font &&
-                          pack.theme_summary.body_font !== pack.theme_summary.heading_font
-                            ? ` / ${pack.theme_summary.body_font}`
-                            : ""}
-                        </span>
-                      )}
-                      {swatches.length > 0 && (
-                        <span
-                          className="inline-flex items-center gap-1"
-                          title="Extracted corporate theme palette"
-                        >
-                          {swatches.map(([slot, hex]) => (
-                            <span
-                              key={slot}
-                              title={`${slot}: #${hex}`}
-                              className="inline-block h-3.5 w-3.5 rounded-full border border-[var(--line-strong)]"
-                              style={{ backgroundColor: `#${hex}` }}
-                            />
-                          ))}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                    {pack.can_edit && (
-                      <Button
-                        size="sm"
-                        variant={pack.is_default ? "outline" : "ghost"}
-                        disabled={busyId === pack.pack_id}
-                        onClick={() => void handleSetDefault(pack, !pack.is_default)}
-                      >
-                        <Star size={13} />
-                        {pack.is_default ? "Default" : "Set default"}
-                      </Button>
-                    )}
-                    {pack.can_edit && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busyId === pack.pack_id}
-                        onClick={() => void handleToggleEnabled(pack)}
-                      >
-                        {pack.enabled ? "Disable" : "Enable"}
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title="Download original template"
-                      onClick={() => void slidePacksApi.download(pack.pack_id, pack.template_filename)}
-                    >
-                      <Download size={13} />
-                    </Button>
-                    {pack.can_edit && (
-                      <ConfirmDeleteAction
-                        busy={busyId === pack.pack_id}
-                        ariaLabel={`Archive ${pack.name}`}
-                        confirmLabel="Archive"
-                        onConfirm={() => handleArchive(pack)}
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {expanded && (
-                  <div className="mt-3 flex flex-col gap-3 border-t border-[var(--line)] pt-3">
-                    {!detail ? (
-                      <div className="text-[12px] text-[var(--muted-text)]">
-                        Loading indexed layouts and corporate icons…
-                      </div>
-                    ) : (
-                      <>
-                        <div className="flex flex-wrap gap-2 text-[12px]">
-                          {(detail.catalog.layouts ?? []).slice(0, 16).map((lay) => (
-                            <span
-                              key={lay.index}
-                              className="rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[var(--text)]"
-                            >
-                              {lay.name} <span className="text-[var(--muted-text)]">({lay.role})</span>
-                            </span>
-                          ))}
-                        </div>
-
-                        <div className="flex flex-col gap-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[12px] font-medium text-[var(--text)]">
-                              Indexed Accessible Corporate Icons ({allIcons.length})
-                            </span>
-                            {allIcons.length > 0 && (
-                              <div className="relative w-[240px]">
-                                <Search
-                                  size={12}
-                                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-text)]"
-                                />
-                                <input
-                                  className="h-[28px] w-full rounded-md border border-[var(--line-strong)] bg-[var(--card)] pl-7 pr-2 text-[12px] text-[var(--text)]"
-                                  placeholder="Search icons by label or alt text…"
-                                  value={iconQuery}
-                                  onChange={(e) => setIconQuery(e.target.value)}
-                                />
-                              </div>
-                            )}
-                          </div>
-                          {allIcons.length === 0 ? (
-                            <div className="text-[12px] text-[var(--muted-text)]">
-                              No labeled icon shapes were detected in this pack (agents will use
-                              Conclave&apos;s built-in vector icon library).
-                            </div>
-                          ) : (
-                            <div className="flex max-h-[180px] flex-wrap gap-1.5 overflow-y-auto">
-                              {filteredIcons.slice(0, 80).map((ic) => (
-                                <span
-                                  key={ic.id}
-                                  title={ic.alt_text || ic.label}
-                                  className="inline-flex items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--card)] px-2 py-0.5 text-[11px] text-[var(--text)]"
-                                >
-                                  <span>{ic.label}</span>
-                                  <code className="text-[10px] text-[var(--muted-text)]">{ic.id}</code>
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <SlidePackList
+          filtered={filtered}
+          expandedId={expandedId}
+          details={details}
+          iconQuery={iconQuery}
+          setIconQuery={setIconQuery}
+          toggleExpand={toggleExpand}
+          busyId={busyId}
+          handleSetDefault={handleSetDefault}
+          handleToggleEnabled={handleToggleEnabled}
+          handleArchive={handleArchive}
+        />
       )}
     </div>
   );

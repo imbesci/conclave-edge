@@ -11,10 +11,10 @@ import {
   Table2,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { api, type Person } from "@/lib/api";
+import { api, type Space, type Person } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
 import type { FeatureViewProps } from "@/lib/features";
 import { gridsApi, type GridQuestion, type GridSummary, type QuestionSet } from "@/lib/grids";
@@ -25,6 +25,7 @@ import { BulkUploader } from "./BulkUploader";
 import { QuestionListBuilder } from "./QuestionEditor";
 import { RoomFilePicker } from "./RoomFilePicker";
 import { GRID_INPUT, GridDialog, ProgressBar, QUEUE_BOX, QUEUE_ROW } from "./ui";
+import type { AppRoute } from "@/lib/router";
 
 const LIST_GRID =
   "grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] max-[680px]:grid-cols-1 gap-3";
@@ -125,10 +126,10 @@ function QuestionSetCard({
   );
 }
 
-export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
-  const activeSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
-  const [grids, setGrids] = useState<GridSummary[]>([]);
-  const [sets, setSets] = useState<QuestionSet[]>([]);
+function useGridLibrary(
+  setGrids: Dispatch<SetStateAction<GridSummary[]>>,
+  setSets: Dispatch<SetStateAction<QuestionSet[]>>,
+) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const loadAll = useCallback(async () => {
@@ -147,22 +148,38 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
-  const [wizardOpen, setWizardOpen] = useState(false);
-  const [roomMode, setRoomMode] = useState<"existing" | "new">("existing");
-  const [memberSearch, setMemberSearch] = useState("");
-  const [peopleList, setPeopleList] = useState<Person[]>([]);
-  useEffect(() => {
-    if (!wizardOpen || roomMode !== "new") return;
-    void api
-      .people(memberSearch)
-      .then((res) => setPeopleList(res.filter((p) => p.principal_id !== me.principal_id)))
-      .catch(() => undefined);
-  }, [wizardOpen, roomMode, memberSearch, me.principal_id]);
-  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
-  const [chosenSpaceId, setChosenSpaceId] = useState("");
-  const [newRoomName, setNewRoomName] = useState("");
-  const [newRoomMembers, setNewRoomMembers] = useState<string[]>([]);
-  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
+  return { loading, error, loadAll };
+}
+
+type UseGridWizardOptions = {
+  activeSpaces: Space[];
+  setWizardOpen: Dispatch<SetStateAction<boolean>>;
+  roomMode: "existing" | "new";
+  setRoomMode: Dispatch<SetStateAction<"existing" | "new">>;
+  setWizardStep: Dispatch<SetStateAction<2 | 1 | 3>>;
+  chosenSpaceId: string;
+  setChosenSpaceId: Dispatch<SetStateAction<string>>;
+  newRoomName: string;
+  setNewRoomName: Dispatch<SetStateAction<string>>;
+  newRoomMembers: string[];
+  setNewRoomMembers: Dispatch<SetStateAction<string[]>>;
+  setSelectedFileIds: Dispatch<SetStateAction<string[]>>;
+};
+
+function useGridWizard({
+  activeSpaces,
+  setWizardOpen,
+  roomMode,
+  setRoomMode,
+  setWizardStep,
+  chosenSpaceId,
+  setChosenSpaceId,
+  newRoomName,
+  setNewRoomName,
+  newRoomMembers,
+  setNewRoomMembers,
+  setSelectedFileIds,
+}: UseGridWizardOptions) {
   const [gridTitle, setGridTitle] = useState("");
   const [wizardQuestions, setWizardQuestions] = useState<GridQuestion[]>([]);
   const [wizardSetIds, setWizardSetIds] = useState<string[]>([]);
@@ -212,6 +229,42 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     }
     toast.success(`Added ${toAdd.length} question${toAdd.length === 1 ? "" : "s"} from “${s.name}”`);
   };
+  return {
+    gridTitle,
+    setGridTitle,
+    wizardQuestions,
+    setWizardQuestions,
+    wizardSetIds,
+    openWizard,
+    creatingRoom,
+    handleWizardStep1Next,
+    applyQuestionSetToWizard,
+  };
+}
+
+type UseGridLibraryActionsOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  setGrids: Dispatch<SetStateAction<GridSummary[]>>;
+  setSets: Dispatch<SetStateAction<QuestionSet[]>>;
+  setWizardOpen: Dispatch<SetStateAction<boolean>>;
+  chosenSpaceId: string;
+  selectedFileIds: string[];
+  gridTitle: string;
+  wizardQuestions: GridQuestion[];
+  wizardSetIds: string[];
+};
+
+function useGridLibraryActions({
+  navigate,
+  setGrids,
+  setSets,
+  setWizardOpen,
+  chosenSpaceId,
+  selectedFileIds,
+  gridTitle,
+  wizardQuestions,
+  wizardSetIds,
+}: UseGridLibraryActionsOptions) {
   const [creatingGrid, setCreatingGrid] = useState(false);
   const handleCreateGrid = async () => {
     if (!chosenSpaceId || !gridTitle.trim() || !wizardQuestions.length || creatingGrid) return;
@@ -295,6 +348,695 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       toast.error((err as Error).message || "Could not delete question set");
     }
   };
+  return {
+    creatingGrid,
+    handleCreateGrid,
+    handleDeleteGrid,
+    editingSet,
+    setEditingSet,
+    savingSet,
+    handleSaveSet,
+    handleDeleteSet,
+  };
+}
+
+type GridsHeaderActionsProps = {
+  openWizard: () => void;
+  setEditingSet: Dispatch<SetStateAction<EditingSet | null>>;
+  tab: "grids" | "sets";
+};
+
+function GridsHeaderActions({ openWizard, setEditingSet, tab }: GridsHeaderActionsProps) {
+  return (
+    <>
+      {tab === "sets" && (
+        <Button
+          variant="outline"
+          onClick={() =>
+            setEditingSet({ setId: null, name: "", description: "", spaceId: "", questions: [] })
+          }
+        >
+          <Plus size={14} /> New question set
+        </Button>
+      )}
+      <Button variant="accent" onClick={openWizard}>
+        <Plus size={14} /> New data room
+      </Button>
+    </>
+  );
+}
+
+type GridsFiltersProps = {
+  activeSpaces: Space[];
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  spaceFilter: string;
+  setSpaceFilter: Dispatch<SetStateAction<string>>;
+};
+
+function GridsFilters({ activeSpaces, query, setQuery, spaceFilter, setSpaceFilter }: GridsFiltersProps) {
+  return (
+    <div className="page-filters">
+      <div className="page-search">
+        <Search size={14} />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search reviews"
+          aria-label="Filter review grids"
+        />
+      </div>
+      <div className="at-end">
+        <select
+          className="version-select"
+          value={spaceFilter}
+          onChange={(e) => setSpaceFilter(e.target.value)}
+          aria-label="Filter by space"
+        >
+          <option value="">All spaces</option>
+          {activeSpaces.map((s) => (
+            <option key={s.space_id} value={s.space_id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+type NoGridsNoticeProps = { grids: GridSummary[]; openWizard: () => void };
+
+function NoGridsNotice({ grids, openWizard }: NoGridsNoticeProps) {
+  return (
+    <div className="page-empty">
+      <Table2 size={22} />
+      <h2>{grids.length === 0 ? "No data rooms yet" : "No matching reviews"}</h2>
+      <p>
+        {grids.length === 0
+          ? "Upload a set of files and ask the same questions of each. Every answer links to its page."
+          : "Try clearing your search or choosing another space."}
+      </p>
+      {grids.length === 0 && (
+        <Button variant="accent" onClick={openWizard}>
+          <FolderPlus size={14} /> New data room
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type GridCardsProps = {
+  me: Person;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  handleDeleteGrid: (e: React.MouseEvent, g: GridSummary) => Promise<void>;
+  filteredGrids: GridSummary[];
+};
+
+function GridCards({ me, navigate, handleDeleteGrid, filteredGrids }: GridCardsProps) {
+  return (
+    <div className={LIST_GRID}>
+      {filteredGrids.map((g) => {
+        const pct = g.files > 0 ? Math.round((g.files_done / g.files) * 100) : 100;
+        return (
+          <div
+            key={g.grid_id}
+            role="button"
+            tabIndex={0}
+            className="grid-card flex flex-col gap-2.5 px-4 py-[15px] rounded-[10px] border border-[var(--line)] bg-[var(--card)] shadow-[var(--shadow-card)] text-left cursor-pointer transition-[border-color,box-shadow] min-w-0 hover:border-[var(--line-strong)] focus-visible:outline-2 focus-visible:outline-[var(--ring)] focus-visible:outline-offset-2"
+            onClick={() => navigate({ view: "grid", gridId: g.grid_id })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                navigate({ view: "grid", gridId: g.grid_id });
+              }
+            }}
+          >
+            <div className="flex items-start justify-between gap-2.5 min-w-0">
+              <div className="min-w-0 flex-1">
+                <div
+                  className="text-[15px] font-semibold text-[var(--text)] truncate min-w-0"
+                  title={g.title}
+                >
+                  {g.title}
+                </div>
+                <div className="mt-[3px] flex items-center gap-2 flex-wrap text-xs text-[var(--muted-text)]">
+                  <span className="truncate" title={g.space_name}>
+                    {g.space_name}
+                  </span>
+                  <span>{dateTime(g.updated_at)}</span>
+                </div>
+              </div>
+              {g.created_by === me.principal_id && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={`Delete ${g.title}`}
+                  title="Delete review grid"
+                  onClick={(e) => void handleDeleteGrid(e, g)}
+                >
+                  <Trash2 size={13} />
+                </Button>
+              )}
+            </div>
+            <ProgressBar pct={pct} done={g.open === 0 && g.files > 0} />
+            <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted-text)] flex-wrap">
+              <span>
+                {g.files === 0
+                  ? "No files yet"
+                  : g.open > 0
+                    ? `${g.files_done.toLocaleString()} of ${g.files.toLocaleString()} files done`
+                    : `${g.files.toLocaleString()} ${g.files === 1 ? "file" : "files"} reviewed`}
+              </span>
+              <div className="inline-flex gap-2 items-center">
+                {g.flagged > 0 && (
+                  <span className="text-[var(--warn-ink)] font-medium">{g.flagged} flagged</span>
+                )}
+                {g.files_failed > 0 && (
+                  <span className="text-[var(--alert-ink)] font-medium">{g.files_failed} failed</span>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type QuestionSetListsProps = {
+  setEditingSet: Dispatch<SetStateAction<EditingSet | null>>;
+  handleDeleteSet: (s: QuestionSet) => Promise<void>;
+  starterSets: QuestionSet[];
+  savedSets: QuestionSet[];
+};
+
+function QuestionSetLists({ setEditingSet, handleDeleteSet, starterSets, savedSets }: QuestionSetListsProps) {
+  return (
+    <div className="flex flex-col gap-[18px]">
+      <section className="flex flex-col gap-2.5">
+        <div className="text-[13px] font-semibold text-[var(--muted-text)]">
+          Saved question sets ({savedSets.length})
+        </div>
+        {savedSets.length === 0 ? (
+          <div className="lbl">
+            You haven&apos;t saved any question sets yet. Create one here or save columns from any review
+            grid.
+          </div>
+        ) : (
+          <div className={LIST_GRID}>
+            {savedSets.map((s) => (
+              <QuestionSetCard
+                key={s.set_id}
+                s={s}
+                onEdit={setEditingSet}
+                onDelete={(x) => void handleDeleteSet(x)}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-2.5">
+        <div className="text-[13px] font-semibold text-[var(--muted-text)]">Starter question sets</div>
+        <div className={LIST_GRID}>
+          {starterSets.map((s) => (
+            <QuestionSetCard
+              key={s.set_id}
+              s={s}
+              onEdit={setEditingSet}
+              onDelete={(x) => void handleDeleteSet(x)}
+            />
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+type WizardStepsProps = {
+  wizardStep: 2 | 1 | 3;
+  setWizardStep: Dispatch<SetStateAction<2 | 1 | 3>>;
+  chosenSpaceId: string;
+};
+
+function WizardSteps({ wizardStep, setWizardStep, chosenSpaceId }: WizardStepsProps) {
+  return (
+    <div className="flex items-center gap-2 flex-wrap mt-2">
+      {(
+        [
+          [1, "1. Choose space"],
+          [2, "2. Load files"],
+          [3, "3. Questions"],
+        ] as const
+      ).map(([n, label]) => (
+        <button
+          key={n}
+          type="button"
+          className={cn(
+            "inline-flex items-center gap-1.5 text-[12.5px] px-2.5 py-1 rounded-full border cursor-pointer",
+            wizardStep === n
+              ? "border-[var(--brand-accent)] bg-[var(--accent-bg)] text-[var(--accent-ink)] font-semibold"
+              : wizardStep > n
+                ? "border-[var(--ok-line)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
+                : "border-[var(--line)] bg-[var(--surface-subtle)] text-[var(--muted-text)]",
+          )}
+          disabled={n > 1 && !chosenSpaceId}
+          onClick={() => setWizardStep(n)}
+        >
+          {wizardStep > n && <Check size={12} />}
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type WizardFooterProps = {
+  wizardStep: 2 | 1 | 3;
+  setWizardStep: Dispatch<SetStateAction<2 | 1 | 3>>;
+  selectedFileIds: string[];
+  gridTitle: string;
+  wizardQuestions: GridQuestion[];
+  creatingRoom: boolean;
+  handleWizardStep1Next: () => Promise<undefined>;
+  creatingGrid: boolean;
+  handleCreateGrid: () => Promise<void>;
+};
+
+function WizardFooter({
+  wizardStep,
+  setWizardStep,
+  selectedFileIds,
+  gridTitle,
+  wizardQuestions,
+  creatingRoom,
+  handleWizardStep1Next,
+  creatingGrid,
+  handleCreateGrid,
+}: WizardFooterProps) {
+  return (
+    <>
+      <div className="lbl">
+        {wizardStep === 2 &&
+          "Files still reading in the background can be added now — answers begin as each finishes."}
+        {wizardStep === 3 &&
+          `${selectedFileIds.length} file${selectedFileIds.length === 1 ? "" : "s"} · ${wizardQuestions.length} question${wizardQuestions.length === 1 ? "" : "s"}`}
+      </div>
+      <div className="flex gap-2">
+        {wizardStep > 1 && (
+          <Button variant="ghost" onClick={() => setWizardStep((wizardStep - 1) as 1 | 2)}>
+            Back
+          </Button>
+        )}
+        {wizardStep === 1 && (
+          <Button variant="accent" disabled={creatingRoom} onClick={() => void handleWizardStep1Next()}>
+            {creatingRoom ? "Creating room…" : "Continue"}
+          </Button>
+        )}
+        {wizardStep === 2 && (
+          <Button variant="accent" onClick={() => setWizardStep(3)}>
+            Choose questions
+          </Button>
+        )}
+        {wizardStep === 3 && (
+          <Button
+            variant="accent"
+            disabled={creatingGrid || !gridTitle.trim() || wizardQuestions.length === 0}
+            onClick={() => void handleCreateGrid()}
+          >
+            {creatingGrid ? "Starting grid…" : "Start review grid"}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}
+
+type WizardFilesStepProps = {
+  activeSpaces: Space[];
+  roomMode: "existing" | "new";
+  setRoomMode: Dispatch<SetStateAction<"existing" | "new">>;
+  memberSearch: string;
+  setMemberSearch: Dispatch<SetStateAction<string>>;
+  peopleList: Person[];
+  chosenSpaceId: string;
+  setChosenSpaceId: Dispatch<SetStateAction<string>>;
+  newRoomName: string;
+  setNewRoomName: Dispatch<SetStateAction<string>>;
+  newRoomMembers: string[];
+  setNewRoomMembers: Dispatch<SetStateAction<string[]>>;
+};
+
+function WizardFilesStep({
+  activeSpaces,
+  roomMode,
+  setRoomMode,
+  memberSearch,
+  setMemberSearch,
+  peopleList,
+  chosenSpaceId,
+  setChosenSpaceId,
+  newRoomName,
+  setNewRoomName,
+  newRoomMembers,
+  setNewRoomMembers,
+}: WizardFilesStepProps) {
+  return (
+    <>
+      <div className="tab-strip compact self-start">
+        <button
+          type="button"
+          className={cn(roomMode === "existing" && "on")}
+          onClick={() => setRoomMode("existing")}
+        >
+          Use an existing space
+        </button>
+        <button type="button" className={cn(roomMode === "new" && "on")} onClick={() => setRoomMode("new")}>
+          Create a new private room
+        </button>
+      </div>
+
+      {roomMode === "existing" ? (
+        <div className="flex flex-col gap-2">
+          <label className="lbl" htmlFor="wizard-space-select">
+            Files and answers stay within the chosen space&apos;s membership and access rules.
+          </label>
+          <select
+            id="wizard-space-select"
+            className="grids-select"
+            value={chosenSpaceId}
+            onChange={(e) => setChosenSpaceId(e.target.value)}
+          >
+            <option value="">Select a space…</option>
+            {activeSpaces.map((s) => (
+              <option key={s.space_id} value={s.space_id}>
+                {s.name} (
+                {s.kind === "division" ? "Division" : s.kind === "private" ? "Private room" : "Personal"})
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div>
+            <label className="lbl block mb-1">Private room name</label>
+            <input
+              className={GRID_INPUT}
+              value={newRoomName}
+              maxLength={120}
+              placeholder="e.g. Project Falcon Data Room"
+              onChange={(e) => setNewRoomName(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="lbl block mb-1">
+              Invite colleagues now (optional — adding people before uploading lets them see every file)
+            </label>
+            <input
+              className={GRID_INPUT}
+              value={memberSearch}
+              placeholder="Search people…"
+              onChange={(e) => setMemberSearch(e.target.value)}
+            />
+            <div className={cn(QUEUE_BOX, "mt-1.5 max-h-[160px]")}>
+              {peopleList.map((p) => {
+                const checked = newRoomMembers.includes(p.principal_id);
+                return (
+                  <label key={p.principal_id} className={cn(QUEUE_ROW, "cursor-pointer")}>
+                    <span className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setNewRoomMembers((prev) =>
+                            checked ? prev.filter((id) => id !== p.principal_id) : [...prev, p.principal_id],
+                          )
+                        }
+                      />
+                      <span>{p.display_name}</span>
+                    </span>
+                    <span className="lbl">{p.principal_id}</span>
+                  </label>
+                );
+              })}
+              {peopleList.length === 0 && <div className="lbl p-2.5">No matching people found.</div>}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+type WizardUploaderProps = {
+  chosenSpaceId: string;
+  selectedFileIds: string[];
+  setSelectedFileIds: Dispatch<SetStateAction<string[]>>;
+  filesReload: number;
+  setFilesReload: Dispatch<SetStateAction<number>>;
+};
+
+function WizardUploader({
+  chosenSpaceId,
+  selectedFileIds,
+  setSelectedFileIds,
+  filesReload,
+  setFilesReload,
+}: WizardUploaderProps) {
+  return (
+    <>
+      <BulkUploader
+        spaceId={chosenSpaceId}
+        onArtifactsAdded={(ids) => {
+          setSelectedFileIds((prev) => [...new Set([...prev, ...ids])]);
+          setFilesReload((n) => n + 1);
+        }}
+      />
+      <RoomFilePicker
+        spaceId={chosenSpaceId}
+        heading="Files in this room"
+        selected={selectedFileIds}
+        onChange={setSelectedFileIds}
+        emptyText="No files in this room yet. Drop files above to start."
+        reloadKey={filesReload}
+      />
+    </>
+  );
+}
+
+type WizardQuestionsStepProps = {
+  sets: QuestionSet[];
+  gridTitle: string;
+  setGridTitle: Dispatch<SetStateAction<string>>;
+  wizardQuestions: GridQuestion[];
+  setWizardQuestions: Dispatch<SetStateAction<GridQuestion[]>>;
+  applyQuestionSetToWizard: (s: QuestionSet) => void;
+};
+
+function WizardQuestionsStep({
+  sets,
+  gridTitle,
+  setGridTitle,
+  wizardQuestions,
+  setWizardQuestions,
+  applyQuestionSetToWizard,
+}: WizardQuestionsStepProps) {
+  return (
+    <>
+      <div>
+        <label className="lbl block mb-1">Review grid title</label>
+        <input
+          className={GRID_INPUT}
+          value={gridTitle}
+          maxLength={160}
+          placeholder="e.g. Credit agreements — Q4 diligence"
+          onChange={(e) => setGridTitle(e.target.value)}
+        />
+      </div>
+      <div>
+        <div className="lbl mb-1.5">Load a starter or saved question set</div>
+        <div className="flex gap-1.5 flex-wrap">
+          {sets.map((s) => (
+            <Button key={s.set_id} size="sm" variant="outline" onClick={() => applyQuestionSetToWizard(s)}>
+              <Plus size={12} /> {s.name} ({s.questions.length})
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="text-[13px] font-semibold mb-1.5">Questions ({wizardQuestions.length} / 40)</div>
+        <QuestionListBuilder questions={wizardQuestions} onChange={setWizardQuestions} />
+      </div>
+    </>
+  );
+}
+
+type EditQuestionSetDialogProps = {
+  activeSpaces: Space[];
+  editingSet: EditingSet | null;
+  setEditingSet: Dispatch<SetStateAction<EditingSet | null>>;
+  savingSet: boolean;
+  handleSaveSet: () => Promise<void>;
+};
+
+function EditQuestionSetDialog({
+  activeSpaces,
+  editingSet,
+  setEditingSet,
+  savingSet,
+  handleSaveSet,
+}: EditQuestionSetDialogProps) {
+  return (
+    <GridDialog
+      open={Boolean(editingSet)}
+      onClose={() => setEditingSet(null)}
+      title={editingSet?.setId ? "Edit question set" : "New question set"}
+      ariaLabel={editingSet?.setId ? "Edit question set" : "New question set"}
+      footer={
+        <>
+          <span className="lbl">
+            {editingSet?.questions.length === 0 && (
+              <>
+                <AlertTriangle size={12} className="inline mr-1 align-[-2px]" />
+                Add at least one question to save.
+              </>
+            )}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={() => setEditingSet(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="accent"
+              disabled={savingSet || !editingSet?.name.trim() || !editingSet?.questions.length}
+              onClick={() => void handleSaveSet()}
+            >
+              {savingSet ? "Saving…" : "Save question set"}
+            </Button>
+          </div>
+        </>
+      }
+    >
+      {editingSet && (
+        <>
+          <div className="grid grid-cols-[minmax(0,1fr)_220px] max-[680px]:grid-cols-1 gap-2.5 [&>*]:min-w-0">
+            <div>
+              <label className="lbl block mb-1">Name</label>
+              <input
+                className={GRID_INPUT}
+                value={editingSet.name}
+                maxLength={120}
+                placeholder="e.g. Leveraged loan checklist"
+                onChange={(e) => setEditingSet({ ...editingSet, name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="lbl block mb-1">Visibility</label>
+              <select
+                className="grids-select !w-full !max-w-none"
+                value={editingSet.spaceId}
+                onChange={(e) => setEditingSet({ ...editingSet, spaceId: e.target.value })}
+              >
+                <option value="">Private to me</option>
+                {activeSpaces.map((s) => (
+                  <option key={s.space_id} value={s.space_id}>
+                    Share with {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="lbl block mb-1">Description (optional)</label>
+            <input
+              className={GRID_INPUT}
+              value={editingSet.description}
+              maxLength={400}
+              placeholder="When to use this set of questions"
+              onChange={(e) => setEditingSet({ ...editingSet, description: e.target.value })}
+            />
+          </div>
+          <div>
+            <div className="text-[13px] font-semibold mb-1.5">
+              Questions ({editingSet.questions.length} / 40)
+            </div>
+            <QuestionListBuilder
+              questions={editingSet.questions}
+              onChange={(qs) => setEditingSet({ ...editingSet, questions: qs })}
+            />
+          </div>
+        </>
+      )}
+    </GridDialog>
+  );
+}
+
+export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
+  const activeSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
+  const [grids, setGrids] = useState<GridSummary[]>([]);
+  const [sets, setSets] = useState<QuestionSet[]>([]);
+  const { loading, error, loadAll } = useGridLibrary(setGrids, setSets);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [roomMode, setRoomMode] = useState<"existing" | "new">("existing");
+  const [memberSearch, setMemberSearch] = useState("");
+  const [peopleList, setPeopleList] = useState<Person[]>([]);
+  useEffect(() => {
+    if (!wizardOpen || roomMode !== "new") return;
+    void api
+      .people(memberSearch)
+      .then((res) => setPeopleList(res.filter((p) => p.principal_id !== me.principal_id)))
+      .catch(() => undefined);
+  }, [wizardOpen, roomMode, memberSearch, me.principal_id]);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  const [chosenSpaceId, setChosenSpaceId] = useState("");
+  const [newRoomName, setNewRoomName] = useState("");
+  const [newRoomMembers, setNewRoomMembers] = useState<string[]>([]);
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
+  const {
+    gridTitle,
+    setGridTitle,
+    wizardQuestions,
+    setWizardQuestions,
+    wizardSetIds,
+    openWizard,
+    creatingRoom,
+    handleWizardStep1Next,
+    applyQuestionSetToWizard,
+  } = useGridWizard({
+    activeSpaces,
+    setWizardOpen,
+    roomMode,
+    setRoomMode,
+    setWizardStep,
+    chosenSpaceId,
+    setChosenSpaceId,
+    newRoomName,
+    setNewRoomName,
+    newRoomMembers,
+    setNewRoomMembers,
+    setSelectedFileIds,
+  });
+  const {
+    creatingGrid,
+    handleCreateGrid,
+    handleDeleteGrid,
+    editingSet,
+    setEditingSet,
+    savingSet,
+    handleSaveSet,
+    handleDeleteSet,
+  } = useGridLibraryActions({
+    navigate,
+    setGrids,
+    setSets,
+    setWizardOpen,
+    chosenSpaceId,
+    selectedFileIds,
+    gridTitle,
+    wizardQuestions,
+    wizardSetIds,
+  });
   const [query, setQuery] = useState("");
   const [spaceFilter, setSpaceFilter] = useState("");
   const filteredGrids = useMemo(() => {
@@ -312,23 +1054,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   return (
     <Page
       title="Data rooms"
-      actions={
-        <>
-          {tab === "sets" && (
-            <Button
-              variant="outline"
-              onClick={() =>
-                setEditingSet({ setId: null, name: "", description: "", spaceId: "", questions: [] })
-              }
-            >
-              <Plus size={14} /> New question set
-            </Button>
-          )}
-          <Button variant="accent" onClick={openWizard}>
-            <Plus size={14} /> New data room
-          </Button>
-        </>
-      }
+      actions={<GridsHeaderActions openWizard={openWizard} setEditingSet={setEditingSet} tab={tab} />}
       tabs={
         <Tabs
           label="Data rooms sections"
@@ -342,32 +1068,13 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       }
     >
       {tab === "grids" && grids.length > 0 && (
-        <div className="page-filters">
-          <div className="page-search">
-            <Search size={14} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search reviews"
-              aria-label="Filter review grids"
-            />
-          </div>
-          <div className="at-end">
-            <select
-              className="version-select"
-              value={spaceFilter}
-              onChange={(e) => setSpaceFilter(e.target.value)}
-              aria-label="Filter by space"
-            >
-              <option value="">All spaces</option>
-              {activeSpaces.map((s) => (
-                <option key={s.space_id} value={s.space_id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <GridsFilters
+          activeSpaces={activeSpaces}
+          query={query}
+          setQuery={setQuery}
+          spaceFilter={spaceFilter}
+          setSpaceFilter={setSpaceFilter}
+        />
       )}
 
       {error && (
@@ -385,127 +1092,22 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
         </div>
       ) : tab === "grids" ? (
         filteredGrids.length === 0 ? (
-          <div className="page-empty">
-            <Table2 size={22} />
-            <h2>{grids.length === 0 ? "No data rooms yet" : "No matching reviews"}</h2>
-            <p>
-              {grids.length === 0
-                ? "Upload a set of files and ask the same questions of each. Every answer links to its page."
-                : "Try clearing your search or choosing another space."}
-            </p>
-            {grids.length === 0 && (
-              <Button variant="accent" onClick={openWizard}>
-                <FolderPlus size={14} /> New data room
-              </Button>
-            )}
-          </div>
+          <NoGridsNotice grids={grids} openWizard={openWizard} />
         ) : (
-          <div className={LIST_GRID}>
-            {filteredGrids.map((g) => {
-              const pct = g.files > 0 ? Math.round((g.files_done / g.files) * 100) : 100;
-              return (
-                <div
-                  key={g.grid_id}
-                  role="button"
-                  tabIndex={0}
-                  className="grid-card flex flex-col gap-2.5 px-4 py-[15px] rounded-[10px] border border-[var(--line)] bg-[var(--card)] shadow-[var(--shadow-card)] text-left cursor-pointer transition-[border-color,box-shadow] min-w-0 hover:border-[var(--line-strong)] focus-visible:outline-2 focus-visible:outline-[var(--ring)] focus-visible:outline-offset-2"
-                  onClick={() => navigate({ view: "grid", gridId: g.grid_id })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      navigate({ view: "grid", gridId: g.grid_id });
-                    }
-                  }}
-                >
-                  <div className="flex items-start justify-between gap-2.5 min-w-0">
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className="text-[15px] font-semibold text-[var(--text)] truncate min-w-0"
-                        title={g.title}
-                      >
-                        {g.title}
-                      </div>
-                      <div className="mt-[3px] flex items-center gap-2 flex-wrap text-xs text-[var(--muted-text)]">
-                        <span className="truncate" title={g.space_name}>
-                          {g.space_name}
-                        </span>
-                        <span>{dateTime(g.updated_at)}</span>
-                      </div>
-                    </div>
-                    {g.created_by === me.principal_id && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Delete ${g.title}`}
-                        title="Delete review grid"
-                        onClick={(e) => void handleDeleteGrid(e, g)}
-                      >
-                        <Trash2 size={13} />
-                      </Button>
-                    )}
-                  </div>
-                  <ProgressBar pct={pct} done={g.open === 0 && g.files > 0} />
-                  <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted-text)] flex-wrap">
-                    <span>
-                      {g.files === 0
-                        ? "No files yet"
-                        : g.open > 0
-                          ? `${g.files_done.toLocaleString()} of ${g.files.toLocaleString()} files done`
-                          : `${g.files.toLocaleString()} ${g.files === 1 ? "file" : "files"} reviewed`}
-                    </span>
-                    <div className="inline-flex gap-2 items-center">
-                      {g.flagged > 0 && (
-                        <span className="text-[var(--warn-ink)] font-medium">{g.flagged} flagged</span>
-                      )}
-                      {g.files_failed > 0 && (
-                        <span className="text-[var(--alert-ink)] font-medium">{g.files_failed} failed</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <GridCards
+            me={me}
+            navigate={navigate}
+            handleDeleteGrid={handleDeleteGrid}
+            filteredGrids={filteredGrids}
+          />
         )
       ) : (
-        <div className="flex flex-col gap-[18px]">
-          <section className="flex flex-col gap-2.5">
-            <div className="text-[13px] font-semibold text-[var(--muted-text)]">
-              Saved question sets ({savedSets.length})
-            </div>
-            {savedSets.length === 0 ? (
-              <div className="lbl">
-                You haven&apos;t saved any question sets yet. Create one here or save columns from any review
-                grid.
-              </div>
-            ) : (
-              <div className={LIST_GRID}>
-                {savedSets.map((s) => (
-                  <QuestionSetCard
-                    key={s.set_id}
-                    s={s}
-                    onEdit={setEditingSet}
-                    onDelete={(x) => void handleDeleteSet(x)}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="flex flex-col gap-2.5">
-            <div className="text-[13px] font-semibold text-[var(--muted-text)]">Starter question sets</div>
-            <div className={LIST_GRID}>
-              {starterSets.map((s) => (
-                <QuestionSetCard
-                  key={s.set_id}
-                  s={s}
-                  onEdit={setEditingSet}
-                  onDelete={(x) => void handleDeleteSet(x)}
-                />
-              ))}
-            </div>
-          </section>
-        </div>
+        <QuestionSetLists
+          setEditingSet={setEditingSet}
+          handleDeleteSet={handleDeleteSet}
+          starterSets={starterSets}
+          savedSets={savedSets}
+        />
       )}
 
       <GridDialog
@@ -514,306 +1116,68 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
         title="New data room"
         ariaLabel="New data room"
         headerExtra={
-          <div className="flex items-center gap-2 flex-wrap mt-2">
-            {(
-              [
-                [1, "1. Choose space"],
-                [2, "2. Load files"],
-                [3, "3. Questions"],
-              ] as const
-            ).map(([n, label]) => (
-              <button
-                key={n}
-                type="button"
-                className={cn(
-                  "inline-flex items-center gap-1.5 text-[12.5px] px-2.5 py-1 rounded-full border cursor-pointer",
-                  wizardStep === n
-                    ? "border-[var(--brand-accent)] bg-[var(--accent-bg)] text-[var(--accent-ink)] font-semibold"
-                    : wizardStep > n
-                      ? "border-[var(--ok-line)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
-                      : "border-[var(--line)] bg-[var(--surface-subtle)] text-[var(--muted-text)]",
-                )}
-                disabled={n > 1 && !chosenSpaceId}
-                onClick={() => setWizardStep(n)}
-              >
-                {wizardStep > n && <Check size={12} />}
-                {label}
-              </button>
-            ))}
-          </div>
+          <WizardSteps wizardStep={wizardStep} setWizardStep={setWizardStep} chosenSpaceId={chosenSpaceId} />
         }
         footer={
-          <>
-            <div className="lbl">
-              {wizardStep === 2 &&
-                "Files still reading in the background can be added now — answers begin as each finishes."}
-              {wizardStep === 3 &&
-                `${selectedFileIds.length} file${selectedFileIds.length === 1 ? "" : "s"} · ${wizardQuestions.length} question${wizardQuestions.length === 1 ? "" : "s"}`}
-            </div>
-            <div className="flex gap-2">
-              {wizardStep > 1 && (
-                <Button variant="ghost" onClick={() => setWizardStep((wizardStep - 1) as 1 | 2)}>
-                  Back
-                </Button>
-              )}
-              {wizardStep === 1 && (
-                <Button variant="accent" disabled={creatingRoom} onClick={() => void handleWizardStep1Next()}>
-                  {creatingRoom ? "Creating room…" : "Continue"}
-                </Button>
-              )}
-              {wizardStep === 2 && (
-                <Button variant="accent" onClick={() => setWizardStep(3)}>
-                  Choose questions
-                </Button>
-              )}
-              {wizardStep === 3 && (
-                <Button
-                  variant="accent"
-                  disabled={creatingGrid || !gridTitle.trim() || wizardQuestions.length === 0}
-                  onClick={() => void handleCreateGrid()}
-                >
-                  {creatingGrid ? "Starting grid…" : "Start review grid"}
-                </Button>
-              )}
-            </div>
-          </>
+          <WizardFooter
+            wizardStep={wizardStep}
+            setWizardStep={setWizardStep}
+            selectedFileIds={selectedFileIds}
+            gridTitle={gridTitle}
+            wizardQuestions={wizardQuestions}
+            creatingRoom={creatingRoom}
+            handleWizardStep1Next={handleWizardStep1Next}
+            creatingGrid={creatingGrid}
+            handleCreateGrid={handleCreateGrid}
+          />
         }
       >
         {wizardStep === 1 && (
-          <>
-            <div className="tab-strip compact self-start">
-              <button
-                type="button"
-                className={cn(roomMode === "existing" && "on")}
-                onClick={() => setRoomMode("existing")}
-              >
-                Use an existing space
-              </button>
-              <button
-                type="button"
-                className={cn(roomMode === "new" && "on")}
-                onClick={() => setRoomMode("new")}
-              >
-                Create a new private room
-              </button>
-            </div>
-
-            {roomMode === "existing" ? (
-              <div className="flex flex-col gap-2">
-                <label className="lbl" htmlFor="wizard-space-select">
-                  Files and answers stay within the chosen space&apos;s membership and access rules.
-                </label>
-                <select
-                  id="wizard-space-select"
-                  className="grids-select"
-                  value={chosenSpaceId}
-                  onChange={(e) => setChosenSpaceId(e.target.value)}
-                >
-                  <option value="">Select a space…</option>
-                  {activeSpaces.map((s) => (
-                    <option key={s.space_id} value={s.space_id}>
-                      {s.name} (
-                      {s.kind === "division"
-                        ? "Division"
-                        : s.kind === "private"
-                          ? "Private room"
-                          : "Personal"}
-                      )
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                <div>
-                  <label className="lbl block mb-1">Private room name</label>
-                  <input
-                    className={GRID_INPUT}
-                    value={newRoomName}
-                    maxLength={120}
-                    placeholder="e.g. Project Falcon Data Room"
-                    onChange={(e) => setNewRoomName(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className="lbl block mb-1">
-                    Invite colleagues now (optional — adding people before uploading lets them see every file)
-                  </label>
-                  <input
-                    className={GRID_INPUT}
-                    value={memberSearch}
-                    placeholder="Search people…"
-                    onChange={(e) => setMemberSearch(e.target.value)}
-                  />
-                  <div className={cn(QUEUE_BOX, "mt-1.5 max-h-[160px]")}>
-                    {peopleList.map((p) => {
-                      const checked = newRoomMembers.includes(p.principal_id);
-                      return (
-                        <label key={p.principal_id} className={cn(QUEUE_ROW, "cursor-pointer")}>
-                          <span className="inline-flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                setNewRoomMembers((prev) =>
-                                  checked
-                                    ? prev.filter((id) => id !== p.principal_id)
-                                    : [...prev, p.principal_id],
-                                )
-                              }
-                            />
-                            <span>{p.display_name}</span>
-                          </span>
-                          <span className="lbl">{p.principal_id}</span>
-                        </label>
-                      );
-                    })}
-                    {peopleList.length === 0 && <div className="lbl p-2.5">No matching people found.</div>}
-                  </div>
-                </div>
-              </div>
-            )}
-          </>
+          <WizardFilesStep
+            activeSpaces={activeSpaces}
+            roomMode={roomMode}
+            setRoomMode={setRoomMode}
+            memberSearch={memberSearch}
+            setMemberSearch={setMemberSearch}
+            peopleList={peopleList}
+            chosenSpaceId={chosenSpaceId}
+            setChosenSpaceId={setChosenSpaceId}
+            newRoomName={newRoomName}
+            setNewRoomName={setNewRoomName}
+            newRoomMembers={newRoomMembers}
+            setNewRoomMembers={setNewRoomMembers}
+          />
         )}
 
         {wizardStep === 2 && chosenSpaceId && (
-          <>
-            <BulkUploader
-              spaceId={chosenSpaceId}
-              onArtifactsAdded={(ids) => {
-                setSelectedFileIds((prev) => [...new Set([...prev, ...ids])]);
-                setFilesReload((n) => n + 1);
-              }}
-            />
-            <RoomFilePicker
-              spaceId={chosenSpaceId}
-              heading="Files in this room"
-              selected={selectedFileIds}
-              onChange={setSelectedFileIds}
-              emptyText="No files in this room yet. Drop files above to start."
-              reloadKey={filesReload}
-            />
-          </>
+          <WizardUploader
+            chosenSpaceId={chosenSpaceId}
+            selectedFileIds={selectedFileIds}
+            setSelectedFileIds={setSelectedFileIds}
+            filesReload={filesReload}
+            setFilesReload={setFilesReload}
+          />
         )}
 
         {wizardStep === 3 && (
-          <>
-            <div>
-              <label className="lbl block mb-1">Review grid title</label>
-              <input
-                className={GRID_INPUT}
-                value={gridTitle}
-                maxLength={160}
-                placeholder="e.g. Credit agreements — Q4 diligence"
-                onChange={(e) => setGridTitle(e.target.value)}
-              />
-            </div>
-            <div>
-              <div className="lbl mb-1.5">Load a starter or saved question set</div>
-              <div className="flex gap-1.5 flex-wrap">
-                {sets.map((s) => (
-                  <Button
-                    key={s.set_id}
-                    size="sm"
-                    variant="outline"
-                    onClick={() => applyQuestionSetToWizard(s)}
-                  >
-                    <Plus size={12} /> {s.name} ({s.questions.length})
-                  </Button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <div className="text-[13px] font-semibold mb-1.5">
-                Questions ({wizardQuestions.length} / 40)
-              </div>
-              <QuestionListBuilder questions={wizardQuestions} onChange={setWizardQuestions} />
-            </div>
-          </>
+          <WizardQuestionsStep
+            sets={sets}
+            gridTitle={gridTitle}
+            setGridTitle={setGridTitle}
+            wizardQuestions={wizardQuestions}
+            setWizardQuestions={setWizardQuestions}
+            applyQuestionSetToWizard={applyQuestionSetToWizard}
+          />
         )}
       </GridDialog>
 
-      <GridDialog
-        open={Boolean(editingSet)}
-        onClose={() => setEditingSet(null)}
-        title={editingSet?.setId ? "Edit question set" : "New question set"}
-        ariaLabel={editingSet?.setId ? "Edit question set" : "New question set"}
-        footer={
-          <>
-            <span className="lbl">
-              {editingSet?.questions.length === 0 && (
-                <>
-                  <AlertTriangle size={12} className="inline mr-1 align-[-2px]" />
-                  Add at least one question to save.
-                </>
-              )}
-            </span>
-            <div className="flex gap-2">
-              <Button variant="ghost" onClick={() => setEditingSet(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="accent"
-                disabled={savingSet || !editingSet?.name.trim() || !editingSet?.questions.length}
-                onClick={() => void handleSaveSet()}
-              >
-                {savingSet ? "Saving…" : "Save question set"}
-              </Button>
-            </div>
-          </>
-        }
-      >
-        {editingSet && (
-          <>
-            <div className="grid grid-cols-[minmax(0,1fr)_220px] max-[680px]:grid-cols-1 gap-2.5 [&>*]:min-w-0">
-              <div>
-                <label className="lbl block mb-1">Name</label>
-                <input
-                  className={GRID_INPUT}
-                  value={editingSet.name}
-                  maxLength={120}
-                  placeholder="e.g. Leveraged loan checklist"
-                  onChange={(e) => setEditingSet({ ...editingSet, name: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="lbl block mb-1">Visibility</label>
-                <select
-                  className="grids-select !w-full !max-w-none"
-                  value={editingSet.spaceId}
-                  onChange={(e) => setEditingSet({ ...editingSet, spaceId: e.target.value })}
-                >
-                  <option value="">Private to me</option>
-                  {activeSpaces.map((s) => (
-                    <option key={s.space_id} value={s.space_id}>
-                      Share with {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div>
-              <label className="lbl block mb-1">Description (optional)</label>
-              <input
-                className={GRID_INPUT}
-                value={editingSet.description}
-                maxLength={400}
-                placeholder="When to use this set of questions"
-                onChange={(e) => setEditingSet({ ...editingSet, description: e.target.value })}
-              />
-            </div>
-            <div>
-              <div className="text-[13px] font-semibold mb-1.5">
-                Questions ({editingSet.questions.length} / 40)
-              </div>
-              <QuestionListBuilder
-                questions={editingSet.questions}
-                onChange={(qs) => setEditingSet({ ...editingSet, questions: qs })}
-              />
-            </div>
-          </>
-        )}
-      </GridDialog>
+      <EditQuestionSetDialog
+        activeSpaces={activeSpaces}
+        editingSet={editingSet}
+        setEditingSet={setEditingSet}
+        savingSet={savingSet}
+        handleSaveSet={handleSaveSet}
+      />
     </Page>
   );
 }

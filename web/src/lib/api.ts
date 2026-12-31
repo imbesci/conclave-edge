@@ -615,7 +615,7 @@ export type ArtifactComment = {
   created_at: string;
   replies?: ArtifactComment[];
 };
-type ChunkRow = { chunk_id: string; page: number | null; ord: number; heading: string; text: string };
+export type ChunkRow = { chunk_id: string; page: number | null; ord: number; heading: string; text: string };
 export type ArtifactDetail = {
   artifact: Artifact & { space_id: string; epoch: number; label_ids: number[] };
   versions: ArtifactVersion[];

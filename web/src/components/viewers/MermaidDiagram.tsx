@@ -1,5 +1,5 @@
 import { Code2, GitFork } from "lucide-react";
-import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, type RefObject, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { triggerBlobDownload } from "@/lib/diagrams";
 
@@ -320,68 +320,30 @@ function parseMermaid(rawCode: string): ParsedMermaid {
   }
 }
 
-function parseMermaidInner(source: string): ParsedMermaid {
-  const stripped = stripFrontmatterAndDirectives(source);
-  const lines = stripped
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("%%"));
-
-  if (!lines.length) return { kind: "raw", source };
-  const head = lines[0]!;
-
-  if (/^sequenceDiagram\b/i.test(head)) {
-    const actorMap = new Map<string, string>();
-    const rawMsgs: { from: string; to: string; label: string; dashed: boolean }[] = [];
-    for (const ln of lines.slice(1)) {
-      if (ln.length > MAX_LINE_CHARS) continue;
-      const pMatch = /^(?:participant|actor)\s+([A-Za-z0-9_-]+)(?:\s+as\s+(.+))?$/i.exec(ln);
-      if (pMatch) {
-        actorMap.set(pMatch[1]!, (pMatch[2] || pMatch[1]!).trim());
-        continue;
-      }
-      const mMatch = /^([A-Za-z0-9_-]+)\s*(--?>>?)\s*([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(ln);
-      if (mMatch) {
-        const from = mMatch[1]!;
-        const to = mMatch[3]!;
-        if (!actorMap.has(from)) actorMap.set(from, from);
-        if (!actorMap.has(to)) actorMap.set(to, to);
-        rawMsgs.push({ from, to, label: mMatch[4]!.trim(), dashed: mMatch[2]!.startsWith("--") });
-      }
-    }
-    if (!actorMap.size) return { kind: "raw", source };
-    const colW = 175;
-    const actors: SeqActor[] = [...actorMap.entries()].map(([id, label], idx) => ({
-      id,
-      label,
-      x: 90 + idx * colW,
-    }));
-    const xById = new Map(actors.map((a) => [a.id, a.x]));
-    const messages: SeqMsg[] = rawMsgs.map((m, idx) => ({
-      fromX: xById.get(m.from) ?? 90,
-      toX: xById.get(m.to) ?? 90,
-      y: 76 + idx * 46,
-      label: m.label,
-      dashed: m.dashed,
-    }));
-    const width = Math.max(360, actors.length * colW + 40);
-    const height = Math.max(180, 110 + messages.length * 46);
-    return { kind: "sequence", width, height, actors, messages };
-  }
-
-  const flowHead = /^(?:flowchart|graph)\s+(LR|RL|TD|TB|BT)\b/i.exec(head);
-  if (!flowHead) return { kind: "raw", source };
-  const dir: "LR" | "TD" = /^(LR|RL)$/i.test(flowHead[1]!) ? "LR" : "TD";
-
-  const nodeMap = new Map<
+type CollectNodesAndEdgesOptions = {
+  source: string;
+  lines: string[];
+  nodeMap: Map<
     string,
     { id: string; label: string; shape: FlowNode["shape"]; groupId?: string; className?: string }
-  >();
-  const classDefs = new Map<string, NodeStyle>();
-  const nodeClassAssignments = new Map<string, string>();
-  const directNodeStyles = new Map<string, NodeStyle>();
-  const groupTitles = new Map<string, string>();
-  const groupOrder: string[] = [];
+  >;
+  classDefs: Map<string, NodeStyle>;
+  nodeClassAssignments: Map<string, string>;
+  directNodeStyles: Map<string, NodeStyle>;
+  groupTitles: Map<string, string>;
+  groupOrder: string[];
+};
+
+function collectNodesAndEdges({
+  source,
+  lines,
+  nodeMap,
+  classDefs,
+  nodeClassAssignments,
+  directNodeStyles,
+  groupTitles,
+  groupOrder,
+}: CollectNodesAndEdgesOptions) {
   const groupStack: string[] = [];
   const rawEdges: { from: string; to: string; label: string; dashed: boolean; undirected: boolean }[] = [];
 
@@ -493,9 +455,11 @@ function parseMermaidInner(source: string): ParsedMermaid {
     }
   }
 
-  if (!nodeMap.size) return { kind: "raw", source };
+  if (!nodeMap.size) return { outcome: { kind: "raw", source } satisfies ParsedMermaid };
   if (nodeMap.size > MAX_MERMAID_NODES || rawEdges.length > MAX_MERMAID_EDGES) {
-    return { kind: "raw", source, reason: "Diagram exceeds render size limit." };
+    return {
+      outcome: { kind: "raw", source, reason: "Diagram exceeds render size limit." } satisfies ParsedMermaid,
+    };
   }
 
   const candidateMembersByGroup = new Map<string, string[]>();
@@ -513,14 +477,42 @@ function parseMermaidInner(source: string): ParsedMermaid {
       removedGroupPlaceholders.add(gid);
     }
   }
-  if (!nodeMap.size) return { kind: "raw", source };
+  if (!nodeMap.size) return { outcome: { kind: "raw", source } satisfies ParsedMermaid };
 
   const membersByGroup = new Map<string, string[]>();
   for (const [gid, ids] of candidateMembersByGroup.entries()) {
     const clean = ids.filter((id) => nodeMap.has(id) && !removedGroupPlaceholders.has(id));
     if (clean.length > 0) membersByGroup.set(gid, clean);
   }
+  return { rawEdges, membersByGroup };
+}
 
+type LayOutFlowGraphOptions = {
+  dir: "LR" | "TD";
+  nodeMap: Map<
+    string,
+    { id: string; label: string; shape: FlowNode["shape"]; groupId?: string; className?: string }
+  >;
+  classDefs: Map<string, NodeStyle>;
+  nodeClassAssignments: Map<string, string>;
+  directNodeStyles: Map<string, NodeStyle>;
+  groupTitles: Map<string, string>;
+  groupOrder: string[];
+  rawEdges: { from: string; to: string; label: string; dashed: boolean; undirected: boolean }[];
+  membersByGroup: Map<string, string[]>;
+};
+
+function layOutFlowGraph({
+  dir,
+  nodeMap,
+  classDefs,
+  nodeClassAssignments,
+  directNodeStyles,
+  groupTitles,
+  groupOrder,
+  rawEdges,
+  membersByGroup,
+}: LayOutFlowGraphOptions): ParsedMermaid {
   const rankEdges: { from: string; to: string }[] = [];
   for (const e of rawEdges) {
     const srcs = (membersByGroup.get(e.from) ?? [e.from]).filter((id) => nodeMap.has(id));
@@ -781,6 +773,94 @@ function parseMermaidInner(source: string): ParsedMermaid {
   };
 }
 
+function parseMermaidInner(source: string): ParsedMermaid {
+  const stripped = stripFrontmatterAndDirectives(source);
+  const lines = stripped
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("%%"));
+
+  if (!lines.length) return { kind: "raw", source };
+  const head = lines[0]!;
+
+  if (/^sequenceDiagram\b/i.test(head)) {
+    const actorMap = new Map<string, string>();
+    const rawMsgs: { from: string; to: string; label: string; dashed: boolean }[] = [];
+    for (const ln of lines.slice(1)) {
+      if (ln.length > MAX_LINE_CHARS) continue;
+      const pMatch = /^(?:participant|actor)\s+([A-Za-z0-9_-]+)(?:\s+as\s+(.+))?$/i.exec(ln);
+      if (pMatch) {
+        actorMap.set(pMatch[1]!, (pMatch[2] || pMatch[1]!).trim());
+        continue;
+      }
+      const mMatch = /^([A-Za-z0-9_-]+)\s*(--?>>?)\s*([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(ln);
+      if (mMatch) {
+        const from = mMatch[1]!;
+        const to = mMatch[3]!;
+        if (!actorMap.has(from)) actorMap.set(from, from);
+        if (!actorMap.has(to)) actorMap.set(to, to);
+        rawMsgs.push({ from, to, label: mMatch[4]!.trim(), dashed: mMatch[2]!.startsWith("--") });
+      }
+    }
+    if (!actorMap.size) return { kind: "raw", source };
+    const colW = 175;
+    const actors: SeqActor[] = [...actorMap.entries()].map(([id, label], idx) => ({
+      id,
+      label,
+      x: 90 + idx * colW,
+    }));
+    const xById = new Map(actors.map((a) => [a.id, a.x]));
+    const messages: SeqMsg[] = rawMsgs.map((m, idx) => ({
+      fromX: xById.get(m.from) ?? 90,
+      toX: xById.get(m.to) ?? 90,
+      y: 76 + idx * 46,
+      label: m.label,
+      dashed: m.dashed,
+    }));
+    const width = Math.max(360, actors.length * colW + 40);
+    const height = Math.max(180, 110 + messages.length * 46);
+    return { kind: "sequence", width, height, actors, messages };
+  }
+
+  const flowHead = /^(?:flowchart|graph)\s+(LR|RL|TD|TB|BT)\b/i.exec(head);
+  if (!flowHead) return { kind: "raw", source };
+  const dir: "LR" | "TD" = /^(LR|RL)$/i.test(flowHead[1]!) ? "LR" : "TD";
+
+  const nodeMap = new Map<
+    string,
+    { id: string; label: string; shape: FlowNode["shape"]; groupId?: string; className?: string }
+  >();
+  const classDefs = new Map<string, NodeStyle>();
+  const nodeClassAssignments = new Map<string, string>();
+  const directNodeStyles = new Map<string, NodeStyle>();
+  const groupTitles = new Map<string, string>();
+  const groupOrder: string[] = [];
+  const nodesAndEdges = collectNodesAndEdges({
+    source,
+    lines,
+    nodeMap,
+    classDefs,
+    nodeClassAssignments,
+    directNodeStyles,
+    groupTitles,
+    groupOrder,
+  });
+  if (nodesAndEdges.outcome) return nodesAndEdges.outcome;
+  const { rawEdges, membersByGroup } = nodesAndEdges;
+
+  return layOutFlowGraph({
+    dir,
+    nodeMap,
+    classDefs,
+    nodeClassAssignments,
+    directNodeStyles,
+    groupTitles,
+    groupOrder,
+    rawEdges,
+    membersByGroup,
+  });
+}
+
 export type MermaidDiagramHandle = {
   exportSvgString: () => string;
   exportPngBlob: () => Promise<Blob>;
@@ -855,6 +935,208 @@ async function rasterizeSvgToBlob(svg: SVGSVGElement, mimeType: "image/png" | "i
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+type FlowchartStageProps = {
+  title: string | undefined;
+  parsed: {
+    kind: "flow";
+    dir: "LR" | "TD";
+    width: number;
+    height: number;
+    groups: FlowGroup[];
+    nodes: FlowNode[];
+    edges: FlowEdge[];
+  };
+  svgRef: RefObject<SVGSVGElement | null>;
+};
+
+function FlowchartStage({ title, parsed, svgRef }: FlowchartStageProps) {
+  return (
+    <div className="mermaid-stage">
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${parsed.width} ${parsed.height}`}
+        width={parsed.width}
+        height={parsed.height}
+        role="img"
+        aria-label={title || "Flow diagram"}
+      >
+        <defs>
+          <marker
+            id="mmd-arr"
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-text)" />
+          </marker>
+        </defs>
+        {parsed.groups.map((g) => (
+          <g key={g.id}>
+            <rect
+              x={g.x}
+              y={g.y}
+              width={g.w}
+              height={g.h}
+              rx={10}
+              fill="none"
+              stroke="var(--line-strong)"
+              strokeWidth={1.2}
+              strokeDasharray="6 4"
+              opacity={0.7}
+            />
+            <text x={g.x + 10} y={g.y + 16} fontSize={11} fontWeight={600} fill="var(--muted-text)">
+              {g.title}
+            </text>
+          </g>
+        ))}
+        {parsed.edges.map((e, idx) => (
+          <g key={idx}>
+            <path
+              d={e.path}
+              fill="none"
+              stroke="var(--muted-text)"
+              strokeWidth={1.6}
+              strokeDasharray={e.dashed ? "5 4" : undefined}
+              markerEnd={e.undirected ? undefined : "url(#mmd-arr)"}
+            />
+            {e.label && (
+              <text x={e.lx} y={e.ly} textAnchor="middle" fontSize={10.5} fill="var(--muted-text)">
+                {e.label}
+              </text>
+            )}
+          </g>
+        ))}
+        {parsed.nodes.map((n) => {
+          const lineH = 16;
+          const startY = n.y + n.h / 2 - ((n.lines.length - 1) * lineH) / 2 + 4;
+          const hasCustomSurface = Boolean(n.style?.fill && n.style?.color);
+          const fill = hasCustomSurface ? n.style!.fill! : "var(--card)";
+          const stroke =
+            n.style?.stroke || (n.shape === "diamond" ? "var(--brand-accent)" : "var(--line-strong)");
+          const primaryText = hasCustomSurface ? n.style!.color! : "var(--text)";
+          const secondaryText = hasCustomSurface ? n.style!.color! : "var(--muted-text)";
+          return (
+            <g key={n.id}>
+              {n.shape === "diamond" ? (
+                <polygon
+                  points={`${n.x + n.w / 2},${n.y - 4} ${n.x + n.w + 4},${n.y + n.h / 2} ${n.x + n.w / 2},${n.y + n.h + 4} ${n.x - 4},${n.y + n.h / 2}`}
+                  fill={fill}
+                  stroke={stroke}
+                  strokeWidth={1.5}
+                />
+              ) : (
+                <rect
+                  x={n.x}
+                  y={n.y}
+                  width={n.w}
+                  height={n.h}
+                  rx={n.shape === "round" ? 22 : n.shape === "db" ? 12 : 8}
+                  fill={fill}
+                  stroke={stroke}
+                  strokeWidth={1.4}
+                />
+              )}
+              <text x={n.x + n.w / 2} y={startY} textAnchor="middle" fontSize={11.5} fill={primaryText}>
+                {n.lines.map((line, idx) => (
+                  <tspan
+                    key={idx}
+                    x={n.x + n.w / 2}
+                    dy={idx === 0 ? 0 : lineH}
+                    fontWeight={idx === 0 ? 600 : 400}
+                    fill={idx === 0 ? primaryText : secondaryText}
+                    opacity={hasCustomSurface && idx > 0 ? 0.88 : 1}
+                  >
+                    {line}
+                  </tspan>
+                ))}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+type PieChartStageProps = {
+  title: string | undefined;
+  parsed: { kind: "sequence"; width: number; height: number; actors: SeqActor[]; messages: SeqMsg[] };
+  svgRef: RefObject<SVGSVGElement | null>;
+};
+
+function PieChartStage({ title, parsed, svgRef }: PieChartStageProps) {
+  return (
+    <div className="mermaid-stage">
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${parsed.width} ${parsed.height}`}
+        width={parsed.width}
+        height={parsed.height}
+        role="img"
+        aria-label={title || "Sequence diagram"}
+      >
+        <defs>
+          <marker
+            id="mmd-seq-arr"
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
+            orient="auto"
+          >
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--brand-accent)" />
+          </marker>
+        </defs>
+        {parsed.actors.map((a) => (
+          <g key={a.id}>
+            <line
+              x1={a.x}
+              y1={46}
+              x2={a.x}
+              y2={parsed.height - 16}
+              stroke="var(--line-strong)"
+              strokeDasharray="4 4"
+            />
+            <rect
+              x={a.x - 62}
+              y={12}
+              width={124}
+              height={32}
+              rx={8}
+              fill="var(--card)"
+              stroke="var(--line-strong)"
+            />
+            <text x={a.x} y={32} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--text)">
+              {a.label}
+            </text>
+          </g>
+        ))}
+        {parsed.messages.map((m, idx) => (
+          <g key={idx}>
+            <line
+              x1={m.fromX}
+              y1={m.y}
+              x2={m.toX}
+              y2={m.y}
+              stroke="var(--brand-accent)"
+              strokeWidth={1.6}
+              strokeDasharray={m.dashed ? "5 4" : undefined}
+              markerEnd="url(#mmd-seq-arr)"
+            />
+            <text x={(m.fromX + m.toX) / 2} y={m.y - 7} textAnchor="middle" fontSize={11} fill="var(--text)">
+              {m.label}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
 }
 
 export const MermaidDiagram = forwardRef<MermaidDiagramHandle, { code: string; title?: string }>(
@@ -935,185 +1217,9 @@ export const MermaidDiagram = forwardRef<MermaidDiagramHandle, { code: string; t
             <code>{code}</code>
           </pre>
         ) : parsed.kind === "flow" ? (
-          <div className="mermaid-stage">
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${parsed.width} ${parsed.height}`}
-              width={parsed.width}
-              height={parsed.height}
-              role="img"
-              aria-label={title || "Flow diagram"}
-            >
-              <defs>
-                <marker
-                  id="mmd-arr"
-                  viewBox="0 0 10 10"
-                  refX="9"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-text)" />
-                </marker>
-              </defs>
-              {parsed.groups.map((g) => (
-                <g key={g.id}>
-                  <rect
-                    x={g.x}
-                    y={g.y}
-                    width={g.w}
-                    height={g.h}
-                    rx={10}
-                    fill="none"
-                    stroke="var(--line-strong)"
-                    strokeWidth={1.2}
-                    strokeDasharray="6 4"
-                    opacity={0.7}
-                  />
-                  <text x={g.x + 10} y={g.y + 16} fontSize={11} fontWeight={600} fill="var(--muted-text)">
-                    {g.title}
-                  </text>
-                </g>
-              ))}
-              {parsed.edges.map((e, idx) => (
-                <g key={idx}>
-                  <path
-                    d={e.path}
-                    fill="none"
-                    stroke="var(--muted-text)"
-                    strokeWidth={1.6}
-                    strokeDasharray={e.dashed ? "5 4" : undefined}
-                    markerEnd={e.undirected ? undefined : "url(#mmd-arr)"}
-                  />
-                  {e.label && (
-                    <text x={e.lx} y={e.ly} textAnchor="middle" fontSize={10.5} fill="var(--muted-text)">
-                      {e.label}
-                    </text>
-                  )}
-                </g>
-              ))}
-              {parsed.nodes.map((n) => {
-                const lineH = 16;
-                const startY = n.y + n.h / 2 - ((n.lines.length - 1) * lineH) / 2 + 4;
-                const hasCustomSurface = Boolean(n.style?.fill && n.style?.color);
-                const fill = hasCustomSurface ? n.style!.fill! : "var(--card)";
-                const stroke =
-                  n.style?.stroke || (n.shape === "diamond" ? "var(--brand-accent)" : "var(--line-strong)");
-                const primaryText = hasCustomSurface ? n.style!.color! : "var(--text)";
-                const secondaryText = hasCustomSurface ? n.style!.color! : "var(--muted-text)";
-                return (
-                  <g key={n.id}>
-                    {n.shape === "diamond" ? (
-                      <polygon
-                        points={`${n.x + n.w / 2},${n.y - 4} ${n.x + n.w + 4},${n.y + n.h / 2} ${n.x + n.w / 2},${n.y + n.h + 4} ${n.x - 4},${n.y + n.h / 2}`}
-                        fill={fill}
-                        stroke={stroke}
-                        strokeWidth={1.5}
-                      />
-                    ) : (
-                      <rect
-                        x={n.x}
-                        y={n.y}
-                        width={n.w}
-                        height={n.h}
-                        rx={n.shape === "round" ? 22 : n.shape === "db" ? 12 : 8}
-                        fill={fill}
-                        stroke={stroke}
-                        strokeWidth={1.4}
-                      />
-                    )}
-                    <text x={n.x + n.w / 2} y={startY} textAnchor="middle" fontSize={11.5} fill={primaryText}>
-                      {n.lines.map((line, idx) => (
-                        <tspan
-                          key={idx}
-                          x={n.x + n.w / 2}
-                          dy={idx === 0 ? 0 : lineH}
-                          fontWeight={idx === 0 ? 600 : 400}
-                          fill={idx === 0 ? primaryText : secondaryText}
-                          opacity={hasCustomSurface && idx > 0 ? 0.88 : 1}
-                        >
-                          {line}
-                        </tspan>
-                      ))}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
+          <FlowchartStage title={title} parsed={parsed} svgRef={svgRef} />
         ) : (
-          <div className="mermaid-stage">
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${parsed.width} ${parsed.height}`}
-              width={parsed.width}
-              height={parsed.height}
-              role="img"
-              aria-label={title || "Sequence diagram"}
-            >
-              <defs>
-                <marker
-                  id="mmd-seq-arr"
-                  viewBox="0 0 10 10"
-                  refX="9"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto"
-                >
-                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--brand-accent)" />
-                </marker>
-              </defs>
-              {parsed.actors.map((a) => (
-                <g key={a.id}>
-                  <line
-                    x1={a.x}
-                    y1={46}
-                    x2={a.x}
-                    y2={parsed.height - 16}
-                    stroke="var(--line-strong)"
-                    strokeDasharray="4 4"
-                  />
-                  <rect
-                    x={a.x - 62}
-                    y={12}
-                    width={124}
-                    height={32}
-                    rx={8}
-                    fill="var(--card)"
-                    stroke="var(--line-strong)"
-                  />
-                  <text x={a.x} y={32} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--text)">
-                    {a.label}
-                  </text>
-                </g>
-              ))}
-              {parsed.messages.map((m, idx) => (
-                <g key={idx}>
-                  <line
-                    x1={m.fromX}
-                    y1={m.y}
-                    x2={m.toX}
-                    y2={m.y}
-                    stroke="var(--brand-accent)"
-                    strokeWidth={1.6}
-                    strokeDasharray={m.dashed ? "5 4" : undefined}
-                    markerEnd="url(#mmd-seq-arr)"
-                  />
-                  <text
-                    x={(m.fromX + m.toX) / 2}
-                    y={m.y - 7}
-                    textAnchor="middle"
-                    fontSize={11}
-                    fill="var(--text)"
-                  >
-                    {m.label}
-                  </text>
-                </g>
-              ))}
-            </svg>
-          </div>
+          <PieChartStage title={title} parsed={parsed} svgRef={svgRef} />
         )}
       </div>
     );

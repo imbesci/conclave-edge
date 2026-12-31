@@ -1,5 +1,5 @@
 import { LayoutTemplate, Link2, Plug } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
@@ -25,6 +25,84 @@ const KINDS = [
   },
 ] as const;
 const loadTeams = () => widgetsApi.shareTargets();
+
+type ShareKindSectionProps = {
+  me: string;
+  busy: boolean;
+  kind: "layout" | "connected";
+  setKind: Dispatch<SetStateAction<"layout" | "connected">>;
+  picked: ShareTarget[];
+  setPicked: Dispatch<SetStateAction<ShareTarget[]>>;
+  reason: string;
+  setReason: Dispatch<SetStateAction<string>>;
+  share: () => Promise<void>;
+  waiting: boolean;
+};
+
+function ShareKindSection({
+  me,
+  busy,
+  kind,
+  setKind,
+  picked,
+  setPicked,
+  reason,
+  setReason,
+  share,
+  waiting,
+}: ShareKindSectionProps) {
+  return (
+    <section className="flex flex-col gap-2.5">
+      <div className="widget-gallery" role="radiogroup" aria-label="What to share">
+        {KINDS.map(({ kind: k, icon: Icon, label, body }) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={kind === k}
+            className={cn(kind === k && "is-on")}
+            onClick={() => setKind(k)}
+          >
+            <Icon size={16} />
+            <strong>{label}</strong>
+            <span>{body}</span>
+          </button>
+        ))}
+      </div>
+      {waiting ? (
+        <p className="lbl leading-[1.5]">
+          A request to share this widget is already waiting. Withdraw it below to ask again.
+        </p>
+      ) : (
+        <>
+          <AudiencePicker load={loadTeams} picked={picked} onPick={setPicked} except={me} />
+          {picked.length > 0 && (
+            <>
+              {kind === "connected" && (
+                <Input
+                  className="!h-9"
+                  aria-label="Why they need it"
+                  placeholder="Why do they need it? (optional)"
+                  maxLength={500}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              )}
+              <Button variant="accent" className="self-start" disabled={busy} onClick={() => void share()}>
+                {kind === "layout" ? "Share the look" : "Ask for approval"}
+              </Button>
+            </>
+          )}
+          <p className="lbl leading-[1.5]">
+            {kind === "layout"
+              ? "Nothing about your data goes along: no figures, field names, conditions or title."
+              : "Your figures don't go along. It reads with their own access, so they see only what they are allowed to see. Changes you make later aren't shared."}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
 
 export function WidgetShareDialog({
   widget,
@@ -112,55 +190,18 @@ export function WidgetShareDialog({
           {problem}
         </div>
       )}
-      <section className="flex flex-col gap-2.5">
-        <div className="widget-gallery" role="radiogroup" aria-label="What to share">
-          {KINDS.map(({ kind: k, icon: Icon, label, body }) => (
-            <button
-              key={k}
-              type="button"
-              role="radio"
-              aria-checked={kind === k}
-              className={cn(kind === k && "is-on")}
-              onClick={() => setKind(k)}
-            >
-              <Icon size={16} />
-              <strong>{label}</strong>
-              <span>{body}</span>
-            </button>
-          ))}
-        </div>
-        {waiting ? (
-          <p className="lbl leading-[1.5]">
-            A request to share this widget is already waiting. Withdraw it below to ask again.
-          </p>
-        ) : (
-          <>
-            <AudiencePicker load={loadTeams} picked={picked} onPick={setPicked} except={me} />
-            {picked.length > 0 && (
-              <>
-                {kind === "connected" && (
-                  <Input
-                    className="!h-9"
-                    aria-label="Why they need it"
-                    placeholder="Why do they need it? (optional)"
-                    maxLength={500}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
-                )}
-                <Button variant="accent" className="self-start" disabled={busy} onClick={() => void share()}>
-                  {kind === "layout" ? "Share the look" : "Ask for approval"}
-                </Button>
-              </>
-            )}
-            <p className="lbl leading-[1.5]">
-              {kind === "layout"
-                ? "Nothing about your data goes along: no figures, field names, conditions or title."
-                : "Your figures don't go along. It reads with their own access, so they see only what they are allowed to see. Changes you make later aren't shared."}
-            </p>
-          </>
-        )}
-      </section>
+      <ShareKindSection
+        me={me}
+        busy={busy}
+        kind={kind}
+        setKind={setKind}
+        picked={picked}
+        setPicked={setPicked}
+        reason={reason}
+        setReason={setReason}
+        share={share}
+        waiting={waiting}
+      />
       {current.length + past.length > 0 && (
         <section className="flex flex-col gap-2">
           <h3 className="text-[13px] font-semibold">Shared with</h3>

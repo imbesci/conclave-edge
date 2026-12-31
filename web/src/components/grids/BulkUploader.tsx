@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Cloud, FolderOpen, Loader2, RefreshCw, Upload } from "lucide-react";
-import { Fragment, useCallback, useRef, useState } from "react";
+import { type Dispatch, Fragment, type SetStateAction, useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ALLOWED_UPLOAD_EXTS, collectDroppedFiles, gridsApi, sha256File } from "@/lib/grids";
@@ -26,15 +26,11 @@ const extOf = (name: string) => {
   return dot >= 0 ? name.slice(dot).toLowerCase() : "";
 };
 
-export function BulkUploader({
-  spaceId,
-  onArtifactsAdded,
-}: {
-  spaceId: string;
-  onArtifactsAdded: (artifactIds: string[]) => void;
-}) {
-  const { sources, reload } = useFileSources();
-  const [items, setItems] = useState<UploadItem[]>([]);
+function useUploadQueue(
+  spaceId: string,
+  onArtifactsAdded: (artifactIds: string[]) => void,
+  setItems: Dispatch<SetStateAction<UploadItem[]>>,
+) {
   const updateItem = useCallback((id: string, patch: Partial<UploadItem>) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
   }, []);
@@ -159,6 +155,113 @@ export function BulkUploader({
       toast.error("Could not read dropped files.");
     }
   };
+  return { busy, runUploadBatch, enqueueFiles, dragging, setDragging, handleDrop };
+}
+
+type UploadProgressProps = {
+  items: UploadItem[];
+  setItems: Dispatch<SetStateAction<UploadItem[]>>;
+  busy: boolean;
+  runUploadBatch: (batch: UploadItem[]) => Promise<void>;
+  doneCount: number;
+  errCount: number;
+  pct: number;
+};
+
+function UploadProgress({
+  items,
+  setItems,
+  busy,
+  runUploadBatch,
+  doneCount,
+  errCount,
+  pct,
+}: UploadProgressProps) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="lbl">
+          {doneCount} of {items.length} file{items.length === 1 ? "" : "s"} ready
+          {errCount > 0 ? ` · ${errCount} failed` : ""}
+        </span>
+        <div className="flex gap-1.5">
+          {errCount > 0 && !busy && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void runUploadBatch(items.filter((it) => it.status === "error"))}
+            >
+              <RefreshCw size={12} /> Retry failed ({errCount})
+            </Button>
+          )}
+          {!busy && (
+            <Button size="sm" variant="ghost" onClick={() => setItems([])}>
+              Clear list
+            </Button>
+          )}
+        </div>
+      </div>
+      <ProgressBar pct={pct} done={pct === 100 && errCount === 0} />
+      <div className={QUEUE_BOX}>
+        {items.map((it) => (
+          <Fragment key={it.id}>
+            <div className={QUEUE_ROW}>
+              <span className="min-w-0 flex-1 truncate text-[var(--text)]" title={it.file.name}>
+                {it.file.name}
+              </span>
+              <div className="inline-flex items-center gap-1.5 shrink-0">
+                {(it.status === "uploading" || it.status === "checking") && (
+                  <Loader2 size={12} className="animate-spin text-[var(--brand-accent)]" />
+                )}
+                {it.status === "done" && <CheckCircle2 size={12} className="text-[var(--ok)]" />}
+                {it.status === "skipped" && <Badge variant="secondary">Skipped</Badge>}
+                {it.status === "error" && <AlertTriangle size={12} className="text-[var(--alert-ink)]" />}
+                <span
+                  className={cn(
+                    "lbl max-w-[220px] truncate",
+                    it.status === "error" && "!text-[var(--alert-ink)]",
+                  )}
+                  title={it.detail}
+                >
+                  {it.detail}
+                </span>
+              </div>
+            </div>
+            {it.leftOut && it.leftOut.length > 0 && (
+              <details className="px-2.5 pt-1 pb-2 text-xs text-[var(--muted-text)]">
+                <summary>
+                  {it.leftOut.length} file{it.leftOut.length === 1 ? "" : "s"} in this zip not added
+                </summary>
+                <ul className="mt-1.5 mb-0 pl-[18px]">
+                  {it.leftOut.map((f, i) => (
+                    <li key={`${f.name}-${i}`} className="[overflow-wrap:anywhere]">
+                      <b>{f.name}</b>: {f.reason}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function BulkUploader({
+  spaceId,
+  onArtifactsAdded,
+}: {
+  spaceId: string;
+  onArtifactsAdded: (artifactIds: string[]) => void;
+}) {
+  const { sources, reload } = useFileSources();
+  const [items, setItems] = useState<UploadItem[]>([]);
+  const { busy, runUploadBatch, enqueueFiles, dragging, setDragging, handleDrop } = useUploadQueue(
+    spaceId,
+    onArtifactsAdded,
+    setItems,
+  );
   const doneCount = items.filter((i) => i.status === "done" || i.status === "skipped").length;
   const errCount = items.filter((i) => i.status === "error").length;
   const pct = items.length ? Math.round(((doneCount + errCount) / items.length) * 100) : 0;
@@ -245,73 +348,15 @@ export function BulkUploader({
       )}
 
       {items.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="lbl">
-              {doneCount} of {items.length} file{items.length === 1 ? "" : "s"} ready
-              {errCount > 0 ? ` · ${errCount} failed` : ""}
-            </span>
-            <div className="flex gap-1.5">
-              {errCount > 0 && !busy && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void runUploadBatch(items.filter((it) => it.status === "error"))}
-                >
-                  <RefreshCw size={12} /> Retry failed ({errCount})
-                </Button>
-              )}
-              {!busy && (
-                <Button size="sm" variant="ghost" onClick={() => setItems([])}>
-                  Clear list
-                </Button>
-              )}
-            </div>
-          </div>
-          <ProgressBar pct={pct} done={pct === 100 && errCount === 0} />
-          <div className={QUEUE_BOX}>
-            {items.map((it) => (
-              <Fragment key={it.id}>
-                <div className={QUEUE_ROW}>
-                  <span className="min-w-0 flex-1 truncate text-[var(--text)]" title={it.file.name}>
-                    {it.file.name}
-                  </span>
-                  <div className="inline-flex items-center gap-1.5 shrink-0">
-                    {(it.status === "uploading" || it.status === "checking") && (
-                      <Loader2 size={12} className="animate-spin text-[var(--brand-accent)]" />
-                    )}
-                    {it.status === "done" && <CheckCircle2 size={12} className="text-[var(--ok)]" />}
-                    {it.status === "skipped" && <Badge variant="secondary">Skipped</Badge>}
-                    {it.status === "error" && <AlertTriangle size={12} className="text-[var(--alert-ink)]" />}
-                    <span
-                      className={cn(
-                        "lbl max-w-[220px] truncate",
-                        it.status === "error" && "!text-[var(--alert-ink)]",
-                      )}
-                      title={it.detail}
-                    >
-                      {it.detail}
-                    </span>
-                  </div>
-                </div>
-                {it.leftOut && it.leftOut.length > 0 && (
-                  <details className="px-2.5 pt-1 pb-2 text-xs text-[var(--muted-text)]">
-                    <summary>
-                      {it.leftOut.length} file{it.leftOut.length === 1 ? "" : "s"} in this zip not added
-                    </summary>
-                    <ul className="mt-1.5 mb-0 pl-[18px]">
-                      {it.leftOut.map((f, i) => (
-                        <li key={`${f.name}-${i}`} className="[overflow-wrap:anywhere]">
-                          <b>{f.name}</b>: {f.reason}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </Fragment>
-            ))}
-          </div>
-        </div>
+        <UploadProgress
+          items={items}
+          setItems={setItems}
+          busy={busy}
+          runUploadBatch={runUploadBatch}
+          doneCount={doneCount}
+          errCount={errCount}
+          pct={pct}
+        />
       )}
     </div>
   );

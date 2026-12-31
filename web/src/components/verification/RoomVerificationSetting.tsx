@@ -26,13 +26,7 @@ const SHORT_MODE_LABELS: Record<VerificationMode, string> = {
   required: "Required",
 };
 
-export function RoomVerificationSetting({
-  spaceId,
-  variant = "section",
-}: {
-  spaceId: string;
-  variant?: "section" | "footer";
-}) {
+function useVerificationChoice(spaceId: string, variant: "footer" | "section") {
   const { setting, loading, error, reload, saveMode } = useRoomVerificationSetting(spaceId);
   const checks = useAnswerChecks();
   const [saving, setSaving] = useState(false);
@@ -101,6 +95,17 @@ export function RoomVerificationSetting({
         )}
       </div>
     ) : null;
+  return { setting, error, reload, checks, saving, onSelect, body };
+}
+
+export function RoomVerificationSetting({
+  spaceId,
+  variant = "section",
+}: {
+  spaceId: string;
+  variant?: "section" | "footer";
+}) {
+  const { setting, error, reload, checks, saving, onSelect, body } = useVerificationChoice(spaceId, variant);
   const [expanded, setExpanded] = useState(false);
   if (!checks && setting?.effective !== "required") return null;
   if (variant === "footer") {

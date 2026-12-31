@@ -1,6 +1,18 @@
 import { AlertCircle, Check, ChevronDown } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  type JSX,
+  type Dispatch,
+  memo,
+  type SetStateAction,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { cn } from "@/lib/utils";
 import { SourceChip, SourceStack, type SourceChipItem, type SourceProviderId } from "./source-badge";
 import "./thinking-state.css";
@@ -200,6 +212,112 @@ const STEP_SR_STATUS: Record<ThinkingStepStatus, string> = {
   error: "Failed: ",
 };
 
+type StepRowBodyProps = {
+  step: ThinkingStep;
+  isLast: boolean;
+  onSourceClick: ((source: ThinkingSource, step: ThinkingStep) => void) | undefined;
+  reducedMotion: boolean;
+  sources: SourceChipItem[];
+  hasOverflow: boolean;
+  showAllSources: boolean;
+  setShowAllSources: Dispatch<SetStateAction<boolean>>;
+  visibleSources: SourceChipItem[];
+  hiddenCount: number;
+  isActive: boolean;
+  isError: boolean;
+};
+
+function StepRowBody({
+  step,
+  isLast,
+  onSourceClick,
+  reducedMotion,
+  sources,
+  hasOverflow,
+  showAllSources,
+  setShowAllSources,
+  visibleSources,
+  hiddenCount,
+  isActive,
+  isError,
+}: StepRowBodyProps) {
+  return (
+    <div className={cn("min-w-0", !isLast && (sources.length > 0 ? "pb-[18px]" : "pb-[14px]"))}>
+      <div
+        className={cn(
+          "text-[13.5px] leading-[21px] tracking-[-0.008em]",
+          isError ? "text-destructive dark:text-red-400" : "text-muted-foreground",
+        )}
+      >
+        <span className="sr-only">{STEP_SR_STATUS[step.status]}</span>
+        {isActive ? (
+          <ShimmerText active className="font-[450]">
+            {step.label}
+          </ShimmerText>
+        ) : (
+          <span>{step.label}</span>
+        )}
+      </div>
+
+      {step.detail && (
+        <div
+          className={cn(
+            "mt-0.5 text-[12px] leading-[1.45] break-words",
+            isError ? "text-destructive dark:text-red-400" : "text-muted-foreground",
+          )}
+        >
+          {step.detail}
+        </div>
+      )}
+
+      {sources.length > 0 && (
+        <div
+          className="mt-[10px] mb-[2px] flex flex-wrap items-center gap-[7px]"
+          data-testid={`thinking-sources-${step.id}`}
+        >
+          {visibleSources.map((src) => (
+            <motion.div
+              key={src.id}
+              layout={reducedMotion ? false : "position"}
+              initial={reducedMotion ? false : { opacity: 0, scale: 0.96, y: 3 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="max-w-full"
+            >
+              <SourceChip
+                source={src}
+                onClick={onSourceClick ? (clicked) => onSourceClick(clicked, step) : undefined}
+              />
+            </motion.div>
+          ))}
+
+          {hasOverflow && (
+            <button
+              type="button"
+              aria-expanded={showAllSources}
+              aria-label={
+                showAllSources
+                  ? "Show fewer sources"
+                  : `Show ${hiddenCount} more ${hiddenCount === 1 ? "source" : "sources"}`
+              }
+              onClick={() => setShowAllSources((v) => !v)}
+              className={cn(
+                "inline-flex h-[30px] items-center rounded-[8px] px-2.5 text-[12.5px] font-[450] leading-none text-muted-foreground transition-colors duration-150 cursor-pointer select-none",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                showAllSources
+                  ? "border border-transparent hover:bg-accent/60 hover:text-foreground dark:hover:bg-white/[0.06]"
+                  : "border border-border bg-card/90 hover:border-foreground/20 hover:bg-accent/70 hover:text-foreground dark:border-white/[0.085] dark:bg-white/[0.032] dark:hover:border-white/[0.16] dark:hover:bg-white/[0.065]",
+              )}
+            >
+              {showAllSources ? "Show less" : `+${hiddenCount} more`}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const StepRow = memo(function StepRow({
   step,
   isLast,
@@ -303,79 +421,20 @@ const StepRow = memo(function StepRow({
         )}
       </div>
 
-      <div className={cn("min-w-0", !isLast && (sources.length > 0 ? "pb-[18px]" : "pb-[14px]"))}>
-        <div
-          className={cn(
-            "text-[13.5px] leading-[21px] tracking-[-0.008em]",
-            isError ? "text-destructive dark:text-red-400" : "text-muted-foreground",
-          )}
-        >
-          <span className="sr-only">{STEP_SR_STATUS[step.status]}</span>
-          {isActive ? (
-            <ShimmerText active className="font-[450]">
-              {step.label}
-            </ShimmerText>
-          ) : (
-            <span>{step.label}</span>
-          )}
-        </div>
-
-        {step.detail && (
-          <div
-            className={cn(
-              "mt-0.5 text-[12px] leading-[1.45] break-words",
-              isError ? "text-destructive dark:text-red-400" : "text-muted-foreground",
-            )}
-          >
-            {step.detail}
-          </div>
-        )}
-
-        {sources.length > 0 && (
-          <div
-            className="mt-[10px] mb-[2px] flex flex-wrap items-center gap-[7px]"
-            data-testid={`thinking-sources-${step.id}`}
-          >
-            {visibleSources.map((src) => (
-              <motion.div
-                key={src.id}
-                layout={reducedMotion ? false : "position"}
-                initial={reducedMotion ? false : { opacity: 0, scale: 0.96, y: 3 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                className="max-w-full"
-              >
-                <SourceChip
-                  source={src}
-                  onClick={onSourceClick ? (clicked) => onSourceClick(clicked, step) : undefined}
-                />
-              </motion.div>
-            ))}
-
-            {hasOverflow && (
-              <button
-                type="button"
-                aria-expanded={showAllSources}
-                aria-label={
-                  showAllSources
-                    ? "Show fewer sources"
-                    : `Show ${hiddenCount} more ${hiddenCount === 1 ? "source" : "sources"}`
-                }
-                onClick={() => setShowAllSources((v) => !v)}
-                className={cn(
-                  "inline-flex h-[30px] items-center rounded-[8px] px-2.5 text-[12.5px] font-[450] leading-none text-muted-foreground transition-colors duration-150 cursor-pointer select-none",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-                  showAllSources
-                    ? "border border-transparent hover:bg-accent/60 hover:text-foreground dark:hover:bg-white/[0.06]"
-                    : "border border-border bg-card/90 hover:border-foreground/20 hover:bg-accent/70 hover:text-foreground dark:border-white/[0.085] dark:bg-white/[0.032] dark:hover:border-white/[0.16] dark:hover:bg-white/[0.065]",
-                )}
-              >
-                {showAllSources ? "Show less" : `+${hiddenCount} more`}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+      <StepRowBody
+        step={step}
+        isLast={isLast}
+        onSourceClick={onSourceClick}
+        reducedMotion={reducedMotion}
+        sources={sources}
+        hasOverflow={hasOverflow}
+        showAllSources={showAllSources}
+        setShowAllSources={setShowAllSources}
+        visibleSources={visibleSources}
+        hiddenCount={hiddenCount}
+        isActive={isActive}
+        isError={isError}
+      />
     </motion.li>
   );
 });
@@ -389,37 +448,25 @@ function resolveStatus(
   return "thinking";
 }
 
-export function ThinkingState({
-  status: statusProp,
-  title = "Thinking",
-  doneLabel = "Thought",
-  errorLabel = "Stopped",
-  steps,
+type UseOpenStateOptions = {
+  startedAt: string | number | undefined;
+  defaultOpen: boolean;
+  openProp: boolean | undefined;
+  onOpenChange: ((open: boolean) => void) | undefined;
+  collapseOnDone: boolean;
+  status: ThinkingStateStatus;
+  isThinking: boolean;
+};
+
+function useOpenState({
   startedAt,
-  durationMs,
-  elapsedSeconds: elapsedSecondsProp,
-  showTimer = true,
-  headerMeta,
-  announce = true,
-  variant = "minimal",
-  collapsible = true,
-  defaultOpen = true,
-  open: openProp,
+  defaultOpen,
+  openProp,
   onOpenChange,
-  collapseOnDone = false,
-  maxVisibleSources: maxVisibleSourcesProp = 4,
-  onSourceClick,
-  actions,
-  children,
-  className,
-}: ThinkingStateProps) {
-  const bodyId = useId();
-  const reducedMotion = Boolean(useReducedMotion());
-  const status = resolveStatus(statusProp, steps);
-  const isThinking = status === "thinking";
-  const isDone = status === "done";
-  const isError = status === "error";
-  const maxVisibleSources = normalizePositiveInt(maxVisibleSourcesProp, 4);
+  collapseOnDone,
+  status,
+  isThinking,
+}: UseOpenStateOptions) {
   const onOpenChangeRef = useRef(onOpenChange);
   useLayoutEffect(() => {
     onOpenChangeRef.current = onOpenChange;
@@ -463,35 +510,42 @@ export function ThinkingState({
       }
     }
   }, [isThinking, parsedStart, anchorMs]);
-  const hasSteps = steps.length > 0;
-  const hasBody = hasSteps || Boolean(children);
-  const canToggle = collapsible && hasBody;
-  const open = canToggle ? (openProp ?? openState) : hasBody;
-  const toggleOpen = () => {
-    if (!canToggle) return;
-    const next = !open;
-    if (openProp === undefined) setOpenState(next);
-    onOpenChange?.(next);
-  };
-  const allSources = useMemo(() => dedupeSources(steps.flatMap((s) => s.sources ?? [])), [steps]);
-  const activeStep = useMemo(() => [...steps].reverse().find((s) => s.status === "active"), [steps]);
-  const controlledSec =
-    elapsedSecondsProp !== undefined && Number.isFinite(elapsedSecondsProp)
-      ? Math.max(0, Math.floor(elapsedSecondsProp))
-      : null;
-  const fixedDurationSec =
-    durationMs != null && Number.isFinite(durationMs) ? Math.max(0, Math.floor(durationMs / 1000)) : null;
-  const completedSeconds = controlledSec ?? fixedDurationSec ?? capturedSeconds;
-  const resolvedTitle = isDone
-    ? typeof doneLabel === "function"
-      ? completedSeconds !== null
-        ? doneLabel(completedSeconds)
-        : "Thought"
-      : doneLabel
-    : isError
-      ? errorLabel
-      : title;
-  const labelEmbedsDuration = isDone && typeof doneLabel === "function" && completedSeconds !== null;
+  return { openState, setOpenState, anchorMs, capturedSeconds };
+}
+
+type UseThinkingHeaderOptions = {
+  steps: ThinkingStep[];
+  showTimer: boolean;
+  headerMeta: ReactNode;
+  isThinking: boolean;
+  isError: boolean;
+  anchorMs: number | null;
+  hasSteps: boolean;
+  open: boolean;
+  allSources: SourceChipItem[];
+  activeStep: ThinkingStep | undefined;
+  controlledSec: number | null;
+  completedSeconds: number | null;
+  resolvedTitle: string;
+  labelEmbedsDuration: boolean;
+};
+
+function useThinkingHeader({
+  steps,
+  showTimer,
+  headerMeta,
+  isThinking,
+  isError,
+  anchorMs,
+  hasSteps,
+  open,
+  allSources,
+  activeStep,
+  controlledSec,
+  completedSeconds,
+  resolvedTitle,
+  labelEmbedsDuration,
+}: UseThinkingHeaderOptions) {
   const timerClass = "shrink-0 text-[13px] font-normal tabular-nums text-muted-foreground";
   const renderTimer = () => {
     if (!showTimer || labelEmbedsDuration) return null;
@@ -563,6 +617,145 @@ export function ThinkingState({
     </span>
   );
   const [bodyAnimating, setBodyAnimating] = useState(false);
+  return { srAnnouncement, headerContent, bodyAnimating, setBodyAnimating };
+}
+
+type ThinkingHeaderRowProps = {
+  actions: ReactNode;
+  bodyId: string;
+  canToggle: boolean;
+  open: boolean;
+  toggleOpen: () => void;
+  headerContent: JSX.Element;
+};
+
+function ThinkingHeaderRow({
+  actions,
+  bodyId,
+  canToggle,
+  open,
+  toggleOpen,
+  headerContent,
+}: ThinkingHeaderRowProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {canToggle ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? bodyId : undefined}
+          onClick={toggleOpen}
+          className={cn(
+            "group inline-flex min-w-0 items-center gap-1.5 rounded-md py-0.5 pr-1.5 text-left transition-colors cursor-pointer select-none",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+          )}
+        >
+          {headerContent}
+          <ChevronDown
+            size={13}
+            aria-hidden="true"
+            className={cn(
+              "ml-0.5 shrink-0 text-muted-foreground transition-[transform,opacity] duration-150",
+              open
+                ? "rotate-0 opacity-45 group-hover:opacity-90 group-focus-visible:opacity-90"
+                : "-rotate-90 opacity-70 group-hover:opacity-100",
+            )}
+          />
+        </button>
+      ) : (
+        <div className="inline-flex min-w-0 items-center py-0.5">{headerContent}</div>
+      )}
+
+      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function ThinkingState({
+  status: statusProp,
+  title = "Thinking",
+  doneLabel = "Thought",
+  errorLabel = "Stopped",
+  steps,
+  startedAt,
+  durationMs,
+  elapsedSeconds: elapsedSecondsProp,
+  showTimer = true,
+  headerMeta,
+  announce = true,
+  variant = "minimal",
+  collapsible = true,
+  defaultOpen = true,
+  open: openProp,
+  onOpenChange,
+  collapseOnDone = false,
+  maxVisibleSources: maxVisibleSourcesProp = 4,
+  onSourceClick,
+  actions,
+  children,
+  className,
+}: ThinkingStateProps) {
+  const bodyId = useId();
+  const reducedMotion = Boolean(useReducedMotion());
+  const status = resolveStatus(statusProp, steps);
+  const isThinking = status === "thinking";
+  const isDone = status === "done";
+  const isError = status === "error";
+  const maxVisibleSources = normalizePositiveInt(maxVisibleSourcesProp, 4);
+  const { openState, setOpenState, anchorMs, capturedSeconds } = useOpenState({
+    startedAt,
+    defaultOpen,
+    openProp,
+    onOpenChange,
+    collapseOnDone,
+    status,
+    isThinking,
+  });
+  const hasSteps = steps.length > 0;
+  const hasBody = hasSteps || Boolean(children);
+  const canToggle = collapsible && hasBody;
+  const open = canToggle ? (openProp ?? openState) : hasBody;
+  const toggleOpen = () => {
+    if (!canToggle) return;
+    const next = !open;
+    if (openProp === undefined) setOpenState(next);
+    onOpenChange?.(next);
+  };
+  const allSources = useMemo(() => dedupeSources(steps.flatMap((s) => s.sources ?? [])), [steps]);
+  const activeStep = useMemo(() => [...steps].reverse().find((s) => s.status === "active"), [steps]);
+  const controlledSec =
+    elapsedSecondsProp !== undefined && Number.isFinite(elapsedSecondsProp)
+      ? Math.max(0, Math.floor(elapsedSecondsProp))
+      : null;
+  const fixedDurationSec =
+    durationMs != null && Number.isFinite(durationMs) ? Math.max(0, Math.floor(durationMs / 1000)) : null;
+  const completedSeconds = controlledSec ?? fixedDurationSec ?? capturedSeconds;
+  const resolvedTitle = isDone
+    ? typeof doneLabel === "function"
+      ? completedSeconds !== null
+        ? doneLabel(completedSeconds)
+        : "Thought"
+      : doneLabel
+    : isError
+      ? errorLabel
+      : title;
+  const labelEmbedsDuration = isDone && typeof doneLabel === "function" && completedSeconds !== null;
+  const { srAnnouncement, headerContent, bodyAnimating, setBodyAnimating } = useThinkingHeader({
+    steps,
+    showTimer,
+    headerMeta,
+    isThinking,
+    isError,
+    anchorMs,
+    hasSteps,
+    open,
+    allSources,
+    activeStep,
+    controlledSec,
+    completedSeconds,
+    resolvedTitle,
+    labelEmbedsDuration,
+  });
   return (
     <div
       role="group"
@@ -584,36 +777,14 @@ export function ThinkingState({
         </span>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {canToggle ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={open ? bodyId : undefined}
-            onClick={toggleOpen}
-            className={cn(
-              "group inline-flex min-w-0 items-center gap-1.5 rounded-md py-0.5 pr-1.5 text-left transition-colors cursor-pointer select-none",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-            )}
-          >
-            {headerContent}
-            <ChevronDown
-              size={13}
-              aria-hidden="true"
-              className={cn(
-                "ml-0.5 shrink-0 text-muted-foreground transition-[transform,opacity] duration-150",
-                open
-                  ? "rotate-0 opacity-45 group-hover:opacity-90 group-focus-visible:opacity-90"
-                  : "-rotate-90 opacity-70 group-hover:opacity-100",
-              )}
-            />
-          </button>
-        ) : (
-          <div className="inline-flex min-w-0 items-center py-0.5">{headerContent}</div>
-        )}
-
-        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
-      </div>
+      <ThinkingHeaderRow
+        actions={actions}
+        bodyId={bodyId}
+        canToggle={canToggle}
+        open={open}
+        toggleOpen={toggleOpen}
+        headerContent={headerContent}
+      />
 
       <AnimatePresence initial={false}>
         {open && hasBody && (

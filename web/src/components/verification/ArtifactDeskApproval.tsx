@@ -1,11 +1,19 @@
 import { CheckCircle2, Stamp } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
 import type { Artifact } from "@/lib/api";
 import { dateTime } from "@/lib/utils";
-import { verificationApi, type DeskApprovalList } from "@/lib/verification";
+import { type DeskApproval, verificationApi, type DeskApprovalList } from "@/lib/verification";
 import { Button } from "../ui/primitives";
 import { VERIF_INLINE_ACTIONS_CLS, VERIF_INLINE_INPUT_CLS } from "./verification-shared";
 
@@ -13,83 +21,37 @@ export function ArtifactDeskApproval({ artifact }: { artifact: Artifact }) {
   return <VersionDeskApproval key={artifact.artifact_id} artifact={artifact} />;
 }
 
-function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
-  const [data, setData] = useState<DeskApprovalList | null>(null);
-  const load = useCallback(async () => {
-    try {
-      const res = await verificationApi.getDeskApprovals("artifact", artifact.artifact_id);
-      setData(res);
-    } catch {
-      setData(null);
-    }
-  }, [artifact.artifact_id]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDoc);
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("mousedown", onDoc);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [open]);
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  if (!data) return null;
-  const approvals = data.approvals ?? [];
-  const mine = approvals.find((a) => a.mine);
-  const canApprove = data.can_approve && !mine;
-  const approve = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy || !canApprove) return;
-    setBusy(true);
-    try {
-      await verificationApi.deskApprove("artifact", artifact.artifact_id, note.trim());
-      setNote("");
-      await load();
-      toast.success("File version marked as desk-approved");
-    } catch (err) {
-      toast.error((err as Error).message || "Could not desk-approve file");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const withdraw = async (id: string) => {
-    if (
-      !(await confirmDialog({
-        title: "Withdraw your desk approval?",
-        body: "This file version will no longer show your approval.",
-        confirm: "Withdraw",
-        danger: true,
-      }))
-    )
-      return;
-    setBusy(true);
-    try {
-      await verificationApi.withdrawDeskApproval(id);
-      await load();
-      toast.success("Desk approval withdrawn");
-    } catch (err) {
-      toast.error((err as Error).message || "Could not withdraw desk approval");
-    } finally {
-      setBusy(false);
-    }
-  };
+type DeskApprovalPanelProps = {
+  artifact: Artifact;
+  data: DeskApprovalList;
+  open: boolean;
+  setOpen: Dispatch<SetStateAction<boolean>>;
+  rootRef: RefObject<HTMLDivElement | null>;
+  note: string;
+  setNote: Dispatch<SetStateAction<string>>;
+  busy: boolean;
+  approvals: DeskApproval[];
+  mine: DeskApproval | undefined;
+  canApprove: boolean;
+  approve: (e: React.FormEvent) => Promise<void>;
+  withdraw: (id: string) => Promise<void>;
+};
+
+function DeskApprovalPanel({
+  artifact,
+  data,
+  open,
+  setOpen,
+  rootRef,
+  note,
+  setNote,
+  busy,
+  approvals,
+  mine,
+  canApprove,
+  approve,
+  withdraw,
+}: DeskApprovalPanelProps) {
   return (
     <div
       ref={rootRef}
@@ -189,5 +151,101 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
         </div>
       )}
     </div>
+  );
+}
+
+function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
+  const [data, setData] = useState<DeskApprovalList | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const res = await verificationApi.getDeskApprovals("artifact", artifact.artifact_id);
+      setData(res);
+    } catch {
+      setData(null);
+    }
+  }, [artifact.artifact_id]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDoc);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!data) return null;
+  const approvals = data.approvals ?? [];
+  const mine = approvals.find((a) => a.mine);
+  const canApprove = data.can_approve && !mine;
+  const approve = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || !canApprove) return;
+    setBusy(true);
+    try {
+      await verificationApi.deskApprove("artifact", artifact.artifact_id, note.trim());
+      setNote("");
+      await load();
+      toast.success("File version marked as desk-approved");
+    } catch (err) {
+      toast.error((err as Error).message || "Could not desk-approve file");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const withdraw = async (id: string) => {
+    if (
+      !(await confirmDialog({
+        title: "Withdraw your desk approval?",
+        body: "This file version will no longer show your approval.",
+        confirm: "Withdraw",
+        danger: true,
+      }))
+    )
+      return;
+    setBusy(true);
+    try {
+      await verificationApi.withdrawDeskApproval(id);
+      await load();
+      toast.success("Desk approval withdrawn");
+    } catch (err) {
+      toast.error((err as Error).message || "Could not withdraw desk approval");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <DeskApprovalPanel
+      artifact={artifact}
+      data={data}
+      open={open}
+      setOpen={setOpen}
+      rootRef={rootRef}
+      note={note}
+      setNote={setNote}
+      busy={busy}
+      approvals={approvals}
+      mine={mine}
+      canApprove={canApprove}
+      approve={approve}
+      withdraw={withdraw}
+    />
   );
 }

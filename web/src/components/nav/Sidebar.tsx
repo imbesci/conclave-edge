@@ -30,7 +30,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { MatrixLoader } from "@/components/affectui/thinking-state";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { type JSX, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { Person, Space } from "@/lib/api";
 import { useFeatures } from "@/lib/feature-flags";
@@ -126,36 +126,36 @@ type SidebarProps = {
   onHoverEnd: () => void;
 };
 
-export function Sidebar(p: SidebarProps) {
-  const { me, route, spaces, activeSpaceId } = p;
-  const features = useFeatures();
-  const visiblePlaces = useMemo(
-    () =>
-      PLACES.flatMap((place) => {
-        if (place.flag && features[place.flag] === false) return [];
-        if (place.anyFlags) {
-          const first = place.anyFlags.find((c) => features[c.flag] !== false);
-          if (!first) return [];
-          return [{ ...place, route: first.route }];
-        }
-        return [place];
-      }),
-    [features],
-  );
-  const rail = p.collapsed && !p.mobileOpen;
-  const mine = useMemo(() => spaces.filter((s) => s.member), [spaces]);
-  const chats = useMemo(() => {
-    const list = mine.filter((s) => s.kind === "personal" && !s.archived_at);
-    const busy = (s: Space) => s.activity_state === "working" || s.activity_state === "needs_input";
-    return [...list.filter(busy), ...list.filter((s) => !busy(s))];
-  }, [mine]);
-  const closed = useMemo(() => mine.filter((s) => s.kind !== "personal" && s.archived_at), [mine]);
-  const [open, setOpen] = useState({ archived: false, closed: false });
-  const reveal = (next: Partial<typeof open>) => {
-    const now = { ...open, ...next };
-    setOpen(now);
-    p.onShowArchived(now.archived || now.closed);
-  };
+type UseSidebarContentOptions = {
+  p: SidebarProps;
+  route: AppRoute;
+  activeSpaceId: string | null;
+  visiblePlaces: {
+    route: AppRoute;
+    label: string;
+    icon: LucideIcon;
+    views: AppRoute["view"][];
+    flag?: string;
+    anyFlags?: { flag: string; route: AppRoute }[];
+  }[];
+  mine: Space[];
+  chats: Space[];
+  closed: Space[];
+  open: { archived: boolean; closed: boolean };
+  reveal: (next: Partial<{ archived: boolean; closed: boolean }>) => void;
+};
+
+function useSidebarContent({
+  p,
+  route,
+  activeSpaceId,
+  visiblePlaces,
+  mine,
+  chats,
+  closed,
+  open,
+  reveal,
+}: UseSidebarContentOptions) {
   const archived = useMemo(() => mine.filter((s) => s.kind === "personal" && s.archived_at), [mine]);
   const shared = useMemo(
     () => [
@@ -304,89 +304,82 @@ export function Sidebar(p: SidebarProps) {
       />
     </div>
   );
-  if (p.mobileOpen) {
-    return (
-      <nav
-        ref={p.navRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal={true}
-        className={cn("nav mobile-open", p.resizing && "sidebar-resizing")}
-        aria-label="Workspace navigation"
-      >
-        <div className="nav-top">
-          <div className="nav-brand-row">
-            <button
-              type="button"
-              className="nav-brand"
-              aria-label="Conclave home"
-              onClick={() => p.onNavigate(homeRoute)}
-            >
-              <span className="brand-mark sm">
-                <Sparkles size={13} />
-              </span>
-              <strong>Conclave</strong>
-            </button>
-            <button
-              type="button"
-              className="icon-tiny"
-              aria-label="Close navigation"
-              onClick={p.onCloseMobile}
-            >
-              <X size={16} />
-            </button>
-          </div>
+  return {
+    archived,
+    otherNotifications,
+    waiting,
+    homePlace,
+    inboxPlace,
+    toolPlaces,
+    homeRoute,
+    hasUnreadOtherChats,
+    handleChatsRailClick,
+    chatAndSpaceLists,
+  };
+}
 
-          <button
-            type="button"
-            className="ri"
-            data-testid="sidebar-search-btn"
-            title="Search or run a command (⌘K)"
-            aria-label="Search everything"
-            onClick={p.onSearch}
-          >
-            <Search size={15} />
-            <span className="ri-lbl">Search</span>
-          </button>
-          {visiblePlaces.map((place) => {
-            const on = place.views.includes(route.view);
-            const count = place.label === "Inbox" ? waiting : 0;
-            return (
-              <button
-                key={place.label}
-                type="button"
-                className={cn("ri", on && "on")}
-                aria-current={on ? "page" : undefined}
-                onMouseEnter={() => p.onHoverPlace(place.route.view)}
-                onMouseLeave={p.onHoverEnd}
-                onClick={() => p.onNavigate(place.route)}
-              >
-                <place.icon size={15} />
-                <span className="ri-lbl">{place.label}</span>
-                {count > 0 && (
-                  <span
-                    className={cn("ri-badge", p.approvals > 0 ? "warn" : "mention")}
-                    title={[
-                      p.approvals && `${p.approvals} to approve`,
-                      otherNotifications && `${otherNotifications} unread`,
-                    ]
-                      .filter(Boolean)
-                      .join(", ")}
-                  >
-                    {formatBadgeCount(waiting, p.unreadCap)}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+type ExpandedSidebarProps = {
+  p: SidebarProps;
+  me: Person;
+  route: AppRoute;
+  rail: boolean;
+  open: { archived: boolean; closed: boolean };
+  reveal: (next: Partial<{ archived: boolean; closed: boolean }>) => void;
+  archived: Space[];
+  otherNotifications: number;
+  waiting: number;
+  homePlace:
+    | {
+        route: AppRoute;
+        label: string;
+        icon: LucideIcon;
+        views: AppRoute["view"][];
+        flag?: string;
+        anyFlags?: { flag: string; route: AppRoute }[];
+      }
+    | undefined;
+  inboxPlace:
+    | {
+        route: AppRoute;
+        label: string;
+        icon: LucideIcon;
+        views: AppRoute["view"][];
+        flag?: string;
+        anyFlags?: { flag: string; route: AppRoute }[];
+      }
+    | undefined;
+  toolPlaces: {
+    route: AppRoute;
+    label: string;
+    icon: LucideIcon;
+    views: AppRoute["view"][];
+    flag?: string;
+    anyFlags?: { flag: string; route: AppRoute }[];
+  }[];
+  homeRoute: AppRoute;
+  hasUnreadOtherChats: boolean;
+  handleChatsRailClick: () => void;
+  chatAndSpaceLists: JSX.Element;
+};
 
-        {chatAndSpaceLists}
-
-        <AccountMenu {...p} rail={false} me={me} />
-      </nav>
-    );
-  }
+function ExpandedSidebar({
+  p,
+  me,
+  route,
+  rail,
+  open,
+  reveal,
+  archived,
+  otherNotifications,
+  waiting,
+  homePlace,
+  inboxPlace,
+  toolPlaces,
+  homeRoute,
+  hasUnreadOtherChats,
+  handleChatsRailClick,
+  chatAndSpaceLists,
+}: ExpandedSidebarProps) {
   return (
     <nav
       ref={p.navRef}
@@ -565,6 +558,153 @@ export function Sidebar(p: SidebarProps) {
         </div>
       )}
     </nav>
+  );
+}
+
+export function Sidebar(p: SidebarProps) {
+  const { me, route, spaces, activeSpaceId } = p;
+  const features = useFeatures();
+  const visiblePlaces = useMemo(
+    () =>
+      PLACES.flatMap((place) => {
+        if (place.flag && features[place.flag] === false) return [];
+        if (place.anyFlags) {
+          const first = place.anyFlags.find((c) => features[c.flag] !== false);
+          if (!first) return [];
+          return [{ ...place, route: first.route }];
+        }
+        return [place];
+      }),
+    [features],
+  );
+  const rail = p.collapsed && !p.mobileOpen;
+  const mine = useMemo(() => spaces.filter((s) => s.member), [spaces]);
+  const chats = useMemo(() => {
+    const list = mine.filter((s) => s.kind === "personal" && !s.archived_at);
+    const busy = (s: Space) => s.activity_state === "working" || s.activity_state === "needs_input";
+    return [...list.filter(busy), ...list.filter((s) => !busy(s))];
+  }, [mine]);
+  const closed = useMemo(() => mine.filter((s) => s.kind !== "personal" && s.archived_at), [mine]);
+  const [open, setOpen] = useState({ archived: false, closed: false });
+  const reveal = (next: Partial<typeof open>) => {
+    const now = { ...open, ...next };
+    setOpen(now);
+    p.onShowArchived(now.archived || now.closed);
+  };
+  const {
+    archived,
+    otherNotifications,
+    waiting,
+    homePlace,
+    inboxPlace,
+    toolPlaces,
+    homeRoute,
+    hasUnreadOtherChats,
+    handleChatsRailClick,
+    chatAndSpaceLists,
+  } = useSidebarContent({ p, route, activeSpaceId, visiblePlaces, mine, chats, closed, open, reveal });
+  if (p.mobileOpen) {
+    return (
+      <nav
+        ref={p.navRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal={true}
+        className={cn("nav mobile-open", p.resizing && "sidebar-resizing")}
+        aria-label="Workspace navigation"
+      >
+        <div className="nav-top">
+          <div className="nav-brand-row">
+            <button
+              type="button"
+              className="nav-brand"
+              aria-label="Conclave home"
+              onClick={() => p.onNavigate(homeRoute)}
+            >
+              <span className="brand-mark sm">
+                <Sparkles size={13} />
+              </span>
+              <strong>Conclave</strong>
+            </button>
+            <button
+              type="button"
+              className="icon-tiny"
+              aria-label="Close navigation"
+              onClick={p.onCloseMobile}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="ri"
+            data-testid="sidebar-search-btn"
+            title="Search or run a command (⌘K)"
+            aria-label="Search everything"
+            onClick={p.onSearch}
+          >
+            <Search size={15} />
+            <span className="ri-lbl">Search</span>
+          </button>
+          {visiblePlaces.map((place) => {
+            const on = place.views.includes(route.view);
+            const count = place.label === "Inbox" ? waiting : 0;
+            return (
+              <button
+                key={place.label}
+                type="button"
+                className={cn("ri", on && "on")}
+                aria-current={on ? "page" : undefined}
+                onMouseEnter={() => p.onHoverPlace(place.route.view)}
+                onMouseLeave={p.onHoverEnd}
+                onClick={() => p.onNavigate(place.route)}
+              >
+                <place.icon size={15} />
+                <span className="ri-lbl">{place.label}</span>
+                {count > 0 && (
+                  <span
+                    className={cn("ri-badge", p.approvals > 0 ? "warn" : "mention")}
+                    title={[
+                      p.approvals && `${p.approvals} to approve`,
+                      otherNotifications && `${otherNotifications} unread`,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                  >
+                    {formatBadgeCount(waiting, p.unreadCap)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {chatAndSpaceLists}
+
+        <AccountMenu {...p} rail={false} me={me} />
+      </nav>
+    );
+  }
+  return (
+    <ExpandedSidebar
+      p={p}
+      me={me}
+      route={route}
+      rail={rail}
+      open={open}
+      reveal={reveal}
+      archived={archived}
+      otherNotifications={otherNotifications}
+      waiting={waiting}
+      homePlace={homePlace}
+      inboxPlace={inboxPlace}
+      toolPlaces={toolPlaces}
+      homeRoute={homeRoute}
+      hasUnreadOtherChats={hasUnreadOtherChats}
+      handleChatsRailClick={handleChatsRailClick}
+      chatAndSpaceLists={chatAndSpaceLists}
+    />
   );
 }
 

@@ -13,11 +13,17 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 
 import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
-import { describeCellProof } from "@/lib/grid-review";
-import { ANSWER_TYPE_LABELS, type GridRow } from "@/lib/grids";
+import { type CellProofInfo, describeCellProof } from "@/lib/grid-review";
+import {
+  ANSWER_TYPE_LABELS,
+  type GridAnswerRecord,
+  type GridCellDetail,
+  type GridEvidenceItem,
+  type GridRow,
+} from "@/lib/grids";
 import { cn, typingInField } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { EvidenceLink, useOpenEvidence } from "../viewers/EvidenceViewer";
@@ -41,40 +47,12 @@ type CellInspectorProps = {
   onReview?: () => void;
 };
 
-export function CellInspector({
-  gridId,
-  spaceId,
-  rowId,
-  columnId,
-  cellSignature,
-  canEdit,
-  canAsk,
-  onClose,
-  onRowsUpdated,
-  onAskAgain,
-  onReview,
-}: CellInspectorProps) {
-  const openEvidence = useOpenEvidence();
-  const cell = useCellAnswer({ gridId, spaceId, rowId, columnId, cellSignature, onRowsUpdated, onAskAgain });
-  const {
-    detail: d,
-    loading,
-    error,
-    justChanged,
-    saving,
-    rerunning,
-    startCorrect,
-    submitChange,
-    handleRerunCell,
-    handleReadFileAgain,
-  } = cell;
-  const { editing, setEditing } = cell.form;
-  const [showNotes, setShowNotes] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
-  useEffect(() => {
-    setShowNotes(false);
-    setShowHistory(false);
-  }, [rowId, columnId]);
+function useCellAnswerState(
+  onClose: () => void,
+  d: GridCellDetail | null,
+  editing: boolean,
+  setEditing: Dispatch<SetStateAction<boolean>>,
+) {
   const asideRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 899px)").matches) {
@@ -131,6 +109,370 @@ export function CellInspector({
   const showFindingUpfront = Boolean(
     d && (d.flag || d.error || hasMissingEvidence || proof?.tone === "warn" || proof?.tone === "alert"),
   );
+  return {
+    asideRef,
+    formWrapRef,
+    answer,
+    isCorrected,
+    checked,
+    busy,
+    evidenceList,
+    proof,
+    showFindingUpfront,
+  };
+}
+
+type CellAnswerCardProps = {
+  d: GridCellDetail;
+  handleReadFileAgain: () => Promise<void>;
+  showNotes: boolean;
+  setShowNotes: Dispatch<SetStateAction<boolean>>;
+  answer: GridAnswerRecord | null | undefined;
+  isCorrected: boolean;
+  busy: boolean;
+  proof: CellProofInfo;
+  showFindingUpfront: boolean;
+  reasons: string[];
+};
+
+function CellAnswerCard({
+  d,
+  handleReadFileAgain,
+  showNotes,
+  setShowNotes,
+  answer,
+  isCorrected,
+  busy,
+  proof,
+  showFindingUpfront,
+  reasons,
+}: CellAnswerCardProps) {
+  return (
+    <div
+      className={cn(
+        "p-3 rounded-xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)] flex flex-col gap-[9px]",
+        SPOTLIGHT_TONE[proof.tone],
+      )}
+    >
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        {proof.label ? (
+          <ProofBadge tone={proof.tone} label={proof.label} answerKind={answer?.kind} />
+        ) : (
+          <span className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">
+            In this cell
+          </span>
+        )}
+        <span className="text-[11px] text-[var(--muted-text)] font-medium">
+          {ANSWER_TYPE_LABELS[d.column.answer_type]}
+          {d.column.unit ? ` · ${d.column.unit}` : ""}
+        </span>
+      </div>
+
+      {answer ? (
+        <>
+          <div
+            className={cn(
+              "whitespace-pre-wrap [overflow-wrap:anywhere] tracking-[-0.012em]",
+              !answer.stated
+                ? "text-[15px] font-medium italic text-[var(--muted-text)] leading-[1.32]"
+                : "text-lg leading-[1.32] font-[620] text-[var(--text)]",
+              d.column.answer_type === "number" && answer.stated && "tabular-nums",
+            )}
+          >
+            {answer.display}
+          </div>
+          {busy && (
+            <div className="lbl inline-flex items-center gap-1.5">
+              <MatrixLoader size={11} active />
+              <ShimmerText active>Re-reading this document…</ShimmerText>
+            </div>
+          )}
+        </>
+      ) : (
+        !d.error && (
+          <div className="lbl">
+            {d.state === "queued"
+              ? "Queued — waiting to be read."
+              : d.state === "running"
+                ? "Reading this document now…"
+                : d.state === "cancelled"
+                  ? "Stopped before answering."
+                  : "No answer yet."}
+          </div>
+        )
+      )}
+
+      <div className="text-[12.5px] leading-[1.48] text-[var(--muted-text)]">
+        {d.column.question}
+        {d.column.guidance && <span className="opacity-85"> · {d.column.guidance}</span>}
+      </div>
+
+      {(d.flag || d.error) && (
+        <div
+          className={cn(
+            "flex items-start gap-[7px] px-2.5 py-2 rounded-[9px] text-xs leading-[1.45] border",
+            d.flag === "check" || d.error
+              ? "border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]"
+              : "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]",
+          )}
+        >
+          {d.flag === "check" || d.error ? (
+            <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+          ) : (
+            <Flag size={13} className="shrink-0 mt-0.5" />
+          )}
+          <span>{d.error || d.flag_reason || "Flagged for review"}</span>
+        </div>
+      )}
+
+      {d.file.state === "failed" && (
+        <div className="flex flex-col items-start gap-2 px-2.5 py-2 rounded-[9px] text-xs leading-[1.45] border border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]">
+          <span>File couldn&apos;t be read: {d.file.error}</span>
+          <Button size="sm" variant="outline" onClick={() => void handleReadFileAgain()}>
+            <RefreshCw size={12} /> Read file again
+          </Button>
+        </div>
+      )}
+
+      {d.file.notice && (
+        <div className="flex items-start gap-[7px] px-2.5 py-2 rounded-[9px] text-xs leading-[1.45] border border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]">
+          {d.file.notice}
+        </div>
+      )}
+
+      {answer?.reason && (
+        <div className="text-xs leading-[1.45] text-[var(--soft)]">Note: {answer.reason}</div>
+      )}
+
+      {isCorrected && d.agent_answer && (
+        <div className="text-xs leading-[1.45] text-[var(--soft)]">
+          Original agent answer: <strong>{d.agent_answer.display}</strong>
+        </div>
+      )}
+
+      {reasons.length > 0 &&
+        (showFindingUpfront ? (
+          <div className="flex flex-col gap-1 px-2.5 py-2 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs leading-normal text-[var(--soft)]">
+            {reasons.map((r, i) => (
+              <div key={i}>{r}</div>
+            ))}
+          </div>
+        ) : (
+          <div>
+            <button
+              type="button"
+              className="inline-flex items-center gap-[5px] py-0.5 border-0 bg-transparent text-[var(--muted-text)] font-[inherit] text-[11.5px] font-semibold cursor-pointer hover:text-[var(--text)]"
+              aria-expanded={showNotes}
+              onClick={() => setShowNotes((v) => !v)}
+            >
+              {showNotes ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              {proof.tone === "verified" ? "Why verified" : "Check notes"} ({reasons.length})
+            </button>
+            {showNotes && (
+              <div className="mt-1.5 flex flex-col gap-1 px-2.5 py-2 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs leading-normal text-[var(--soft)]">
+                {reasons.map((r, i) => (
+                  <div key={i}>{r}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+    </div>
+  );
+}
+
+type CellEvidenceProps = { spaceId: string; evidenceList: GridEvidenceItem[] };
+
+function CellEvidence({ spaceId, evidenceList }: CellEvidenceProps) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">
+        What the document says
+      </div>
+      <div className="flex flex-col gap-[7px]">
+        {evidenceList.map((ev, idx) => {
+          const loc = ev.missing
+            ? "Quote not found in document text"
+            : ev.cell
+              ? `${ev.sheet ? `${ev.sheet}!` : ""}${ev.cell}`
+              : ev.page
+                ? `Page ${ev.page}`
+                : ev.sheet || "Document";
+          return (
+            <div
+              key={idx}
+              className={cn(
+                "px-[11px] py-[9px] rounded-[10px] border border-l-[2.5px] flex flex-col gap-1.5",
+                ev.missing
+                  ? "border-[var(--alert-line)] border-l-[var(--destructive)] bg-[color-mix(in_srgb,var(--alert-bg)_45%,var(--card))]"
+                  : "border-[var(--line)] border-l-[var(--brand-accent)] bg-[var(--card)]",
+              )}
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-[5px] text-[11.5px] font-semibold",
+                    ev.missing ? "text-[var(--alert-ink)]" : "text-[var(--muted-text)]",
+                  )}
+                >
+                  {ev.missing && <AlertTriangle size={11} />}
+                  {loc}
+                </span>
+                <EvidenceLink
+                  evidence={ev}
+                  context={{ spaceId }}
+                  label={ev.missing ? "Open file" : "Open source"}
+                />
+              </div>
+              {ev.quote && (
+                <p className="m-0 text-[12.5px] leading-[1.52] text-[var(--text)] [overflow-wrap:anywhere]">
+                  “{ev.quote}”
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+type CellInspectorFooterProps = {
+  canEdit: boolean;
+  canAsk: boolean;
+  onReview: (() => void) | undefined;
+  d: GridCellDetail;
+  justChanged: boolean;
+  saving: boolean;
+  rerunning: boolean;
+  startCorrect: (from?: { value: string; quote: string; page: number | null }) => void;
+  submitChange: (action: "correct" | "confirm" | "withdraw") => Promise<boolean>;
+  handleRerunCell: () => Promise<void>;
+  checked: boolean;
+  busy: boolean;
+};
+
+function CellInspectorFooter({
+  canEdit,
+  canAsk,
+  onReview,
+  d,
+  justChanged,
+  saving,
+  rerunning,
+  startCorrect,
+  submitChange,
+  handleRerunCell,
+  checked,
+  busy,
+}: CellInspectorFooterProps) {
+  return (
+    <footer className="flex-none flex items-center justify-between gap-2 px-3.5 py-2.5 max-[900px]:pb-[max(10px,env(safe-area-inset-bottom))] border-t border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_45%,var(--card))]">
+      <div className="flex items-center gap-1.5 flex-wrap">
+        {canEdit && d.agent_answer && !checked && (
+          <Button
+            size="sm"
+            variant="accent"
+            disabled={saving || justChanged}
+            onClick={() => void submitChange("confirm")}
+          >
+            <Check size={13} /> Confirm
+          </Button>
+        )}
+        {canEdit && (
+          <Button size="sm" variant="outline" onClick={() => startCorrect()}>
+            <Edit3 size={12} /> Correct
+          </Button>
+        )}
+        {onReview && (
+          <Button
+            size="sm"
+            variant={canEdit && d.agent_answer && !checked ? "outline" : "accent"}
+            title="Check it in the document"
+            aria-label="Open in document"
+            onClick={onReview}
+          >
+            <BookOpenCheck size={13} /> Document
+          </Button>
+        )}
+      </div>
+      {((canEdit && checked && d.agent_answer) || canAsk) && (
+        <div className="inline-flex items-center gap-0.5 shrink-0">
+          {canEdit && checked && d.agent_answer && (
+            <Button
+              size="icon"
+              variant="ghost"
+              title="Use agent's answer"
+              aria-label="Use agent's answer"
+              disabled={saving || justChanged}
+              onClick={() => void submitChange("withdraw")}
+            >
+              <RotateCcw size={14} />
+            </Button>
+          )}
+          {canAsk && (
+            <Button
+              size="icon"
+              variant="ghost"
+              title="Ask again"
+              aria-label="Ask again"
+              disabled={rerunning || busy}
+              onClick={() => void handleRerunCell()}
+            >
+              <RefreshCw size={14} className={cn((rerunning || busy) && "animate-spin")} />
+            </Button>
+          )}
+        </div>
+      )}
+    </footer>
+  );
+}
+
+export function CellInspector({
+  gridId,
+  spaceId,
+  rowId,
+  columnId,
+  cellSignature,
+  canEdit,
+  canAsk,
+  onClose,
+  onRowsUpdated,
+  onAskAgain,
+  onReview,
+}: CellInspectorProps) {
+  const openEvidence = useOpenEvidence();
+  const cell = useCellAnswer({ gridId, spaceId, rowId, columnId, cellSignature, onRowsUpdated, onAskAgain });
+  const {
+    detail: d,
+    loading,
+    error,
+    justChanged,
+    saving,
+    rerunning,
+    startCorrect,
+    submitChange,
+    handleRerunCell,
+    handleReadFileAgain,
+  } = cell;
+  const { editing, setEditing } = cell.form;
+  const [showNotes, setShowNotes] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  useEffect(() => {
+    setShowNotes(false);
+    setShowHistory(false);
+  }, [rowId, columnId]);
+  const {
+    asideRef,
+    formWrapRef,
+    answer,
+    isCorrected,
+    checked,
+    busy,
+    evidenceList,
+    proof,
+    showFindingUpfront,
+  } = useCellAnswerState(onClose, d, editing, setEditing);
   const reasons = answer?.reasons ?? [];
   return (
     <aside
@@ -177,136 +519,18 @@ export function CellInspector({
 
         {!loading && !error && d && proof && (
           <>
-            <div
-              className={cn(
-                "p-3 rounded-xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)] flex flex-col gap-[9px]",
-                SPOTLIGHT_TONE[proof.tone],
-              )}
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                {proof.label ? (
-                  <ProofBadge tone={proof.tone} label={proof.label} answerKind={answer?.kind} />
-                ) : (
-                  <span className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">
-                    In this cell
-                  </span>
-                )}
-                <span className="text-[11px] text-[var(--muted-text)] font-medium">
-                  {ANSWER_TYPE_LABELS[d.column.answer_type]}
-                  {d.column.unit ? ` · ${d.column.unit}` : ""}
-                </span>
-              </div>
-
-              {answer ? (
-                <>
-                  <div
-                    className={cn(
-                      "whitespace-pre-wrap [overflow-wrap:anywhere] tracking-[-0.012em]",
-                      !answer.stated
-                        ? "text-[15px] font-medium italic text-[var(--muted-text)] leading-[1.32]"
-                        : "text-lg leading-[1.32] font-[620] text-[var(--text)]",
-                      d.column.answer_type === "number" && answer.stated && "tabular-nums",
-                    )}
-                  >
-                    {answer.display}
-                  </div>
-                  {busy && (
-                    <div className="lbl inline-flex items-center gap-1.5">
-                      <MatrixLoader size={11} active />
-                      <ShimmerText active>Re-reading this document…</ShimmerText>
-                    </div>
-                  )}
-                </>
-              ) : (
-                !d.error && (
-                  <div className="lbl">
-                    {d.state === "queued"
-                      ? "Queued — waiting to be read."
-                      : d.state === "running"
-                        ? "Reading this document now…"
-                        : d.state === "cancelled"
-                          ? "Stopped before answering."
-                          : "No answer yet."}
-                  </div>
-                )
-              )}
-
-              <div className="text-[12.5px] leading-[1.48] text-[var(--muted-text)]">
-                {d.column.question}
-                {d.column.guidance && <span className="opacity-85"> · {d.column.guidance}</span>}
-              </div>
-
-              {(d.flag || d.error) && (
-                <div
-                  className={cn(
-                    "flex items-start gap-[7px] px-2.5 py-2 rounded-[9px] text-xs leading-[1.45] border",
-                    d.flag === "check" || d.error
-                      ? "border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]"
-                      : "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]",
-                  )}
-                >
-                  {d.flag === "check" || d.error ? (
-                    <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-                  ) : (
-                    <Flag size={13} className="shrink-0 mt-0.5" />
-                  )}
-                  <span>{d.error || d.flag_reason || "Flagged for review"}</span>
-                </div>
-              )}
-
-              {d.file.state === "failed" && (
-                <div className="flex flex-col items-start gap-2 px-2.5 py-2 rounded-[9px] text-xs leading-[1.45] border border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]">
-                  <span>File couldn&apos;t be read: {d.file.error}</span>
-                  <Button size="sm" variant="outline" onClick={() => void handleReadFileAgain()}>
-                    <RefreshCw size={12} /> Read file again
-                  </Button>
-                </div>
-              )}
-
-              {d.file.notice && (
-                <div className="flex items-start gap-[7px] px-2.5 py-2 rounded-[9px] text-xs leading-[1.45] border border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]">
-                  {d.file.notice}
-                </div>
-              )}
-
-              {answer?.reason && (
-                <div className="text-xs leading-[1.45] text-[var(--soft)]">Note: {answer.reason}</div>
-              )}
-
-              {isCorrected && d.agent_answer && (
-                <div className="text-xs leading-[1.45] text-[var(--soft)]">
-                  Original agent answer: <strong>{d.agent_answer.display}</strong>
-                </div>
-              )}
-
-              {reasons.length > 0 &&
-                (showFindingUpfront ? (
-                  <div className="flex flex-col gap-1 px-2.5 py-2 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs leading-normal text-[var(--soft)]">
-                    {reasons.map((r, i) => (
-                      <div key={i}>{r}</div>
-                    ))}
-                  </div>
-                ) : (
-                  <div>
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-[5px] py-0.5 border-0 bg-transparent text-[var(--muted-text)] font-[inherit] text-[11.5px] font-semibold cursor-pointer hover:text-[var(--text)]"
-                      aria-expanded={showNotes}
-                      onClick={() => setShowNotes((v) => !v)}
-                    >
-                      {showNotes ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                      {proof.tone === "verified" ? "Why verified" : "Check notes"} ({reasons.length})
-                    </button>
-                    {showNotes && (
-                      <div className="mt-1.5 flex flex-col gap-1 px-2.5 py-2 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs leading-normal text-[var(--soft)]">
-                        {reasons.map((r, i) => (
-                          <div key={i}>{r}</div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-            </div>
+            <CellAnswerCard
+              d={d}
+              handleReadFileAgain={handleReadFileAgain}
+              showNotes={showNotes}
+              setShowNotes={setShowNotes}
+              answer={answer}
+              isCorrected={isCorrected}
+              busy={busy}
+              proof={proof}
+              showFindingUpfront={showFindingUpfront}
+              reasons={reasons}
+            />
 
             {editing && (
               <div ref={formWrapRef}>
@@ -320,57 +544,7 @@ export function CellInspector({
               </div>
             )}
 
-            {evidenceList.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <div className="text-[10.5px] font-[620] text-[var(--muted-text)] uppercase tracking-[0.03em]">
-                  What the document says
-                </div>
-                <div className="flex flex-col gap-[7px]">
-                  {evidenceList.map((ev, idx) => {
-                    const loc = ev.missing
-                      ? "Quote not found in document text"
-                      : ev.cell
-                        ? `${ev.sheet ? `${ev.sheet}!` : ""}${ev.cell}`
-                        : ev.page
-                          ? `Page ${ev.page}`
-                          : ev.sheet || "Document";
-                    return (
-                      <div
-                        key={idx}
-                        className={cn(
-                          "px-[11px] py-[9px] rounded-[10px] border border-l-[2.5px] flex flex-col gap-1.5",
-                          ev.missing
-                            ? "border-[var(--alert-line)] border-l-[var(--destructive)] bg-[color-mix(in_srgb,var(--alert-bg)_45%,var(--card))]"
-                            : "border-[var(--line)] border-l-[var(--brand-accent)] bg-[var(--card)]",
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span
-                            className={cn(
-                              "inline-flex items-center gap-[5px] text-[11.5px] font-semibold",
-                              ev.missing ? "text-[var(--alert-ink)]" : "text-[var(--muted-text)]",
-                            )}
-                          >
-                            {ev.missing && <AlertTriangle size={11} />}
-                            {loc}
-                          </span>
-                          <EvidenceLink
-                            evidence={ev}
-                            context={{ spaceId }}
-                            label={ev.missing ? "Open file" : "Open source"}
-                          />
-                        </div>
-                        {ev.quote && (
-                          <p className="m-0 text-[12.5px] leading-[1.52] text-[var(--text)] [overflow-wrap:anywhere]">
-                            “{ev.quote}”
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            {evidenceList.length > 0 && <CellEvidence spaceId={spaceId} evidenceList={evidenceList} />}
 
             {d.history.length > 0 && (
               <div className="flex flex-col gap-1.5">
@@ -391,64 +565,20 @@ export function CellInspector({
       </div>
 
       {!loading && !error && d && !editing && (canEdit || onReview || canAsk) && (
-        <footer className="flex-none flex items-center justify-between gap-2 px-3.5 py-2.5 max-[900px]:pb-[max(10px,env(safe-area-inset-bottom))] border-t border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_45%,var(--card))]">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {canEdit && d.agent_answer && !checked && (
-              <Button
-                size="sm"
-                variant="accent"
-                disabled={saving || justChanged}
-                onClick={() => void submitChange("confirm")}
-              >
-                <Check size={13} /> Confirm
-              </Button>
-            )}
-            {canEdit && (
-              <Button size="sm" variant="outline" onClick={() => startCorrect()}>
-                <Edit3 size={12} /> Correct
-              </Button>
-            )}
-            {onReview && (
-              <Button
-                size="sm"
-                variant={canEdit && d.agent_answer && !checked ? "outline" : "accent"}
-                title="Check it in the document"
-                aria-label="Open in document"
-                onClick={onReview}
-              >
-                <BookOpenCheck size={13} /> Document
-              </Button>
-            )}
-          </div>
-          {((canEdit && checked && d.agent_answer) || canAsk) && (
-            <div className="inline-flex items-center gap-0.5 shrink-0">
-              {canEdit && checked && d.agent_answer && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  title="Use agent's answer"
-                  aria-label="Use agent's answer"
-                  disabled={saving || justChanged}
-                  onClick={() => void submitChange("withdraw")}
-                >
-                  <RotateCcw size={14} />
-                </Button>
-              )}
-              {canAsk && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  title="Ask again"
-                  aria-label="Ask again"
-                  disabled={rerunning || busy}
-                  onClick={() => void handleRerunCell()}
-                >
-                  <RefreshCw size={14} className={cn((rerunning || busy) && "animate-spin")} />
-                </Button>
-              )}
-            </div>
-          )}
-        </footer>
+        <CellInspectorFooter
+          canEdit={canEdit}
+          canAsk={canAsk}
+          onReview={onReview}
+          d={d}
+          justChanged={justChanged}
+          saving={saving}
+          rerunning={rerunning}
+          startCorrect={startCorrect}
+          submitChange={submitChange}
+          handleRerunCell={handleRerunCell}
+          checked={checked}
+          busy={busy}
+        />
       )}
     </aside>
   );

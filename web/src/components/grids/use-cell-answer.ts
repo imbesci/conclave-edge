@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { ApiError } from "@/lib/api";
@@ -16,89 +24,39 @@ const ANSWER_CHANGED = "This answer has changed. Look at it again first.";
 const sameAnswers = (a: GridCellDetail, b: GridCellDetail) =>
   a.answer?.answer_id === b.answer?.answer_id && a.agent_answer?.answer_id === b.agent_answer?.answer_id;
 
-export function useCellAnswer({
-  gridId,
-  spaceId,
-  rowId,
-  columnId,
-  cellSignature,
-  onRowsUpdated,
-  onAskAgain,
-  quiet = false,
-}: {
+type UseAnswerCorrectionOptions = {
   gridId: string;
-  spaceId: string;
   rowId: string;
   columnId: string;
-  cellSignature?: string;
   onRowsUpdated: (rows: GridRow[]) => void;
-  onAskAgain: AskAgain;
-  quiet?: boolean;
-}) {
-  const cellKey = `${gridId}:${rowId}:${columnId}`;
-  const activeCellKeyRef = useRef(cellKey);
-  activeCellKeyRef.current = cellKey;
-  const [justChanged, setJustChanged] = useState(false);
-  const [detail, setDetail] = useState<GridCellDetail | null>(null);
-  useEffect(() => {
-    if (!justChanged) return;
-    const timer = window.setTimeout(() => setJustChanged(false), 1500);
-    return () => window.clearTimeout(timer);
-  }, [justChanged, detail]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const loadSeqRef = useRef(0);
-  const shownRef = useRef<GridCellDetail | null>(null);
-  const load = useCallback(
-    async (silent = false) => {
-      const reqKey = `${gridId}:${rowId}:${columnId}`;
-      const seq = ++loadSeqRef.current;
-      if (!silent) {
-        setLoading(true);
-        setError(null);
-      }
-      try {
-        const d = await gridsApi.getCell(gridId, rowId, columnId);
-        if (loadSeqRef.current !== seq || activeCellKeyRef.current !== reqKey) return;
-        if (d.row.row_id !== rowId || d.column.column_id !== columnId) return;
-        if (shownRef.current && !sameAnswers(shownRef.current, d)) setJustChanged(true);
-        shownRef.current = d;
-        setDetail(d);
-        setError(null);
-        setLoading(false);
-      } catch (err) {
-        if (loadSeqRef.current !== seq || activeCellKeyRef.current !== reqKey) return;
-        setLoading(false);
-        setError((err as Error).message || "This answer is no longer available.");
-      }
-    },
-    [gridId, rowId, columnId],
-  );
-  const [editing, setEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [rerunning, setRerunning] = useState(false);
-  const lastSigRef = useRef<string | undefined>(cellSignature);
-  useEffect(() => {
-    activeCellKeyRef.current = `${gridId}:${rowId}:${columnId}`;
-    loadSeqRef.current += 1;
-    lastSigRef.current = cellSignature;
-    shownRef.current = null;
-    setJustChanged(false);
-    setDetail(null);
-    setError(null);
-    setEditing(false);
-    setSaving(false);
-    setRerunning(false);
-    void load(false);
-  }, [gridId, rowId, columnId, load]);
-  useEffect(() => {
-    if (cellSignature === lastSigRef.current) return;
-    lastSigRef.current = cellSignature;
-    void load(true);
-  }, [cellSignature, load]);
-  const currentDetail =
-    detail && detail.row.row_id === rowId && detail.column.column_id === columnId ? detail : null;
-  const [editStated, setEditStated] = useState(true);
+  quiet: boolean;
+  activeCellKeyRef: RefObject<string>;
+  shownRef: RefObject<GridCellDetail | null>;
+  load: (silent?: boolean) => Promise<void>;
+  setEditing: Dispatch<SetStateAction<boolean>>;
+  saving: boolean;
+  setSaving: Dispatch<SetStateAction<boolean>>;
+  currentDetail: GridCellDetail | null;
+  editStated: boolean;
+  setEditStated: Dispatch<SetStateAction<boolean>>;
+};
+
+function useAnswerCorrection({
+  gridId,
+  rowId,
+  columnId,
+  onRowsUpdated,
+  quiet,
+  activeCellKeyRef,
+  shownRef,
+  load,
+  setEditing,
+  saving,
+  setSaving,
+  currentDetail,
+  editStated,
+  setEditStated,
+}: UseAnswerCorrectionOptions) {
   const [editValue, setEditValue] = useState("");
   const [editReason, setEditReason] = useState("");
   const [editSource, setEditSource] = useState<{ quote: string; page: number | null } | null>(null);
@@ -189,6 +147,43 @@ export function useCellAnswer({
       }
     }
   };
+  return {
+    editValue,
+    setEditValue,
+    editReason,
+    setEditReason,
+    editSource,
+    setEditSource,
+    startCorrect,
+    submitChange,
+  };
+}
+
+type UseCellRerunsOptions = {
+  gridId: string;
+  spaceId: string;
+  rowId: string;
+  columnId: string;
+  onAskAgain: AskAgain;
+  activeCellKeyRef: RefObject<string>;
+  load: (silent?: boolean) => Promise<void>;
+  rerunning: boolean;
+  setRerunning: Dispatch<SetStateAction<boolean>>;
+  currentDetail: GridCellDetail | null;
+};
+
+function useCellReruns({
+  gridId,
+  spaceId,
+  rowId,
+  columnId,
+  onAskAgain,
+  activeCellKeyRef,
+  load,
+  rerunning,
+  setRerunning,
+  currentDetail,
+}: UseCellRerunsOptions) {
   const handleRerunCell = async () => {
     if (rerunning || !currentDetail) return;
     const reqKey = `${gridId}:${rowId}:${columnId}`;
@@ -234,6 +229,129 @@ export function useCellAnswer({
       toast.error((err as Error).message || "Could not queue file to read again");
     }
   };
+  return { handleRerunCell, handleReadFileAgain };
+}
+
+export function useCellAnswer({
+  gridId,
+  spaceId,
+  rowId,
+  columnId,
+  cellSignature,
+  onRowsUpdated,
+  onAskAgain,
+  quiet = false,
+}: {
+  gridId: string;
+  spaceId: string;
+  rowId: string;
+  columnId: string;
+  cellSignature?: string;
+  onRowsUpdated: (rows: GridRow[]) => void;
+  onAskAgain: AskAgain;
+  quiet?: boolean;
+}) {
+  const cellKey = `${gridId}:${rowId}:${columnId}`;
+  const activeCellKeyRef = useRef(cellKey);
+  activeCellKeyRef.current = cellKey;
+  const [justChanged, setJustChanged] = useState(false);
+  const [detail, setDetail] = useState<GridCellDetail | null>(null);
+  useEffect(() => {
+    if (!justChanged) return;
+    const timer = window.setTimeout(() => setJustChanged(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [justChanged, detail]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
+  const shownRef = useRef<GridCellDetail | null>(null);
+  const load = useCallback(
+    async (silent = false) => {
+      const reqKey = `${gridId}:${rowId}:${columnId}`;
+      const seq = ++loadSeqRef.current;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const d = await gridsApi.getCell(gridId, rowId, columnId);
+        if (loadSeqRef.current !== seq || activeCellKeyRef.current !== reqKey) return;
+        if (d.row.row_id !== rowId || d.column.column_id !== columnId) return;
+        if (shownRef.current && !sameAnswers(shownRef.current, d)) setJustChanged(true);
+        shownRef.current = d;
+        setDetail(d);
+        setError(null);
+        setLoading(false);
+      } catch (err) {
+        if (loadSeqRef.current !== seq || activeCellKeyRef.current !== reqKey) return;
+        setLoading(false);
+        setError((err as Error).message || "This answer is no longer available.");
+      }
+    },
+    [gridId, rowId, columnId],
+  );
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
+  const lastSigRef = useRef<string | undefined>(cellSignature);
+  useEffect(() => {
+    activeCellKeyRef.current = `${gridId}:${rowId}:${columnId}`;
+    loadSeqRef.current += 1;
+    lastSigRef.current = cellSignature;
+    shownRef.current = null;
+    setJustChanged(false);
+    setDetail(null);
+    setError(null);
+    setEditing(false);
+    setSaving(false);
+    setRerunning(false);
+    void load(false);
+  }, [gridId, rowId, columnId, load]);
+  useEffect(() => {
+    if (cellSignature === lastSigRef.current) return;
+    lastSigRef.current = cellSignature;
+    void load(true);
+  }, [cellSignature, load]);
+  const currentDetail =
+    detail && detail.row.row_id === rowId && detail.column.column_id === columnId ? detail : null;
+  const [editStated, setEditStated] = useState(true);
+  const {
+    editValue,
+    setEditValue,
+    editReason,
+    setEditReason,
+    editSource,
+    setEditSource,
+    startCorrect,
+    submitChange,
+  } = useAnswerCorrection({
+    gridId,
+    rowId,
+    columnId,
+    onRowsUpdated,
+    quiet,
+    activeCellKeyRef,
+    shownRef,
+    load,
+    setEditing,
+    saving,
+    setSaving,
+    currentDetail,
+    editStated,
+    setEditStated,
+  });
+  const { handleRerunCell, handleReadFileAgain } = useCellReruns({
+    gridId,
+    spaceId,
+    rowId,
+    columnId,
+    onAskAgain,
+    activeCellKeyRef,
+    load,
+    rerunning,
+    setRerunning,
+    currentDetail,
+  });
   return {
     detail: currentDetail,
     loading,

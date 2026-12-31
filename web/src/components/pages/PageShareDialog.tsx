@@ -1,5 +1,5 @@
 import { Check, Link2 } from "lucide-react";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
@@ -18,20 +18,12 @@ import { Button, Input } from "../ui/primitives";
 
 const loadTeams = () => pagesApi.teams();
 
-export function PageShareDialog({
-  open,
-  onOpenChange,
-  page,
-  version,
-  onChanged,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  page: PageInfo;
-  version: number;
-  onChanged: () => Promise<void>;
-}) {
-  const [busy, setBusy] = useState(false);
+function usePageShareActions(
+  page: PageInfo,
+  version: number,
+  onChanged: () => Promise<void>,
+  setBusy: Dispatch<SetStateAction<boolean>>,
+) {
   const run = async (what: () => Promise<unknown>, done: string) => {
     setBusy(true);
     try {
@@ -91,6 +83,29 @@ export function PageShareDialog({
       toast.error("Could not copy the link.");
     }
   };
+  return { run, picked, setPicked, reason, setReason, ask, end, takeDown, copied, copy };
+}
+
+export function PageShareDialog({
+  open,
+  onOpenChange,
+  page,
+  version,
+  onChanged,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  page: PageInfo;
+  version: number;
+  onChanged: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const { run, picked, setPicked, reason, setReason, ask, end, takeDown, copied, copy } = usePageShareActions(
+    page,
+    version,
+    onChanged,
+    setBusy,
+  );
   const shares = page.shares ?? [];
   const versionNote = (s: PageShare) => (s.version === page.version ? "" : `Version ${s.version}`);
   const waiting = shares.some((s) => s.status === "pending");

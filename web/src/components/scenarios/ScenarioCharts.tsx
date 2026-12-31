@@ -14,7 +14,7 @@ import {
 } from "recharts";
 
 import { Engine, formatInput, formatValue, type Run, type Values } from "@/lib/scenario-engine";
-import type { ScenarioChartDoc, ScenarioDocument } from "@/lib/scenarios";
+import type { Format, ScenarioChartDoc, ScenarioDocument, ScenarioInputDoc } from "@/lib/scenarios";
 
 const PALETTE = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#e11d48", "#0891b2"];
 
@@ -22,6 +22,128 @@ const SCALE: Record<string, number> = { percent: 100, bps: 10_000 };
 
 function scaleFor(format: string): number {
   return SCALE[format] ?? 1;
+}
+
+type ScenarioChartCardProps = {
+  chart: ScenarioChartDoc;
+  seriesMeta: {
+    name: string;
+    label: string;
+    format: Format;
+    unit: string;
+    decimals: number | undefined;
+    scale: number;
+    color: string;
+  }[];
+  isPeriods: boolean;
+  overInput: ScenarioInputDoc | undefined;
+  data: Record<string, string | number | null>[];
+  currentX: number | undefined;
+  tooltipStyle: {
+    backgroundColor: string;
+    border: string;
+    borderRadius: string;
+    fontSize: string;
+    color: string;
+    boxShadow: string;
+  };
+  formatY: (val: number) => string;
+  formatTooltipValue: (val: unknown, name: unknown) => string[];
+};
+
+function ScenarioChartCard({
+  chart,
+  seriesMeta,
+  isPeriods,
+  overInput,
+  data,
+  currentX,
+  tooltipStyle,
+  formatY,
+  formatTooltipValue,
+}: ScenarioChartCardProps) {
+  return (
+    <div className="border border-[var(--line)] rounded-[10px] p-3 bg-[var(--card)] min-w-0">
+      <h4 className="m-0 mb-2 text-[13px] font-semibold text-[var(--text)]">{chart.title}</h4>
+      <ResponsiveContainer width="100%" height={230}>
+        {chart.type === "bar" ? (
+          <BarChart data={data} margin={{ top: 8, right: 14, left: 4, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
+            <XAxis dataKey={isPeriods ? "x" : "xLabel"} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
+            <YAxis
+              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
+              tickFormatter={(v) => formatY(Number(v))}
+              width={66}
+            />
+            <Tooltip contentStyle={tooltipStyle} formatter={formatTooltipValue} />
+            {seriesMeta.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+            {seriesMeta.map((s) => (
+              <Bar
+                key={s.name}
+                dataKey={s.name}
+                name={s.label}
+                fill={s.color}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+              />
+            ))}
+          </BarChart>
+        ) : (
+          <LineChart data={data} margin={{ top: 8, right: 14, left: 4, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
+            {isPeriods ? (
+              <XAxis dataKey="x" tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
+            ) : (
+              <XAxis
+                dataKey="x"
+                type="number"
+                domain={["dataMin", "dataMax"]}
+                tick={{ fontSize: 11, fill: "var(--muted-text)" }}
+                tickFormatter={(v) => (overInput ? formatInput(overInput, Number(v)) : String(v))}
+              />
+            )}
+            <YAxis
+              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
+              tickFormatter={(v) => formatY(Number(v))}
+              width={66}
+            />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              labelFormatter={(lbl) =>
+                !isPeriods && overInput
+                  ? `${overInput.label}: ${formatInput(overInput, Number(lbl))}`
+                  : String(lbl)
+              }
+              formatter={formatTooltipValue}
+            />
+            {seriesMeta.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+            {currentX !== undefined && (
+              <ReferenceLine
+                x={currentX}
+                stroke="var(--brand-accent)"
+                strokeDasharray="4 3"
+                strokeWidth={1.5}
+              />
+            )}
+            {seriesMeta.map((s) => (
+              <Line
+                key={s.name}
+                type="monotone"
+                dataKey={s.name}
+                name={s.label}
+                stroke={s.color}
+                strokeWidth={2.2}
+                dot={isPeriods ? { r: 3 } : false}
+                activeDot={{ r: 4 }}
+                connectNulls
+                isAnimationActive={false}
+              />
+            ))}
+          </LineChart>
+        )}
+      </ResponsiveContainer>
+    </div>
+  );
 }
 
 function SingleScenarioChart({
@@ -116,86 +238,17 @@ function SingleScenarioChart({
   };
 
   return (
-    <div className="border border-[var(--line)] rounded-[10px] p-3 bg-[var(--card)] min-w-0">
-      <h4 className="m-0 mb-2 text-[13px] font-semibold text-[var(--text)]">{chart.title}</h4>
-      <ResponsiveContainer width="100%" height={230}>
-        {chart.type === "bar" ? (
-          <BarChart data={data} margin={{ top: 8, right: 14, left: 4, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-            <XAxis dataKey={isPeriods ? "x" : "xLabel"} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
-            <YAxis
-              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
-              tickFormatter={(v) => formatY(Number(v))}
-              width={66}
-            />
-            <Tooltip contentStyle={tooltipStyle} formatter={formatTooltipValue} />
-            {seriesMeta.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
-            {seriesMeta.map((s) => (
-              <Bar
-                key={s.name}
-                dataKey={s.name}
-                name={s.label}
-                fill={s.color}
-                radius={[4, 4, 0, 0]}
-                isAnimationActive={false}
-              />
-            ))}
-          </BarChart>
-        ) : (
-          <LineChart data={data} margin={{ top: 8, right: 14, left: 4, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-            {isPeriods ? (
-              <XAxis dataKey="x" tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
-            ) : (
-              <XAxis
-                dataKey="x"
-                type="number"
-                domain={["dataMin", "dataMax"]}
-                tick={{ fontSize: 11, fill: "var(--muted-text)" }}
-                tickFormatter={(v) => (overInput ? formatInput(overInput, Number(v)) : String(v))}
-              />
-            )}
-            <YAxis
-              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
-              tickFormatter={(v) => formatY(Number(v))}
-              width={66}
-            />
-            <Tooltip
-              contentStyle={tooltipStyle}
-              labelFormatter={(lbl) =>
-                !isPeriods && overInput
-                  ? `${overInput.label}: ${formatInput(overInput, Number(lbl))}`
-                  : String(lbl)
-              }
-              formatter={formatTooltipValue}
-            />
-            {seriesMeta.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
-            {currentX !== undefined && (
-              <ReferenceLine
-                x={currentX}
-                stroke="var(--brand-accent)"
-                strokeDasharray="4 3"
-                strokeWidth={1.5}
-              />
-            )}
-            {seriesMeta.map((s) => (
-              <Line
-                key={s.name}
-                type="monotone"
-                dataKey={s.name}
-                name={s.label}
-                stroke={s.color}
-                strokeWidth={2.2}
-                dot={isPeriods ? { r: 3 } : false}
-                activeDot={{ r: 4 }}
-                connectNulls
-                isAnimationActive={false}
-              />
-            ))}
-          </LineChart>
-        )}
-      </ResponsiveContainer>
-    </div>
+    <ScenarioChartCard
+      chart={chart}
+      seriesMeta={seriesMeta}
+      isPeriods={isPeriods}
+      overInput={overInput}
+      data={data}
+      currentX={currentX}
+      tooltipStyle={tooltipStyle}
+      formatY={formatY}
+      formatTooltipValue={formatTooltipValue}
+    />
   );
 }
 

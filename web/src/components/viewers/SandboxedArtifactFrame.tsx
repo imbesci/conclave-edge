@@ -1,5 +1,13 @@
 import { Code2, MessageSquarePlus, Shield } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import type { ArtifactComment } from "@/lib/api";
 import type { ElementAnchor, ReviewAnchor } from "@/lib/review";
@@ -12,6 +20,106 @@ function randomToken(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+type SandboxFrameWrapProps = {
+  content: string;
+  mode: "html" | "svg";
+  title: string | undefined;
+  onRequestComment: ((anchor: ElementAnchor) => void) | undefined;
+  interactive: boolean;
+  srcDoc: string;
+  iframeRef: RefObject<HTMLIFrameElement | null>;
+  picked: ElementAnchor | null;
+  setPicked: Dispatch<SetStateAction<ElementAnchor | null>>;
+  view: "source" | "preview";
+  setView: Dispatch<SetStateAction<"source" | "preview">>;
+  setLoads: Dispatch<SetStateAction<number>>;
+  copied: boolean;
+  copy: () => void;
+};
+
+function SandboxFrameWrap({
+  content,
+  mode,
+  title,
+  onRequestComment,
+  interactive,
+  srcDoc,
+  iframeRef,
+  picked,
+  setPicked,
+  view,
+  setView,
+  setLoads,
+  copied,
+  copy,
+}: SandboxFrameWrapProps) {
+  return (
+    <div className="sandbox-frame-wrap">
+      <div className="sandbox-bar">
+        <span className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Shield size={13} color="var(--ok)" />
+          {interactive
+            ? "Isolated sandbox · click any element to comment · zero network"
+            : "Isolated sandbox · scripts disabled · zero network"}
+        </span>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <button
+            className="btn small"
+            type="button"
+            onClick={() => setView((v) => (v === "preview" ? "source" : "preview"))}
+          >
+            <Code2 size={13} />
+            {view === "preview" ? "Source" : "Preview"}
+          </button>
+          <button className="btn small" type="button" onClick={copy}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+      </div>
+
+      {interactive && picked && view === "preview" && (
+        <div className="review-select-bar">
+          <span className="review-anchor-pill" title={picked.quote || `Element ${picked.path}`}>
+            {picked.quote ? `“${picked.quote.slice(0, 70)}”` : `Element ${picked.path}`}
+          </span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="btn primary small"
+              onClick={() => {
+                onRequestComment?.(picked);
+                setPicked(null);
+              }}
+            >
+              <MessageSquarePlus size={12} />
+              Comment
+            </button>
+            <button type="button" className="btn small" onClick={() => setPicked(null)}>
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
+      {view === "source" ? (
+        <pre className="sandbox-source">
+          <code>{content}</code>
+        </pre>
+      ) : (
+        <iframe
+          ref={iframeRef}
+          className="sandbox-iframe"
+          sandbox={interactive ? "allow-scripts" : ""}
+          referrerPolicy="no-referrer"
+          title={title || (mode === "svg" ? "Sandboxed SVG preview" : "Sandboxed HTML preview")}
+          srcDoc={srcDoc}
+          onLoad={() => setLoads((n) => n + 1)}
+        />
+      )}
+    </div>
+  );
 }
 
 export function SandboxedArtifactFrame({
@@ -100,68 +208,21 @@ export function SandboxedArtifactFrame({
     });
   };
   return (
-    <div className="sandbox-frame-wrap">
-      <div className="sandbox-bar">
-        <span className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Shield size={13} color="var(--ok)" />
-          {interactive
-            ? "Isolated sandbox · click any element to comment · zero network"
-            : "Isolated sandbox · scripts disabled · zero network"}
-        </span>
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <button
-            className="btn small"
-            type="button"
-            onClick={() => setView((v) => (v === "preview" ? "source" : "preview"))}
-          >
-            <Code2 size={13} />
-            {view === "preview" ? "Source" : "Preview"}
-          </button>
-          <button className="btn small" type="button" onClick={copy}>
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
-      </div>
-
-      {interactive && picked && view === "preview" && (
-        <div className="review-select-bar">
-          <span className="review-anchor-pill" title={picked.quote || `Element ${picked.path}`}>
-            {picked.quote ? `“${picked.quote.slice(0, 70)}”` : `Element ${picked.path}`}
-          </span>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button
-              type="button"
-              className="btn primary small"
-              onClick={() => {
-                onRequestComment?.(picked);
-                setPicked(null);
-              }}
-            >
-              <MessageSquarePlus size={12} />
-              Comment
-            </button>
-            <button type="button" className="btn small" onClick={() => setPicked(null)}>
-              Clear
-            </button>
-          </div>
-        </div>
-      )}
-
-      {view === "source" ? (
-        <pre className="sandbox-source">
-          <code>{content}</code>
-        </pre>
-      ) : (
-        <iframe
-          ref={iframeRef}
-          className="sandbox-iframe"
-          sandbox={interactive ? "allow-scripts" : ""}
-          referrerPolicy="no-referrer"
-          title={title || (mode === "svg" ? "Sandboxed SVG preview" : "Sandboxed HTML preview")}
-          srcDoc={srcDoc}
-          onLoad={() => setLoads((n) => n + 1)}
-        />
-      )}
-    </div>
+    <SandboxFrameWrap
+      content={content}
+      mode={mode}
+      title={title}
+      onRequestComment={onRequestComment}
+      interactive={interactive}
+      srcDoc={srcDoc}
+      iframeRef={iframeRef}
+      picked={picked}
+      setPicked={setPicked}
+      view={view}
+      setView={setView}
+      setLoads={setLoads}
+      copied={copied}
+      copy={copy}
+    />
   );
 }

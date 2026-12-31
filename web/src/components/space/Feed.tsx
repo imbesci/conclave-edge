@@ -17,13 +17,18 @@ import {
   ShieldX,
   X,
 } from "lucide-react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { type ReactVirtualizer, useVirtualizer } from "@tanstack/react-virtual";
 import { motion } from "motion/react";
 import {
+  type JSX,
+  type Dispatch,
+  type ForwardedRef,
   forwardRef,
   Fragment,
+  type Key,
   lazy,
   memo,
+  type SetStateAction,
   Suspense,
   useCallback,
   useEffect,
@@ -59,7 +64,7 @@ import {
 } from "@/lib/api";
 import { calculationsOf, type Calculation } from "@/lib/calculations";
 import { parseChartSpec } from "@/lib/chart-spec";
-import { indexCitations, withSourceList } from "@/lib/citations";
+import { type CitationIndex, indexCitations, withSourceList } from "@/lib/citations";
 import { useFeature } from "@/lib/feature-flags";
 import { useShowAgentSteps } from "@/lib/preferences";
 import type { AgentQuestion } from "@/lib/questions";
@@ -352,33 +357,12 @@ function settledWords(a: Approval): string {
   return `This was already ${a.status}${by ? ` by ${by}` : ""}.`;
 }
 
-export function ApprovalCard({
-  approval,
-  compact = false,
-  canDecide = true,
-  paused = false,
-  onDecided,
-}: {
-  approval: Approval;
-  compact?: boolean;
-  canDecide?: boolean;
-  paused?: boolean;
-  onDecided?: (updated: Approval) => void;
-}) {
-  const [localReason, setLocalReason] = useState<string | null | undefined>(approval.decision_reason);
-  const [localStatus, setLocalStatus] = useState(approval.status);
-  useEffect(() => {
-    setLocalStatus(approval.status);
-    setLocalReason(approval.decision_reason);
-  }, [approval.status, approval.decision_reason]);
-  const title = formatApprovalAction(approval.summary?.action, approval.tool);
-  const detailText = approval.summary?.preview || approval.summary?.reason || approval.summary?.subject || "";
-  const isPending = localStatus === "pending";
-  const showDecision = isPending && canDecide;
-  const stages = approval.stages ?? [];
-  const confirm = approval.summary?.confirm as
-    { fields: [string, string][]; text: string; link?: { label: string; href: string } } | undefined;
-  const confirming = Boolean(confirm) && (approval.current_stage ?? 0) === 0;
+function useApprovalDecision(
+  approval: Approval,
+  onDecided: ((updated: Approval) => void) | undefined,
+  setLocalReason: Dispatch<SetStateAction<string | null | undefined>>,
+  setLocalStatus: Dispatch<SetStateAction<string>>,
+) {
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
   const decide = async (allow: boolean) => {
@@ -413,6 +397,279 @@ export function ApprovalCard({
       setBusy(false);
     }
   };
+  return { busy, reason, setReason, decide };
+}
+
+type ApprovalCardHeadProps = {
+  approval: Approval;
+  localStatus: string;
+  title: string;
+  isPending: boolean;
+  setPreviewOpen: Dispatch<SetStateAction<boolean>>;
+  isApproved: boolean;
+  isRejected: boolean;
+};
+
+function ApprovalCardHead({
+  approval,
+  localStatus,
+  title,
+  isPending,
+  setPreviewOpen,
+  isApproved,
+  isRejected,
+}: ApprovalCardHeadProps) {
+  return (
+    <div className="approval-card-head">
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span
+          className={cn(
+            "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border",
+            isApproved
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+              : isRejected
+                ? "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                : "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+          )}
+        >
+          {isApproved ? (
+            <ShieldCheck size={14} />
+          ) : isRejected ? (
+            <ShieldX size={14} />
+          ) : (
+            <ShieldAlert size={14} />
+          )}
+        </span>
+        <strong style={{ fontSize: 13.5 }}>{title}</strong>
+        {localStatus && (
+          <Badge live={isPending} variant={isApproved ? "success" : isRejected ? "destructive" : "warning"}>
+            {localStatus}
+          </Badge>
+        )}
+        {approval.expires_at && isPending && (
+          <Badge variant="outline">
+            <Clock size={10} /> Expires {dateTime(approval.expires_at)}
+          </Badge>
+        )}
+        {approval.space_name && <span className="lbl">in {approval.space_name}</span>}
+      </div>
+      <button type="button" className="link-btn" onClick={() => setPreviewOpen(true)}>
+        Details
+      </button>
+    </div>
+  );
+}
+
+type ConfirmationFieldsProps = {
+  confirm: { fields: [string, string][]; text: string; link?: { label: string; href: string } };
+};
+
+function ConfirmationFields({ confirm }: ConfirmationFieldsProps) {
+  return (
+    <div style={{ fontSize: 13, marginTop: 8 }}>
+      <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "2px 12px", margin: 0 }}>
+        {confirm.fields.map(([name, value]) => (
+          <Fragment key={name}>
+            <dt className="lbl">{name}</dt>
+            <dd style={{ margin: 0, overflowWrap: "anywhere" }}>{value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      <div
+        tabIndex={0}
+        role="group"
+        aria-label="Full text"
+        style={{
+          marginTop: 8,
+          maxHeight: 280,
+          overflowY: "auto",
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+        }}
+      >
+        {confirm.text}
+      </div>
+      {confirm.link?.href.startsWith("/") && (
+        <a className="link-btn" href={confirm.link.href} target="_blank" rel="noreferrer">
+          {confirm.link.label}
+        </a>
+      )}
+    </div>
+  );
+}
+
+type ApprovalDecisionFormProps = {
+  paused: boolean;
+  confirming: boolean;
+  busy: boolean;
+  reason: string;
+  setReason: Dispatch<SetStateAction<string>>;
+  decide: (allow: boolean) => Promise<void>;
+  sendCheckBlocked: boolean;
+  blockTitle: "Must pass source verification before approving" | undefined;
+};
+
+function ApprovalDecisionForm({
+  paused,
+  confirming,
+  busy,
+  reason,
+  setReason,
+  decide,
+  sendCheckBlocked,
+  blockTitle,
+}: ApprovalDecisionFormProps) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+      <input
+        type="text"
+        className="version-select"
+        style={{ width: "100%", fontSize: 12.5 }}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        placeholder="Optional written rationale for audit log…"
+        aria-label="Approval decision rationale"
+      />
+      <div style={{ display: "flex", gap: 8 }}>
+        <Button
+          size="sm"
+          variant="accent"
+          disabled={busy || paused || sendCheckBlocked}
+          title={blockTitle}
+          onClick={() => void decide(true)}
+        >
+          {busy ? <Spinner size={12} /> : <Check size={13} />}
+          {busy ? "Working…" : confirming ? "Confirm" : "Approve"}
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy || paused} onClick={() => void decide(false)}>
+          <X size={13} />
+          Decline
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+type ApprovalPayloadDetailsProps = {
+  approval: Approval;
+  paused: boolean;
+  title: string;
+  showDecision: boolean;
+  busy: boolean;
+  decide: (allow: boolean) => Promise<void>;
+  setPreviewOpen: Dispatch<SetStateAction<boolean>>;
+  sendCheckBlocked: boolean;
+  blockTitle: "Must pass source verification before approving" | undefined;
+};
+
+function ApprovalPayloadDetails({
+  approval,
+  paused,
+  title,
+  showDecision,
+  busy,
+  decide,
+  setPreviewOpen,
+  sendCheckBlocked,
+  blockTitle,
+}: ApprovalPayloadDetailsProps) {
+  return (
+    <div
+      className="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Approval payload details"
+      onClick={() => setPreviewOpen(false)}
+    >
+      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 10,
+          }}
+        >
+          <strong>{title}</strong>
+          <Button size="icon" variant="ghost" onClick={() => setPreviewOpen(false)}>
+            <X size={14} />
+          </Button>
+        </div>
+        <div className="lbl" style={{ marginBottom: 8 }}>
+          Tool: <code>{approval.tool}</code> · Approval ID: <code>{approval.approval_id}</code>
+        </div>
+        <AffectCodeBlock
+          code={JSON.stringify(approval.summary, null, 2)}
+          language="json"
+          filename={`${approval.tool || "approval"}.json`}
+          showLineNumbers
+          maxHeight={360}
+        />
+        {showDecision && (
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || paused}
+              onClick={() => {
+                setPreviewOpen(false);
+                void decide(false);
+              }}
+            >
+              Decline
+            </Button>
+            <Button
+              size="sm"
+              variant="accent"
+              disabled={busy || paused || sendCheckBlocked}
+              title={blockTitle}
+              onClick={() => {
+                setPreviewOpen(false);
+                void decide(true);
+              }}
+            >
+              Approve
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ApprovalCard({
+  approval,
+  compact = false,
+  canDecide = true,
+  paused = false,
+  onDecided,
+}: {
+  approval: Approval;
+  compact?: boolean;
+  canDecide?: boolean;
+  paused?: boolean;
+  onDecided?: (updated: Approval) => void;
+}) {
+  const [localReason, setLocalReason] = useState<string | null | undefined>(approval.decision_reason);
+  const [localStatus, setLocalStatus] = useState(approval.status);
+  useEffect(() => {
+    setLocalStatus(approval.status);
+    setLocalReason(approval.decision_reason);
+  }, [approval.status, approval.decision_reason]);
+  const title = formatApprovalAction(approval.summary?.action, approval.tool);
+  const detailText = approval.summary?.preview || approval.summary?.reason || approval.summary?.subject || "";
+  const isPending = localStatus === "pending";
+  const showDecision = isPending && canDecide;
+  const stages = approval.stages ?? [];
+  const confirm = approval.summary?.confirm as
+    { fields: [string, string][]; text: string; link?: { label: string; href: string } } | undefined;
+  const confirming = Boolean(confirm) && (approval.current_stage ?? 0) === 0;
+  const { busy, reason, setReason, decide } = useApprovalDecision(
+    approval,
+    onDecided,
+    setLocalReason,
+    setLocalStatus,
+  );
   const [previewOpen, setPreviewOpen] = useState(false);
   const [sendCheckBlocked, setSendCheckBlocked] = useState(false);
   if (approval.summary?.scoped) {
@@ -446,75 +703,17 @@ export function ApprovalCard({
       )}
       data-testid="conclave-approval-card"
     >
-      <div className="approval-card-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span
-            className={cn(
-              "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border",
-              isApproved
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                : isRejected
-                  ? "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                  : "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-            )}
-          >
-            {isApproved ? (
-              <ShieldCheck size={14} />
-            ) : isRejected ? (
-              <ShieldX size={14} />
-            ) : (
-              <ShieldAlert size={14} />
-            )}
-          </span>
-          <strong style={{ fontSize: 13.5 }}>{title}</strong>
-          {localStatus && (
-            <Badge live={isPending} variant={isApproved ? "success" : isRejected ? "destructive" : "warning"}>
-              {localStatus}
-            </Badge>
-          )}
-          {approval.expires_at && isPending && (
-            <Badge variant="outline">
-              <Clock size={10} /> Expires {dateTime(approval.expires_at)}
-            </Badge>
-          )}
-          {approval.space_name && <span className="lbl">in {approval.space_name}</span>}
-        </div>
-        <button type="button" className="link-btn" onClick={() => setPreviewOpen(true)}>
-          Details
-        </button>
-      </div>
+      <ApprovalCardHead
+        approval={approval}
+        localStatus={localStatus}
+        title={title}
+        isPending={isPending}
+        setPreviewOpen={setPreviewOpen}
+        isApproved={isApproved}
+        isRejected={isRejected}
+      />
 
-      {confirm && (
-        <div style={{ fontSize: 13, marginTop: 8 }}>
-          <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "2px 12px", margin: 0 }}>
-            {confirm.fields.map(([name, value]) => (
-              <Fragment key={name}>
-                <dt className="lbl">{name}</dt>
-                <dd style={{ margin: 0, overflowWrap: "anywhere" }}>{value}</dd>
-              </Fragment>
-            ))}
-          </dl>
-          <div
-            tabIndex={0}
-            role="group"
-            aria-label="Full text"
-            style={{
-              marginTop: 8,
-              maxHeight: 280,
-              overflowY: "auto",
-              whiteSpace: "pre-wrap",
-              overflowWrap: "anywhere",
-            }}
-          >
-            {confirm.text}
-          </div>
-          {confirm.link?.href.startsWith("/") && (
-            <a className="link-btn" href={confirm.link.href} target="_blank" rel="noreferrer">
-              {confirm.link.label}
-            </a>
-          )}
-        </div>
-      )}
+      {confirm && <ConfirmationFields confirm={confirm} />}
       {!confirm && detailText && (
         <div style={{ fontSize: 13, marginTop: 6, color: "var(--soft)" }}>{String(detailText)}</div>
       )}
@@ -557,96 +756,30 @@ export function ApprovalCard({
       )}
 
       {showDecision && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-          <input
-            type="text"
-            className="version-select"
-            style={{ width: "100%", fontSize: 12.5 }}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="Optional written rationale for audit log…"
-            aria-label="Approval decision rationale"
-          />
-          <div style={{ display: "flex", gap: 8 }}>
-            <Button
-              size="sm"
-              variant="accent"
-              disabled={busy || paused || sendCheckBlocked}
-              title={blockTitle}
-              onClick={() => void decide(true)}
-            >
-              {busy ? <Spinner size={12} /> : <Check size={13} />}
-              {busy ? "Working…" : confirming ? "Confirm" : "Approve"}
-            </Button>
-            <Button size="sm" variant="outline" disabled={busy || paused} onClick={() => void decide(false)}>
-              <X size={13} />
-              Decline
-            </Button>
-          </div>
-        </div>
+        <ApprovalDecisionForm
+          paused={paused}
+          confirming={confirming}
+          busy={busy}
+          reason={reason}
+          setReason={setReason}
+          decide={decide}
+          sendCheckBlocked={sendCheckBlocked}
+          blockTitle={blockTitle}
+        />
       )}
 
       {previewOpen && (
-        <div
-          className="overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Approval payload details"
-          onClick={() => setPreviewOpen(false)}
-        >
-          <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <strong>{title}</strong>
-              <Button size="icon" variant="ghost" onClick={() => setPreviewOpen(false)}>
-                <X size={14} />
-              </Button>
-            </div>
-            <div className="lbl" style={{ marginBottom: 8 }}>
-              Tool: <code>{approval.tool}</code> · Approval ID: <code>{approval.approval_id}</code>
-            </div>
-            <AffectCodeBlock
-              code={JSON.stringify(approval.summary, null, 2)}
-              language="json"
-              filename={`${approval.tool || "approval"}.json`}
-              showLineNumbers
-              maxHeight={360}
-            />
-            {showDecision && (
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || paused}
-                  onClick={() => {
-                    setPreviewOpen(false);
-                    void decide(false);
-                  }}
-                >
-                  Decline
-                </Button>
-                <Button
-                  size="sm"
-                  variant="accent"
-                  disabled={busy || paused || sendCheckBlocked}
-                  title={blockTitle}
-                  onClick={() => {
-                    setPreviewOpen(false);
-                    void decide(true);
-                  }}
-                >
-                  Approve
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
+        <ApprovalPayloadDetails
+          approval={approval}
+          paused={paused}
+          title={title}
+          showDecision={showDecision}
+          busy={busy}
+          decide={decide}
+          setPreviewOpen={setPreviewOpen}
+          sendCheckBlocked={sendCheckBlocked}
+          blockTitle={blockTitle}
+        />
       )}
     </motion.div>
   );
@@ -791,46 +924,21 @@ function ActBtn({
   );
 }
 
-export function AgentCard({
+type UseAnswerSourcesOptions = {
+  message: Message;
+  files: Artifact[];
+  onInspectCitation: ((target: CitationTarget) => void) | undefined;
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  text: string;
+};
+
+function useAnswerSources({
   message,
-  people = [],
   files,
-  modelsCatalog,
-  pinnedMemory,
-  focused,
-  threadUnread,
-  inThread = false,
   onInspectCitation,
   onOpenArtifact,
-  onOpenThread,
-  onPin,
-  onUnpin,
-  onShare,
-  onDiverge,
-  onLineage,
-  onRerun,
-}: {
-  message: Message;
-  people?: Person[];
-  files: Artifact[];
-  modelsCatalog?: ModelsCatalog;
-  pinnedMemory?: RoomMemory;
-  focused?: boolean;
-  threadUnread?: boolean;
-  inThread?: boolean;
-  onInspectCitation?: (target: CitationTarget) => void;
-  onOpenArtifact?: (artifactId: string) => void;
-  onOpenThread?: (message: Message) => void;
-  onPin?: (message: Message) => void;
-  onUnpin?: (memoryId: string) => void;
-  onShare?: (message: Message) => void;
-  onDiverge?: (message: Message) => void;
-  onLineage?: (message: Message) => void;
-  onRerun?: (message: Message) => void;
-}) {
-  const showAgentSteps = useShowAgentSteps();
-  const canInlineVisuals = useFeature("inline_visuals");
-  const text = String(message.body?.text ?? "");
+  text,
+}: UseAnswerSourcesOptions) {
   const sources: SourceCitation[] = Array.isArray(message.body?.sources) ? message.body.sources : [];
   const artifacts = useMemo<Artifact[]>(() => {
     const raw = Array.isArray(message.body?.artifacts) ? message.body.artifacts : [];
@@ -913,8 +1021,39 @@ export function AgentCard({
     }
     return out;
   }, [artifacts]);
-  const scenarioArtifacts = useMemo(() => artifacts.filter(isScenarioArtifact), [artifacts]);
-  const diagramArtifacts = useMemo(() => artifacts.filter(isDiagramArtifact), [artifacts]);
+  return {
+    artifacts,
+    citations,
+    outdatedFiles,
+    showCitations,
+    targetOf,
+    calculations,
+    openRun,
+    setOpenRun,
+    sourceRef,
+    inlineCharts,
+  };
+}
+
+type UseAnswerFilesOptions = {
+  message: Message;
+  files: Artifact[];
+  modelsCatalog: ModelsCatalog | undefined;
+  text: string;
+  artifacts: Artifact[];
+  citations: CitationIndex;
+  showCitations: boolean;
+};
+
+function useAnswerFiles({
+  message,
+  files,
+  modelsCatalog,
+  text,
+  artifacts,
+  citations,
+  showCitations,
+}: UseAnswerFilesOptions) {
   const nonScenarioArtifacts = useMemo(
     () => artifacts.filter((a) => !isScenarioArtifact(a) && !isDiagramArtifact(a)),
     [artifacts],
@@ -961,6 +1100,250 @@ export function AgentCard({
         .join(" · "),
     [rawModel, rawThinking, rawUsage, modelsCatalog],
   );
+  return { nonScenarioArtifacts, inlineImages, copied, copyAnswer, turnModelMeta };
+}
+
+type ArtifactChipsProps = {
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  nonScenarioArtifacts: Artifact[];
+};
+
+function ArtifactChips({ onOpenArtifact, nonScenarioArtifacts }: ArtifactChipsProps) {
+  return (
+    <div className="artifact-chips">
+      {nonScenarioArtifacts.map((a) =>
+        a.removed ? (
+          <div key={a.artifact_id} className="artifact-chip opacity-60">
+            <span className="artifact-chip-main">
+              <FileText size={13} className="shrink-0" />
+              <span className="truncate" style={{ minWidth: 0, flex: "1 1 auto" }}>
+                {a.title || a.name} · Removed
+              </span>
+            </span>
+          </div>
+        ) : (
+          <div key={a.artifact_id} className="artifact-chip">
+            <button
+              type="button"
+              className="artifact-chip-main"
+              title={a.title || a.name}
+              onClick={() => onOpenArtifact?.(a.artifact_id)}
+            >
+              <FileText size={13} className="text-blue-500 shrink-0" />
+              <span className="truncate" style={{ minWidth: 0, flex: "1 1 auto" }}>
+                {a.title || a.name}
+              </span>
+              {a.version && (
+                <Badge variant="outline" className="shrink-0">
+                  v{a.version}
+                </Badge>
+              )}
+              {a.size_bytes ? <span className="lbl shrink-0">{formatBytes(a.size_bytes)}</span> : null}
+            </button>
+            <button
+              type="button"
+              className="artifact-chip-dl"
+              title={`Download ${a.name}`}
+              aria-label={`Download ${a.name}`}
+              onClick={() => void api.download(a)}
+            >
+              <Download size={12} />
+            </button>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+type CorrectionWarningProps = { message: Message };
+
+function CorrectionWarning({ message }: CorrectionWarningProps) {
+  return (
+    <div
+      className="alert-box"
+      role="status"
+      data-testid="correction-warning-chip"
+      style={{ marginTop: 8, fontSize: 12.5, padding: "8px 10px" }}
+    >
+      <strong>Standing correction notice:</strong>{" "}
+      {(
+        message.body.correction_warnings as Array<{
+          memory_id?: string;
+          title?: string;
+          detail?: string;
+        }>
+      )
+        .map(
+          (w) =>
+            [w.title, w.detail].filter(Boolean).join(" — ") ||
+            "An active session correction was not fully reflected.",
+        )
+        .join(" · ")}
+    </div>
+  );
+}
+
+type AnswerActionBarProps = {
+  message: Message;
+  pinnedMemory: RoomMemory | undefined;
+  inThread: boolean;
+  onOpenThread: ((message: Message) => void) | undefined;
+  onPin: ((message: Message) => void) | undefined;
+  onUnpin: ((memoryId: string) => void) | undefined;
+  onShare: ((message: Message) => void) | undefined;
+  onDiverge: ((message: Message) => void) | undefined;
+  onLineage: ((message: Message) => void) | undefined;
+  onRerun: ((message: Message) => void) | undefined;
+  copied: boolean;
+  copyAnswer: () => Promise<void>;
+  turnModelMeta: string;
+  setMenuSlot: Dispatch<SetStateAction<HTMLElement | null>>;
+};
+
+function AnswerActionBar({
+  message,
+  pinnedMemory,
+  inThread,
+  onOpenThread,
+  onPin,
+  onUnpin,
+  onShare,
+  onDiverge,
+  onLineage,
+  onRerun,
+  copied,
+  copyAnswer,
+  turnModelMeta,
+  setMenuSlot,
+}: AnswerActionBarProps) {
+  return (
+    <div className="ai-actions">
+      <ActBtn
+        icon={copied ? <Check size={14} /> : <Copy size={14} />}
+        label={copied ? "Copied" : "Copy"}
+        onClick={() => void copyAnswer()}
+      />
+      {!inThread && onOpenThread && (
+        <ActBtn
+          icon={<MessageSquare size={14} />}
+          label={`Reply${message.reply_count ? ` (${message.reply_count})` : ""}`}
+          onClick={() => onOpenThread(message)}
+        />
+      )}
+      {onShare && <ActBtn icon={<Share2 size={14} />} label="Share" onClick={() => onShare(message)} />}
+      {!inThread && onRerun && (message.task_id || message.body?.origin_prompt) && (
+        <ActBtn
+          icon={<RotateCcw size={14} />}
+          label={message.body?.origin_space_id ? "Re-run in room" : "Regenerate"}
+          onClick={() => onRerun(message)}
+        />
+      )}
+      {pinnedMemory && onUnpin && (
+        <ActBtn
+          icon={<Pin size={14} />}
+          label="Pinned"
+          title="Pinned for the agents. Click to unpin."
+          active
+          onClick={() => onUnpin(pinnedMemory.memory_id)}
+        />
+      )}
+      <Menu label="More actions" slotRef={setMenuSlot}>
+        {onPin && !pinnedMemory && (
+          <MenuItem
+            icon={<Pin size={14} />}
+            title="Agents in this room will keep this message in mind"
+            onClick={() => onPin(message)}
+          >
+            Pin for the agents
+          </MenuItem>
+        )}
+        {!inThread && onDiverge && (
+          <MenuItem
+            icon={<GitBranch size={14} />}
+            title="Start a private chat from this point"
+            onClick={() => onDiverge(message)}
+          >
+            Branch into a new chat
+          </MenuItem>
+        )}
+        {onLineage && (
+          <MenuItem icon={<GitFork size={14} />} onClick={() => onLineage(message)}>
+            See how it was made
+          </MenuItem>
+        )}
+      </Menu>
+      <MessageActionSlots message={message} />
+      <span className="turn-model-meta">
+        {[time(message.created_at), turnModelMeta].filter(Boolean).join(" · ")}
+      </span>
+    </div>
+  );
+}
+
+export function AgentCard({
+  message,
+  people = [],
+  files,
+  modelsCatalog,
+  pinnedMemory,
+  focused,
+  threadUnread,
+  inThread = false,
+  onInspectCitation,
+  onOpenArtifact,
+  onOpenThread,
+  onPin,
+  onUnpin,
+  onShare,
+  onDiverge,
+  onLineage,
+  onRerun,
+}: {
+  message: Message;
+  people?: Person[];
+  files: Artifact[];
+  modelsCatalog?: ModelsCatalog;
+  pinnedMemory?: RoomMemory;
+  focused?: boolean;
+  threadUnread?: boolean;
+  inThread?: boolean;
+  onInspectCitation?: (target: CitationTarget) => void;
+  onOpenArtifact?: (artifactId: string) => void;
+  onOpenThread?: (message: Message) => void;
+  onPin?: (message: Message) => void;
+  onUnpin?: (memoryId: string) => void;
+  onShare?: (message: Message) => void;
+  onDiverge?: (message: Message) => void;
+  onLineage?: (message: Message) => void;
+  onRerun?: (message: Message) => void;
+}) {
+  const showAgentSteps = useShowAgentSteps();
+  const canInlineVisuals = useFeature("inline_visuals");
+  const text = String(message.body?.text ?? "");
+  const {
+    artifacts,
+    citations,
+    outdatedFiles,
+    showCitations,
+    targetOf,
+    calculations,
+    openRun,
+    setOpenRun,
+    sourceRef,
+    inlineCharts,
+  } = useAnswerSources({ message, files, onInspectCitation, onOpenArtifact, text });
+  const scenarioArtifacts = useMemo(() => artifacts.filter(isScenarioArtifact), [artifacts]);
+  const diagramArtifacts = useMemo(() => artifacts.filter(isDiagramArtifact), [artifacts]);
+  const { nonScenarioArtifacts, inlineImages, copied, copyAnswer, turnModelMeta } = useAnswerFiles({
+    message,
+    files,
+    modelsCatalog,
+    text,
+    artifacts,
+    citations,
+    showCitations,
+  });
   const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
   return (
     <MessageVerificationScope message={message} citations={citations} outdatedFiles={outdatedFiles}>
@@ -1026,76 +1409,10 @@ export function AgentCard({
             <DiagramChatCard key={dg.artifact_id} artifact={dg} onInspectDetails={onOpenArtifact} />
           ))}
           {nonScenarioArtifacts.length > 0 && (
-            <div className="artifact-chips">
-              {nonScenarioArtifacts.map((a) =>
-                a.removed ? (
-                  <div key={a.artifact_id} className="artifact-chip opacity-60">
-                    <span className="artifact-chip-main">
-                      <FileText size={13} className="shrink-0" />
-                      <span className="truncate" style={{ minWidth: 0, flex: "1 1 auto" }}>
-                        {a.title || a.name} · Removed
-                      </span>
-                    </span>
-                  </div>
-                ) : (
-                  <div key={a.artifact_id} className="artifact-chip">
-                    <button
-                      type="button"
-                      className="artifact-chip-main"
-                      title={a.title || a.name}
-                      onClick={() => onOpenArtifact?.(a.artifact_id)}
-                    >
-                      <FileText size={13} className="text-blue-500 shrink-0" />
-                      <span className="truncate" style={{ minWidth: 0, flex: "1 1 auto" }}>
-                        {a.title || a.name}
-                      </span>
-                      {a.version && (
-                        <Badge variant="outline" className="shrink-0">
-                          v{a.version}
-                        </Badge>
-                      )}
-                      {a.size_bytes ? (
-                        <span className="lbl shrink-0">{formatBytes(a.size_bytes)}</span>
-                      ) : null}
-                    </button>
-                    <button
-                      type="button"
-                      className="artifact-chip-dl"
-                      title={`Download ${a.name}`}
-                      aria-label={`Download ${a.name}`}
-                      onClick={() => void api.download(a)}
-                    >
-                      <Download size={12} />
-                    </button>
-                  </div>
-                ),
-              )}
-            </div>
+            <ArtifactChips onOpenArtifact={onOpenArtifact} nonScenarioArtifacts={nonScenarioArtifacts} />
           )}
           {Array.isArray(message.body?.correction_warnings) &&
-            message.body.correction_warnings.length > 0 && (
-              <div
-                className="alert-box"
-                role="status"
-                data-testid="correction-warning-chip"
-                style={{ marginTop: 8, fontSize: 12.5, padding: "8px 10px" }}
-              >
-                <strong>Standing correction notice:</strong>{" "}
-                {(
-                  message.body.correction_warnings as Array<{
-                    memory_id?: string;
-                    title?: string;
-                    detail?: string;
-                  }>
-                )
-                  .map(
-                    (w) =>
-                      [w.title, w.detail].filter(Boolean).join(" — ") ||
-                      "An active session correction was not fully reflected.",
-                  )
-                  .join(" · ")}
-              </div>
-            )}
+            message.body.correction_warnings.length > 0 && <CorrectionWarning message={message} />}
           <div className="answer-proof-bar">
             <MessageStatusSlots message={message} />
             <CalculationStrip runs={calculations.runs} more={calculations.more} onOpen={setOpenRun} />
@@ -1111,66 +1428,22 @@ export function AgentCard({
           {!inThread && onOpenThread && (
             <ThreadSummaryBar message={message} people={people} unread={threadUnread} onOpen={onOpenThread} />
           )}
-          <div className="ai-actions">
-            <ActBtn
-              icon={copied ? <Check size={14} /> : <Copy size={14} />}
-              label={copied ? "Copied" : "Copy"}
-              onClick={() => void copyAnswer()}
-            />
-            {!inThread && onOpenThread && (
-              <ActBtn
-                icon={<MessageSquare size={14} />}
-                label={`Reply${message.reply_count ? ` (${message.reply_count})` : ""}`}
-                onClick={() => onOpenThread(message)}
-              />
-            )}
-            {onShare && <ActBtn icon={<Share2 size={14} />} label="Share" onClick={() => onShare(message)} />}
-            {!inThread && onRerun && (message.task_id || message.body?.origin_prompt) && (
-              <ActBtn
-                icon={<RotateCcw size={14} />}
-                label={message.body?.origin_space_id ? "Re-run in room" : "Regenerate"}
-                onClick={() => onRerun(message)}
-              />
-            )}
-            {pinnedMemory && onUnpin && (
-              <ActBtn
-                icon={<Pin size={14} />}
-                label="Pinned"
-                title="Pinned for the agents. Click to unpin."
-                active
-                onClick={() => onUnpin(pinnedMemory.memory_id)}
-              />
-            )}
-            <Menu label="More actions" slotRef={setMenuSlot}>
-              {onPin && !pinnedMemory && (
-                <MenuItem
-                  icon={<Pin size={14} />}
-                  title="Agents in this room will keep this message in mind"
-                  onClick={() => onPin(message)}
-                >
-                  Pin for the agents
-                </MenuItem>
-              )}
-              {!inThread && onDiverge && (
-                <MenuItem
-                  icon={<GitBranch size={14} />}
-                  title="Start a private chat from this point"
-                  onClick={() => onDiverge(message)}
-                >
-                  Branch into a new chat
-                </MenuItem>
-              )}
-              {onLineage && (
-                <MenuItem icon={<GitFork size={14} />} onClick={() => onLineage(message)}>
-                  See how it was made
-                </MenuItem>
-              )}
-            </Menu>
-            <MessageActionSlots message={message} />
-            <span className="turn-model-meta">
-              {[time(message.created_at), turnModelMeta].filter(Boolean).join(" · ")}
-            </span>
-          </div>
+          <AnswerActionBar
+            message={message}
+            pinnedMemory={pinnedMemory}
+            inThread={inThread}
+            onOpenThread={onOpenThread}
+            onPin={onPin}
+            onUnpin={onUnpin}
+            onShare={onShare}
+            onDiverge={onDiverge}
+            onLineage={onLineage}
+            onRerun={onRerun}
+            copied={copied}
+            copyAnswer={copyAnswer}
+            turnModelMeta={turnModelMeta}
+            setMenuSlot={setMenuSlot}
+          />
           <CalculationDialog run={openRun} onClose={() => setOpenRun(null)} onOpenArtifact={onOpenArtifact} />
         </article>
       </MenuSlotContext.Provider>
@@ -1334,6 +1607,201 @@ export function OptimisticMessageRow({
   );
 }
 
+type EventMessageProps = {
+  message: Message;
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  artifactId: string | undefined;
+};
+
+function EventMessage({ message, onOpenArtifact, artifactId }: EventMessageProps) {
+  return (
+    <div className="msg-event">
+      <span>{String(message.body?.text ?? message.body?.event ?? "Space update")}</span>
+      {artifactId && onOpenArtifact && (
+        <button
+          type="button"
+          className="link-btn"
+          style={{ marginLeft: 8 }}
+          onClick={() => onOpenArtifact(artifactId)}
+        >
+          Open file
+        </button>
+      )}
+      <span className="lbl" style={{ marginLeft: 8 }}>
+        {time(message.created_at)}
+      </span>
+    </div>
+  );
+}
+
+type AgentTurnProps = {
+  message: Message;
+  files: Artifact[];
+  taskStatuses: Record<string, string>;
+  taskDurations: Record<string, number> | undefined;
+  draft: StreamDraft | undefined;
+  focused: boolean | undefined;
+  inThread: boolean;
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  onOpenTask: ((taskId: string) => void) | undefined;
+  onCancelTask: ((taskId: string) => void) | undefined;
+  isMe: boolean;
+  displayName: string;
+  replyBtn: JSX.Element | null;
+  threadBar: JSX.Element | null;
+  meta: string;
+};
+
+function AgentTurn({
+  message,
+  files,
+  taskStatuses,
+  taskDurations,
+  draft,
+  focused,
+  inThread,
+  onOpenArtifact,
+  onOpenTask,
+  onCancelTask,
+  isMe,
+  displayName,
+  replyBtn,
+  threadBar,
+  meta,
+}: AgentTurnProps) {
+  return (
+    <div
+      id={inThread ? undefined : `msg-${message.message_id}`}
+      className={cn("task-turn", focused && "msg-focus-ring")}
+    >
+      <div className={cn("msg-chat", isMe && "is-me")}>
+        <Avatar pid={message.author} name={displayName} />
+        <div className="msg-chat-body">
+          <div className="msg-chat-meta">
+            <strong>{displayName}</strong>
+            {message.body?.by_agent ? <span className="lbl">written by an agent</span> : null}
+            <span className="lbl">{time(message.created_at)}</span>
+          </div>
+          <div className="msg-chat-text">
+            {String(message.body?.prompt || message.body?.text || "Agent task")}
+          </div>
+          <AttachmentList
+            attachments={message.body?.attachments}
+            files={files}
+            onOpenArtifact={onOpenArtifact}
+          />
+          {(meta || replyBtn) && (
+            <div className="msg-chat-actions">
+              {meta && <span className="turn-model-meta">{meta}</span>}
+              {replyBtn}
+            </div>
+          )}
+          {threadBar}
+        </div>
+      </div>
+      <TaskRun
+        taskId={message.task_id!}
+        startedAt={message.created_at}
+        knownStatus={taskStatuses[message.task_id!]}
+        knownDurationMs={taskDurations?.[message.task_id!]}
+        draft={draft}
+        files={files}
+        inThread={inThread}
+        threadRootId={message.thread_root_id}
+        onOpenTask={onOpenTask}
+        onCancel={onCancelTask}
+      />
+    </div>
+  );
+}
+
+type ChatMessageBodyProps = {
+  message: Message;
+  files: Artifact[];
+  pinnedMemory: RoomMemory | undefined;
+  inThread: boolean;
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  onPin: ((message: Message) => void) | undefined;
+  onUnpin: ((memoryId: string) => void) | undefined;
+  onDiverge: ((message: Message) => void) | undefined;
+  displayName: string;
+  replyBtn: JSX.Element | null;
+  threadBar: JSX.Element | null;
+  text: string;
+  attachedArtifactId: string | undefined;
+  attachedName: string | undefined;
+  showChatActions: boolean;
+};
+
+function ChatMessageBody({
+  message,
+  files,
+  pinnedMemory,
+  inThread,
+  onOpenArtifact,
+  onPin,
+  onUnpin,
+  onDiverge,
+  displayName,
+  replyBtn,
+  threadBar,
+  text,
+  attachedArtifactId,
+  attachedName,
+  showChatActions,
+}: ChatMessageBodyProps) {
+  return (
+    <div className="msg-chat-body">
+      <div className="msg-chat-meta">
+        <strong>{displayName}</strong>
+        <span className="lbl">{time(message.created_at)}</span>
+      </div>
+      {Boolean(message.body?.error) && (
+        <div className="alert-box" style={{ marginBottom: 6 }}>
+          <AlertTriangle size={13} style={{ marginRight: 5 }} />
+          {String(message.body.error)}
+        </div>
+      )}
+      {text && <div className="msg-chat-text">{text}</div>}
+      {attachedArtifactId && onOpenArtifact && (
+        <button
+          type="button"
+          className="chip"
+          title={attachedName || "Open attachment"}
+          style={{ marginTop: 6 }}
+          onClick={() => onOpenArtifact(attachedArtifactId)}
+        >
+          <FileText size={12} />
+          <span>{attachedName || "Open attachment"}</span>
+        </button>
+      )}
+      <AttachmentList attachments={message.body?.attachments} files={files} onOpenArtifact={onOpenArtifact} />
+      {threadBar}
+      {showChatActions && (
+        <div className="msg-chat-actions">
+          {replyBtn}
+          {onPin && (
+            <ActBtn
+              icon={<Pin size={13} />}
+              label={pinnedMemory ? "Pinned" : "Pin"}
+              title={pinnedMemory ? "Pinned for the agents. Click to unpin." : "Pin for the agents"}
+              active={Boolean(pinnedMemory)}
+              onClick={() => (pinnedMemory && onUnpin ? onUnpin(pinnedMemory.memory_id) : onPin(message))}
+            />
+          )}
+          {!inThread && onDiverge && (
+            <ActBtn
+              icon={<GitBranch size={13} />}
+              label="Branch into a new chat"
+              onClick={() => onDiverge(message)}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MessageRow({
   message,
   me,
@@ -1391,24 +1859,7 @@ export function MessageRow({
 }) {
   if (message.kind === "event") {
     const artifactId = message.body?.artifact_id as string | undefined;
-    return (
-      <div className="msg-event">
-        <span>{String(message.body?.text ?? message.body?.event ?? "Space update")}</span>
-        {artifactId && onOpenArtifact && (
-          <button
-            type="button"
-            className="link-btn"
-            style={{ marginLeft: 8 }}
-            onClick={() => onOpenArtifact(artifactId)}
-          >
-            Open file
-          </button>
-        )}
-        <span className="lbl" style={{ marginLeft: 8 }}>
-          {time(message.created_at)}
-        </span>
-      </div>
-    );
+    return <EventMessage message={message} onOpenArtifact={onOpenArtifact} artifactId={artifactId} />;
   }
 
   if (message.kind === "approval") {
@@ -1483,48 +1934,23 @@ export function MessageRow({
       .join(" · ");
 
     return (
-      <div
-        id={inThread ? undefined : `msg-${message.message_id}`}
-        className={cn("task-turn", focused && "msg-focus-ring")}
-      >
-        <div className={cn("msg-chat", isMe && "is-me")}>
-          <Avatar pid={message.author} name={displayName} />
-          <div className="msg-chat-body">
-            <div className="msg-chat-meta">
-              <strong>{displayName}</strong>
-              {message.body?.by_agent ? <span className="lbl">written by an agent</span> : null}
-              <span className="lbl">{time(message.created_at)}</span>
-            </div>
-            <div className="msg-chat-text">
-              {String(message.body?.prompt || message.body?.text || "Agent task")}
-            </div>
-            <AttachmentList
-              attachments={message.body?.attachments}
-              files={files}
-              onOpenArtifact={onOpenArtifact}
-            />
-            {(meta || replyBtn) && (
-              <div className="msg-chat-actions">
-                {meta && <span className="turn-model-meta">{meta}</span>}
-                {replyBtn}
-              </div>
-            )}
-            {threadBar}
-          </div>
-        </div>
-        <TaskRun
-          taskId={message.task_id}
-          startedAt={message.created_at}
-          knownStatus={taskStatuses[message.task_id]}
-          knownDurationMs={taskDurations?.[message.task_id]}
-          draft={draft}
-          files={files}
-          inThread={inThread}
-          threadRootId={message.thread_root_id}
-          onOpenTask={onOpenTask}
-          onCancel={onCancelTask}
-        />
-      </div>
+      <AgentTurn
+        message={message}
+        files={files}
+        taskStatuses={taskStatuses}
+        taskDurations={taskDurations}
+        draft={draft}
+        focused={focused}
+        inThread={inThread}
+        onOpenArtifact={onOpenArtifact}
+        onOpenTask={onOpenTask}
+        onCancelTask={onCancelTask}
+        isMe={isMe}
+        displayName={displayName}
+        replyBtn={replyBtn}
+        threadBar={threadBar}
+        meta={meta}
+      />
     );
   }
 
@@ -1539,58 +1965,23 @@ export function MessageRow({
       className={cn("msg-chat", isMe && "is-me", inThread && "in-thread", focused && "msg-focus-ring")}
     >
       <Avatar pid={message.author} name={displayName} />
-      <div className="msg-chat-body">
-        <div className="msg-chat-meta">
-          <strong>{displayName}</strong>
-          <span className="lbl">{time(message.created_at)}</span>
-        </div>
-        {Boolean(message.body?.error) && (
-          <div className="alert-box" style={{ marginBottom: 6 }}>
-            <AlertTriangle size={13} style={{ marginRight: 5 }} />
-            {String(message.body.error)}
-          </div>
-        )}
-        {text && <div className="msg-chat-text">{text}</div>}
-        {attachedArtifactId && onOpenArtifact && (
-          <button
-            type="button"
-            className="chip"
-            title={attachedName || "Open attachment"}
-            style={{ marginTop: 6 }}
-            onClick={() => onOpenArtifact(attachedArtifactId)}
-          >
-            <FileText size={12} />
-            <span>{attachedName || "Open attachment"}</span>
-          </button>
-        )}
-        <AttachmentList
-          attachments={message.body?.attachments}
-          files={files}
-          onOpenArtifact={onOpenArtifact}
-        />
-        {threadBar}
-        {showChatActions && (
-          <div className="msg-chat-actions">
-            {replyBtn}
-            {onPin && (
-              <ActBtn
-                icon={<Pin size={13} />}
-                label={pinnedMemory ? "Pinned" : "Pin"}
-                title={pinnedMemory ? "Pinned for the agents. Click to unpin." : "Pin for the agents"}
-                active={Boolean(pinnedMemory)}
-                onClick={() => (pinnedMemory && onUnpin ? onUnpin(pinnedMemory.memory_id) : onPin(message))}
-              />
-            )}
-            {!inThread && onDiverge && (
-              <ActBtn
-                icon={<GitBranch size={13} />}
-                label="Branch into a new chat"
-                onClick={() => onDiverge(message)}
-              />
-            )}
-          </div>
-        )}
-      </div>
+      <ChatMessageBody
+        message={message}
+        files={files}
+        pinnedMemory={pinnedMemory}
+        inThread={inThread}
+        onOpenArtifact={onOpenArtifact}
+        onPin={onPin}
+        onUnpin={onUnpin}
+        onDiverge={onDiverge}
+        displayName={displayName}
+        replyBtn={replyBtn}
+        threadBar={threadBar}
+        text={text}
+        attachedArtifactId={attachedArtifactId}
+        attachedName={attachedName}
+        showChatActions={showChatActions}
+      />
     </div>
   );
 }
@@ -1649,56 +2040,29 @@ type MessageFeedListProps = {
   onRerun?: (message: Message) => void;
 };
 
-export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProps>(function MessageFeedList(
-  {
-    spaceId,
-    feedRef,
-    messages,
-    highlightedMessageId,
-    firstUnreadMessageId,
-    isThreadUnread,
-    me,
-    people,
-    files,
-    approvals,
-    taskStatuses,
-    taskDurations,
-    drafts,
-    modelsCatalog,
-    pinnedByMessageId,
-    onNearTop,
-    onNearBottom,
-    onFollowChange,
-    onInspectCitation,
-    onOpenArtifact,
-    onOpenThread,
-    onOpenTask,
-    onCancelTask,
-    onPin,
-    onUnpin,
-    onShare,
-    onDiverge,
-    onLineage,
-    onApprovalDecided,
-    onQuestionAnswered,
-    onRerun,
-  },
-  ref,
-) {
-  const showAgentSteps = useShowAgentSteps();
-  const callbacksRef = useRef({ onNearTop, onNearBottom, onFollowChange });
-  callbacksRef.current = { onNearTop, onNearBottom, onFollowChange };
-  const messagesRef = useRef(messages);
-  messagesRef.current = messages;
-  const virtualized = messages.length > VIRTUAL_THRESHOLD;
-  const stackRef = useRef<HTMLDivElement>(null);
-  const listTopInFeed = useCallback(() => {
-    const feedEl = feedRef.current;
-    const stackEl = stackRef.current;
-    if (!feedEl || !stackEl) return 0;
-    return stackEl.getBoundingClientRect().top - feedEl.getBoundingClientRect().top + feedEl.scrollTop;
-  }, [feedRef]);
-  const [scrollMargin, setScrollMargin] = useState(0);
+type UseFeedVirtualizerOptions = {
+  spaceId: string;
+  feedRef: RefObject<HTMLDivElement | null>;
+  messages: Message[];
+  messagesRef: RefObject<Message[]>;
+  virtualized: boolean;
+  stackRef: RefObject<HTMLDivElement | null>;
+  listTopInFeed: () => number;
+  scrollMargin: number;
+  setScrollMargin: Dispatch<SetStateAction<number>>;
+};
+
+function useFeedVirtualizer({
+  spaceId,
+  feedRef,
+  messages,
+  messagesRef,
+  virtualized,
+  stackRef,
+  listTopInFeed,
+  scrollMargin,
+  setScrollMargin,
+}: UseFeedVirtualizerOptions) {
   useLayoutEffect(() => {
     if (!virtualized) return;
     const update = () => {
@@ -1779,6 +2143,43 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     }
     return null;
   }, [feedRef]);
+  return {
+    virtualizer,
+    bottomRafRef,
+    cancelPendingBottomScroll,
+    heightMapRef,
+    anchorRef,
+    pendingPrependRef,
+    pendingFocusRef,
+    atBottomRef,
+    focusRafRef,
+    findVisibleAnchor,
+  };
+}
+
+type UseScrollAnchorOptions = {
+  feedRef: RefObject<HTMLDivElement | null>;
+  cancelPendingBottomScroll: () => void;
+  anchorRef: RefObject<{ id: string; offsetFromTop: number } | null>;
+  pendingPrependRef: RefObject<{
+    id: string;
+    offsetFromTop: number;
+    prevScrollHeight: number;
+    prevScrollTop: number;
+    attempts: number;
+  } | null>;
+  atBottomRef: RefObject<boolean>;
+  findVisibleAnchor: () => { id: string; offsetFromTop: number } | null;
+};
+
+function useScrollAnchor({
+  feedRef,
+  cancelPendingBottomScroll,
+  anchorRef,
+  pendingPrependRef,
+  atBottomRef,
+  findVisibleAnchor,
+}: UseScrollAnchorOptions) {
   const suppressUntilRef = useRef(0);
   const programmaticRef = useRef(false);
   const programmaticTargetRef = useRef(0);
@@ -1815,6 +2216,53 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     };
     atBottomRef.current = false;
   }, [feedRef, findVisibleAnchor, cancelPendingBottomScroll]);
+  return {
+    suppressUntilRef,
+    programmaticRef,
+    programmaticTargetRef,
+    progTimerRef,
+    setScrollTopProgrammatic,
+    captureAnchor,
+  };
+}
+
+type UseMessageSlotsOptions = {
+  feedRef: RefObject<HTMLDivElement | null>;
+  ref: ForwardedRef<MessageFeedHandle>;
+  callbacksRef: RefObject<{
+    onNearTop: (() => void) | undefined;
+    onNearBottom: (() => void) | undefined;
+    onFollowChange: ((following: boolean) => void) | undefined;
+  }>;
+  messagesRef: RefObject<Message[]>;
+  virtualized: boolean;
+  listTopInFeed: () => number;
+  scrollMargin: number;
+  virtualizer: ReactVirtualizer<HTMLDivElement, Element, Key>;
+  bottomRafRef: RefObject<number | null>;
+  cancelPendingBottomScroll: () => void;
+  pendingFocusRef: RefObject<{ id: string; attempts: number; align: "center" | "top" } | null>;
+  atBottomRef: RefObject<boolean>;
+  setScrollTopProgrammatic: (nextTop: number, suppressMs?: number) => void;
+  captureAnchor: () => void;
+};
+
+function useMessageSlots({
+  feedRef,
+  ref,
+  callbacksRef,
+  messagesRef,
+  virtualized,
+  listTopInFeed,
+  scrollMargin,
+  virtualizer,
+  bottomRafRef,
+  cancelPendingBottomScroll,
+  pendingFocusRef,
+  atBottomRef,
+  setScrollTopProgrammatic,
+  captureAnchor,
+}: UseMessageSlotsOptions) {
   const [layoutTick, setLayoutTick] = useState(0);
   const scrollToMessage = useCallback(
     (messageId: string, opts?: { align?: "center" | "top" }) => {
@@ -1890,6 +2338,38 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     },
     [virtualized, virtualizer],
   );
+  return { layoutTick, setLayoutTick, nodeMapRef, slotObserverRef, registerSlot };
+}
+
+type UseFeedResizeAnchorOptions = {
+  feedRef: RefObject<HTMLDivElement | null>;
+  heightMapRef: RefObject<Map<string, number>>;
+  anchorRef: RefObject<{ id: string; offsetFromTop: number } | null>;
+  pendingPrependRef: RefObject<{
+    id: string;
+    offsetFromTop: number;
+    prevScrollHeight: number;
+    prevScrollTop: number;
+    attempts: number;
+  } | null>;
+  pendingFocusRef: RefObject<{ id: string; attempts: number; align: "center" | "top" } | null>;
+  atBottomRef: RefObject<boolean>;
+  setScrollTopProgrammatic: (nextTop: number, suppressMs?: number) => void;
+  nodeMapRef: RefObject<Map<string, HTMLDivElement>>;
+  slotObserverRef: RefObject<ResizeObserver | null>;
+};
+
+function useFeedResizeAnchor({
+  feedRef,
+  heightMapRef,
+  anchorRef,
+  pendingPrependRef,
+  pendingFocusRef,
+  atBottomRef,
+  setScrollTopProgrammatic,
+  nodeMapRef,
+  slotObserverRef,
+}: UseFeedResizeAnchorOptions) {
   useEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => {
@@ -1926,6 +2406,49 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       slotObserverRef.current = null;
     };
   }, [feedRef, setScrollTopProgrammatic]);
+}
+
+type UseFeedScrollTrackingOptions = {
+  feedRef: RefObject<HTMLDivElement | null>;
+  callbacksRef: RefObject<{
+    onNearTop: (() => void) | undefined;
+    onNearBottom: (() => void) | undefined;
+    onFollowChange: ((following: boolean) => void) | undefined;
+  }>;
+  stackRef: RefObject<HTMLDivElement | null>;
+  cancelPendingBottomScroll: () => void;
+  anchorRef: RefObject<{ id: string; offsetFromTop: number } | null>;
+  pendingPrependRef: RefObject<{
+    id: string;
+    offsetFromTop: number;
+    prevScrollHeight: number;
+    prevScrollTop: number;
+    attempts: number;
+  } | null>;
+  pendingFocusRef: RefObject<{ id: string; attempts: number; align: "center" | "top" } | null>;
+  atBottomRef: RefObject<boolean>;
+  findVisibleAnchor: () => { id: string; offsetFromTop: number } | null;
+  suppressUntilRef: RefObject<number>;
+  programmaticRef: RefObject<boolean>;
+  programmaticTargetRef: RefObject<number>;
+  setScrollTopProgrammatic: (nextTop: number, suppressMs?: number) => void;
+};
+
+function useFeedScrollTracking({
+  feedRef,
+  callbacksRef,
+  stackRef,
+  cancelPendingBottomScroll,
+  anchorRef,
+  pendingPrependRef,
+  pendingFocusRef,
+  atBottomRef,
+  findVisibleAnchor,
+  suppressUntilRef,
+  programmaticRef,
+  programmaticTargetRef,
+  setScrollTopProgrammatic,
+}: UseFeedScrollTrackingOptions) {
   const lastTopRef = useRef(0);
   useEffect(() => {
     const feedEl = feedRef.current;
@@ -1982,6 +2505,137 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       feedEl.removeEventListener("click", onClick, true);
     };
   }, [feedRef, setScrollTopProgrammatic, findVisibleAnchor, cancelPendingBottomScroll]);
+}
+
+export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProps>(function MessageFeedList(
+  {
+    spaceId,
+    feedRef,
+    messages,
+    highlightedMessageId,
+    firstUnreadMessageId,
+    isThreadUnread,
+    me,
+    people,
+    files,
+    approvals,
+    taskStatuses,
+    taskDurations,
+    drafts,
+    modelsCatalog,
+    pinnedByMessageId,
+    onNearTop,
+    onNearBottom,
+    onFollowChange,
+    onInspectCitation,
+    onOpenArtifact,
+    onOpenThread,
+    onOpenTask,
+    onCancelTask,
+    onPin,
+    onUnpin,
+    onShare,
+    onDiverge,
+    onLineage,
+    onApprovalDecided,
+    onQuestionAnswered,
+    onRerun,
+  },
+  ref,
+) {
+  const showAgentSteps = useShowAgentSteps();
+  const callbacksRef = useRef({ onNearTop, onNearBottom, onFollowChange });
+  callbacksRef.current = { onNearTop, onNearBottom, onFollowChange };
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const virtualized = messages.length > VIRTUAL_THRESHOLD;
+  const stackRef = useRef<HTMLDivElement>(null);
+  const listTopInFeed = useCallback(() => {
+    const feedEl = feedRef.current;
+    const stackEl = stackRef.current;
+    if (!feedEl || !stackEl) return 0;
+    return stackEl.getBoundingClientRect().top - feedEl.getBoundingClientRect().top + feedEl.scrollTop;
+  }, [feedRef]);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  const {
+    virtualizer,
+    bottomRafRef,
+    cancelPendingBottomScroll,
+    heightMapRef,
+    anchorRef,
+    pendingPrependRef,
+    pendingFocusRef,
+    atBottomRef,
+    focusRafRef,
+    findVisibleAnchor,
+  } = useFeedVirtualizer({
+    spaceId,
+    feedRef,
+    messages,
+    messagesRef,
+    virtualized,
+    stackRef,
+    listTopInFeed,
+    scrollMargin,
+    setScrollMargin,
+  });
+  const {
+    suppressUntilRef,
+    programmaticRef,
+    programmaticTargetRef,
+    progTimerRef,
+    setScrollTopProgrammatic,
+    captureAnchor,
+  } = useScrollAnchor({
+    feedRef,
+    cancelPendingBottomScroll,
+    anchorRef,
+    pendingPrependRef,
+    atBottomRef,
+    findVisibleAnchor,
+  });
+  const { layoutTick, setLayoutTick, nodeMapRef, slotObserverRef, registerSlot } = useMessageSlots({
+    feedRef,
+    ref,
+    callbacksRef,
+    messagesRef,
+    virtualized,
+    listTopInFeed,
+    scrollMargin,
+    virtualizer,
+    bottomRafRef,
+    cancelPendingBottomScroll,
+    pendingFocusRef,
+    atBottomRef,
+    setScrollTopProgrammatic,
+    captureAnchor,
+  });
+  useFeedResizeAnchor({
+    feedRef,
+    heightMapRef,
+    anchorRef,
+    pendingPrependRef,
+    pendingFocusRef,
+    atBottomRef,
+    setScrollTopProgrammatic,
+    nodeMapRef,
+    slotObserverRef,
+  });
+  useFeedScrollTracking({
+    feedRef,
+    callbacksRef,
+    stackRef,
+    cancelPendingBottomScroll,
+    anchorRef,
+    pendingPrependRef,
+    pendingFocusRef,
+    atBottomRef,
+    findVisibleAnchor,
+    suppressUntilRef,
+    programmaticRef,
+    programmaticTargetRef,
+    setScrollTopProgrammatic,
+  });
   useLayoutEffect(() => {
     const feedEl = feedRef.current;
     if (!feedEl) return;

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Copy, KeyRound, Link2, Pause, Pencil, Play, Plus, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type ChannelBinding, type ChannelDelivery, type Space } from "@/lib/api";
@@ -50,35 +50,43 @@ const EMPTY_FORM = {
   post_approvals: true,
 };
 
-export function AdminBridgesTab({
-  bindings,
+type UseBridgeActionsOptions = {
+  spaces: Space[];
+  onChanged: () => void;
+  setModalOpen: Dispatch<SetStateAction<boolean>>;
+  editing: ChannelBinding | null;
+  setEditing: Dispatch<SetStateAction<ChannelBinding | null>>;
+  form: {
+    space_id: string;
+    external_channel_id: string;
+    external_channel_name: string;
+    webhook_url: string;
+    users: { key: number; account: string; person: string }[];
+    post_agent_answers: boolean;
+    post_approvals: boolean;
+  };
+  setForm: Dispatch<
+    SetStateAction<{
+      space_id: string;
+      external_channel_id: string;
+      external_channel_name: string;
+      webhook_url: string;
+      users: { key: number; account: string; person: string }[];
+      post_agent_answers: boolean;
+      post_approvals: boolean;
+    }>
+  >;
+};
+
+function useBridgeActions({
   spaces,
-  canViewPlatform = false,
   onChanged,
-}: AdminBridgesTabProps) {
-  const counts = useMemo(() => {
-    let active = 0,
-      paused = 0;
-    for (const b of bindings) b.enabled ? active++ : paused++;
-    return { active, paused, all: bindings.length };
-  }, [bindings]);
-  const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
-  const [search, setSearch] = useState("");
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return bindings.filter(
-      (b) =>
-        !(statusFilter === "active" && !b.enabled) &&
-        !(statusFilter === "paused" && b.enabled) &&
-        (!q ||
-          [b.external_channel_name || "", b.external_channel_id, b.space_name || b.space_id].some((s) =>
-            s.toLowerCase().includes(q),
-          )),
-    );
-  }, [bindings, statusFilter, search]);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<ChannelBinding | null>(null);
-  const [form, setForm] = useState(EMPTY_FORM);
+  setModalOpen,
+  editing,
+  setEditing,
+  form,
+  setForm,
+}: UseBridgeActionsOptions) {
   const openEditor = (b?: ChannelBinding) => {
     setEditing(b ?? null);
     setForm(
@@ -166,6 +174,371 @@ export function AdminBridgesTab({
       toast.error((err as Error).message || "Could not load deliveries");
     }
   };
+  return {
+    openEditor,
+    setUser,
+    oneTimeSecret,
+    setOneTimeSecret,
+    saving,
+    saveBinding,
+    busyId,
+    runAction,
+    deliveries,
+    toggleDeliveries,
+  };
+}
+
+type BridgeListProps = {
+  onChanged: () => void;
+  filtered: ChannelBinding[];
+  openEditor: (b?: ChannelBinding) => void;
+  setOneTimeSecret: Dispatch<SetStateAction<{ bindingId: string; secret: string } | null>>;
+  busyId: string | null;
+  runAction: (id: string, fn: () => Promise<void>, fallbackErr: string) => Promise<void>;
+  deliveries: Record<string, ChannelDelivery[]>;
+  toggleDeliveries: (b: ChannelBinding) => Promise<void>;
+};
+
+function BridgeList({
+  onChanged,
+  filtered,
+  openEditor,
+  setOneTimeSecret,
+  busyId,
+  runAction,
+  deliveries,
+  toggleDeliveries,
+}: BridgeListProps) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      {filtered.map((b) => {
+        const deliv = deliveries[b.binding_id];
+        const isBusy = busyId === b.binding_id;
+        const mappedCount = b.mapped_user_count ?? Object.keys(b.allowed_external_users ?? {}).length;
+        const confirmedCount = b.confirmed_users?.length ?? 0;
+        return (
+          <AdminCard key={b.binding_id} paused={!b.enabled}>
+            <AdminCardHeader
+              title={b.external_channel_name || b.external_channel_id}
+              badges={
+                <>
+                  <Badge variant={b.enabled ? "success" : "secondary"}>
+                    {b.enabled ? "Active" : "Paused"}
+                  </Badge>
+                  <Badge variant="secondary">{b.space_name || b.space_id}</Badge>
+                </>
+              }
+              subtitle={
+                <>
+                  {mappedCount === 1 ? "1 person" : `${mappedCount} people`}, {confirmedCount} confirmed ·{" "}
+                  <code>{b.external_channel_id}</code>
+                </>
+              }
+              actions={
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => void toggleDeliveries(b)}>
+                    {deliv ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Deliveries
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={isBusy}
+                    onClick={() =>
+                      void runAction(
+                        b.binding_id,
+                        async () => {
+                          await api.patchChannelBinding(b.binding_id, { enabled: !b.enabled });
+                          toast.success(b.enabled ? "Paused" : "Turned on");
+                          onChanged();
+                        },
+                        "Could not change it",
+                      )
+                    }
+                  >
+                    {b.enabled ? <Pause size={12} /> : <Play size={12} />} {b.enabled ? "Pause" : "Enable"}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => openEditor(b)}>
+                    <Pencil size={12} /> Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={isBusy}
+                    title="Make a new signing secret"
+                    onClick={() =>
+                      void runAction(
+                        b.binding_id,
+                        async () => {
+                          const res = await api.rotateChannelSecret(b.binding_id);
+                          setOneTimeSecret({ bindingId: b.binding_id, secret: res.signing_secret });
+                          toast.success("Made a new signing secret");
+                        },
+                        "Could not rotate secret",
+                      )
+                    }
+                  >
+                    <KeyRound size={12} /> New secret
+                  </Button>
+                  <ConfirmDeleteAction
+                    busy={isBusy}
+                    ariaLabel="Disconnect"
+                    onConfirm={() =>
+                      runAction(
+                        b.binding_id,
+                        async () => {
+                          await api.deleteChannelBinding(b.binding_id);
+                          toast.success("Disconnected the channel");
+                          onChanged();
+                        },
+                        "Could not disconnect it",
+                      )
+                    }
+                  />
+                </>
+              }
+            />
+            <AdminMetaGrid>
+              <AdminMetaItem label="Posts">
+                <span>
+                  {[b.post_agent_answers && "Answers", b.post_approvals && "Approvals"]
+                    .filter(Boolean)
+                    .join(" and ") || "Nothing"}
+                </span>
+              </AdminMetaItem>
+              {b.webhook_url && (
+                <AdminMetaItem label="Webhook">
+                  <code className="lbl">{b.webhook_url}</code>
+                </AdminMetaItem>
+              )}
+            </AdminMetaGrid>
+            {deliv && (
+              <div className="flex flex-col gap-[7px] border-t border-[var(--line)] pt-2.5">
+                {deliv.length === 0 ? (
+                  <div className="lbl">No outbound deliveries logged yet.</div>
+                ) : (
+                  deliv.slice(0, 8).map((d) => (
+                    <AdminSubRow key={d.delivery_id}>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={d.error ? "destructive" : "success"}>{d.status}</Badge>
+                        <Badge variant="outline">{d.kind}</Badge>
+                        <span className="lbl">{dateTime(d.created_at)}</span>
+                      </div>
+                      {d.error && <span className="lbl text-[var(--alert-ink)]">{d.error}</span>}
+                    </AdminSubRow>
+                  ))
+                )}
+              </div>
+            )}
+          </AdminCard>
+        );
+      })}
+    </div>
+  );
+}
+
+type BridgeEditorModalProps = {
+  spaces: Space[];
+  modalOpen: boolean;
+  setModalOpen: Dispatch<SetStateAction<boolean>>;
+  editing: ChannelBinding | null;
+  form: {
+    space_id: string;
+    external_channel_id: string;
+    external_channel_name: string;
+    webhook_url: string;
+    users: { key: number; account: string; person: string }[];
+    post_agent_answers: boolean;
+    post_approvals: boolean;
+  };
+  setForm: Dispatch<
+    SetStateAction<{
+      space_id: string;
+      external_channel_id: string;
+      external_channel_name: string;
+      webhook_url: string;
+      users: { key: number; account: string; person: string }[];
+      post_agent_answers: boolean;
+      post_approvals: boolean;
+    }>
+  >;
+  setUser: (i: number, patch: Partial<{ account: string; person: string }>) => void;
+  saving: boolean;
+  saveBinding: (e: React.FormEvent) => Promise<undefined>;
+};
+
+function BridgeEditorModal({
+  spaces,
+  modalOpen,
+  setModalOpen,
+  editing,
+  form,
+  setForm,
+  setUser,
+  saving,
+  saveBinding,
+}: BridgeEditorModalProps) {
+  return (
+    <Modal
+      open={modalOpen}
+      onOpenChange={setModalOpen}
+      title={editing ? "Edit the channel" : "Connect a Teams channel"}
+      ariaLabel="Channel bridge editor"
+      formId="bridge-editor-form"
+      onSubmit={(e) => void saveBinding(e)}
+      footer={
+        <>
+          <Button variant="outline" onClick={() => setModalOpen(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="accent" disabled={saving}>
+            {saving ? "Saving…" : editing ? "Save" : "Connect"}
+          </Button>
+        </>
+      }
+    >
+      {!editing && (
+        <AdminField label="Room">
+          <select
+            required
+            value={form.space_id}
+            onChange={(e) => setForm((f) => ({ ...f, space_id: e.target.value }))}
+          >
+            {spaces
+              .filter((s) => s.kind !== "personal")
+              .map((s) => (
+                <option key={s.space_id} value={s.space_id}>
+                  {s.name}
+                </option>
+              ))}
+          </select>
+        </AdminField>
+      )}
+      <div className="form-row-2">
+        <AdminField label="Channel name">
+          <input
+            value={form.external_channel_name}
+            onChange={(e) => setForm((f) => ({ ...f, external_channel_name: e.target.value }))}
+            placeholder="Credit desk"
+          />
+        </AdminField>
+        {!editing && (
+          <AdminField label="Channel" hint="In Teams, choose “Get link to channel” and paste the link here.">
+            <input
+              required
+              value={form.external_channel_id}
+              onChange={(e) => setForm((f) => ({ ...f, external_channel_id: channelIdFrom(e.target.value) }))}
+              placeholder="The link, or 19:abc…@thread.tacv2"
+            />
+          </AdminField>
+        )}
+      </div>
+      <AdminField
+        label="Webhook address (optional)"
+        hint="Leave it empty when the Conclave app is installed in Teams."
+      >
+        <input
+          value={form.webhook_url}
+          onChange={(e) => setForm((f) => ({ ...f, webhook_url: e.target.value }))}
+          placeholder="https://firm.webhook.office.com/…"
+        />
+      </AdminField>
+      <PickField
+        label="Who may act from this channel"
+        hint="Each person confirms the link in Conclave before it counts. A private room needs at least one."
+      >
+        {form.users.map((u, i) => (
+          <div key={u.key} className="flex flex-wrap items-start gap-1.5">
+            <input
+              className="field-input flex-[1_1_200px]"
+              aria-label={`Teams user ID ${i + 1}`}
+              placeholder="Teams user ID"
+              value={u.account}
+              onChange={(e) => setUser(i, { account: e.target.value })}
+            />
+            <PersonPick
+              label={`Person ${i + 1}`}
+              value={u.person}
+              onChange={(person) => setUser(i, { person })}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Remove line ${i + 1}`}
+              onClick={() => setForm((f) => ({ ...f, users: f.users.filter((_, n) => n !== i) }))}
+            >
+              <X size={12} />
+            </Button>
+          </div>
+        ))}
+        <div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              setForm((f) => ({ ...f, users: [...f.users, { key: nextKey++, account: "", person: "" }] }))
+            }
+          >
+            <Plus size={12} /> Add a person
+          </Button>
+        </div>
+      </PickField>
+      <div className="flex flex-wrap gap-4">
+        <AdminToggle
+          checked={form.post_agent_answers}
+          onChange={(post_agent_answers) => setForm((f) => ({ ...f, post_agent_answers }))}
+          label="Post agents’ answers"
+        />
+        <AdminToggle
+          checked={form.post_approvals}
+          onChange={(post_approvals) => setForm((f) => ({ ...f, post_approvals }))}
+          label="Post approvals"
+        />
+      </div>
+    </Modal>
+  );
+}
+
+export function AdminBridgesTab({
+  bindings,
+  spaces,
+  canViewPlatform = false,
+  onChanged,
+}: AdminBridgesTabProps) {
+  const counts = useMemo(() => {
+    let active = 0,
+      paused = 0;
+    for (const b of bindings) b.enabled ? active++ : paused++;
+    return { active, paused, all: bindings.length };
+  }, [bindings]);
+  const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
+  const [search, setSearch] = useState("");
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return bindings.filter(
+      (b) =>
+        !(statusFilter === "active" && !b.enabled) &&
+        !(statusFilter === "paused" && b.enabled) &&
+        (!q ||
+          [b.external_channel_name || "", b.external_channel_id, b.space_name || b.space_id].some((s) =>
+            s.toLowerCase().includes(q),
+          )),
+    );
+  }, [bindings, statusFilter, search]);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<ChannelBinding | null>(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const {
+    openEditor,
+    setUser,
+    oneTimeSecret,
+    setOneTimeSecret,
+    saving,
+    saveBinding,
+    busyId,
+    runAction,
+    deliveries,
+    toggleDeliveries,
+  } = useBridgeActions({ spaces, onChanged, setModalOpen, editing, setEditing, form, setForm });
   return (
     <div data-testid="conclave-admin-bridges-tab" className="flex flex-col gap-3">
       {canViewPlatform && <AdminChannelsSection />}
@@ -218,254 +591,29 @@ export function AdminBridgesTab({
           description="Connect a Microsoft Teams channel to a room, and answers and approvals can be posted there."
         />
       ) : (
-        <div className="flex flex-col gap-2.5">
-          {filtered.map((b) => {
-            const deliv = deliveries[b.binding_id];
-            const isBusy = busyId === b.binding_id;
-            const mappedCount = b.mapped_user_count ?? Object.keys(b.allowed_external_users ?? {}).length;
-            const confirmedCount = b.confirmed_users?.length ?? 0;
-            return (
-              <AdminCard key={b.binding_id} paused={!b.enabled}>
-                <AdminCardHeader
-                  title={b.external_channel_name || b.external_channel_id}
-                  badges={
-                    <>
-                      <Badge variant={b.enabled ? "success" : "secondary"}>
-                        {b.enabled ? "Active" : "Paused"}
-                      </Badge>
-                      <Badge variant="secondary">{b.space_name || b.space_id}</Badge>
-                    </>
-                  }
-                  subtitle={
-                    <>
-                      {mappedCount === 1 ? "1 person" : `${mappedCount} people`}, {confirmedCount} confirmed ·{" "}
-                      <code>{b.external_channel_id}</code>
-                    </>
-                  }
-                  actions={
-                    <>
-                      <Button size="sm" variant="ghost" onClick={() => void toggleDeliveries(b)}>
-                        {deliv ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Deliveries
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void runAction(
-                            b.binding_id,
-                            async () => {
-                              await api.patchChannelBinding(b.binding_id, { enabled: !b.enabled });
-                              toast.success(b.enabled ? "Paused" : "Turned on");
-                              onChanged();
-                            },
-                            "Could not change it",
-                          )
-                        }
-                      >
-                        {b.enabled ? <Pause size={12} /> : <Play size={12} />}{" "}
-                        {b.enabled ? "Pause" : "Enable"}
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => openEditor(b)}>
-                        <Pencil size={12} /> Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={isBusy}
-                        title="Make a new signing secret"
-                        onClick={() =>
-                          void runAction(
-                            b.binding_id,
-                            async () => {
-                              const res = await api.rotateChannelSecret(b.binding_id);
-                              setOneTimeSecret({ bindingId: b.binding_id, secret: res.signing_secret });
-                              toast.success("Made a new signing secret");
-                            },
-                            "Could not rotate secret",
-                          )
-                        }
-                      >
-                        <KeyRound size={12} /> New secret
-                      </Button>
-                      <ConfirmDeleteAction
-                        busy={isBusy}
-                        ariaLabel="Disconnect"
-                        onConfirm={() =>
-                          runAction(
-                            b.binding_id,
-                            async () => {
-                              await api.deleteChannelBinding(b.binding_id);
-                              toast.success("Disconnected the channel");
-                              onChanged();
-                            },
-                            "Could not disconnect it",
-                          )
-                        }
-                      />
-                    </>
-                  }
-                />
-                <AdminMetaGrid>
-                  <AdminMetaItem label="Posts">
-                    <span>
-                      {[b.post_agent_answers && "Answers", b.post_approvals && "Approvals"]
-                        .filter(Boolean)
-                        .join(" and ") || "Nothing"}
-                    </span>
-                  </AdminMetaItem>
-                  {b.webhook_url && (
-                    <AdminMetaItem label="Webhook">
-                      <code className="lbl">{b.webhook_url}</code>
-                    </AdminMetaItem>
-                  )}
-                </AdminMetaGrid>
-                {deliv && (
-                  <div className="flex flex-col gap-[7px] border-t border-[var(--line)] pt-2.5">
-                    {deliv.length === 0 ? (
-                      <div className="lbl">No outbound deliveries logged yet.</div>
-                    ) : (
-                      deliv.slice(0, 8).map((d) => (
-                        <AdminSubRow key={d.delivery_id}>
-                          <div className="flex items-center gap-2">
-                            <Badge variant={d.error ? "destructive" : "success"}>{d.status}</Badge>
-                            <Badge variant="outline">{d.kind}</Badge>
-                            <span className="lbl">{dateTime(d.created_at)}</span>
-                          </div>
-                          {d.error && <span className="lbl text-[var(--alert-ink)]">{d.error}</span>}
-                        </AdminSubRow>
-                      ))
-                    )}
-                  </div>
-                )}
-              </AdminCard>
-            );
-          })}
-        </div>
+        <BridgeList
+          onChanged={onChanged}
+          filtered={filtered}
+          openEditor={openEditor}
+          setOneTimeSecret={setOneTimeSecret}
+          busyId={busyId}
+          runAction={runAction}
+          deliveries={deliveries}
+          toggleDeliveries={toggleDeliveries}
+        />
       )}
 
-      <Modal
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        title={editing ? "Edit the channel" : "Connect a Teams channel"}
-        ariaLabel="Channel bridge editor"
-        formId="bridge-editor-form"
-        onSubmit={(e) => void saveBinding(e)}
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="accent" disabled={saving}>
-              {saving ? "Saving…" : editing ? "Save" : "Connect"}
-            </Button>
-          </>
-        }
-      >
-        {!editing && (
-          <AdminField label="Room">
-            <select
-              required
-              value={form.space_id}
-              onChange={(e) => setForm((f) => ({ ...f, space_id: e.target.value }))}
-            >
-              {spaces
-                .filter((s) => s.kind !== "personal")
-                .map((s) => (
-                  <option key={s.space_id} value={s.space_id}>
-                    {s.name}
-                  </option>
-                ))}
-            </select>
-          </AdminField>
-        )}
-        <div className="form-row-2">
-          <AdminField label="Channel name">
-            <input
-              value={form.external_channel_name}
-              onChange={(e) => setForm((f) => ({ ...f, external_channel_name: e.target.value }))}
-              placeholder="Credit desk"
-            />
-          </AdminField>
-          {!editing && (
-            <AdminField
-              label="Channel"
-              hint="In Teams, choose “Get link to channel” and paste the link here."
-            >
-              <input
-                required
-                value={form.external_channel_id}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, external_channel_id: channelIdFrom(e.target.value) }))
-                }
-                placeholder="The link, or 19:abc…@thread.tacv2"
-              />
-            </AdminField>
-          )}
-        </div>
-        <AdminField
-          label="Webhook address (optional)"
-          hint="Leave it empty when the Conclave app is installed in Teams."
-        >
-          <input
-            value={form.webhook_url}
-            onChange={(e) => setForm((f) => ({ ...f, webhook_url: e.target.value }))}
-            placeholder="https://firm.webhook.office.com/…"
-          />
-        </AdminField>
-        <PickField
-          label="Who may act from this channel"
-          hint="Each person confirms the link in Conclave before it counts. A private room needs at least one."
-        >
-          {form.users.map((u, i) => (
-            <div key={u.key} className="flex flex-wrap items-start gap-1.5">
-              <input
-                className="field-input flex-[1_1_200px]"
-                aria-label={`Teams user ID ${i + 1}`}
-                placeholder="Teams user ID"
-                value={u.account}
-                onChange={(e) => setUser(i, { account: e.target.value })}
-              />
-              <PersonPick
-                label={`Person ${i + 1}`}
-                value={u.person}
-                onChange={(person) => setUser(i, { person })}
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Remove line ${i + 1}`}
-                onClick={() => setForm((f) => ({ ...f, users: f.users.filter((_, n) => n !== i) }))}
-              >
-                <X size={12} />
-              </Button>
-            </div>
-          ))}
-          <div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                setForm((f) => ({ ...f, users: [...f.users, { key: nextKey++, account: "", person: "" }] }))
-              }
-            >
-              <Plus size={12} /> Add a person
-            </Button>
-          </div>
-        </PickField>
-        <div className="flex flex-wrap gap-4">
-          <AdminToggle
-            checked={form.post_agent_answers}
-            onChange={(post_agent_answers) => setForm((f) => ({ ...f, post_agent_answers }))}
-            label="Post agents’ answers"
-          />
-          <AdminToggle
-            checked={form.post_approvals}
-            onChange={(post_approvals) => setForm((f) => ({ ...f, post_approvals }))}
-            label="Post approvals"
-          />
-        </div>
-      </Modal>
+      <BridgeEditorModal
+        spaces={spaces}
+        modalOpen={modalOpen}
+        setModalOpen={setModalOpen}
+        editing={editing}
+        form={form}
+        setForm={setForm}
+        setUser={setUser}
+        saving={saving}
+        saveBinding={saveBinding}
+      />
     </div>
   );
 }

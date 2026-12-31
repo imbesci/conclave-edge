@@ -1,6 +1,14 @@
 import { preview } from "@/lib/utils";
 import { ShieldAlert, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { api, type Message, type Space } from "@/lib/api";
@@ -15,26 +23,37 @@ type SpaceShareDrawerProps = {
   onShared: (targetSpaceId: string) => void;
 };
 
-export function SpaceShareDrawer({
+type UseShareRequestOptions = {
+  message: Message;
+  onClose: () => void;
+  onShared: (targetSpaceId: string) => void;
+  destinations: Space[];
+  lastMsgIdRef: RefObject<string | null>;
+  targetId: string;
+  setTargetId: Dispatch<SetStateAction<string>>;
+  setSharedToName: Dispatch<SetStateAction<string | null>>;
+  setError: Dispatch<SetStateAction<string | undefined>>;
+  setBlockedByLabel: Dispatch<SetStateAction<boolean>>;
+  setShowReleaseForm: Dispatch<SetStateAction<boolean>>;
+  redactedText: string;
+  setRedactedText: Dispatch<SetStateAction<string>>;
+};
+
+function useShareRequest({
   message,
-  currentSpaceId,
-  allSpaces,
   onClose,
   onShared,
-}: SpaceShareDrawerProps) {
-  const canRedactedReleases = useFeature("redacted_releases");
-  const destinations = useMemo(
-    () => allSpaces.filter((s) => s.member && s.space_id !== currentSpaceId && !s.archived_at),
-    [allSpaces, currentSpaceId],
-  );
-  const originalText = String(message.body?.text ?? "");
-  const lastMsgIdRef = useRef<string | null>(null);
-  const [targetId, setTargetId] = useState<string>("");
-  const [sharedToName, setSharedToName] = useState<string | null>(null);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [blockedByLabel, setBlockedByLabel] = useState(false);
-  const [showReleaseForm, setShowReleaseForm] = useState(false);
-  const [redactedText, setRedactedText] = useState(originalText);
+  destinations,
+  lastMsgIdRef,
+  targetId,
+  setTargetId,
+  setSharedToName,
+  setError,
+  setBlockedByLabel,
+  setShowReleaseForm,
+  redactedText,
+  setRedactedText,
+}: UseShareRequestOptions) {
   const [justification, setJustification] = useState("");
   useEffect(() => {
     if (lastMsgIdRef.current !== message.message_id) {
@@ -100,6 +119,146 @@ export function SpaceShareDrawer({
       setRequestingRelease(false);
     }
   };
+  return {
+    justification,
+    setJustification,
+    submitting,
+    handleShare,
+    requestingRelease,
+    handleRequestRelease,
+  };
+}
+
+type ReleaseRequestFormProps = {
+  redactedText: string;
+  setRedactedText: Dispatch<SetStateAction<string>>;
+  justification: string;
+  setJustification: Dispatch<SetStateAction<string>>;
+  requestingRelease: boolean;
+  handleRequestRelease: (e: React.FormEvent) => Promise<void>;
+};
+
+function ReleaseRequestForm({
+  redactedText,
+  setRedactedText,
+  justification,
+  setJustification,
+  requestingRelease,
+  handleRequestRelease,
+}: ReleaseRequestFormProps) {
+  return (
+    <form
+      onSubmit={(e) => void handleRequestRelease(e)}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: 12,
+        borderRadius: 10,
+        border: "1px solid var(--warn-line)",
+        background: "var(--warn-bg)",
+      }}
+    >
+      <div style={{ fontWeight: 600, fontSize: 13, color: "var(--warn-ink)" }}>
+        Request Compliance Redacted Release
+      </div>
+      <div className="lbl">
+        Edit out restricted information below. Compliance will review original vs. redacted text before
+        releasing it.
+      </div>
+      <label className="lbl" htmlFor="share-redacted-text">
+        Redacted text
+      </label>
+      <textarea
+        id="share-redacted-text"
+        className="field-area"
+        rows={5}
+        required
+        value={redactedText}
+        onChange={(e) => setRedactedText(e.target.value)}
+        style={{
+          borderRadius: 6,
+          border: "1px solid var(--input)",
+          background: "var(--card)",
+          color: "var(--text)",
+          padding: "8px 10px",
+          fontSize: 12.5,
+          fontFamily: "inherit",
+        }}
+      />
+      <label className="lbl" htmlFor="share-justification">
+        Business justification
+      </label>
+      <input
+        id="share-justification"
+        required
+        value={justification}
+        onChange={(e) => setJustification(e.target.value)}
+        placeholder="Why does the target space need this summary?"
+        style={{
+          height: 34,
+          borderRadius: 6,
+          border: "1px solid var(--input)",
+          background: "var(--card)",
+          color: "var(--text)",
+          padding: "0 10px",
+          fontSize: 12.5,
+        }}
+      />
+      <Button
+        type="submit"
+        size="sm"
+        variant="default"
+        disabled={!redactedText.trim() || !justification.trim() || requestingRelease}
+      >
+        {requestingRelease ? "Submitting…" : "Submit to Compliance"}
+      </Button>
+    </form>
+  );
+}
+
+export function SpaceShareDrawer({
+  message,
+  currentSpaceId,
+  allSpaces,
+  onClose,
+  onShared,
+}: SpaceShareDrawerProps) {
+  const canRedactedReleases = useFeature("redacted_releases");
+  const destinations = useMemo(
+    () => allSpaces.filter((s) => s.member && s.space_id !== currentSpaceId && !s.archived_at),
+    [allSpaces, currentSpaceId],
+  );
+  const originalText = String(message.body?.text ?? "");
+  const lastMsgIdRef = useRef<string | null>(null);
+  const [targetId, setTargetId] = useState<string>("");
+  const [sharedToName, setSharedToName] = useState<string | null>(null);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [blockedByLabel, setBlockedByLabel] = useState(false);
+  const [showReleaseForm, setShowReleaseForm] = useState(false);
+  const [redactedText, setRedactedText] = useState(originalText);
+  const {
+    justification,
+    setJustification,
+    submitting,
+    handleShare,
+    requestingRelease,
+    handleRequestRelease,
+  } = useShareRequest({
+    message,
+    onClose,
+    onShared,
+    destinations,
+    lastMsgIdRef,
+    targetId,
+    setTargetId,
+    setSharedToName,
+    setError,
+    setBlockedByLabel,
+    setShowReleaseForm,
+    redactedText,
+    setRedactedText,
+  });
   return (
     <aside
       className="aside share-drawer"
@@ -186,73 +345,14 @@ export function SpaceShareDrawer({
         )}
 
         {blockedByLabel && canRedactedReleases && showReleaseForm && (
-          <form
-            onSubmit={(e) => void handleRequestRelease(e)}
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
-              padding: 12,
-              borderRadius: 10,
-              border: "1px solid var(--warn-line)",
-              background: "var(--warn-bg)",
-            }}
-          >
-            <div style={{ fontWeight: 600, fontSize: 13, color: "var(--warn-ink)" }}>
-              Request Compliance Redacted Release
-            </div>
-            <div className="lbl">
-              Edit out restricted information below. Compliance will review original vs. redacted text before
-              releasing it.
-            </div>
-            <label className="lbl" htmlFor="share-redacted-text">
-              Redacted text
-            </label>
-            <textarea
-              id="share-redacted-text"
-              className="field-area"
-              rows={5}
-              required
-              value={redactedText}
-              onChange={(e) => setRedactedText(e.target.value)}
-              style={{
-                borderRadius: 6,
-                border: "1px solid var(--input)",
-                background: "var(--card)",
-                color: "var(--text)",
-                padding: "8px 10px",
-                fontSize: 12.5,
-                fontFamily: "inherit",
-              }}
-            />
-            <label className="lbl" htmlFor="share-justification">
-              Business justification
-            </label>
-            <input
-              id="share-justification"
-              required
-              value={justification}
-              onChange={(e) => setJustification(e.target.value)}
-              placeholder="Why does the target space need this summary?"
-              style={{
-                height: 34,
-                borderRadius: 6,
-                border: "1px solid var(--input)",
-                background: "var(--card)",
-                color: "var(--text)",
-                padding: "0 10px",
-                fontSize: 12.5,
-              }}
-            />
-            <Button
-              type="submit"
-              size="sm"
-              variant="default"
-              disabled={!redactedText.trim() || !justification.trim() || requestingRelease}
-            >
-              {requestingRelease ? "Submitting…" : "Submit to Compliance"}
-            </Button>
-          </form>
+          <ReleaseRequestForm
+            redactedText={redactedText}
+            setRedactedText={setRedactedText}
+            justification={justification}
+            setJustification={setJustification}
+            requestingRelease={requestingRelease}
+            handleRequestRelease={handleRequestRelease}
+          />
         )}
       </div>
     </aside>

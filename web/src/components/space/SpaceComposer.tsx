@@ -17,9 +17,15 @@ import {
   Users,
   Wand2,
   X,
+  type LucideProps,
 } from "lucide-react";
 import {
+  type Dispatch,
   forwardRef,
+  type ForwardRefExoticComponent,
+  type RefAttributes,
+  type RefObject,
+  type SetStateAction,
   useCallback,
   useContext,
   useEffect,
@@ -38,6 +44,7 @@ import {
   loadRoomAudience,
   previewAudience,
   reviewApi,
+  type ReviewRole,
   saveRoomAudience,
   type AudienceMode,
 } from "@/lib/review";
@@ -51,6 +58,7 @@ import { useRoomVerificationSetting } from "@/lib/verification";
 import { NavigateContext } from "@/lib/navigate-context";
 import { MemoryPreflightDrawer } from "./MemoryPreflightDrawer";
 import { ModelPickerPopover } from "./ModelPickerPopover";
+import type { FileSource } from "@/lib/file-sources";
 
 function useIsCompactComposer(): boolean {
   const [compact, setCompact] = useState(() =>
@@ -158,72 +166,39 @@ type SpaceComposerProps = {
   }) => Promise<boolean>;
 };
 
-export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>(function SpaceComposer(
-  {
-    me,
-    roomId,
-    space,
-    skills,
-    files,
-    activeTaskId,
-    sending,
-    uploading,
-    modelsCatalog,
-    modelPref,
-    onModelPrefChange,
-    onTypingChange,
-    onSend,
-    onSteer,
-    onCancelActive,
-    onFilesBrought,
-    onRunSkill,
-  },
-  ref,
-) {
-  const { preferences: userPrefs } = useUserPreferences();
-  const enterToSend = userPrefs.enter_to_send;
-  const canExternalSources = useFeature("external_file_sources");
-  const canSandboxPython = useFeature("sandbox_python");
-  const canSkills = useFeature("skills");
-  const canMemory = useFeature("memory");
-  const canVerification = useAnswerChecks();
-  const canModelPicker = useFeature("model_picker");
-  const isCompact = useIsCompactComposer();
-  const { setting: verifySetting } = useRoomVerificationSetting(
-    canVerification ? space?.space_id : undefined,
-  );
-  const autoVerifyOn = verifySetting?.effective === "on" || verifySetting?.effective === "required";
-  const isPersonal = space?.kind === "personal";
-  const memberCount = space?.people?.length ?? space?.members?.length ?? 1;
-  const draftKey = roomDraftKey(me, roomId);
-  const navigate = useContext(NavigateContext);
-  const { sources, reload: reloadSources } = useFileSources();
-  const [audience, setAudience] = useState<AudienceMode>(() =>
-    loadRoomAudience(me, space?.space_id ?? "", space?.kind, memberCount),
-  );
-  const chooseAudience = useCallback(
-    (next: AudienceMode) => {
-      if (isPersonal) return;
-      setAudience(next);
-      if (space?.space_id) saveRoomAudience(me, space.space_id, next);
-    },
-    [isPersonal, me, space?.space_id],
-  );
-  const [draft, setDraft] = useState(() => readDraft(draftKey).text);
-  const [stagedFiles, setStagedFiles] = useState<File[]>(() => readDraft(draftKey).files);
-  const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>(() => readDraft(draftKey).artifacts);
-  const draftKeyRef = useRef(draftKey);
-  useEffect(() => {
-    saveDraft(draftKeyRef.current, { text: draft, files: stagedFiles, artifacts: stagedArtifacts });
-  }, [draft, stagedFiles, stagedArtifacts]);
-  const [checkAnswer, setCheckAnswer] = useState(false);
-  const askAgentRef = useRef(false);
-  const [attachmentNotice, setAttachmentNotice] = useState("");
-  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
-  const prevFilesIdsRef = useRef<Set<string>>(new Set());
-  const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
-  const [skillValues, setSkillValues] = useState<Record<string, string>>({});
-  const [skillNote, setSkillNote] = useState("");
+type UseSuggestionsOptions = {
+  files: Artifact[];
+  draftKey: string;
+  setDraft: Dispatch<SetStateAction<string>>;
+  setStagedFiles: Dispatch<SetStateAction<File[]>>;
+  setStagedArtifacts: Dispatch<SetStateAction<Artifact[]>>;
+  draftKeyRef: RefObject<string>;
+  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
+  askAgentRef: RefObject<boolean>;
+  setAttachmentNotice: Dispatch<SetStateAction<string>>;
+  setHiddenFrom: Dispatch<SetStateAction<{ principal_id: string; display_name: string }[]>>;
+  prevFilesIdsRef: RefObject<Set<string>>;
+  setActiveSkill: Dispatch<SetStateAction<Skill | null>>;
+  setSkillValues: Dispatch<SetStateAction<Record<string, string>>>;
+  setSkillNote: Dispatch<SetStateAction<string>>;
+};
+
+function useSuggestions({
+  files,
+  draftKey,
+  setDraft,
+  setStagedFiles,
+  setStagedArtifacts,
+  draftKeyRef,
+  setCheckAnswer,
+  askAgentRef,
+  setAttachmentNotice,
+  setHiddenFrom,
+  prevFilesIdsRef,
+  setActiveSkill,
+  setSkillValues,
+  setSkillNote,
+}: UseSuggestionsOptions) {
   const [suggest, setSuggest] = useState<{
     kind: SuggestKind;
     start: number;
@@ -268,6 +243,40 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     }
     prevFilesIdsRef.current = cur;
   }, [files]);
+  return { suggest, setSuggest };
+}
+
+type UseComposerInputOptions = {
+  me: string;
+  space: SpaceDetail | undefined;
+  onTypingChange: ((typing: boolean) => void) | undefined;
+  isCompact: boolean;
+  isPersonal: boolean;
+  memberCount: number;
+  audience: AudienceMode;
+  setAudience: Dispatch<SetStateAction<AudienceMode>>;
+  chooseAudience: (next: AudienceMode) => void;
+  draft: string;
+  setStagedFiles: Dispatch<SetStateAction<File[]>>;
+  setStagedArtifacts: Dispatch<SetStateAction<Artifact[]>>;
+  askAgentRef: RefObject<boolean>;
+};
+
+function useComposerInput({
+  me,
+  space,
+  onTypingChange,
+  isCompact,
+  isPersonal,
+  memberCount,
+  audience,
+  setAudience,
+  chooseAudience,
+  draft,
+  setStagedFiles,
+  setStagedArtifacts,
+  askAgentRef,
+}: UseComposerInputOptions) {
   useEffect(() => {
     if (!space?.space_id) return;
     if (askAgentRef.current && space.kind !== "personal") {
@@ -354,7 +363,38 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     );
     textareaRef.current?.focus();
   }, []);
-  const [role, setRole] = useState<AgentRole>("lead");
+  return { textareaRef, signalTyping, stageFiles, stageArtifactForSandbox };
+}
+
+type UseSkillStartOptions = {
+  space: SpaceDetail | undefined;
+  isPersonal: boolean;
+  chooseAudience: (next: AudienceMode) => void;
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
+  askAgentRef: RefObject<boolean>;
+  setActiveSkill: Dispatch<SetStateAction<Skill | null>>;
+  setSkillValues: Dispatch<SetStateAction<Record<string, string>>>;
+  setSkillNote: Dispatch<SetStateAction<string>>;
+  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  setRole: Dispatch<SetStateAction<AgentRole>>;
+};
+
+function useSkillStart({
+  space,
+  isPersonal,
+  chooseAudience,
+  draft,
+  setDraft,
+  askAgentRef,
+  setActiveSkill,
+  setSkillValues,
+  setSkillNote,
+  setSuggest,
+  textareaRef,
+  setRole,
+}: UseSkillStartOptions) {
   const setPromptAndFocus = useCallback(
     (prompt: string, nextRole?: AgentRole) => {
       setDraft(prompt);
@@ -392,6 +432,38 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     },
     [draft, setPromptAndFocus, openSkillForm, isPersonal, chooseAudience, space],
   );
+  return { setPromptAndFocus, openSkillForm, skillFormRef, startSkill };
+}
+
+type UseDraftRestoreOptions = {
+  isPersonal: boolean;
+  chooseAudience: (next: AudienceMode) => void;
+  setDraft: Dispatch<SetStateAction<string>>;
+  setStagedFiles: Dispatch<SetStateAction<File[]>>;
+  setStagedArtifacts: Dispatch<SetStateAction<Artifact[]>>;
+  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
+  activeSkill: Skill | null;
+  setActiveSkill: Dispatch<SetStateAction<Skill | null>>;
+  suggest: { kind: SuggestKind; start: number; query: string } | null;
+  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  setRole: Dispatch<SetStateAction<AgentRole>>;
+};
+
+function useDraftRestore({
+  isPersonal,
+  chooseAudience,
+  setDraft,
+  setStagedFiles,
+  setStagedArtifacts,
+  setCheckAnswer,
+  activeSkill,
+  setActiveSkill,
+  suggest,
+  setSuggest,
+  textareaRef,
+  setRole,
+}: UseDraftRestoreOptions) {
   const restoreDraft = useCallback(
     (incoming: {
       text?: string;
@@ -470,18 +542,42 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     }
     return false;
   }, [suggest, toolsOpen, modeOpen, activeSkill]);
-  useImperativeHandle(
-    ref,
-    () => ({
-      stageFiles,
-      stageArtifactForSandbox,
-      setPromptAndFocus,
-      startSkill,
-      restoreDraft,
-      dismissEscape,
-    }),
-    [stageFiles, stageArtifactForSandbox, setPromptAndFocus, startSkill, restoreDraft, dismissEscape],
-  );
+  return { restoreDraft, toolsOpen, setToolsOpen, modeOpen, setModeOpen, dismissEscape };
+}
+
+type UseSuggestionPickerOptions = {
+  me: string;
+  space: SpaceDetail | undefined;
+  skills: Skill[];
+  files: Artifact[];
+  canSkills: boolean;
+  audience: AudienceMode;
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
+  hiddenFrom: { principal_id: string; display_name: string }[];
+  suggest: { kind: SuggestKind; start: number; query: string } | null;
+  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  stageArtifactForSandbox: (artifact: Artifact) => void;
+  openSkillForm: (skill: Skill) => void;
+};
+
+function useSuggestionPicker({
+  me,
+  space,
+  skills,
+  files,
+  canSkills,
+  audience,
+  draft,
+  setDraft,
+  hiddenFrom,
+  suggest,
+  setSuggest,
+  textareaRef,
+  stageArtifactForSandbox,
+  openSkillForm,
+}: UseSuggestionPickerOptions) {
   const [suggestIdx, setSuggestIdx] = useState(0);
   const detectSuggest = (value: string, cursor: number) => {
     const before = value.slice(0, cursor);
@@ -593,13 +689,32 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       el?.setSelectionRange(pos, pos);
     }, 0);
   };
-  const effectiveAudience = useMemo(
-    () => previewAudience(draft, isPersonal ? "agent" : audience, role, space?.kind, space?.people ?? []),
-    [draft, isPersonal, audience, role, space?.kind, space?.people],
-  );
-  const willAskAgent = effectiveAudience.to === "agent";
-  const rawRole: AgentRole = effectiveAudience.role ?? role;
-  const effectiveRole: AgentRole = rawRole === "analyst" && !canSandboxPython ? "lead" : rawRole;
+  return { suggestIdx, setSuggestIdx, detectSuggest, suggestItems, applySuggest };
+}
+
+type UseLeadingSkillOptions = {
+  space: SpaceDetail | undefined;
+  skills: Skill[];
+  files: Artifact[];
+  canSkills: boolean;
+  stagedArtifacts: Artifact[];
+  setAttachmentNotice: Dispatch<SetStateAction<string>>;
+  setHiddenFrom: Dispatch<SetStateAction<{ principal_id: string; display_name: string }[]>>;
+  willAskAgent: boolean;
+  effectiveRole: AgentRole;
+};
+
+function useLeadingSkill({
+  space,
+  skills,
+  files,
+  canSkills,
+  stagedArtifacts,
+  setAttachmentNotice,
+  setHiddenFrom,
+  willAskAgent,
+  effectiveRole,
+}: UseLeadingSkillOptions) {
   const stagedArtifactIdsKey = useMemo(
     () => stagedArtifacts.map((a) => a.artifact_id).join(","),
     [stagedArtifacts],
@@ -655,6 +770,989 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     if (!matched) return undefined;
     return { skill: matched, extraNote: slugMatch[2]?.trim() ?? "" };
   };
+  return matchLeadingSkill;
+}
+
+type UseComposerKeyDownOptions = {
+  enterToSend: boolean;
+  suggest: { kind: SuggestKind; start: number; query: string } | null;
+  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
+  suggestIdx: number;
+  setSuggestIdx: Dispatch<SetStateAction<number>>;
+  suggestItems: SuggestItem[];
+  applySuggest: (item: SuggestItem) => void;
+  submitMessage: () => Promise<void>;
+};
+
+function useComposerKeyDown({
+  enterToSend,
+  suggest,
+  setSuggest,
+  suggestIdx,
+  setSuggestIdx,
+  suggestItems,
+  applySuggest,
+  submitMessage,
+}: UseComposerKeyDownOptions) {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggest && suggestItems.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSuggestIdx((i) => (i + 1) % suggestItems.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSuggestIdx((i) => (i - 1 + suggestItems.length) % suggestItems.length);
+        return;
+      }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        e.preventDefault();
+        applySuggest(suggestItems[suggestIdx] ?? suggestItems[0]!);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSuggest(null);
+        return;
+      }
+    }
+    if (e.nativeEvent.isComposing) return;
+    const shouldSend = enterToSend
+      ? e.key === "Enter" && !e.shiftKey
+      : e.key === "Enter" && (e.metaKey || e.ctrlKey);
+    if (shouldSend) {
+      e.preventDefault();
+      void submitMessage();
+    }
+  };
+  return handleKeyDown;
+}
+
+type UseComposerPopoversOptions = {
+  activeTaskId: string | null | undefined;
+  isCompact: boolean;
+  isPersonal: boolean;
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
+  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  setToolsOpen: Dispatch<SetStateAction<boolean>>;
+  setModeOpen: Dispatch<SetStateAction<boolean>>;
+  setSuggestIdx: Dispatch<SetStateAction<number>>;
+  effectiveAudience: {
+    to: AudienceMode;
+    role: ReviewRole | null;
+    triggeredByMention: boolean;
+    mentions: string[];
+  };
+  willAskAgent: boolean;
+  steerMode: "steer" | "follow_up";
+  activeMode: string;
+};
+
+function useComposerPopovers({
+  activeTaskId,
+  isCompact,
+  isPersonal,
+  draft,
+  setDraft,
+  setSuggest,
+  textareaRef,
+  setToolsOpen,
+  setModeOpen,
+  setSuggestIdx,
+  effectiveAudience,
+  willAskAgent,
+  steerMode,
+  activeMode,
+}: UseComposerPopoversOptions): {
+  openedByTouchRef: RefObject<boolean>;
+  skipFocusRestoreRef: RefObject<boolean>;
+  handlePopoverOpenChange: (setter: (open: boolean) => void) => (next: boolean) => void;
+  handlePopoverOpenAutoFocus: (e: Event) => void;
+  handlePopoverCloseAutoFocus: (e: Event) => void;
+  placeholder:
+    | "Queue a follow-up…"
+    | "Steer the agent…"
+    | "Ask anything…"
+    | "Message teammates…"
+    | "Queue a follow-up for after this run…"
+    | "Steer the live agent…"
+    | "Ask anything, / for skills, or # for files…"
+    | "Ask the agent, / for skills, or # for files…"
+    | "Message teammates, or @agent to ask…";
+  openSlashSkills: () => void;
+  audienceStatus: string;
+} {
+  useEffect(() => {
+    if (!willAskAgent) {
+      setToolsOpen(false);
+      setModeOpen(false);
+    }
+  }, [willAskAgent]);
+  const hadTextareaFocusRef = useRef(false);
+  const openedByTouchRef = useRef(false);
+  const skipFocusRestoreRef = useRef(false);
+  const handlePopoverOpenChange = (setter: (open: boolean) => void) => (next: boolean) => {
+    if (next) {
+      hadTextareaFocusRef.current = document.activeElement === textareaRef.current;
+      skipFocusRestoreRef.current = false;
+    } else {
+      openedByTouchRef.current = false;
+    }
+    setter(next);
+  };
+  const handlePopoverOpenAutoFocus = (e: Event) => {
+    if (hadTextareaFocusRef.current || openedByTouchRef.current) {
+      e.preventDefault();
+    }
+    openedByTouchRef.current = false;
+  };
+  const handlePopoverCloseAutoFocus = (e: Event) => {
+    if (hadTextareaFocusRef.current) {
+      e.preventDefault();
+      hadTextareaFocusRef.current = false;
+      if (!skipFocusRestoreRef.current) {
+        textareaRef.current?.focus();
+      }
+      skipFocusRestoreRef.current = false;
+    }
+  };
+  const placeholder = isCompact
+    ? activeTaskId && willAskAgent
+      ? steerMode === "follow_up"
+        ? "Queue a follow-up…"
+        : "Steer the agent…"
+      : willAskAgent
+        ? "Ask anything…"
+        : "Message teammates…"
+    : activeTaskId && willAskAgent
+      ? steerMode === "follow_up"
+        ? "Queue a follow-up for after this run…"
+        : "Steer the live agent…"
+      : isPersonal
+        ? "Ask anything, / for skills, or # for files…"
+        : willAskAgent
+          ? "Ask the agent, / for skills, or # for files…"
+          : "Message teammates, or @agent to ask…";
+  const openSlashSkills = () => {
+    const trimmed = draft.trim();
+    if (trimmed === "/") {
+      if (draft !== "/") setDraft("/");
+      setSuggest((prev) => (prev?.kind === "skill" ? null : { kind: "skill", start: 0, query: "" }));
+      setSuggestIdx(0);
+      textareaRef.current?.focus();
+      return;
+    }
+    if (/(?:^|\s)\/\s*$/.test(draft)) {
+      const normalized = draft.replace(/\/\s+$/, "/");
+      if (normalized !== draft) setDraft(normalized);
+      const slashIdx = normalized.lastIndexOf("/");
+      setSuggest((prev) => (prev?.kind === "skill" ? null : { kind: "skill", start: slashIdx, query: "" }));
+      setSuggestIdx(0);
+      textareaRef.current?.focus();
+      return;
+    }
+    const next = trimmed ? `${draft.trimEnd()} /` : "/";
+    setDraft(next);
+    setSuggest({ kind: "skill", start: next.length - 1, query: "" });
+    setSuggestIdx(0);
+    textareaRef.current?.focus();
+  };
+  const audienceStatus = useMemo(() => {
+    if (effectiveAudience.triggeredByMention) {
+      return "Mentioning the agent will ask it to answer";
+    }
+    if (willAskAgent) {
+      return activeMode === "Auto"
+        ? "The agent will answer in this room"
+        : `The agent will answer in this room · ${activeMode}`;
+    }
+    if (effectiveAudience.mentions.length > 0) {
+      return `Messaging teammates (will notify ${effectiveAudience.mentions.map((m) => `@${m}`).join(", ")}) — the agent won't answer`;
+    }
+    return "Messaging teammates — the agent won't answer";
+  }, [effectiveAudience, willAskAgent, activeMode]);
+  return {
+    openedByTouchRef,
+    skipFocusRestoreRef,
+    handlePopoverOpenChange,
+    handlePopoverOpenAutoFocus,
+    handlePopoverCloseAutoFocus,
+    placeholder,
+    openSlashSkills,
+    audienceStatus,
+  };
+}
+
+type SkillRunnerBarProps = {
+  activeSkill: Skill;
+  setActiveSkill: Dispatch<SetStateAction<Skill | null>>;
+  skillValues: Record<string, string>;
+  setSkillValues: Dispatch<SetStateAction<Record<string, string>>>;
+  skillNote: string;
+  setSkillNote: Dispatch<SetStateAction<string>>;
+  skillFormRef: RefObject<HTMLFormElement | null>;
+  runningSkill: boolean;
+  submitActiveSkill: (e: React.FormEvent) => Promise<void>;
+};
+
+function SkillRunnerBar({
+  activeSkill,
+  setActiveSkill,
+  skillValues,
+  setSkillValues,
+  skillNote,
+  setSkillNote,
+  skillFormRef,
+  runningSkill,
+  submitActiveSkill,
+}: SkillRunnerBarProps) {
+  return (
+    <form ref={skillFormRef} className="skill-runner-bar" onSubmit={(e) => void submitActiveSkill(e)}>
+      <div className="skill-runner-head">
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <Wand2 size={14} className="text-blue-500" />
+          <strong>/{activeSkill.slug}</strong>
+          <span className="lbl">{activeSkill.name}</span>
+        </div>
+        <button type="button" className="link-btn" onClick={() => setActiveSkill(null)}>
+          Cancel
+        </button>
+      </div>
+      <div className="skill-runner-fields">
+        {activeSkill.parameters.map((p) => (
+          <label key={p.name} className="skill-runner-field">
+            <span className="lbl">
+              {p.label || p.name}
+              {p.required ? " *" : ""}
+            </span>
+            {p.type === "select" && p.options?.length ? (
+              <select
+                value={skillValues[p.name] ?? ""}
+                required={p.required}
+                onChange={(e) => setSkillValues((v) => ({ ...v, [p.name]: e.target.value }))}
+              >
+                <option value="">Choose…</option>
+                {p.options.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type={p.type === "number" ? "number" : "text"}
+                required={p.required}
+                placeholder={p.placeholder ?? ""}
+                value={skillValues[p.name] ?? ""}
+                onChange={(e) => setSkillValues((v) => ({ ...v, [p.name]: e.target.value }))}
+              />
+            )}
+          </label>
+        ))}
+        <label className="skill-runner-field">
+          <span className="lbl">Extra instruction (optional)</span>
+          <input
+            value={skillNote}
+            onChange={(e) => setSkillNote(e.target.value)}
+            placeholder="Anything else it should know…"
+          />
+        </label>
+      </div>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <Button type="submit" size="sm" variant="accent" disabled={runningSkill}>
+          <Sparkles size={13} />
+          {runningSkill ? "Starting…" : `Use /${activeSkill.slug}`}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+type SuggestionListProps = {
+  suggestIdx: number;
+  suggestItems: SuggestItem[];
+  applySuggest: (item: SuggestItem) => void;
+};
+
+function SuggestionList({ suggestIdx, suggestItems, applySuggest }: SuggestionListProps) {
+  return (
+    <div className="suggest-pop" role="listbox" aria-label="Suggestions">
+      {suggestItems.map((item, idx) => (
+        <button
+          key={item.key}
+          type="button"
+          role="option"
+          aria-selected={idx === suggestIdx}
+          className={cn("suggest-item", idx === suggestIdx && "is-active")}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            applySuggest(item);
+          }}
+        >
+          <span className="suggest-lbl">{item.label}</span>
+          <span className="suggest-det">{item.detail}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type AudienceBarProps = {
+  chooseAudience: (next: AudienceMode) => void;
+  willAskAgent: boolean;
+  audienceStatus: string;
+};
+
+function AudienceBar({ chooseAudience, willAskAgent, audienceStatus }: AudienceBarProps) {
+  return (
+    <div className="audience-bar" data-testid="composer-audience-bar">
+      <SegmentedControl<AudienceMode>
+        size="sm"
+        variant="tray"
+        aria-label="Choose who receives this message"
+        value={willAskAgent ? "agent" : "people"}
+        onChange={(next) => chooseAudience(next)}
+        options={[
+          { value: "people", label: "Message people", icon: <Users size={12} /> },
+          { value: "agent", label: "Ask the agent", icon: <Bot size={12} /> },
+        ]}
+      />
+      <span
+        className="audience-hint"
+        data-testid="composer-audience-hint"
+        title="Switch with ⇧⌘M or Ctrl+Shift+M"
+      >
+        {audienceStatus}
+      </span>
+    </div>
+  );
+}
+
+type StagedFilesStripProps = {
+  stagedFiles: File[];
+  setStagedFiles: Dispatch<SetStateAction<File[]>>;
+  stagedArtifacts: Artifact[];
+  setStagedArtifacts: Dispatch<SetStateAction<Artifact[]>>;
+};
+
+function StagedFilesStrip({
+  stagedFiles,
+  setStagedFiles,
+  stagedArtifacts,
+  setStagedArtifacts,
+}: StagedFilesStripProps) {
+  return (
+    <div className="staged-strip chips">
+      {stagedFiles.map((f, idx) => (
+        <span key={`${f.name}-${idx}`} className="staged-pill">
+          <Paperclip size={11} />
+          <span className="truncate" style={{ maxWidth: 180 }}>
+            {f.name}
+          </span>
+          <span className="lbl">{formatBytes(f.size)}</span>
+          <button
+            type="button"
+            aria-label="Remove staged file"
+            title={`Remove ${f.name}`}
+            onClick={() => setStagedFiles((prev) => prev.filter((_, i) => i !== idx))}
+          >
+            <X size={11} />
+          </button>
+        </span>
+      ))}
+      {stagedArtifacts.map((a) => (
+        <span key={a.artifact_id} className="staged-pill is-artifact">
+          <Code2 size={11} />
+          <span className="truncate" style={{ maxWidth: 180 }}>
+            {a.title || a.name}
+          </span>
+          <span className="lbl">file</span>
+          <button
+            type="button"
+            aria-label={`Detach ${a.name}`}
+            onClick={() => setStagedArtifacts((prev) => prev.filter((x) => x.artifact_id !== a.artifact_id))}
+          >
+            <X size={11} />
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+type AskAgentToggleProps = {
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  signalTyping: (active: boolean) => void;
+  detectSuggest: (value: string, cursor: number) => void;
+  willAskAgent: boolean;
+  handleKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  placeholder: string;
+};
+
+function AskAgentToggle({
+  draft,
+  setDraft,
+  textareaRef,
+  signalTyping,
+  detectSuggest,
+  willAskAgent,
+  handleKeyDown,
+  placeholder,
+}: AskAgentToggleProps) {
+  return (
+    <textarea
+      id="msg"
+      ref={textareaRef}
+      rows={1}
+      value={draft}
+      placeholder={placeholder}
+      aria-label={willAskAgent ? "Ask the agent" : "Message teammates"}
+      onChange={(e) => {
+        const val = e.target.value;
+        setDraft(val);
+        detectSuggest(val, e.target.selectionStart ?? val.length);
+        signalTyping(val.trim().length > 0);
+      }}
+      onClick={(e) =>
+        detectSuggest(e.currentTarget.value, e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+      }
+      onKeyDown={handleKeyDown}
+    />
+  );
+}
+
+type ComposerFilePickerProps = {
+  space: SpaceDetail;
+  onFilesBrought: (() => void) | undefined;
+  sources: FileSource[];
+  reloadSources: () => Promise<void>;
+  stageArtifactForSandbox: (artifact: Artifact) => void;
+  setPicking: Dispatch<SetStateAction<boolean>>;
+};
+
+function ComposerFilePicker({
+  space,
+  onFilesBrought,
+  sources,
+  reloadSources,
+  stageArtifactForSandbox,
+  setPicking,
+}: ComposerFilePickerProps) {
+  return (
+    <FileSourcePicker
+      spaceId={space.space_id}
+      sources={sources}
+      onSourcesChanged={reloadSources}
+      onClose={() => setPicking(false)}
+      onBrought={(brought) => {
+        for (const f of brought)
+          stageArtifactForSandbox({
+            artifact_id: f.artifact_id,
+            name: f.name,
+            kind: "",
+            size_bytes: null,
+            created_at: "",
+            task_id: null,
+          });
+        onFilesBrought?.();
+      }}
+    />
+  );
+}
+
+type AttachMenuTriggerProps = {
+  autoVerifyOn: boolean;
+  checkAnswer: boolean;
+  toolsOpen: boolean;
+  willAskAgent: boolean;
+  openedByTouchRef: RefObject<boolean>;
+};
+
+function AttachMenuTrigger({
+  autoVerifyOn,
+  checkAnswer,
+  toolsOpen,
+  willAskAgent,
+  openedByTouchRef,
+}: AttachMenuTriggerProps) {
+  return (
+    <Popover.Trigger asChild>
+      <button
+        type="button"
+        className={cn(
+          "compact-plus-btn attach-btn",
+          toolsOpen && "is-open",
+          willAskAgent && checkAnswer && !autoVerifyOn && "has-active",
+        )}
+        aria-label="Attachments and options"
+        title="Attachments and options"
+        onPointerDown={(e) => {
+          openedByTouchRef.current = e.pointerType === "touch";
+        }}
+        onKeyDown={() => {
+          openedByTouchRef.current = false;
+        }}
+      >
+        <Plus size={16} />
+      </button>
+    </Popover.Trigger>
+  );
+}
+
+type AttachFromComputerItemProps = {
+  sources: FileSource[];
+  setToolsOpen: Dispatch<SetStateAction<boolean>>;
+  skipFocusRestoreRef: RefObject<boolean>;
+  setPicking: Dispatch<SetStateAction<boolean>>;
+};
+
+function AttachFromComputerItem({
+  sources,
+  setToolsOpen,
+  skipFocusRestoreRef,
+  setPicking,
+}: AttachFromComputerItemProps) {
+  return (
+    <button
+      type="button"
+      className="composer-sheet-item"
+      onClick={() => {
+        skipFocusRestoreRef.current = true;
+        setToolsOpen(false);
+        setPicking(true);
+      }}
+    >
+      <Cloud size={15} />
+      <span className="composer-sheet-lbl">
+        {sources.length === 1 ? `From ${sources[0]!.name}` : "From other places"}
+      </span>
+    </button>
+  );
+}
+
+type VerifyToggleItemProps = {
+  sending: boolean;
+  uploading: boolean;
+  autoVerifyOn: boolean;
+  checkAnswer: boolean;
+  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
+};
+
+function VerifyToggleItem({
+  sending,
+  uploading,
+  autoVerifyOn,
+  checkAnswer,
+  setCheckAnswer,
+}: VerifyToggleItemProps) {
+  return (
+    <>
+      <div className="composer-sheet-sep" />
+      {autoVerifyOn ? (
+        <div className="composer-sheet-item is-static">
+          <ShieldCheck size={15} />
+          <span className="composer-sheet-lbl">Auto-checked</span>
+          <span className="composer-sheet-pill is-muted">Room</span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={cn("composer-sheet-item", checkAnswer && "is-on")}
+          aria-pressed={checkAnswer}
+          disabled={sending || uploading}
+          onClick={() => setCheckAnswer((v) => !v)}
+        >
+          <ShieldCheck size={15} />
+          <span className="composer-sheet-lbl">Check this answer</span>
+          <span className={cn("composer-sheet-pill", checkAnswer && "is-on")}>
+            {checkAnswer ? "On" : "Off"}
+          </span>
+        </button>
+      )}
+    </>
+  );
+}
+
+type RoleMenuProps = {
+  canSandboxPython: boolean;
+  isCompact: boolean;
+  setRole: Dispatch<SetStateAction<AgentRole>>;
+  modeOpen: boolean;
+  setModeOpen: Dispatch<SetStateAction<boolean>>;
+  effectiveRole: AgentRole;
+  activeMode: string;
+  ActiveModeIcon: ForwardRefExoticComponent<Omit<LucideProps, "ref"> & RefAttributes<SVGSVGElement>>;
+  openedByTouchRef: RefObject<boolean>;
+  handlePopoverOpenChange: (setter: (open: boolean) => void) => (next: boolean) => void;
+  handlePopoverOpenAutoFocus: (e: Event) => void;
+  handlePopoverCloseAutoFocus: (e: Event) => void;
+};
+
+function RoleMenu({
+  canSandboxPython,
+  isCompact,
+  setRole,
+  modeOpen,
+  setModeOpen,
+  effectiveRole,
+  activeMode,
+  ActiveModeIcon,
+  openedByTouchRef,
+  handlePopoverOpenChange,
+  handlePopoverOpenAutoFocus,
+  handlePopoverCloseAutoFocus,
+}: RoleMenuProps) {
+  return (
+    <Popover.Root open={modeOpen} onOpenChange={handlePopoverOpenChange(setModeOpen)}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          className={cn("compact-mode-trigger", (!isCompact || effectiveRole !== "lead") && "is-active")}
+          aria-label={`Agent mode: ${activeMode}`}
+          title={`Agent mode: ${activeMode}`}
+          onPointerDown={(e) => {
+            openedByTouchRef.current = e.pointerType === "touch";
+          }}
+          onKeyDown={() => {
+            openedByTouchRef.current = false;
+          }}
+        >
+          <ActiveModeIcon size={13} className="shrink-0" />
+          <span>{activeMode}</span>
+          <ChevronDown size={11} className="opacity-65 shrink-0" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={10}
+          aria-label="Choose agent mode"
+          className="composer-sheet-pop mode-sheet-pop"
+          data-testid="composer-mobile-modes"
+          onOpenAutoFocus={handlePopoverOpenAutoFocus}
+          onCloseAutoFocus={handlePopoverCloseAutoFocus}
+        >
+          <div className="composer-sheet-head">Agent mode</div>
+          {AGENT_MODES.filter((m) => m.id !== "analyst" || canSandboxPython).map((m) => {
+            const Icon = MODE_ICONS[m.id];
+            const selected = effectiveRole === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                className={cn("composer-sheet-item is-mode", selected && "is-on")}
+                aria-pressed={selected}
+                onClick={() => {
+                  setRole(m.id);
+                  setModeOpen(false);
+                }}
+              >
+                <Icon size={15} className="shrink-0" />
+                <span className="composer-sheet-col">
+                  <span className="composer-sheet-lbl">{m.label}</span>
+                  <span className="composer-sheet-hint">{m.hint}</span>
+                </span>
+                {selected && <Check size={14} className="shrink-0" />}
+              </button>
+            );
+          })}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+type ComposerSubmitGroupProps = {
+  space: SpaceDetail | undefined;
+  activeTaskId: string | null | undefined;
+  sending: boolean;
+  uploading: boolean;
+  onCancelActive: (() => void) | undefined;
+  isCompact: boolean;
+  willAskAgent: boolean;
+  steering: boolean;
+  steerMode: "steer" | "follow_up";
+  setSteerMode: Dispatch<SetStateAction<"steer" | "follow_up">>;
+  hasInput: boolean;
+};
+
+function ComposerSubmitGroup({
+  space,
+  activeTaskId,
+  sending,
+  uploading,
+  onCancelActive,
+  isCompact,
+  willAskAgent,
+  steering,
+  steerMode,
+  setSteerMode,
+  hasInput,
+}: ComposerSubmitGroupProps) {
+  return (
+    <div className="composer-submit-group">
+      {activeTaskId && willAskAgent && (!isCompact || hasInput) && (
+        <SegmentedControl<"steer" | "follow_up">
+          className="steer-mode-switch"
+          size="sm"
+          variant="tray"
+          aria-label="Delivery mode"
+          value={steerMode}
+          onChange={(next) => setSteerMode(next)}
+          options={[
+            { value: "steer", label: "Steer" },
+            { value: "follow_up", label: "Queue" },
+          ]}
+        />
+      )}
+      {activeTaskId && !hasInput && onCancelActive ? (
+        <button
+          type="button"
+          className="send-btn is-icon is-stop"
+          aria-label="Stop running agent"
+          title="Stop running agent"
+          onClick={onCancelActive}
+        >
+          <Square size={12} />
+        </button>
+      ) : (
+        <>
+          {activeTaskId && onCancelActive && (
+            <button
+              type="button"
+              className="icon-tool-btn compact-stop-btn"
+              aria-label="Stop running agent"
+              title="Stop running agent"
+              onClick={onCancelActive}
+            >
+              <Square size={11} />
+            </button>
+          )}
+          <button
+            type="submit"
+            className="send-btn is-icon"
+            disabled={!hasInput || !space || sending || uploading || steering}
+            title={
+              !willAskAgent
+                ? "Send message to teammates"
+                : activeTaskId
+                  ? steerMode === "follow_up"
+                    ? "Queue follow-up for running agent"
+                    : "Steer live agent"
+                  : "Ask the agent"
+            }
+            aria-label={
+              !willAskAgent
+                ? "Send to people"
+                : activeTaskId
+                  ? steerMode === "follow_up"
+                    ? "Queue follow-up"
+                    : "Steer agent"
+                  : "Ask agent"
+            }
+          >
+            {sending || uploading || steering ? (
+              <Spinner size={13} className="text-current" />
+            ) : (
+              <>
+                <span className="sr-only">
+                  {!willAskAgent
+                    ? "Send"
+                    : activeTaskId
+                      ? steerMode === "follow_up"
+                        ? "Queue"
+                        : "Steer"
+                      : "Ask agent"}
+                </span>
+                <ArrowUp size={16} />
+              </>
+            )}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>(function SpaceComposer(
+  {
+    me,
+    roomId,
+    space,
+    skills,
+    files,
+    activeTaskId,
+    sending,
+    uploading,
+    modelsCatalog,
+    modelPref,
+    onModelPrefChange,
+    onTypingChange,
+    onSend,
+    onSteer,
+    onCancelActive,
+    onFilesBrought,
+    onRunSkill,
+  },
+  ref,
+) {
+  const { preferences: userPrefs } = useUserPreferences();
+  const enterToSend = userPrefs.enter_to_send;
+  const canExternalSources = useFeature("external_file_sources");
+  const canSandboxPython = useFeature("sandbox_python");
+  const canSkills = useFeature("skills");
+  const canMemory = useFeature("memory");
+  const canVerification = useAnswerChecks();
+  const canModelPicker = useFeature("model_picker");
+  const isCompact = useIsCompactComposer();
+  const { setting: verifySetting } = useRoomVerificationSetting(
+    canVerification ? space?.space_id : undefined,
+  );
+  const autoVerifyOn = verifySetting?.effective === "on" || verifySetting?.effective === "required";
+  const isPersonal = space?.kind === "personal";
+  const memberCount = space?.people?.length ?? space?.members?.length ?? 1;
+  const draftKey = roomDraftKey(me, roomId);
+  const navigate = useContext(NavigateContext);
+  const { sources, reload: reloadSources } = useFileSources();
+  const [audience, setAudience] = useState<AudienceMode>(() =>
+    loadRoomAudience(me, space?.space_id ?? "", space?.kind, memberCount),
+  );
+  const chooseAudience = useCallback(
+    (next: AudienceMode) => {
+      if (isPersonal) return;
+      setAudience(next);
+      if (space?.space_id) saveRoomAudience(me, space.space_id, next);
+    },
+    [isPersonal, me, space?.space_id],
+  );
+  const [draft, setDraft] = useState(() => readDraft(draftKey).text);
+  const [stagedFiles, setStagedFiles] = useState<File[]>(() => readDraft(draftKey).files);
+  const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>(() => readDraft(draftKey).artifacts);
+  const draftKeyRef = useRef(draftKey);
+  useEffect(() => {
+    saveDraft(draftKeyRef.current, { text: draft, files: stagedFiles, artifacts: stagedArtifacts });
+  }, [draft, stagedFiles, stagedArtifacts]);
+  const [checkAnswer, setCheckAnswer] = useState(false);
+  const askAgentRef = useRef(false);
+  const [attachmentNotice, setAttachmentNotice] = useState("");
+  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
+  const prevFilesIdsRef = useRef<Set<string>>(new Set());
+  const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
+  const [skillValues, setSkillValues] = useState<Record<string, string>>({});
+  const [skillNote, setSkillNote] = useState("");
+  const { suggest, setSuggest } = useSuggestions({
+    files,
+    draftKey,
+    setDraft,
+    setStagedFiles,
+    setStagedArtifacts,
+    draftKeyRef,
+    setCheckAnswer,
+    askAgentRef,
+    setAttachmentNotice,
+    setHiddenFrom,
+    prevFilesIdsRef,
+    setActiveSkill,
+    setSkillValues,
+    setSkillNote,
+  });
+  const { textareaRef, signalTyping, stageFiles, stageArtifactForSandbox } = useComposerInput({
+    me,
+    space,
+    onTypingChange,
+    isCompact,
+    isPersonal,
+    memberCount,
+    audience,
+    setAudience,
+    chooseAudience,
+    draft,
+    setStagedFiles,
+    setStagedArtifacts,
+    askAgentRef,
+  });
+  const [role, setRole] = useState<AgentRole>("lead");
+  const { setPromptAndFocus, openSkillForm, skillFormRef, startSkill } = useSkillStart({
+    space,
+    isPersonal,
+    chooseAudience,
+    draft,
+    setDraft,
+    askAgentRef,
+    setActiveSkill,
+    setSkillValues,
+    setSkillNote,
+    setSuggest,
+    textareaRef,
+    setRole,
+  });
+  const { restoreDraft, toolsOpen, setToolsOpen, modeOpen, setModeOpen, dismissEscape } = useDraftRestore({
+    isPersonal,
+    chooseAudience,
+    setDraft,
+    setStagedFiles,
+    setStagedArtifacts,
+    setCheckAnswer,
+    activeSkill,
+    setActiveSkill,
+    suggest,
+    setSuggest,
+    textareaRef,
+    setRole,
+  });
+  useImperativeHandle(
+    ref,
+    () => ({
+      stageFiles,
+      stageArtifactForSandbox,
+      setPromptAndFocus,
+      startSkill,
+      restoreDraft,
+      dismissEscape,
+    }),
+    [stageFiles, stageArtifactForSandbox, setPromptAndFocus, startSkill, restoreDraft, dismissEscape],
+  );
+  const { suggestIdx, setSuggestIdx, detectSuggest, suggestItems, applySuggest } = useSuggestionPicker({
+    me,
+    space,
+    skills,
+    files,
+    canSkills,
+    audience,
+    draft,
+    setDraft,
+    hiddenFrom,
+    suggest,
+    setSuggest,
+    textareaRef,
+    stageArtifactForSandbox,
+    openSkillForm,
+  });
+  const effectiveAudience = useMemo(
+    () => previewAudience(draft, isPersonal ? "agent" : audience, role, space?.kind, space?.people ?? []),
+    [draft, isPersonal, audience, role, space?.kind, space?.people],
+  );
+  const willAskAgent = effectiveAudience.to === "agent";
+  const rawRole: AgentRole = effectiveAudience.role ?? role;
+  const effectiveRole: AgentRole = rawRole === "analyst" && !canSandboxPython ? "lead" : rawRole;
+  const matchLeadingSkill = useLeadingSkill({
+    space,
+    skills,
+    files,
+    canSkills,
+    stagedArtifacts,
+    setAttachmentNotice,
+    setHiddenFrom,
+    willAskAgent,
+    effectiveRole,
+  });
   const [steering, setSteering] = useState(false);
   const [steerMode, setSteerMode] = useState<"steer" | "follow_up">("steer");
   const submitMessage = async () => {
@@ -753,38 +1851,16 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setRunningSkill(false);
     }
   };
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (suggest && suggestItems.length > 0) {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setSuggestIdx((i) => (i + 1) % suggestItems.length);
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSuggestIdx((i) => (i - 1 + suggestItems.length) % suggestItems.length);
-        return;
-      }
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-        e.preventDefault();
-        applySuggest(suggestItems[suggestIdx] ?? suggestItems[0]!);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setSuggest(null);
-        return;
-      }
-    }
-    if (e.nativeEvent.isComposing) return;
-    const shouldSend = enterToSend
-      ? e.key === "Enter" && !e.shiftKey
-      : e.key === "Enter" && (e.metaKey || e.ctrlKey);
-    if (shouldSend) {
-      e.preventDefault();
-      void submitMessage();
-    }
-  };
+  const handleKeyDown = useComposerKeyDown({
+    enterToSend,
+    suggest,
+    setSuggest,
+    suggestIdx,
+    setSuggestIdx,
+    suggestItems,
+    applySuggest,
+    submitMessage,
+  });
   const activeMode = modeLabel(effectiveRole);
   const ActiveModeIcon = MODE_ICONS[effectiveRole];
   const hasEnabledSkills = canSkills && skills.some((s) => s.enabled);
@@ -799,180 +1875,52 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setModeOpen(false);
     }
   }, [isCompact]);
-  useEffect(() => {
-    if (!willAskAgent) {
-      setToolsOpen(false);
-      setModeOpen(false);
-    }
-  }, [willAskAgent]);
-  const hadTextareaFocusRef = useRef(false);
-  const openedByTouchRef = useRef(false);
-  const skipFocusRestoreRef = useRef(false);
-  const handlePopoverOpenChange = (setter: (open: boolean) => void) => (next: boolean) => {
-    if (next) {
-      hadTextareaFocusRef.current = document.activeElement === textareaRef.current;
-      skipFocusRestoreRef.current = false;
-    } else {
-      openedByTouchRef.current = false;
-    }
-    setter(next);
-  };
-  const handlePopoverOpenAutoFocus = (e: Event) => {
-    if (hadTextareaFocusRef.current || openedByTouchRef.current) {
-      e.preventDefault();
-    }
-    openedByTouchRef.current = false;
-  };
-  const handlePopoverCloseAutoFocus = (e: Event) => {
-    if (hadTextareaFocusRef.current) {
-      e.preventDefault();
-      hadTextareaFocusRef.current = false;
-      if (!skipFocusRestoreRef.current) {
-        textareaRef.current?.focus();
-      }
-      skipFocusRestoreRef.current = false;
-    }
-  };
-  const placeholder = isCompact
-    ? activeTaskId && willAskAgent
-      ? steerMode === "follow_up"
-        ? "Queue a follow-up…"
-        : "Steer the agent…"
-      : willAskAgent
-        ? "Ask anything…"
-        : "Message teammates…"
-    : activeTaskId && willAskAgent
-      ? steerMode === "follow_up"
-        ? "Queue a follow-up for after this run…"
-        : "Steer the live agent…"
-      : isPersonal
-        ? "Ask anything, / for skills, or # for files…"
-        : willAskAgent
-          ? "Ask the agent, / for skills, or # for files…"
-          : "Message teammates, or @agent to ask…";
-  const openSlashSkills = () => {
-    const trimmed = draft.trim();
-    if (trimmed === "/") {
-      if (draft !== "/") setDraft("/");
-      setSuggest((prev) => (prev?.kind === "skill" ? null : { kind: "skill", start: 0, query: "" }));
-      setSuggestIdx(0);
-      textareaRef.current?.focus();
-      return;
-    }
-    if (/(?:^|\s)\/\s*$/.test(draft)) {
-      const normalized = draft.replace(/\/\s+$/, "/");
-      if (normalized !== draft) setDraft(normalized);
-      const slashIdx = normalized.lastIndexOf("/");
-      setSuggest((prev) => (prev?.kind === "skill" ? null : { kind: "skill", start: slashIdx, query: "" }));
-      setSuggestIdx(0);
-      textareaRef.current?.focus();
-      return;
-    }
-    const next = trimmed ? `${draft.trimEnd()} /` : "/";
-    setDraft(next);
-    setSuggest({ kind: "skill", start: next.length - 1, query: "" });
-    setSuggestIdx(0);
-    textareaRef.current?.focus();
-  };
-  const audienceStatus = useMemo(() => {
-    if (effectiveAudience.triggeredByMention) {
-      return "Mentioning the agent will ask it to answer";
-    }
-    if (willAskAgent) {
-      return activeMode === "Auto"
-        ? "The agent will answer in this room"
-        : `The agent will answer in this room · ${activeMode}`;
-    }
-    if (effectiveAudience.mentions.length > 0) {
-      return `Messaging teammates (will notify ${effectiveAudience.mentions.map((m) => `@${m}`).join(", ")}) — the agent won't answer`;
-    }
-    return "Messaging teammates — the agent won't answer";
-  }, [effectiveAudience, willAskAgent, activeMode]);
+  const {
+    openedByTouchRef,
+    skipFocusRestoreRef,
+    handlePopoverOpenChange,
+    handlePopoverOpenAutoFocus,
+    handlePopoverCloseAutoFocus,
+    placeholder,
+    openSlashSkills,
+    audienceStatus,
+  } = useComposerPopovers({
+    activeTaskId,
+    isCompact,
+    isPersonal,
+    draft,
+    setDraft,
+    setSuggest,
+    textareaRef,
+    setToolsOpen,
+    setModeOpen,
+    setSuggestIdx,
+    effectiveAudience,
+    willAskAgent,
+    steerMode,
+    activeMode,
+  });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [memoryPreflightOpen, setMemoryPreflightOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   return (
     <div className="composer-wrap" data-testid="conclave-composer">
       {activeSkill && (
-        <form ref={skillFormRef} className="skill-runner-bar" onSubmit={(e) => void submitActiveSkill(e)}>
-          <div className="skill-runner-head">
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <Wand2 size={14} className="text-blue-500" />
-              <strong>/{activeSkill.slug}</strong>
-              <span className="lbl">{activeSkill.name}</span>
-            </div>
-            <button type="button" className="link-btn" onClick={() => setActiveSkill(null)}>
-              Cancel
-            </button>
-          </div>
-          <div className="skill-runner-fields">
-            {activeSkill.parameters.map((p) => (
-              <label key={p.name} className="skill-runner-field">
-                <span className="lbl">
-                  {p.label || p.name}
-                  {p.required ? " *" : ""}
-                </span>
-                {p.type === "select" && p.options?.length ? (
-                  <select
-                    value={skillValues[p.name] ?? ""}
-                    required={p.required}
-                    onChange={(e) => setSkillValues((v) => ({ ...v, [p.name]: e.target.value }))}
-                  >
-                    <option value="">Choose…</option>
-                    {p.options.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    type={p.type === "number" ? "number" : "text"}
-                    required={p.required}
-                    placeholder={p.placeholder ?? ""}
-                    value={skillValues[p.name] ?? ""}
-                    onChange={(e) => setSkillValues((v) => ({ ...v, [p.name]: e.target.value }))}
-                  />
-                )}
-              </label>
-            ))}
-            <label className="skill-runner-field">
-              <span className="lbl">Extra instruction (optional)</span>
-              <input
-                value={skillNote}
-                onChange={(e) => setSkillNote(e.target.value)}
-                placeholder="Anything else it should know…"
-              />
-            </label>
-          </div>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <Button type="submit" size="sm" variant="accent" disabled={runningSkill}>
-              <Sparkles size={13} />
-              {runningSkill ? "Starting…" : `Use /${activeSkill.slug}`}
-            </Button>
-          </div>
-        </form>
+        <SkillRunnerBar
+          activeSkill={activeSkill}
+          setActiveSkill={setActiveSkill}
+          skillValues={skillValues}
+          setSkillValues={setSkillValues}
+          skillNote={skillNote}
+          setSkillNote={setSkillNote}
+          skillFormRef={skillFormRef}
+          runningSkill={runningSkill}
+          submitActiveSkill={submitActiveSkill}
+        />
       )}
 
       {suggest && suggestItems.length > 0 && (
-        <div className="suggest-pop" role="listbox" aria-label="Suggestions">
-          {suggestItems.map((item, idx) => (
-            <button
-              key={item.key}
-              type="button"
-              role="option"
-              aria-selected={idx === suggestIdx}
-              className={cn("suggest-item", idx === suggestIdx && "is-active")}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                applySuggest(item);
-              }}
-            >
-              <span className="suggest-lbl">{item.label}</span>
-              <span className="suggest-det">{item.detail}</span>
-            </button>
-          ))}
-        </div>
+        <SuggestionList suggestIdx={suggestIdx} suggestItems={suggestItems} applySuggest={applySuggest} />
       )}
 
       <form
@@ -989,66 +1937,20 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         }}
       >
         {!isPersonal && space && (
-          <div className="audience-bar" data-testid="composer-audience-bar">
-            <SegmentedControl<AudienceMode>
-              size="sm"
-              variant="tray"
-              aria-label="Choose who receives this message"
-              value={willAskAgent ? "agent" : "people"}
-              onChange={(next) => chooseAudience(next)}
-              options={[
-                { value: "people", label: "Message people", icon: <Users size={12} /> },
-                { value: "agent", label: "Ask the agent", icon: <Bot size={12} /> },
-              ]}
-            />
-            <span
-              className="audience-hint"
-              data-testid="composer-audience-hint"
-              title="Switch with ⇧⌘M or Ctrl+Shift+M"
-            >
-              {audienceStatus}
-            </span>
-          </div>
+          <AudienceBar
+            chooseAudience={chooseAudience}
+            willAskAgent={willAskAgent}
+            audienceStatus={audienceStatus}
+          />
         )}
 
         {(stagedFiles.length > 0 || stagedArtifacts.length > 0) && (
-          <div className="staged-strip chips">
-            {stagedFiles.map((f, idx) => (
-              <span key={`${f.name}-${idx}`} className="staged-pill">
-                <Paperclip size={11} />
-                <span className="truncate" style={{ maxWidth: 180 }}>
-                  {f.name}
-                </span>
-                <span className="lbl">{formatBytes(f.size)}</span>
-                <button
-                  type="button"
-                  aria-label="Remove staged file"
-                  title={`Remove ${f.name}`}
-                  onClick={() => setStagedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                >
-                  <X size={11} />
-                </button>
-              </span>
-            ))}
-            {stagedArtifacts.map((a) => (
-              <span key={a.artifact_id} className="staged-pill is-artifact">
-                <Code2 size={11} />
-                <span className="truncate" style={{ maxWidth: 180 }}>
-                  {a.title || a.name}
-                </span>
-                <span className="lbl">file</span>
-                <button
-                  type="button"
-                  aria-label={`Detach ${a.name}`}
-                  onClick={() =>
-                    setStagedArtifacts((prev) => prev.filter((x) => x.artifact_id !== a.artifact_id))
-                  }
-                >
-                  <X size={11} />
-                </button>
-              </span>
-            ))}
-          </div>
+          <StagedFilesStrip
+            stagedFiles={stagedFiles}
+            setStagedFiles={setStagedFiles}
+            stagedArtifacts={stagedArtifacts}
+            setStagedArtifacts={setStagedArtifacts}
+          />
         )}
 
         {attachmentNotice && (
@@ -1058,26 +1960,15 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           </div>
         )}
 
-        <textarea
-          id="msg"
-          ref={textareaRef}
-          rows={1}
-          value={draft}
+        <AskAgentToggle
+          draft={draft}
+          setDraft={setDraft}
+          textareaRef={textareaRef}
+          signalTyping={signalTyping}
+          detectSuggest={detectSuggest}
+          willAskAgent={willAskAgent}
+          handleKeyDown={handleKeyDown}
           placeholder={placeholder}
-          aria-label={willAskAgent ? "Ask the agent" : "Message teammates"}
-          onChange={(e) => {
-            const val = e.target.value;
-            setDraft(val);
-            detectSuggest(val, e.target.selectionStart ?? val.length);
-            signalTyping(val.trim().length > 0);
-          }}
-          onClick={(e) =>
-            detectSuggest(
-              e.currentTarget.value,
-              e.currentTarget.selectionStart ?? e.currentTarget.value.length,
-            )
-          }
-          onKeyDown={handleKeyDown}
         />
 
         <div className={cn("composer-foot is-pill", isCompact && "is-compact")}>
@@ -1092,49 +1983,26 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             }}
           />
           {canExternalSources && picking && space && (
-            <FileSourcePicker
-              spaceId={space.space_id}
+            <ComposerFilePicker
+              space={space}
+              onFilesBrought={onFilesBrought}
               sources={sources}
-              onSourcesChanged={reloadSources}
-              onClose={() => setPicking(false)}
-              onBrought={(brought) => {
-                for (const f of brought)
-                  stageArtifactForSandbox({
-                    artifact_id: f.artifact_id,
-                    name: f.name,
-                    kind: "",
-                    size_bytes: null,
-                    created_at: "",
-                    task_id: null,
-                  });
-                onFilesBrought?.();
-              }}
+              reloadSources={reloadSources}
+              stageArtifactForSandbox={stageArtifactForSandbox}
+              setPicking={setPicking}
             />
           )}
 
           <div className="composer-compact-left">
             {hasCompactMenuExtras ? (
               <Popover.Root open={toolsOpen} onOpenChange={handlePopoverOpenChange(setToolsOpen)}>
-                <Popover.Trigger asChild>
-                  <button
-                    type="button"
-                    className={cn(
-                      "compact-plus-btn attach-btn",
-                      toolsOpen && "is-open",
-                      willAskAgent && checkAnswer && !autoVerifyOn && "has-active",
-                    )}
-                    aria-label="Attachments and options"
-                    title="Attachments and options"
-                    onPointerDown={(e) => {
-                      openedByTouchRef.current = e.pointerType === "touch";
-                    }}
-                    onKeyDown={() => {
-                      openedByTouchRef.current = false;
-                    }}
-                  >
-                    <Plus size={16} />
-                  </button>
-                </Popover.Trigger>
+                <AttachMenuTrigger
+                  autoVerifyOn={autoVerifyOn}
+                  checkAnswer={checkAnswer}
+                  toolsOpen={toolsOpen}
+                  willAskAgent={willAskAgent}
+                  openedByTouchRef={openedByTouchRef}
+                />
                 <Popover.Portal>
                   <Popover.Content
                     side="top"
@@ -1160,20 +2028,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                       <span className="composer-sheet-lbl">Attach file</span>
                     </button>
                     {canExternalSources && sources.length > 0 && (
-                      <button
-                        type="button"
-                        className="composer-sheet-item"
-                        onClick={() => {
-                          skipFocusRestoreRef.current = true;
-                          setToolsOpen(false);
-                          setPicking(true);
-                        }}
-                      >
-                        <Cloud size={15} />
-                        <span className="composer-sheet-lbl">
-                          {sources.length === 1 ? `From ${sources[0]!.name}` : "From other places"}
-                        </span>
-                      </button>
+                      <AttachFromComputerItem
+                        sources={sources}
+                        setToolsOpen={setToolsOpen}
+                        skipFocusRestoreRef={skipFocusRestoreRef}
+                        setPicking={setPicking}
+                      />
                     )}
                     {willAskAgent && hasEnabledSkills && (
                       <button
@@ -1191,30 +2051,13 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                       </button>
                     )}
                     {willAskAgent && canVerification && !activeTaskId && (
-                      <>
-                        <div className="composer-sheet-sep" />
-                        {autoVerifyOn ? (
-                          <div className="composer-sheet-item is-static">
-                            <ShieldCheck size={15} />
-                            <span className="composer-sheet-lbl">Auto-checked</span>
-                            <span className="composer-sheet-pill is-muted">Room</span>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className={cn("composer-sheet-item", checkAnswer && "is-on")}
-                            aria-pressed={checkAnswer}
-                            disabled={sending || uploading}
-                            onClick={() => setCheckAnswer((v) => !v)}
-                          >
-                            <ShieldCheck size={15} />
-                            <span className="composer-sheet-lbl">Check this answer</span>
-                            <span className={cn("composer-sheet-pill", checkAnswer && "is-on")}>
-                              {checkAnswer ? "On" : "Off"}
-                            </span>
-                          </button>
-                        )}
-                      </>
+                      <VerifyToggleItem
+                        sending={sending}
+                        uploading={uploading}
+                        autoVerifyOn={autoVerifyOn}
+                        checkAnswer={checkAnswer}
+                        setCheckAnswer={setCheckAnswer}
+                      />
                     )}
                   </Popover.Content>
                 </Popover.Portal>
@@ -1232,67 +2075,20 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             )}
 
             {willAskAgent && !(isCompact && activeTaskId && hasInput) && (
-              <Popover.Root open={modeOpen} onOpenChange={handlePopoverOpenChange(setModeOpen)}>
-                <Popover.Trigger asChild>
-                  <button
-                    type="button"
-                    className={cn(
-                      "compact-mode-trigger",
-                      (!isCompact || effectiveRole !== "lead") && "is-active",
-                    )}
-                    aria-label={`Agent mode: ${activeMode}`}
-                    title={`Agent mode: ${activeMode}`}
-                    onPointerDown={(e) => {
-                      openedByTouchRef.current = e.pointerType === "touch";
-                    }}
-                    onKeyDown={() => {
-                      openedByTouchRef.current = false;
-                    }}
-                  >
-                    <ActiveModeIcon size={13} className="shrink-0" />
-                    <span>{activeMode}</span>
-                    <ChevronDown size={11} className="opacity-65 shrink-0" />
-                  </button>
-                </Popover.Trigger>
-                <Popover.Portal>
-                  <Popover.Content
-                    side="top"
-                    align="start"
-                    sideOffset={8}
-                    collisionPadding={10}
-                    aria-label="Choose agent mode"
-                    className="composer-sheet-pop mode-sheet-pop"
-                    data-testid="composer-mobile-modes"
-                    onOpenAutoFocus={handlePopoverOpenAutoFocus}
-                    onCloseAutoFocus={handlePopoverCloseAutoFocus}
-                  >
-                    <div className="composer-sheet-head">Agent mode</div>
-                    {AGENT_MODES.filter((m) => m.id !== "analyst" || canSandboxPython).map((m) => {
-                      const Icon = MODE_ICONS[m.id];
-                      const selected = effectiveRole === m.id;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          className={cn("composer-sheet-item is-mode", selected && "is-on")}
-                          aria-pressed={selected}
-                          onClick={() => {
-                            setRole(m.id);
-                            setModeOpen(false);
-                          }}
-                        >
-                          <Icon size={15} className="shrink-0" />
-                          <span className="composer-sheet-col">
-                            <span className="composer-sheet-lbl">{m.label}</span>
-                            <span className="composer-sheet-hint">{m.hint}</span>
-                          </span>
-                          {selected && <Check size={14} className="shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </Popover.Content>
-                </Popover.Portal>
-              </Popover.Root>
+              <RoleMenu
+                canSandboxPython={canSandboxPython}
+                isCompact={isCompact}
+                setRole={setRole}
+                modeOpen={modeOpen}
+                setModeOpen={setModeOpen}
+                effectiveRole={effectiveRole}
+                activeMode={activeMode}
+                ActiveModeIcon={ActiveModeIcon}
+                openedByTouchRef={openedByTouchRef}
+                handlePopoverOpenChange={handlePopoverOpenChange}
+                handlePopoverOpenAutoFocus={handlePopoverOpenAutoFocus}
+                handlePopoverCloseAutoFocus={handlePopoverCloseAutoFocus}
+              />
             )}
 
             {willAskAgent && canModelPicker && !(isCompact && activeTaskId && hasInput) && (
@@ -1333,87 +2129,19 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
               </button>
             )}
 
-            <div className="composer-submit-group">
-              {activeTaskId && willAskAgent && (!isCompact || hasInput) && (
-                <SegmentedControl<"steer" | "follow_up">
-                  className="steer-mode-switch"
-                  size="sm"
-                  variant="tray"
-                  aria-label="Delivery mode"
-                  value={steerMode}
-                  onChange={(next) => setSteerMode(next)}
-                  options={[
-                    { value: "steer", label: "Steer" },
-                    { value: "follow_up", label: "Queue" },
-                  ]}
-                />
-              )}
-              {activeTaskId && !hasInput && onCancelActive ? (
-                <button
-                  type="button"
-                  className="send-btn is-icon is-stop"
-                  aria-label="Stop running agent"
-                  title="Stop running agent"
-                  onClick={onCancelActive}
-                >
-                  <Square size={12} />
-                </button>
-              ) : (
-                <>
-                  {activeTaskId && onCancelActive && (
-                    <button
-                      type="button"
-                      className="icon-tool-btn compact-stop-btn"
-                      aria-label="Stop running agent"
-                      title="Stop running agent"
-                      onClick={onCancelActive}
-                    >
-                      <Square size={11} />
-                    </button>
-                  )}
-                  <button
-                    type="submit"
-                    className="send-btn is-icon"
-                    disabled={!hasInput || !space || sending || uploading || steering}
-                    title={
-                      !willAskAgent
-                        ? "Send message to teammates"
-                        : activeTaskId
-                          ? steerMode === "follow_up"
-                            ? "Queue follow-up for running agent"
-                            : "Steer live agent"
-                          : "Ask the agent"
-                    }
-                    aria-label={
-                      !willAskAgent
-                        ? "Send to people"
-                        : activeTaskId
-                          ? steerMode === "follow_up"
-                            ? "Queue follow-up"
-                            : "Steer agent"
-                          : "Ask agent"
-                    }
-                  >
-                    {sending || uploading || steering ? (
-                      <Spinner size={13} className="text-current" />
-                    ) : (
-                      <>
-                        <span className="sr-only">
-                          {!willAskAgent
-                            ? "Send"
-                            : activeTaskId
-                              ? steerMode === "follow_up"
-                                ? "Queue"
-                                : "Steer"
-                              : "Ask agent"}
-                        </span>
-                        <ArrowUp size={16} />
-                      </>
-                    )}
-                  </button>
-                </>
-              )}
-            </div>
+            <ComposerSubmitGroup
+              space={space}
+              activeTaskId={activeTaskId}
+              sending={sending}
+              uploading={uploading}
+              onCancelActive={onCancelActive}
+              isCompact={isCompact}
+              willAskAgent={willAskAgent}
+              steering={steering}
+              steerMode={steerMode}
+              setSteerMode={setSteerMode}
+              hasInput={hasInput}
+            />
           </div>
         </div>
       </form>

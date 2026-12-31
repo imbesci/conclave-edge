@@ -22,73 +22,33 @@ type ConnectChatViewProps = {
   navigate: (route: AppRoute, replace?: boolean) => void;
 };
 
-export function ConnectChatView({ provider, me, navigate }: ConnectChatViewProps) {
-  const label = CHANNEL_LABELS[provider];
-  const tokenRef = useRef<string>("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<ChatLinkPreview | null>(null);
-  useEffect(() => {
-    const rawHash = window.location.hash.replace(/^#/, "").trim();
-    if (rawHash) {
-      tokenRef.current = rawHash;
-      window.history.replaceState(null, "", window.location.pathname);
-    }
-    const token = tokenRef.current;
-    if (!token || token.length < 20) {
-      setLoading(false);
-      setError(
-        "This connection link is missing or incomplete. Send Conclave a message in chat to get a new one.",
-      );
-      return;
-    }
-    let alive = true;
-    setLoading(true);
-    setError(null);
-    void notificationsApi
-      .previewChatLink(token)
-      .then((info) => {
-        if (!alive) return;
-        setPreview(info);
-      })
-      .catch((err: Error) => {
-        if (!alive) return;
-        setError(err.message || "This link has expired or was already used.");
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [provider]);
-  const [confirming, setConfirming] = useState(false);
-  const [confirmed, setConfirmed] = useState<ChatLinkConfirm | null>(null);
-  const handleConfirm = async () => {
-    if (!tokenRef.current || confirming) return;
-    setConfirming(true);
-    setError(null);
-    try {
-      const res = await notificationsApi.confirmChatLink(tokenRef.current);
-      setConfirmed(res);
-    } catch (err) {
-      setError((err as Error).message || "Could not confirm this link.");
-    } finally {
-      setConfirming(false);
-    }
-  };
-  const [copied, setCopied] = useState(false);
-  const copyCode = async () => {
-    if (!confirmed?.code) return;
-    try {
-      await navigator.clipboard.writeText(confirmed.code);
-      setCopied(true);
-      toast.success("Verification code copied");
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error("Could not copy code");
-    }
-  };
+type ConnectChatPanelProps = {
+  me: Person;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  label: string;
+  loading: boolean;
+  error: string | null;
+  preview: ChatLinkPreview | null;
+  confirming: boolean;
+  confirmed: ChatLinkConfirm | null;
+  handleConfirm: () => Promise<void>;
+  copied: boolean;
+  copyCode: () => Promise<void>;
+};
+
+function ConnectChatPanel({
+  me,
+  navigate,
+  label,
+  loading,
+  error,
+  preview,
+  confirming,
+  confirmed,
+  handleConfirm,
+  copied,
+  copyCode,
+}: ConnectChatPanelProps) {
   return (
     <div className="page-view" data-testid="conclave-connect-chat">
       <div className="page-inner max-w-[560px]">
@@ -176,5 +136,89 @@ export function ConnectChatView({ provider, me, navigate }: ConnectChatViewProps
         ) : null}
       </div>
     </div>
+  );
+}
+
+export function ConnectChatView({ provider, me, navigate }: ConnectChatViewProps) {
+  const label = CHANNEL_LABELS[provider];
+  const tokenRef = useRef<string>("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ChatLinkPreview | null>(null);
+  useEffect(() => {
+    const rawHash = window.location.hash.replace(/^#/, "").trim();
+    if (rawHash) {
+      tokenRef.current = rawHash;
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    const token = tokenRef.current;
+    if (!token || token.length < 20) {
+      setLoading(false);
+      setError(
+        "This connection link is missing or incomplete. Send Conclave a message in chat to get a new one.",
+      );
+      return;
+    }
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    void notificationsApi
+      .previewChatLink(token)
+      .then((info) => {
+        if (!alive) return;
+        setPreview(info);
+      })
+      .catch((err: Error) => {
+        if (!alive) return;
+        setError(err.message || "This link has expired or was already used.");
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [provider]);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmed, setConfirmed] = useState<ChatLinkConfirm | null>(null);
+  const handleConfirm = async () => {
+    if (!tokenRef.current || confirming) return;
+    setConfirming(true);
+    setError(null);
+    try {
+      const res = await notificationsApi.confirmChatLink(tokenRef.current);
+      setConfirmed(res);
+    } catch (err) {
+      setError((err as Error).message || "Could not confirm this link.");
+    } finally {
+      setConfirming(false);
+    }
+  };
+  const [copied, setCopied] = useState(false);
+  const copyCode = async () => {
+    if (!confirmed?.code) return;
+    try {
+      await navigator.clipboard.writeText(confirmed.code);
+      setCopied(true);
+      toast.success("Verification code copied");
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Could not copy code");
+    }
+  };
+  return (
+    <ConnectChatPanel
+      me={me}
+      navigate={navigate}
+      label={label}
+      loading={loading}
+      error={error}
+      preview={preview}
+      confirming={confirming}
+      confirmed={confirmed}
+      handleConfirm={handleConfirm}
+      copied={copied}
+      copyCode={copyCode}
+    />
   );
 }

@@ -4,6 +4,70 @@ import type { GridColumn } from "@/lib/grids";
 import { Button } from "../ui/primitives";
 import { GRID_INPUT, GRID_TEXTAREA } from "./ui";
 import type { CellAnswer } from "./use-cell-answer";
+import type { Dispatch, SetStateAction } from "react";
+
+type CorrectionFieldsProps = {
+  column: GridColumn;
+  editValue: string;
+  setEditValue: Dispatch<SetStateAction<string>>;
+};
+
+function CorrectionFields({ column, editValue, setEditValue }: CorrectionFieldsProps) {
+  return (
+    <div>
+      <label className="lbl block mb-1">Value{column.unit ? ` (${column.unit})` : ""}</label>
+      {column.answer_type === "yes_no" ? (
+        <div className="flex gap-1.5">
+          {["Yes", "No"].map((opt) => (
+            <Button
+              key={opt}
+              size="sm"
+              variant={editValue === opt ? "accent" : "outline"}
+              onClick={() => setEditValue(opt)}
+            >
+              {opt}
+            </Button>
+          ))}
+        </div>
+      ) : column.answer_type === "choice" ? (
+        <select
+          className="grids-select !w-full !max-w-none"
+          value={editValue}
+          onChange={(e) => setEditValue(e.target.value)}
+        >
+          <option value="">Choose an option…</option>
+          {column.options.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </select>
+      ) : column.answer_type === "date" ? (
+        <input
+          className={GRID_INPUT}
+          type="date"
+          value={editValue}
+          onChange={(e) => setEditValue(e.target.value)}
+        />
+      ) : column.answer_type === "number" ? (
+        <input
+          className={GRID_INPUT}
+          value={editValue}
+          placeholder={`Enter number${column.unit ? ` in ${column.unit}` : ""}`}
+          onChange={(e) => setEditValue(e.target.value)}
+        />
+      ) : (
+        <textarea
+          className={GRID_TEXTAREA}
+          rows={3}
+          value={editValue}
+          placeholder={column.answer_type === "list" ? "One item per line" : "Enter the corrected answer"}
+          onChange={(e) => setEditValue(e.target.value)}
+        />
+      )}
+    </div>
+  );
+}
 
 export function CorrectionForm({
   column,
@@ -50,60 +114,7 @@ export function CorrectionForm({
         </label>
       </div>
 
-      {editStated && (
-        <div>
-          <label className="lbl block mb-1">Value{column.unit ? ` (${column.unit})` : ""}</label>
-          {column.answer_type === "yes_no" ? (
-            <div className="flex gap-1.5">
-              {["Yes", "No"].map((opt) => (
-                <Button
-                  key={opt}
-                  size="sm"
-                  variant={editValue === opt ? "accent" : "outline"}
-                  onClick={() => setEditValue(opt)}
-                >
-                  {opt}
-                </Button>
-              ))}
-            </div>
-          ) : column.answer_type === "choice" ? (
-            <select
-              className="grids-select !w-full !max-w-none"
-              value={editValue}
-              onChange={(e) => setEditValue(e.target.value)}
-            >
-              <option value="">Choose an option…</option>
-              {column.options.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
-          ) : column.answer_type === "date" ? (
-            <input
-              className={GRID_INPUT}
-              type="date"
-              value={editValue}
-              onChange={(e) => setEditValue(e.target.value)}
-            />
-          ) : column.answer_type === "number" ? (
-            <input
-              className={GRID_INPUT}
-              value={editValue}
-              placeholder={`Enter number${column.unit ? ` in ${column.unit}` : ""}`}
-              onChange={(e) => setEditValue(e.target.value)}
-            />
-          ) : (
-            <textarea
-              className={GRID_TEXTAREA}
-              rows={3}
-              value={editValue}
-              placeholder={column.answer_type === "list" ? "One item per line" : "Enter the corrected answer"}
-              onChange={(e) => setEditValue(e.target.value)}
-            />
-          )}
-        </div>
-      )}
+      {editStated && <CorrectionFields column={column} editValue={editValue} setEditValue={setEditValue} />}
 
       {editSource && editStated && (
         <div className="lbl flex items-start justify-between gap-2.5 [overflow-wrap:anywhere]">

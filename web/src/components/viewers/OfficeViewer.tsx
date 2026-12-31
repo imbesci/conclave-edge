@@ -8,7 +8,18 @@ import {
   Save,
   SquareFunction,
 } from "lucide-react";
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type ForwardedRef,
+  forwardRef,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { api, ApiError, type Artifact, type ArtifactComment } from "@/lib/api";
@@ -25,6 +36,9 @@ import { Spinner } from "@/components/affectui/spinner";
 import { enterText, readSelection } from "@/lib/sheet-cells";
 import { ifDiscardable, registerUnsavedSource } from "@/lib/unsaved-guard";
 import { FormulaBar, SheetFoot, type SheetCell } from "./SheetBar";
+import type { DocxVanillaViewerController } from "@extend-ai/react-docx/vanilla";
+import { XlsxViewer } from "@extend-ai/react-xlsx/vanilla";
+import { PptxViewer } from "@extend-ai/react-pptx/vanilla";
 
 export type OfficeKind = "docx" | "xlsx" | "pptx";
 
@@ -81,6 +95,617 @@ type OfficeViewerProps = {
   onClickCommentMark?: (commentId: string) => void;
 };
 
+function useDirtyState(comments: ArtifactComment[], ref: ForwardedRef<OfficeViewerHandle>) {
+  const openComments = useMemo(
+    () => comments.filter((c) => c.status === "open" && !c.deleted_at),
+    [comments],
+  );
+  const dirtyRef = useRef(false);
+  const [dirty, setDirty] = useState(false);
+  const updateDirty = (val: boolean) => {
+    dirtyRef.current = val;
+    setDirty(val);
+  };
+  useImperativeHandle(ref, () => ({
+    hasUnsavedChanges: () => dirtyRef.current,
+  }));
+  useEffect(
+    () =>
+      registerUnsavedSource(() =>
+        dirtyRef.current ? "You have unsaved edits in the Office document." : null,
+      ),
+    [],
+  );
+  return { openComments, dirtyRef, dirty, updateDirty };
+}
+
+function buildCleanup(
+  handleRef: RefObject<MountedHandle | undefined>,
+  unsubRef: RefObject<(() => void) | undefined>,
+  el: HTMLDivElement,
+) {
+  const cleanup = () => {
+    if (unsubRef.current) {
+      try {
+        unsubRef.current();
+      } catch {}
+      unsubRef.current = undefined;
+    }
+    if (handleRef.current) {
+      try {
+        handleRef.current.destroy();
+      } catch {}
+      handleRef.current = undefined;
+    }
+    if (el) el.innerHTML = "";
+  };
+
+  cleanup();
+  return cleanup;
+}
+
+function readTextSelection(
+  blocksRef: RefObject<DocumentBlock[]>,
+  setSelectedAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>,
+  ctrl: DocxVanillaViewerController,
+) {
+  const range = ctrl.activeTextRange;
+  const sel = ctrl.selection;
+  let refStr = "";
+  let startOff: number | undefined;
+  let endOff: number | undefined;
+  if (range?.start?.location) {
+    const loc = range.start.location;
+    refStr =
+      loc.kind === "paragraph"
+        ? `p${loc.nodeIndex}`
+        : `t${loc.tableIndex}r${loc.rowIndex}c${loc.cellIndex}p${loc.paragraphIndex}`;
+    if (
+      range.end?.location &&
+      range.end.location.kind === loc.kind &&
+      range.end.offset !== range.start.offset
+    ) {
+      startOff = Math.min(range.start.offset, range.end.offset);
+      endOff = Math.max(range.start.offset, range.end.offset);
+    }
+  } else if (sel) {
+    refStr =
+      sel.kind === "paragraph"
+        ? `p${sel.nodeIndex}`
+        : `t${sel.tableIndex}r${sel.rowIndex}c${sel.cellIndex}p0`;
+  }
+  if (refStr) {
+    const block = blocksRef.current.find((b) => b.ref === refStr);
+    const domSel = window.getSelection()?.toString()?.trim() || "";
+    const quote =
+      domSel ||
+      (block && startOff !== undefined && endOff !== undefined
+        ? block.text.slice(startOff, endOff)
+        : block?.text.slice(0, 220)) ||
+      "";
+    setSelectedAnchor({
+      kind: "paragraph",
+      ref: refStr,
+      ...(startOff !== undefined && endOff !== undefined && endOff > startOff
+        ? { start: startOff, end: endOff }
+        : {}),
+      ...(quote ? { quote: quote.slice(0, 400) } : {}),
+    });
+  }
+}
+
+function focusSpreadsheetCell(
+  handleRef: RefObject<MountedHandle | undefined>,
+  viewer: XlsxViewer,
+): (anchor: ReviewAnchor) => void {
+  return (anc) => {
+    const ctrl = viewer.getController();
+    if (!ctrl || ctrl.isLoading || anc.kind !== "cell") return;
+    const cleanSheet = normalizeSheetName(anc.sheet);
+    const cleanRange = anc.range ? String(anc.range).trim() : "";
+    if (!cleanSheet && !cleanRange) return;
+    try {
+      let targetSheetName = cleanSheet;
+      if (cleanSheet && Array.isArray(ctrl.sheets)) {
+        const idx = ctrl.sheets.findIndex((s) => s.name.toLowerCase() === cleanSheet.toLowerCase());
+        if (idx >= 0) {
+          targetSheetName = ctrl.sheets[idx]!.name;
+          ctrl.setActiveSheetIndex(idx);
+        }
+      }
+      if (cleanRange) {
+        ctrl.highlightRanges([sheetQualifiedRef(targetSheetName, cleanRange)], {
+          autoScroll: true,
+        });
+        handleRef.current?.goTo?.(targetSheetName, cleanRange);
+      }
+    } catch {}
+  };
+}
+
+function attachViewerHandle(
+  kind: "pptx",
+  handleRef: RefObject<MountedHandle | undefined>,
+  viewer: PptxViewer,
+) {
+  handleRef.current = {
+    kind,
+    destroy: () => viewer.destroy(),
+    focusAnchor: (anc) => {
+      const ctrl = viewer.getController();
+      if (!ctrl || anc.kind !== "slide" || typeof anc.slide !== "number") return;
+      void ctrl.goToSlide(Math.max(0, anc.slide - 1)).then(() => {
+        if (anc.quote) {
+          try {
+            const hits = ctrl.search(String(anc.quote));
+            const hit = hits.find((h) => h.slideIndex === anc.slide! - 1) ?? hits[0];
+            if (hit)
+              void ctrl.highlightSearchResult(hit, {
+                backgroundColor: "rgba(250, 204, 21, 0.45)",
+                borderColor: "transparent",
+                boxShadow: "none",
+                padding: 2,
+                scrollIntoView: { block: "center" },
+              });
+          } catch {}
+        }
+      });
+    },
+  };
+}
+
+type UseCanvasMouseUpOptions = {
+  kind: OfficeKind;
+  focusAnchor: ReviewAnchor | null;
+  onRequestComment: ((anchor: ReviewAnchor) => void) | undefined;
+  isDark: boolean;
+  blocksRef: RefObject<DocumentBlock[]>;
+  openComments: ArtifactComment[];
+  mountRef: RefObject<HTMLDivElement | null>;
+  handleRef: RefObject<MountedHandle | undefined>;
+  loading: boolean;
+  viewerReady: boolean;
+  setSelectedAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
+  currentSlide: number;
+};
+
+function useCanvasMouseUp({
+  kind,
+  focusAnchor,
+  onRequestComment,
+  isDark,
+  blocksRef,
+  openComments,
+  mountRef,
+  handleRef,
+  loading,
+  viewerReady,
+  setSelectedAnchor,
+  currentSlide,
+}: UseCanvasMouseUpOptions) {
+  useEffect(() => {
+    handleRef.current?.setDark?.(isDark);
+  }, [isDark]);
+  useEffect(() => {
+    if (kind !== "xlsx" || loading || !viewerReady) return;
+    if (focusAnchor?.kind === "cell" && (focusAnchor.range || focusAnchor.sheet)) return;
+    const refs = openComments
+      .filter((c) => c.anchor?.kind === "cell" && c.anchor.range)
+      .map((c) => sheetQualifiedRef(c.anchor.sheet, String(c.anchor.range)));
+    handleRef.current?.highlightCells?.(refs, false);
+  }, [kind, loading, viewerReady, openComments, focusAnchor]);
+  useEffect(() => {
+    if (!focusAnchor || loading || !viewerReady) return;
+    handleRef.current?.focusAnchor?.(focusAnchor);
+  }, [focusAnchor, loading, viewerReady]);
+  const handleCanvasMouseUp = () => {
+    if (!onRequestComment || loading) return;
+    const sel = window.getSelection();
+    const text = sel?.toString()?.trim() || "";
+    if (!text || !mountRef.current || !sel?.anchorNode || !mountRef.current.contains(sel.anchorNode)) {
+      return;
+    }
+    if (kind === "docx") {
+      const matched = blocksRef.current.find((b) => findQuote(b.text, text));
+      if (matched) {
+        const hit = findQuote(matched.text, text);
+        setSelectedAnchor({
+          kind: "paragraph",
+          ref: matched.ref,
+          quote: text.slice(0, 400),
+          ...(hit ? { start: hit[0], end: hit[1] } : {}),
+        });
+      }
+    } else if (kind === "pptx") {
+      setSelectedAnchor({
+        kind: "slide",
+        slide: currentSlide,
+        quote: text.slice(0, 400),
+      });
+    }
+  };
+  return handleCanvasMouseUp;
+}
+
+type UseOfficeSaveOptions = {
+  spaceId: string;
+  artifactId: string;
+  fileName: string;
+  version: number;
+  onSaved: (created: Artifact) => void;
+  updateDirty: (val: boolean) => void;
+  mountRef: RefObject<HTMLDivElement | null>;
+  handleRef: RefObject<MountedHandle | undefined>;
+  setSaveError: Dispatch<SetStateAction<string | null>>;
+  setSaveConflict: Dispatch<SetStateAction<{ reason: string; artifactId?: string; version?: number } | null>>;
+  setEditMode: Dispatch<SetStateAction<boolean>>;
+  setSaveStatus: Dispatch<SetStateAction<string | null>>;
+};
+
+function useOfficeSave({
+  spaceId,
+  artifactId,
+  fileName,
+  version,
+  onSaved,
+  updateDirty,
+  mountRef,
+  handleRef,
+  setSaveError,
+  setSaveConflict,
+  setEditMode,
+  setSaveStatus,
+}: UseOfficeSaveOptions) {
+  const [saving, setSaving] = useState(false);
+  const [saveNote, setSaveNote] = useState("");
+  const saveNewVersion = async (onlyIfLatest = true) => {
+    if (!handleRef.current?.exportBytes || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    setSaveConflict(null);
+    setSaveStatus(null);
+    mountRef.current?.toggleAttribute("inert", true);
+    try {
+      const blob = await handleRef.current.exportBytes();
+      if (!blob || blob.size === 0) {
+        throw new Error("Document is still loading or cannot be serialized yet.");
+      }
+      const created = await api.saveArtifactVersion(
+        spaceId,
+        artifactId,
+        blob,
+        fileName,
+        saveNote.trim(),
+        true,
+        onlyIfLatest,
+      );
+      setSaveNote("");
+      updateDirty(false);
+      setSaveStatus(`Saved as v${created.version ?? version + 1}.`);
+      setEditMode(false);
+      onSaved(created);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && err.detail?.error === "newer_version") {
+        setSaveConflict({
+          reason: err.detail.reason || "Someone saved a newer version while you were editing.",
+          artifactId: err.detail.artifact_id,
+          version: err.detail.version,
+        });
+      } else {
+        setSaveError((err as Error).message || "Could not save new version.");
+      }
+    } finally {
+      mountRef.current?.toggleAttribute("inert", false);
+      setSaving(false);
+    }
+  };
+  return { saving, saveNote, setSaveNote, saveNewVersion };
+}
+
+type CommentOnButtonProps = {
+  kind: OfficeKind;
+  onRequestComment: (anchor: ReviewAnchor) => void;
+  effectiveCommentAnchor: ReviewAnchor | null;
+  anchorPillText: string;
+};
+
+function CommentOnButton({
+  kind,
+  onRequestComment,
+  effectiveCommentAnchor,
+  anchorPillText,
+}: CommentOnButtonProps) {
+  return (
+    <button
+      className="btn small"
+      type="button"
+      disabled={!effectiveCommentAnchor}
+      title={
+        effectiveCommentAnchor
+          ? `Comment on ${anchorPillText}`
+          : kind === "xlsx"
+            ? "Click any cell or drag a range to comment"
+            : "Click a paragraph or select words to comment"
+      }
+      onClick={() => effectiveCommentAnchor && onRequestComment(effectiveCommentAnchor)}
+      data-testid="office-comment-btn"
+    >
+      <MessageSquarePlus size={13} />
+      {anchorPillText ? `Comment on ${anchorPillText}` : "Select to comment"}
+    </button>
+  );
+}
+
+type OfficeSaveActionsProps = {
+  kind: OfficeKind;
+  version: number;
+  handleRef: RefObject<MountedHandle | undefined>;
+  initError: string | null;
+  editMode: boolean;
+  zoom: number;
+  saving: boolean;
+  saveNote: string;
+  setSaveNote: Dispatch<SetStateAction<string>>;
+  saveNewVersion: (onlyIfLatest?: boolean) => Promise<void>;
+  ready: boolean;
+};
+
+function OfficeSaveActions({
+  kind,
+  version,
+  handleRef,
+  initError,
+  editMode,
+  zoom,
+  saving,
+  saveNote,
+  setSaveNote,
+  saveNewVersion,
+  ready,
+}: OfficeSaveActionsProps) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+      {editMode && (kind === "docx" || kind === "xlsx") && (
+        <>
+          <input
+            className="office-note-input"
+            value={saveNote}
+            onChange={(e) => setSaveNote(e.target.value)}
+            placeholder="Optional change note…"
+          />
+          <button
+            className="btn primary small"
+            type="button"
+            disabled={saving}
+            onClick={() => void saveNewVersion(true)}
+          >
+            <Save size={13} />
+            {saving ? "Saving…" : `Save as v${(version || 1) + 1}`}
+          </button>
+        </>
+      )}
+      {kind === "xlsx" && ready && !initError && (
+        <div className="sheet-zoom" role="group" aria-label="Zoom">
+          <button
+            className="head-icon-btn"
+            type="button"
+            aria-label="Zoom out"
+            onClick={() => handleRef.current?.zoom?.(-1)}
+          >
+            <Minus size={13} />
+          </button>
+          <button
+            className="link-btn sheet-zoom-now"
+            type="button"
+            title="Back to normal size"
+            aria-label={`Zoom ${zoom}%, back to normal size`}
+            onClick={() => handleRef.current?.zoom?.(0)}
+          >
+            {zoom}%
+          </button>
+          <button
+            className="head-icon-btn"
+            type="button"
+            aria-label="Zoom in"
+            onClick={() => handleRef.current?.zoom?.(1)}
+          >
+            <Plus size={13} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type OfficeFormulaBarProps = {
+  handleRef: RefObject<MountedHandle | undefined>;
+  editMode: boolean;
+  cell: SheetCell | null;
+  cameFrom: SheetCell | null;
+  setCameFrom: Dispatch<SetStateAction<SheetCell | null>>;
+};
+
+function OfficeFormulaBar({ handleRef, editMode, cell, cameFrom, setCameFrom }: OfficeFormulaBarProps) {
+  return (
+    <FormulaBar
+      cell={cell}
+      editable={editMode}
+      onEnter={(address, text) => handleRef.current?.enter?.(address, text)}
+      onGoTo={(sheet, range) => {
+        setCameFrom((was) => was ?? cell);
+        handleRef.current?.goTo?.(sheet, range);
+      }}
+      cameFrom={
+        cameFrom && `${cameFrom.sheet === cell?.sheet ? "" : `${cameFrom.sheet} `}${cameFrom.address}`
+      }
+      onBack={() => {
+        if (cameFrom) handleRef.current?.goTo?.(cameFrom.sheet, cameFrom.address);
+        setCameFrom(null);
+      }}
+    />
+  );
+}
+
+type ReviewSelectBarProps = {
+  onClickCommentMark: (commentId: string) => void;
+  currentSlide: number;
+  currentSlideComments: ArtifactComment[];
+};
+
+function ReviewSelectBar({ onClickCommentMark, currentSlide, currentSlideComments }: ReviewSelectBarProps) {
+  return (
+    <div className="review-select-bar" style={{ background: "var(--panel)" }}>
+      <span className="lbl">Comments on Slide {currentSlide}:</span>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {currentSlideComments.map((c) => (
+          <button
+            key={c.comment_id}
+            type="button"
+            className="review-anchor-pill is-clickable"
+            onClick={() => onClickCommentMark(c.comment_id)}
+          >
+            <MapPin size={10} />
+            {c.author_name || c.author}: {c.body.slice(0, 32)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type SaveConflictNoticeProps = {
+  onOpenVersion: ((artifactId: string) => void) | undefined;
+  saveConflict: { reason: string; artifactId?: string; version?: number };
+  saving: boolean;
+  saveNewVersion: (onlyIfLatest?: boolean) => Promise<void>;
+};
+
+function SaveConflictNotice({
+  onOpenVersion,
+  saveConflict,
+  saving,
+  saveNewVersion,
+}: SaveConflictNoticeProps) {
+  return (
+    <div
+      className="alert-box"
+      role="alert"
+      style={{
+        margin: "8px 10px 0",
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+      }}
+    >
+      <div>
+        <b>Version conflict:</b> {saveConflict.reason}
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {saveConflict.artifactId && onOpenVersion && (
+          <button className="btn small" type="button" onClick={() => onOpenVersion(saveConflict.artifactId!)}>
+            Open v{saveConflict.version ?? "latest"}
+          </button>
+        )}
+        <button
+          className="btn primary small"
+          type="button"
+          disabled={saving}
+          onClick={() => void saveNewVersion(false)}
+        >
+          Save anyway
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type SaveErrorNoticeProps = { saveError: string; setSaveError: Dispatch<SetStateAction<string | null>> };
+
+function SaveErrorNotice({ saveError, setSaveError }: SaveErrorNoticeProps) {
+  return (
+    <div
+      className="alert-box"
+      role="alert"
+      style={{
+        margin: "8px 10px 0",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: 8,
+      }}
+    >
+      <span>
+        <b>Could not save new version:</b> {saveError}
+      </span>
+      <button className="link-btn" type="button" onClick={() => setSaveError(null)}>
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
+type PreviewProblemNoticeProps = { fileName: string; initError: string };
+
+function PreviewProblemNotice({ fileName, initError }: PreviewProblemNoticeProps) {
+  return (
+    <div
+      className={fileName.toLowerCase().endsWith(".potx") ? "safe-note" : "alert-box"}
+      role="alert"
+      style={{ margin: 10 }}
+    >
+      {fileName.toLowerCase().endsWith(".potx") ? (
+        <>
+          <div>
+            <b>PowerPoint Corporate Template (.potx)</b>
+          </div>
+          <div className="lbl" style={{ marginTop: 6 }}>
+            This template defines Slide Masters, Layouts, and corporate theme styles (it may contain zero
+            sample slides). Switch to the <b>Extracted text</b> tab to view its theme and layout catalog, or
+            reference it in chat so agents inherit its branding automatically.
+          </div>
+        </>
+      ) : (
+        <>
+          <div>
+            <b>Could not initialize interactive Office viewer:</b> {initError}
+          </div>
+          <div className="lbl" style={{ marginTop: 6 }}>
+            Switch to the <b>Extracted text</b> tab above to read indexed passages, or download the original
+            file.
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+type OfficeStageProps = {
+  kind: OfficeKind;
+  mountRef: RefObject<HTMLDivElement | null>;
+  initError: string | null;
+  handleCanvasMouseUp: () => void;
+  ready: boolean;
+};
+
+function OfficeStage({ kind, mountRef, initError, handleCanvasMouseUp, ready }: OfficeStageProps) {
+  return (
+    <div className="office-stage" style={initError ? { display: "none" } : undefined}>
+      <div
+        ref={mountRef}
+        onMouseUp={handleCanvasMouseUp}
+        className={`office-canvas kind-${kind}`}
+        style={{ display: kind === "pptx" ? "flex" : "block" }}
+      />
+      {!ready && (
+        <div className="office-loading" role="status">
+          <Spinner size={14} />
+          <span>Opening the {KIND_WORDS[kind]}…</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(function OfficeViewer(
   {
     spaceId,
@@ -104,26 +729,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
   const canDocReview = useFeature("document_review");
   const blocksRef = useRef<DocumentBlock[]>(blocks);
   blocksRef.current = blocks;
-  const openComments = useMemo(
-    () => comments.filter((c) => c.status === "open" && !c.deleted_at),
-    [comments],
-  );
-  const dirtyRef = useRef(false);
-  const [dirty, setDirty] = useState(false);
-  const updateDirty = (val: boolean) => {
-    dirtyRef.current = val;
-    setDirty(val);
-  };
-  useImperativeHandle(ref, () => ({
-    hasUnsavedChanges: () => dirtyRef.current,
-  }));
-  useEffect(
-    () =>
-      registerUnsavedSource(() =>
-        dirtyRef.current ? "You have unsaved edits in the Office document." : null,
-      ),
-    [],
-  );
+  const { openComments, dirtyRef, dirty, updateDirty } = useDirtyState(comments, ref);
   const mountRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<MountedHandle | undefined>(undefined);
   const unsubRef = useRef<(() => void) | undefined>(undefined);
@@ -155,23 +761,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
     if (!artifactId || !el) return;
 
     const seq = ++mountSeqRef.current;
-    const cleanup = () => {
-      if (unsubRef.current) {
-        try {
-          unsubRef.current();
-        } catch {}
-        unsubRef.current = undefined;
-      }
-      if (handleRef.current) {
-        try {
-          handleRef.current.destroy();
-        } catch {}
-        handleRef.current = undefined;
-      }
-      if (el) el.innerHTML = "";
-    };
-
-    cleanup();
+    const cleanup = buildCleanup(handleRef, unsubRef, el);
     setLoading(true);
     setViewerReady(false);
     setInitError(null);
@@ -236,49 +826,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
             } else {
               updateDirty(ctrl.canUndo || ctrl.historyRevision !== baseHistRev);
             }
-            const range = ctrl.activeTextRange;
-            const sel = ctrl.selection;
-            let refStr = "";
-            let startOff: number | undefined;
-            let endOff: number | undefined;
-            if (range?.start?.location) {
-              const loc = range.start.location;
-              refStr =
-                loc.kind === "paragraph"
-                  ? `p${loc.nodeIndex}`
-                  : `t${loc.tableIndex}r${loc.rowIndex}c${loc.cellIndex}p${loc.paragraphIndex}`;
-              if (
-                range.end?.location &&
-                range.end.location.kind === loc.kind &&
-                range.end.offset !== range.start.offset
-              ) {
-                startOff = Math.min(range.start.offset, range.end.offset);
-                endOff = Math.max(range.start.offset, range.end.offset);
-              }
-            } else if (sel) {
-              refStr =
-                sel.kind === "paragraph"
-                  ? `p${sel.nodeIndex}`
-                  : `t${sel.tableIndex}r${sel.rowIndex}c${sel.cellIndex}p0`;
-            }
-            if (refStr) {
-              const block = blocksRef.current.find((b) => b.ref === refStr);
-              const domSel = window.getSelection()?.toString()?.trim() || "";
-              const quote =
-                domSel ||
-                (block && startOff !== undefined && endOff !== undefined
-                  ? block.text.slice(startOff, endOff)
-                  : block?.text.slice(0, 220)) ||
-                "";
-              setSelectedAnchor({
-                kind: "paragraph",
-                ref: refStr,
-                ...(startOff !== undefined && endOff !== undefined && endOff > startOff
-                  ? { start: startOff, end: endOff }
-                  : {}),
-                ...(quote ? { quote: quote.slice(0, 400) } : {}),
-              });
-            }
+            readTextSelection(blocksRef, setSelectedAnchor, ctrl);
           });
           handleRef.current = {
             kind,
@@ -496,29 +1044,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
                 else ctrl.highlightRanges(refs, { autoScroll });
               } catch {}
             },
-            focusAnchor: (anc) => {
-              const ctrl = viewer.getController();
-              if (!ctrl || ctrl.isLoading || anc.kind !== "cell") return;
-              const cleanSheet = normalizeSheetName(anc.sheet);
-              const cleanRange = anc.range ? String(anc.range).trim() : "";
-              if (!cleanSheet && !cleanRange) return;
-              try {
-                let targetSheetName = cleanSheet;
-                if (cleanSheet && Array.isArray(ctrl.sheets)) {
-                  const idx = ctrl.sheets.findIndex((s) => s.name.toLowerCase() === cleanSheet.toLowerCase());
-                  if (idx >= 0) {
-                    targetSheetName = ctrl.sheets[idx]!.name;
-                    ctrl.setActiveSheetIndex(idx);
-                  }
-                }
-                if (cleanRange) {
-                  ctrl.highlightRanges([sheetQualifiedRef(targetSheetName, cleanRange)], {
-                    autoScroll: true,
-                  });
-                  handleRef.current?.goTo?.(targetSheetName, cleanRange);
-                }
-              } catch {}
-            },
+            focusAnchor: focusSpreadsheetCell(handleRef, viewer),
           };
         } else {
           const mod = loadedMod as typeof import("@extend-ai/react-pptx/vanilla");
@@ -533,30 +1059,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
               if (mountSeqRef.current === seq) setCurrentSlide(idx + 1);
             },
           });
-          handleRef.current = {
-            kind,
-            destroy: () => viewer.destroy(),
-            focusAnchor: (anc) => {
-              const ctrl = viewer.getController();
-              if (!ctrl || anc.kind !== "slide" || typeof anc.slide !== "number") return;
-              void ctrl.goToSlide(Math.max(0, anc.slide - 1)).then(() => {
-                if (anc.quote) {
-                  try {
-                    const hits = ctrl.search(String(anc.quote));
-                    const hit = hits.find((h) => h.slideIndex === anc.slide! - 1) ?? hits[0];
-                    if (hit)
-                      void ctrl.highlightSearchResult(hit, {
-                        backgroundColor: "rgba(250, 204, 21, 0.45)",
-                        borderColor: "transparent",
-                        boxShadow: "none",
-                        padding: 2,
-                        scrollIntoView: { block: "center" },
-                      });
-                  } catch {}
-                }
-              });
-            },
-          };
+          attachViewerHandle(kind, handleRef, viewer);
           const ready = () => {
             const ctrl = viewer.getController();
             if (mountSeqRef.current === seq && ctrl && !ctrl.isLoading && ctrl.hasPresentation)
@@ -579,47 +1082,20 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
       cleanup();
     };
   }, [artifactId, kind, fileName]);
-  useEffect(() => {
-    handleRef.current?.setDark?.(isDark);
-  }, [isDark]);
-  useEffect(() => {
-    if (kind !== "xlsx" || loading || !viewerReady) return;
-    if (focusAnchor?.kind === "cell" && (focusAnchor.range || focusAnchor.sheet)) return;
-    const refs = openComments
-      .filter((c) => c.anchor?.kind === "cell" && c.anchor.range)
-      .map((c) => sheetQualifiedRef(c.anchor.sheet, String(c.anchor.range)));
-    handleRef.current?.highlightCells?.(refs, false);
-  }, [kind, loading, viewerReady, openComments, focusAnchor]);
-  useEffect(() => {
-    if (!focusAnchor || loading || !viewerReady) return;
-    handleRef.current?.focusAnchor?.(focusAnchor);
-  }, [focusAnchor, loading, viewerReady]);
-  const handleCanvasMouseUp = () => {
-    if (!onRequestComment || loading) return;
-    const sel = window.getSelection();
-    const text = sel?.toString()?.trim() || "";
-    if (!text || !mountRef.current || !sel?.anchorNode || !mountRef.current.contains(sel.anchorNode)) {
-      return;
-    }
-    if (kind === "docx") {
-      const matched = blocksRef.current.find((b) => findQuote(b.text, text));
-      if (matched) {
-        const hit = findQuote(matched.text, text);
-        setSelectedAnchor({
-          kind: "paragraph",
-          ref: matched.ref,
-          quote: text.slice(0, 400),
-          ...(hit ? { start: hit[0], end: hit[1] } : {}),
-        });
-      }
-    } else if (kind === "pptx") {
-      setSelectedAnchor({
-        kind: "slide",
-        slide: currentSlide,
-        quote: text.slice(0, 400),
-      });
-    }
-  };
+  const handleCanvasMouseUp = useCanvasMouseUp({
+    kind,
+    focusAnchor,
+    onRequestComment,
+    isDark,
+    blocksRef,
+    openComments,
+    mountRef,
+    handleRef,
+    loading,
+    viewerReady,
+    setSelectedAnchor,
+    currentSlide,
+  });
   const toggleEditMode = () => {
     const next = !editMode;
     const losesEdits = !next && kind === "xlsx";
@@ -638,49 +1114,20 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
           : null,
     );
   };
-  const [saving, setSaving] = useState(false);
-  const [saveNote, setSaveNote] = useState("");
-  const saveNewVersion = async (onlyIfLatest = true) => {
-    if (!handleRef.current?.exportBytes || saving) return;
-    setSaving(true);
-    setSaveError(null);
-    setSaveConflict(null);
-    setSaveStatus(null);
-    mountRef.current?.toggleAttribute("inert", true);
-    try {
-      const blob = await handleRef.current.exportBytes();
-      if (!blob || blob.size === 0) {
-        throw new Error("Document is still loading or cannot be serialized yet.");
-      }
-      const created = await api.saveArtifactVersion(
-        spaceId,
-        artifactId,
-        blob,
-        fileName,
-        saveNote.trim(),
-        true,
-        onlyIfLatest,
-      );
-      setSaveNote("");
-      updateDirty(false);
-      setSaveStatus(`Saved as v${created.version ?? version + 1}.`);
-      setEditMode(false);
-      onSaved(created);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && err.detail?.error === "newer_version") {
-        setSaveConflict({
-          reason: err.detail.reason || "Someone saved a newer version while you were editing.",
-          artifactId: err.detail.artifact_id,
-          version: err.detail.version,
-        });
-      } else {
-        setSaveError((err as Error).message || "Could not save new version.");
-      }
-    } finally {
-      mountRef.current?.toggleAttribute("inert", false);
-      setSaving(false);
-    }
-  };
+  const { saving, saveNote, setSaveNote, saveNewVersion } = useOfficeSave({
+    spaceId,
+    artifactId,
+    fileName,
+    version,
+    onSaved,
+    updateDirty,
+    mountRef,
+    handleRef,
+    setSaveError,
+    setSaveConflict,
+    setEditMode,
+    setSaveStatus,
+  });
   const effectiveCommentAnchor: ReviewAnchor | null = useMemo(() => {
     if (kind === "pptx") {
       if (selectedAnchor?.kind === "slide" && selectedAnchor.slide === currentSlide) {
@@ -705,23 +1152,12 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
       <div className="office-bar">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           {canDocReview && onRequestComment && !loading && !initError && (
-            <button
-              className="btn small"
-              type="button"
-              disabled={!effectiveCommentAnchor}
-              title={
-                effectiveCommentAnchor
-                  ? `Comment on ${anchorPillText}`
-                  : kind === "xlsx"
-                    ? "Click any cell or drag a range to comment"
-                    : "Click a paragraph or select words to comment"
-              }
-              onClick={() => effectiveCommentAnchor && onRequestComment(effectiveCommentAnchor)}
-              data-testid="office-comment-btn"
-            >
-              <MessageSquarePlus size={13} />
-              {anchorPillText ? `Comment on ${anchorPillText}` : "Select to comment"}
-            </button>
+            <CommentOnButton
+              kind={kind}
+              onRequestComment={onRequestComment}
+              effectiveCommentAnchor={effectiveCommentAnchor}
+              anchorPillText={anchorPillText}
+            />
           )}
           {!closed && canInBrowserEditing && ready && (kind === "docx" || kind === "xlsx") && (
             <button
@@ -761,93 +1197,36 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
             </span>
           )}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          {editMode && (kind === "docx" || kind === "xlsx") && (
-            <>
-              <input
-                className="office-note-input"
-                value={saveNote}
-                onChange={(e) => setSaveNote(e.target.value)}
-                placeholder="Optional change note…"
-              />
-              <button
-                className="btn primary small"
-                type="button"
-                disabled={saving}
-                onClick={() => void saveNewVersion(true)}
-              >
-                <Save size={13} />
-                {saving ? "Saving…" : `Save as v${(version || 1) + 1}`}
-              </button>
-            </>
-          )}
-          {kind === "xlsx" && ready && !initError && (
-            <div className="sheet-zoom" role="group" aria-label="Zoom">
-              <button
-                className="head-icon-btn"
-                type="button"
-                aria-label="Zoom out"
-                onClick={() => handleRef.current?.zoom?.(-1)}
-              >
-                <Minus size={13} />
-              </button>
-              <button
-                className="link-btn sheet-zoom-now"
-                type="button"
-                title="Back to normal size"
-                aria-label={`Zoom ${zoom}%, back to normal size`}
-                onClick={() => handleRef.current?.zoom?.(0)}
-              >
-                {zoom}%
-              </button>
-              <button
-                className="head-icon-btn"
-                type="button"
-                aria-label="Zoom in"
-                onClick={() => handleRef.current?.zoom?.(1)}
-              >
-                <Plus size={13} />
-              </button>
-            </div>
-          )}
-        </div>
+        <OfficeSaveActions
+          kind={kind}
+          version={version}
+          handleRef={handleRef}
+          initError={initError}
+          editMode={editMode}
+          zoom={zoom}
+          saving={saving}
+          saveNote={saveNote}
+          setSaveNote={setSaveNote}
+          saveNewVersion={saveNewVersion}
+          ready={ready}
+        />
       </div>
       {kind === "xlsx" && ready && !initError && (
-        <FormulaBar
+        <OfficeFormulaBar
+          handleRef={handleRef}
+          editMode={editMode}
           cell={cell}
-          editable={editMode}
-          onEnter={(address, text) => handleRef.current?.enter?.(address, text)}
-          onGoTo={(sheet, range) => {
-            setCameFrom((was) => was ?? cell);
-            handleRef.current?.goTo?.(sheet, range);
-          }}
-          cameFrom={
-            cameFrom && `${cameFrom.sheet === cell?.sheet ? "" : `${cameFrom.sheet} `}${cameFrom.address}`
-          }
-          onBack={() => {
-            if (cameFrom) handleRef.current?.goTo?.(cameFrom.sheet, cameFrom.address);
-            setCameFrom(null);
-          }}
+          cameFrom={cameFrom}
+          setCameFrom={setCameFrom}
         />
       )}
 
       {kind === "pptx" && currentSlideComments.length > 0 && onClickCommentMark && (
-        <div className="review-select-bar" style={{ background: "var(--panel)" }}>
-          <span className="lbl">Comments on Slide {currentSlide}:</span>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {currentSlideComments.map((c) => (
-              <button
-                key={c.comment_id}
-                type="button"
-                className="review-anchor-pill is-clickable"
-                onClick={() => onClickCommentMark(c.comment_id)}
-              >
-                <MapPin size={10} />
-                {c.author_name || c.author}: {c.body.slice(0, 32)}
-              </button>
-            ))}
-          </div>
-        </div>
+        <ReviewSelectBar
+          onClickCommentMark={onClickCommentMark}
+          currentSlide={currentSlide}
+          currentSlideComments={currentSlideComments}
+        />
       )}
 
       {saveStatus && (
@@ -856,104 +1235,22 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
         </div>
       )}
       {saveConflict && (
-        <div
-          className="alert-box"
-          role="alert"
-          style={{
-            margin: "8px 10px 0",
-            display: "flex",
-            flexDirection: "column",
-            gap: 6,
-          }}
-        >
-          <div>
-            <b>Version conflict:</b> {saveConflict.reason}
-          </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {saveConflict.artifactId && onOpenVersion && (
-              <button
-                className="btn small"
-                type="button"
-                onClick={() => onOpenVersion(saveConflict.artifactId!)}
-              >
-                Open v{saveConflict.version ?? "latest"}
-              </button>
-            )}
-            <button
-              className="btn primary small"
-              type="button"
-              disabled={saving}
-              onClick={() => void saveNewVersion(false)}
-            >
-              Save anyway
-            </button>
-          </div>
-        </div>
-      )}
-      {saveError && (
-        <div
-          className="alert-box"
-          role="alert"
-          style={{
-            margin: "8px 10px 0",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <span>
-            <b>Could not save new version:</b> {saveError}
-          </span>
-          <button className="link-btn" type="button" onClick={() => setSaveError(null)}>
-            Dismiss
-          </button>
-        </div>
-      )}
-      {initError && (
-        <div
-          className={fileName.toLowerCase().endsWith(".potx") ? "safe-note" : "alert-box"}
-          role="alert"
-          style={{ margin: 10 }}
-        >
-          {fileName.toLowerCase().endsWith(".potx") ? (
-            <>
-              <div>
-                <b>PowerPoint Corporate Template (.potx)</b>
-              </div>
-              <div className="lbl" style={{ marginTop: 6 }}>
-                This template defines Slide Masters, Layouts, and corporate theme styles (it may contain zero
-                sample slides). Switch to the <b>Extracted text</b> tab to view its theme and layout catalog,
-                or reference it in chat so agents inherit its branding automatically.
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <b>Could not initialize interactive Office viewer:</b> {initError}
-              </div>
-              <div className="lbl" style={{ marginTop: 6 }}>
-                Switch to the <b>Extracted text</b> tab above to read indexed passages, or download the
-                original file.
-              </div>
-            </>
-          )}
-        </div>
-      )}
-      <div className="office-stage" style={initError ? { display: "none" } : undefined}>
-        <div
-          ref={mountRef}
-          onMouseUp={handleCanvasMouseUp}
-          className={`office-canvas kind-${kind}`}
-          style={{ display: kind === "pptx" ? "flex" : "block" }}
+        <SaveConflictNotice
+          onOpenVersion={onOpenVersion}
+          saveConflict={saveConflict}
+          saving={saving}
+          saveNewVersion={saveNewVersion}
         />
-        {!ready && (
-          <div className="office-loading" role="status">
-            <Spinner size={14} />
-            <span>Opening the {KIND_WORDS[kind]}…</span>
-          </div>
-        )}
-      </div>
+      )}
+      {saveError && <SaveErrorNotice saveError={saveError} setSaveError={setSaveError} />}
+      {initError && <PreviewProblemNotice fileName={fileName} initError={initError} />}
+      <OfficeStage
+        kind={kind}
+        mountRef={mountRef}
+        initError={initError}
+        handleCanvasMouseUp={handleCanvasMouseUp}
+        ready={ready}
+      />
       {kind === "xlsx" && ready && !initError && (
         <SheetFoot
           tabs={tabs.list}

@@ -1,5 +1,5 @@
 import { Bot, Calculator, Loader2, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import type { Space } from "@/lib/api";
@@ -10,67 +10,43 @@ import { cn } from "@/lib/utils";
 import { Badge, Button, Input } from "../ui/primitives";
 import { SC_DIR_CARD, ScDialog, ScField } from "./ui";
 
-export function TemplatePickerModal({
-  spaceId,
-  spaces,
-  onClose,
-  onCreated,
-}: {
-  spaceId?: string;
-  spaces?: Space[];
+type TemplatePickerDialogProps = {
+  spaceId: string | undefined;
   onClose: () => void;
-  onCreated?: (scenarioId: string) => void;
-}) {
-  const canUserAuthor = useFeature("calculators");
-  const memberSpaces = (spaces ?? []).filter((s) => s.member && !s.archived_at);
-  const [targetSpaceId, setTargetSpaceId] = useState(spaceId || pickDefaultSpace(memberSpaces));
-  const [calculators, setCalculators] = useState<LibraryCalculatorSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState("");
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setError(null);
-    void calculatorLibraryApi
-      .list()
-      .then((res) => {
-        if (!alive) return;
-        setCalculators(res.calculators);
-        if (res.calculators[0]) setSelectedId(res.calculators[0].calc_id);
-      })
-      .catch((err) => {
-        if (alive) setError((err as Error).message || "Could not load calculator library.");
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  const activeSpace = spaceId || targetSpaceId;
-  const [customTitle, setCustomTitle] = useState("");
-  const [creating, setCreating] = useState(false);
-  const handleStart = async () => {
-    if (!activeSpace || !selectedId || creating) return;
-    setCreating(true);
-    try {
-      const created = await calculatorLibraryApi.instantiate(selectedId, {
-        space_id: activeSpace,
-        title: customTitle.trim() || undefined,
-        post_message: true,
-      });
-      toast.success(`Started "${created.title}"`);
-      onClose();
-      if (onCreated) onCreated(created.scenario_id);
-      else navigateToScenario(created.scenario_id);
-    } catch (err) {
-      toast.error((err as Error).message || "Could not start calculator.");
-    } finally {
-      setCreating(false);
-    }
-  };
+  canUserAuthor: boolean;
+  memberSpaces: Space[];
+  targetSpaceId: string;
+  setTargetSpaceId: Dispatch<SetStateAction<string>>;
+  calculators: LibraryCalculatorSummary[];
+  loading: boolean;
+  error: string | null;
+  selectedId: string;
+  setSelectedId: Dispatch<SetStateAction<string>>;
+  activeSpace: string;
+  customTitle: string;
+  setCustomTitle: Dispatch<SetStateAction<string>>;
+  creating: boolean;
+  handleStart: () => Promise<void>;
+};
+
+function TemplatePickerDialog({
+  spaceId,
+  onClose,
+  canUserAuthor,
+  memberSpaces,
+  targetSpaceId,
+  setTargetSpaceId,
+  calculators,
+  loading,
+  error,
+  selectedId,
+  setSelectedId,
+  activeSpace,
+  customTitle,
+  setCustomTitle,
+  creating,
+  handleStart,
+}: TemplatePickerDialogProps) {
   return (
     <ScDialog
       open
@@ -201,5 +177,88 @@ export function TemplatePickerModal({
         </>
       )}
     </ScDialog>
+  );
+}
+
+export function TemplatePickerModal({
+  spaceId,
+  spaces,
+  onClose,
+  onCreated,
+}: {
+  spaceId?: string;
+  spaces?: Space[];
+  onClose: () => void;
+  onCreated?: (scenarioId: string) => void;
+}) {
+  const canUserAuthor = useFeature("calculators");
+  const memberSpaces = (spaces ?? []).filter((s) => s.member && !s.archived_at);
+  const [targetSpaceId, setTargetSpaceId] = useState(spaceId || pickDefaultSpace(memberSpaces));
+  const [calculators, setCalculators] = useState<LibraryCalculatorSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    void calculatorLibraryApi
+      .list()
+      .then((res) => {
+        if (!alive) return;
+        setCalculators(res.calculators);
+        if (res.calculators[0]) setSelectedId(res.calculators[0].calc_id);
+      })
+      .catch((err) => {
+        if (alive) setError((err as Error).message || "Could not load calculator library.");
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const activeSpace = spaceId || targetSpaceId;
+  const [customTitle, setCustomTitle] = useState("");
+  const [creating, setCreating] = useState(false);
+  const handleStart = async () => {
+    if (!activeSpace || !selectedId || creating) return;
+    setCreating(true);
+    try {
+      const created = await calculatorLibraryApi.instantiate(selectedId, {
+        space_id: activeSpace,
+        title: customTitle.trim() || undefined,
+        post_message: true,
+      });
+      toast.success(`Started "${created.title}"`);
+      onClose();
+      if (onCreated) onCreated(created.scenario_id);
+      else navigateToScenario(created.scenario_id);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not start calculator.");
+    } finally {
+      setCreating(false);
+    }
+  };
+  return (
+    <TemplatePickerDialog
+      spaceId={spaceId}
+      onClose={onClose}
+      canUserAuthor={canUserAuthor}
+      memberSpaces={memberSpaces}
+      targetSpaceId={targetSpaceId}
+      setTargetSpaceId={setTargetSpaceId}
+      calculators={calculators}
+      loading={loading}
+      error={error}
+      selectedId={selectedId}
+      setSelectedId={setSelectedId}
+      activeSpace={activeSpace}
+      customTitle={customTitle}
+      setCustomTitle={setCustomTitle}
+      creating={creating}
+      handleStart={handleStart}
+    />
   );
 }

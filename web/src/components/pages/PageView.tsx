@@ -1,9 +1,17 @@
 import { ArrowLeft, Loader2, Share2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { ApiError } from "@/lib/api";
-import { pagesApi, type PageInfo } from "@/lib/pages";
+import { pagesApi, type PageShare, type PageInfo } from "@/lib/pages";
 import type { AppRoute } from "@/lib/router";
 import { dateTime } from "@/lib/utils";
 import { Button, Input } from "../ui/primitives";
@@ -12,57 +20,43 @@ import { usePageStore } from "./usePageStore";
 
 const words = (err: unknown, otherwise: string) => (err as Error).message || otherwise;
 
-export function PageView({
-  pageId,
+type PageScreenProps = {
+  shareId: string | undefined;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  onApprovalsChanged: (() => void) | undefined;
+  page: PageInfo | null;
+  version: number | null;
+  setVersion: Dispatch<SetStateAction<number | null>>;
+  problem: string | null;
+  load: () => Promise<void>;
+  frame: RefObject<HTMLIFrameElement | null>;
+  src: string | null;
+  shown: boolean;
+  setShown: Dispatch<SetStateAction<boolean>>;
+  title: string;
+  checking: PageShare | undefined;
+  sharing: boolean;
+  setSharing: Dispatch<SetStateAction<boolean>>;
+};
+
+function PageScreen({
   shareId,
   navigate,
   onApprovalsChanged,
-}: {
-  pageId: string;
-  shareId?: string;
-  navigate: (route: AppRoute, replace?: boolean) => void;
-  onApprovalsChanged?: () => void;
-}) {
-  const [page, setPage] = useState<PageInfo | null>(null);
-  const [version, setVersion] = useState<number | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    try {
-      const next = await pagesApi.get(pageId, shareId);
-      setPage(next);
-      setVersion((v) => v ?? next.version);
-      setProblem(null);
-    } catch (err) {
-      setProblem(
-        err instanceof ApiError && err.status === 404
-          ? shareId
-            ? "This request was already decided, or it isn't yours to decide."
-            : "This page doesn't exist, or it hasn't been shared with you."
-          : words(err, "Could not open this page."),
-      );
-    }
-  }, [pageId, shareId]);
-  useEffect(() => void load(), [load]);
-  const frame = useRef<HTMLIFrameElement>(null);
-  usePageStore(frame, pageId, shareId, page?.store !== false, load);
-  const [src, setSrc] = useState<string | null>(null);
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    if (version === null) return;
-    let alive = true;
-    setSrc(null);
-    setShown(false);
-    pagesApi
-      .open(pageId, shareId ? { share_id: shareId } : { version })
-      .then((address) => alive && setSrc(address))
-      .catch((err) => alive && setProblem(words(err, "Could not open this page.")));
-    return () => {
-      alive = false;
-    };
-  }, [pageId, shareId, version]);
-  const title = page?.versions?.find((v) => v.version === version)?.title ?? page?.title ?? "";
-  const checking = page?.review;
-  const [sharing, setSharing] = useState(false);
+  page,
+  version,
+  setVersion,
+  problem,
+  load,
+  frame,
+  src,
+  shown,
+  setShown,
+  title,
+  checking,
+  sharing,
+  setSharing,
+}: PageScreenProps) {
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="page-view">
       <header className="flex flex-none items-center gap-2 border-b border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5">
@@ -104,7 +98,7 @@ export function PageView({
 
       {checking && !problem && (
         <CheckBar
-          page={page}
+          page={page!}
           seen={shown}
           onDecided={() => {
             onApprovalsChanged?.();
@@ -164,6 +158,79 @@ export function PageView({
         />
       )}
     </div>
+  );
+}
+
+export function PageView({
+  pageId,
+  shareId,
+  navigate,
+  onApprovalsChanged,
+}: {
+  pageId: string;
+  shareId?: string;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  onApprovalsChanged?: () => void;
+}) {
+  const [page, setPage] = useState<PageInfo | null>(null);
+  const [version, setVersion] = useState<number | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const next = await pagesApi.get(pageId, shareId);
+      setPage(next);
+      setVersion((v) => v ?? next.version);
+      setProblem(null);
+    } catch (err) {
+      setProblem(
+        err instanceof ApiError && err.status === 404
+          ? shareId
+            ? "This request was already decided, or it isn't yours to decide."
+            : "This page doesn't exist, or it hasn't been shared with you."
+          : words(err, "Could not open this page."),
+      );
+    }
+  }, [pageId, shareId]);
+  useEffect(() => void load(), [load]);
+  const frame = useRef<HTMLIFrameElement>(null);
+  usePageStore(frame, pageId, shareId, page?.store !== false, load);
+  const [src, setSrc] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (version === null) return;
+    let alive = true;
+    setSrc(null);
+    setShown(false);
+    pagesApi
+      .open(pageId, shareId ? { share_id: shareId } : { version })
+      .then((address) => alive && setSrc(address))
+      .catch((err) => alive && setProblem(words(err, "Could not open this page.")));
+    return () => {
+      alive = false;
+    };
+  }, [pageId, shareId, version]);
+  const title = page?.versions?.find((v) => v.version === version)?.title ?? page?.title ?? "";
+  const checking = page?.review;
+  const [sharing, setSharing] = useState(false);
+  return (
+    <PageScreen
+      shareId={shareId}
+      navigate={navigate}
+      onApprovalsChanged={onApprovalsChanged}
+      page={page}
+      version={version}
+      setVersion={setVersion}
+      problem={problem}
+      load={load}
+      frame={frame}
+      src={src}
+      shown={shown}
+      setShown={setShown}
+      title={title}
+      checking={checking}
+      sharing={sharing}
+      setSharing={setSharing}
+    />
   );
 }
 

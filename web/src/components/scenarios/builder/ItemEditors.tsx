@@ -3,11 +3,16 @@ import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
 import type { Format, InputType, Rule } from "@/lib/scenario-engine";
-import type { ScenarioFormulaDoc, ScenarioInputDoc, ScenarioTableDoc } from "@/lib/scenarios";
+import type {
+  ScenarioFormulaDoc,
+  ScenarioInputDoc,
+  ScenarioOutputDoc,
+  ScenarioTableDoc,
+} from "@/lib/scenarios";
 import { Button, Input } from "../../ui/primitives";
 
 import { CommitBox, Field, NumberBox, Problems, Select, Switch } from "./controls";
-import { useBuilder } from "./context";
+import { type Builder, useBuilder } from "./context";
 import { FormulaField } from "./FormulaField";
 import { namesUsed } from "./formula-text";
 import {
@@ -349,6 +354,50 @@ function TableEditor({ index }: { index: number }) {
   );
 }
 
+type StepResultFieldsProps = { b: Builder; step: ScenarioFormulaDoc; result: ScenarioOutputDoc | undefined };
+
+function StepResultFields({ b, step, result }: StepResultFieldsProps) {
+  return (
+    <div className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+        <Switch
+          checked={Boolean(result)}
+          label="Show as a result"
+          testId="builder-result-switch"
+          onChange={(on) => b.changeDoc((d) => setResult(d, step, on))}
+        />
+        {result && (
+          <Switch
+            checked={Boolean(result.headline)}
+            label="Headline on cards and lists"
+            onChange={(on) => b.changeDoc((d) => patchResult(d, step.name, { headline: on || undefined }))}
+          />
+        )}
+      </div>
+      {result && (
+        <div className="grid grid-cols-3 gap-2.5 max-sm:grid-cols-1">
+          <Field label="Called, among the results">
+            <Input
+              value={result.label}
+              maxLength={80}
+              onChange={(e) => b.changeDoc((d) => patchResult(d, step.name, { label: e.target.value }))}
+            />
+          </Field>
+          {(["good", "bad"] as const).map((tone) => (
+            <Field key={tone} label={tone === "good" ? "Good when it is" : "Needs attention when it is"}>
+              <RulePicker
+                rule={result[tone]}
+                format={result.format}
+                onChange={(rule) => b.changeDoc((d) => patchResult(d, step.name, { [tone]: rule }))}
+              />
+            </Field>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function StepEditor({ index }: { index: number }) {
   const b = useBuilder();
   const item: ItemRef = { kind: "step", index };
@@ -422,43 +471,7 @@ function StepEditor({ index }: { index: number }) {
         )}
       </div>
 
-      <div className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-          <Switch
-            checked={Boolean(result)}
-            label="Show as a result"
-            testId="builder-result-switch"
-            onChange={(on) => b.changeDoc((d) => setResult(d, step, on))}
-          />
-          {result && (
-            <Switch
-              checked={Boolean(result.headline)}
-              label="Headline on cards and lists"
-              onChange={(on) => b.changeDoc((d) => patchResult(d, step.name, { headline: on || undefined }))}
-            />
-          )}
-        </div>
-        {result && (
-          <div className="grid grid-cols-3 gap-2.5 max-sm:grid-cols-1">
-            <Field label="Called, among the results">
-              <Input
-                value={result.label}
-                maxLength={80}
-                onChange={(e) => b.changeDoc((d) => patchResult(d, step.name, { label: e.target.value }))}
-              />
-            </Field>
-            {(["good", "bad"] as const).map((tone) => (
-              <Field key={tone} label={tone === "good" ? "Good when it is" : "Needs attention when it is"}>
-                <RulePicker
-                  rule={result[tone]}
-                  format={result.format}
-                  onChange={(rule) => b.changeDoc((d) => patchResult(d, step.name, { [tone]: rule }))}
-                />
-              </Field>
-            ))}
-          </div>
-        )}
-      </div>
+      <StepResultFields b={b} step={step} result={result} />
 
       <EditorFoot item={item}>
         {readers.length > 0 && (

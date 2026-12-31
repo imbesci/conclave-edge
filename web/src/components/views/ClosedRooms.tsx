@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { closingApi, type ClosedRoom } from "@/lib/access";
@@ -12,6 +12,128 @@ const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const years = (days: number) =>
   days % DAYS_IN_YEAR ? `${days} days` : days === DAYS_IN_YEAR ? "1 year" : `${days / DAYS_IN_YEAR} years`;
+
+type ClosedRoomListProps = {
+  data: { keep_days: number | null; rooms: ClosedRoom[] };
+  busy: boolean;
+  act: (what: () => Promise<unknown>) => Promise<boolean>;
+  release: (r: ClosedRoom) => Promise<void>;
+  q: string;
+  setQ: Dispatch<SetStateAction<string>>;
+  holding: string;
+  setHolding: Dispatch<SetStateAction<string>>;
+  reason: string;
+  setReason: Dispatch<SetStateAction<string>>;
+  wanted: string;
+  rooms: ClosedRoom[];
+};
+
+function ClosedRoomList({
+  data,
+  busy,
+  act,
+  release,
+  q,
+  setQ,
+  holding,
+  setHolding,
+  reason,
+  setReason,
+  wanted,
+  rooms,
+}: ClosedRoomListProps) {
+  return (
+    <section className="page-sec">
+      {data.rooms.length > 8 && (
+        <div className="page-search">
+          <Search size={14} />
+          <input
+            aria-label="Find a closed room"
+            placeholder="Find a room…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </div>
+      )}
+      {rooms.length ? (
+        <div className="row-list">
+          {rooms.map((r) => (
+            <div key={r.space_id} className="list-row closed-room">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-3">
+                  <strong className="list-row-title">{r.name}</strong>
+                  {r.held_at ? (
+                    <span className="state is-warn lbl">Legal hold</span>
+                  ) : (
+                    r.past_keeping && <span className="state lbl">Past its keeping period</span>
+                  )}
+                </div>
+                <div className="list-row-meta">
+                  Closed {day(r.closed_at)} by {r.closed_by}
+                  {r.held_at
+                    ? ` · Held ${day(r.held_at)} by ${r.held_by}`
+                    : r.keep_until && ` · Keep until ${day(r.keep_until)}`}
+                </div>
+                {r.held_at && r.hold_reason && <p className="list-row-note">{r.hold_reason}</p>}
+              </div>
+              {r.held_at ? (
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => void release(r)}>
+                  Release hold
+                </Button>
+              ) : (
+                holding !== r.space_id && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setReason("");
+                      setHolding(r.space_id);
+                    }}
+                  >
+                    Put on hold
+                  </Button>
+                )
+              )}
+              {holding === r.space_id && !r.held_at && (
+                <form
+                  className="closed-hold"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void act(() => closingApi.hold(r.space_id, true, reason.trim())).then(
+                      (ok) => ok && setHolding(""),
+                    );
+                  }}
+                >
+                  <input
+                    autoFocus
+                    required
+                    maxLength={300}
+                    aria-label={`Why ${r.name} is on hold`}
+                    placeholder="Why, e.g. Smith v. Harbor, notice of 3 March"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    onKeyDown={(e) => e.key === "Escape" && setHolding("")}
+                  />
+                  <Button size="sm" type="submit" variant="accent" disabled={busy || !reason.trim()}>
+                    Put on hold
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setHolding("")}>
+                    Cancel
+                  </Button>
+                </form>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="page-empty">
+          <h2>{wanted ? "No closed room has that name" : "No closed rooms"}</h2>
+          {!wanted && <p>When a team closes its room, it shows up here.</p>}
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function ClosedRooms() {
   const [data, setData] = useState<{ keep_days: number | null; rooms: ClosedRoom[] } | null>(null);
@@ -99,95 +221,20 @@ export function ClosedRooms() {
         </label>
       </div>
 
-      <section className="page-sec">
-        {data.rooms.length > 8 && (
-          <div className="page-search">
-            <Search size={14} />
-            <input
-              aria-label="Find a closed room"
-              placeholder="Find a room…"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-          </div>
-        )}
-        {rooms.length ? (
-          <div className="row-list">
-            {rooms.map((r) => (
-              <div key={r.space_id} className="list-row closed-room">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-3">
-                    <strong className="list-row-title">{r.name}</strong>
-                    {r.held_at ? (
-                      <span className="state is-warn lbl">Legal hold</span>
-                    ) : (
-                      r.past_keeping && <span className="state lbl">Past its keeping period</span>
-                    )}
-                  </div>
-                  <div className="list-row-meta">
-                    Closed {day(r.closed_at)} by {r.closed_by}
-                    {r.held_at
-                      ? ` · Held ${day(r.held_at)} by ${r.held_by}`
-                      : r.keep_until && ` · Keep until ${day(r.keep_until)}`}
-                  </div>
-                  {r.held_at && r.hold_reason && <p className="list-row-note">{r.hold_reason}</p>}
-                </div>
-                {r.held_at ? (
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void release(r)}>
-                    Release hold
-                  </Button>
-                ) : (
-                  holding !== r.space_id && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setReason("");
-                        setHolding(r.space_id);
-                      }}
-                    >
-                      Put on hold
-                    </Button>
-                  )
-                )}
-                {holding === r.space_id && !r.held_at && (
-                  <form
-                    className="closed-hold"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void act(() => closingApi.hold(r.space_id, true, reason.trim())).then(
-                        (ok) => ok && setHolding(""),
-                      );
-                    }}
-                  >
-                    <input
-                      autoFocus
-                      required
-                      maxLength={300}
-                      aria-label={`Why ${r.name} is on hold`}
-                      placeholder="Why, e.g. Smith v. Harbor, notice of 3 March"
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                      onKeyDown={(e) => e.key === "Escape" && setHolding("")}
-                    />
-                    <Button size="sm" type="submit" variant="accent" disabled={busy || !reason.trim()}>
-                      Put on hold
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setHolding("")}>
-                      Cancel
-                    </Button>
-                  </form>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="page-empty">
-            <h2>{wanted ? "No closed room has that name" : "No closed rooms"}</h2>
-            {!wanted && <p>When a team closes its room, it shows up here.</p>}
-          </div>
-        )}
-      </section>
+      <ClosedRoomList
+        data={data}
+        busy={busy}
+        act={act}
+        release={release}
+        q={q}
+        setQ={setQ}
+        holding={holding}
+        setHolding={setHolding}
+        reason={reason}
+        setReason={setReason}
+        wanted={wanted}
+        rooms={rooms}
+      />
     </div>
   );
 }

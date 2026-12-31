@@ -13,13 +13,20 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import type { Person, Space } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
 import type { AppRoute } from "@/lib/router";
 import { cn, dateTime } from "@/lib/utils";
-import { ago, widgetsApi, type Widget, type WidgetDraft, type WidgetShare } from "@/lib/widgets";
+import { ago, type Board, widgetsApi, type Widget, type WidgetDraft, type WidgetShare } from "@/lib/widgets";
 import { Menu, MenuItem } from "../ui/Menu";
 import { Page } from "../ui/Page";
 import { Button } from "../ui/primitives";
@@ -36,34 +43,15 @@ function greeting(name: string, hour = new Date().getHours()): string {
   return `${part}, ${name.trim().split(/\s+/)[0]}`;
 }
 
-export function BoardView({
-  me,
-  spaces,
-  navigate,
-  onAsk,
-  liveVersion,
-  onNotificationsRead,
-  widgetId,
-  shareId,
-  tabs,
-  onBoardsChanged,
-}: {
-  me: Person;
-  spaces: Space[];
-  navigate: (route: AppRoute, replace?: boolean) => void;
-  onAsk: (text: string) => Promise<boolean>;
-  liveVersion?: number;
-  onNotificationsRead?: () => void;
-  widgetId?: string;
-  shareId?: string;
-  tabs?: ReactNode;
-  onBoardsChanged?: () => void;
-}) {
-  const { board, problem, stale, reading, refresh, load, apply } = useWidgets(
-    widgetsApi.board,
-    widgetsApi.refresh,
-  );
-  const widgets = board?.widgets ?? [];
+function useBoardEdits(
+  widgetId: string | undefined,
+  apply: (
+    change: ((b: Board) => Board) | null,
+    save: () => Promise<unknown>,
+    done?: string,
+  ) => Promise<boolean>,
+  widgets: Widget[],
+) {
   const reorder = (id: string, to: number) => {
     const from = widgets.findIndex((w) => w.widget_id === id);
     if (from < 0 || to < 0 || to >= widgets.length || from === to) return;
@@ -120,6 +108,179 @@ export function BoardView({
   useEffect(() => {
     if (found) document.getElementById(widgetId!)?.scrollIntoView?.({ block: "center" });
   }, [found, widgetId]);
+  return { reorder, dialog, setDialog, save, remove };
+}
+
+type BoardHeaderActionsProps = {
+  board: Board | null;
+  reading: Set<string>;
+  refresh: (ids: string[], force?: boolean) => Promise<void>;
+  widgets: Widget[];
+  setDialog: Dispatch<SetStateAction<{ open: boolean; widget: Widget | null }>>;
+  live: string[];
+  setMaking: Dispatch<SetStateAction<boolean>>;
+};
+
+function BoardHeaderActions({
+  board,
+  reading,
+  refresh,
+  widgets,
+  setDialog,
+  live,
+  setMaking,
+}: BoardHeaderActionsProps) {
+  return (
+    <>
+      {live.length > 0 && (
+        <Button variant="ghost" disabled={reading.size > 0} onClick={() => void refresh(live, true)}>
+          <RefreshCw size={14} className={cn(reading.size > 0 && "animate-spin")} /> Refresh
+        </Button>
+      )}
+      {live.length > 0 && (
+        <Button variant="ghost" onClick={() => setMaking(true)}>
+          <Users size={14} /> Share as a board
+        </Button>
+      )}
+      <Button
+        disabled={!board || widgets.length >= board.max_widgets}
+        onClick={() => setDialog({ open: true, widget: null })}
+      >
+        <Plus size={14} /> Add widget
+      </Button>
+    </>
+  );
+}
+
+type WidgetCardHeaderProps = {
+  refresh: (ids: string[], force?: boolean) => Promise<void>;
+  apply: (
+    change: ((b: Board) => Board) | null,
+    save: () => Promise<unknown>,
+    done?: string,
+  ) => Promise<boolean>;
+  widgets: Widget[];
+  reorder: (id: string, to: number) => void;
+  setDialog: Dispatch<SetStateAction<{ open: boolean; widget: Widget | null }>>;
+  remove: (w: Widget) => Promise<void>;
+  setSharing: Dispatch<SetStateAction<Widget | null>>;
+  setDragged: Dispatch<SetStateAction<string | null>>;
+  setOver: Dispatch<SetStateAction<string | null>>;
+  w: Widget;
+  i: number;
+};
+
+function WidgetCardHeader({
+  refresh,
+  apply,
+  widgets,
+  reorder,
+  setDialog,
+  remove,
+  setSharing,
+  setDragged,
+  setOver,
+  w,
+  i,
+}: WidgetCardHeaderProps) {
+  return (
+    <header
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", w.title);
+        setDragged(w.widget_id);
+      }}
+      onDragEnd={() => {
+        setDragged(null);
+        setOver(null);
+      }}
+    >
+      <h2>{w.title}</h2>
+      <GripVertical size={14} className="widget-grip" aria-hidden="true" />
+      <Menu
+        label={`Options for ${w.title}`}
+        align="end"
+        trigger={<EllipsisVertical size={15} />}
+        triggerClassName="icon-tiny"
+      >
+        {w.spec.type === "data" && (
+          <MenuItem icon={<RefreshCw size={14} />} onClick={() => void refresh([w.widget_id], true)}>
+            Refresh now
+          </MenuItem>
+        )}
+        <MenuItem icon={<Pencil size={14} />} onClick={() => setDialog({ open: true, widget: w })}>
+          Edit
+        </MenuItem>
+        {w.spec.type === "data" && (
+          <MenuItem icon={<Share2 size={14} />} onClick={() => setSharing(w)}>
+            Share
+          </MenuItem>
+        )}
+        {SIZES.filter((s) => s.value !== w.size).map((s) => (
+          <MenuItem
+            key={s.value}
+            icon={<LayoutGrid size={14} />}
+            onClick={() =>
+              void apply(
+                (b) => ({
+                  ...b,
+                  widgets: b.widgets.map((x) => (x.widget_id === w.widget_id ? { ...x, size: s.value } : x)),
+                }),
+                () => widgetsApi.change(w.widget_id, { size: s.value }),
+              )
+            }
+          >
+            Make {s.label.toLowerCase()}
+          </MenuItem>
+        ))}
+        <MenuItem icon={<ArrowUp size={14} />} disabled={i === 0} onClick={() => reorder(w.widget_id, i - 1)}>
+          Move earlier
+        </MenuItem>
+        <MenuItem
+          icon={<ArrowDown size={14} />}
+          disabled={i === widgets.length - 1}
+          onClick={() => reorder(w.widget_id, i + 1)}
+        >
+          Move later
+        </MenuItem>
+        <MenuItem icon={<Trash2 size={14} />} onClick={() => void remove(w)}>
+          Remove
+        </MenuItem>
+      </Menu>
+    </header>
+  );
+}
+
+export function BoardView({
+  me,
+  spaces,
+  navigate,
+  onAsk,
+  liveVersion,
+  onNotificationsRead,
+  widgetId,
+  shareId,
+  tabs,
+  onBoardsChanged,
+}: {
+  me: Person;
+  spaces: Space[];
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  onAsk: (text: string) => Promise<boolean>;
+  liveVersion?: number;
+  onNotificationsRead?: () => void;
+  widgetId?: string;
+  shareId?: string;
+  tabs?: ReactNode;
+  onBoardsChanged?: () => void;
+}) {
+  const { board, problem, stale, reading, refresh, load, apply } = useWidgets(
+    widgetsApi.board,
+    widgetsApi.refresh,
+  );
+  const widgets = board?.widgets ?? [];
+  const { reorder, dialog, setDialog, save, remove } = useBoardEdits(widgetId, apply, widgets);
   const live = widgets.filter((w) => w.spec.type === "data").map((w) => w.widget_id);
   const [making, setMaking] = useState(false);
   const [sharing, setSharing] = useState<Widget | null>(null);
@@ -132,24 +293,15 @@ export function BoardView({
       tabs={tabs}
       busy={(!board && !problem) || reading.size > 0}
       actions={
-        <>
-          {live.length > 0 && (
-            <Button variant="ghost" disabled={reading.size > 0} onClick={() => void refresh(live, true)}>
-              <RefreshCw size={14} className={cn(reading.size > 0 && "animate-spin")} /> Refresh
-            </Button>
-          )}
-          {live.length > 0 && (
-            <Button variant="ghost" onClick={() => setMaking(true)}>
-              <Users size={14} /> Share as a board
-            </Button>
-          )}
-          <Button
-            disabled={!board || widgets.length >= board.max_widgets}
-            onClick={() => setDialog({ open: true, widget: null })}
-          >
-            <Plus size={14} /> Add widget
-          </Button>
-        </>
+        <BoardHeaderActions
+          board={board}
+          reading={reading}
+          refresh={refresh}
+          widgets={widgets}
+          setDialog={setDialog}
+          live={live}
+          setMaking={setMaking}
+        />
       }
     >
       <AskBox onAsk={onAsk} />
@@ -198,80 +350,19 @@ export function BoardView({
                 setOver(null);
               }}
             >
-              <header
-                draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = "move";
-                  e.dataTransfer.setData("text/plain", w.title);
-                  setDragged(w.widget_id);
-                }}
-                onDragEnd={() => {
-                  setDragged(null);
-                  setOver(null);
-                }}
-              >
-                <h2>{w.title}</h2>
-                <GripVertical size={14} className="widget-grip" aria-hidden="true" />
-                <Menu
-                  label={`Options for ${w.title}`}
-                  align="end"
-                  trigger={<EllipsisVertical size={15} />}
-                  triggerClassName="icon-tiny"
-                >
-                  {w.spec.type === "data" && (
-                    <MenuItem
-                      icon={<RefreshCw size={14} />}
-                      onClick={() => void refresh([w.widget_id], true)}
-                    >
-                      Refresh now
-                    </MenuItem>
-                  )}
-                  <MenuItem icon={<Pencil size={14} />} onClick={() => setDialog({ open: true, widget: w })}>
-                    Edit
-                  </MenuItem>
-                  {w.spec.type === "data" && (
-                    <MenuItem icon={<Share2 size={14} />} onClick={() => setSharing(w)}>
-                      Share
-                    </MenuItem>
-                  )}
-                  {SIZES.filter((s) => s.value !== w.size).map((s) => (
-                    <MenuItem
-                      key={s.value}
-                      icon={<LayoutGrid size={14} />}
-                      onClick={() =>
-                        void apply(
-                          (b) => ({
-                            ...b,
-                            widgets: b.widgets.map((x) =>
-                              x.widget_id === w.widget_id ? { ...x, size: s.value } : x,
-                            ),
-                          }),
-                          () => widgetsApi.change(w.widget_id, { size: s.value }),
-                        )
-                      }
-                    >
-                      Make {s.label.toLowerCase()}
-                    </MenuItem>
-                  ))}
-                  <MenuItem
-                    icon={<ArrowUp size={14} />}
-                    disabled={i === 0}
-                    onClick={() => reorder(w.widget_id, i - 1)}
-                  >
-                    Move earlier
-                  </MenuItem>
-                  <MenuItem
-                    icon={<ArrowDown size={14} />}
-                    disabled={i === widgets.length - 1}
-                    onClick={() => reorder(w.widget_id, i + 1)}
-                  >
-                    Move later
-                  </MenuItem>
-                  <MenuItem icon={<Trash2 size={14} />} onClick={() => void remove(w)}>
-                    Remove
-                  </MenuItem>
-                </Menu>
-              </header>
+              <WidgetCardHeader
+                refresh={refresh}
+                apply={apply}
+                widgets={widgets}
+                reorder={reorder}
+                setDialog={setDialog}
+                remove={remove}
+                setSharing={setSharing}
+                setDragged={setDragged}
+                setOver={setOver}
+                w={w}
+                i={i}
+              />
               <div className="widget-body">
                 {w.spec.type === "inbox" ? (
                   <InboxWidget navigate={navigate} liveVersion={liveVersion} onRead={onNotificationsRead} />

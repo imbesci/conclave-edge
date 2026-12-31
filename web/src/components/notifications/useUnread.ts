@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type Person } from "@/lib/api";
@@ -23,23 +23,17 @@ type UseUnreadOptions = {
   navigate: (route: AppRoute, replace?: boolean) => void;
 };
 
-export function useUnread({
-  me,
-  reauthOverlay,
-  onAuthExpired,
-  onRoomsChanged,
-  onPendingChanged,
-  onFeaturesChanged,
-  navigate,
-}: UseUnreadOptions) {
-  const callbacksRef = useRef({
-    onAuthExpired,
-    onRoomsChanged,
-    onPendingChanged,
-    onFeaturesChanged,
-    navigate,
-  });
-  callbacksRef.current = { onAuthExpired, onRoomsChanged, onPendingChanged, onFeaturesChanged, navigate };
+function useUnreadSummary(
+  me: Person | null,
+  reauthOverlay: boolean,
+  callbacksRef: RefObject<{
+    onAuthExpired: () => void;
+    onRoomsChanged: () => void;
+    onPendingChanged: (() => void) | undefined;
+    onFeaturesChanged: ((features?: Record<string, boolean>) => void) | undefined;
+    navigate: (route: AppRoute, replace?: boolean) => void;
+  }>,
+) {
   const principalId = me?.principal_id ?? "";
   const principalIdRef = useRef(principalId);
   principalIdRef.current = principalId;
@@ -233,6 +227,28 @@ export function useUnread({
       return { ...prev, rooms: keep ? [...rest, updated] : rest };
     });
   }, []);
+  return { summary, refreshUnread, liveVersion, liveRef, liveConnectedRef, unreadBySpace, patchRoomLocal };
+}
+
+export function useUnread({
+  me,
+  reauthOverlay,
+  onAuthExpired,
+  onRoomsChanged,
+  onPendingChanged,
+  onFeaturesChanged,
+  navigate,
+}: UseUnreadOptions) {
+  const callbacksRef = useRef({
+    onAuthExpired,
+    onRoomsChanged,
+    onPendingChanged,
+    onFeaturesChanged,
+    navigate,
+  });
+  callbacksRef.current = { onAuthExpired, onRoomsChanged, onPendingChanged, onFeaturesChanged, navigate };
+  const { summary, refreshUnread, liveVersion, liveRef, liveConnectedRef, unreadBySpace, patchRoomLocal } =
+    useUnreadSummary(me, reauthOverlay, callbacksRef);
   const markRoomRead = useCallback(
     async (spaceId: string, messageId?: string) => {
       try {

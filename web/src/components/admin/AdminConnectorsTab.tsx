@@ -1,5 +1,5 @@
 import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type ConnectorConfig, type Division, type Space } from "@/lib/api";
@@ -111,34 +111,23 @@ const origin = (url: string) => {
   }
 };
 
-export function AdminConnectorsTab({
-  connectors,
-  divisions,
-  spaces,
-  mayEdit,
+type UseConnectorActionsOptions = {
+  onChanged: () => void;
+  setConnModal: Dispatch<SetStateAction<{ editing?: ConnectorConfig } | null>>;
+  connSecretInput: string;
+  setConnSecretInput: Dispatch<SetStateAction<string>>;
+  connForm: ConnectorForm;
+  setConnForm: Dispatch<SetStateAction<ConnectorForm>>;
+};
+
+function useConnectorActions({
   onChanged,
-}: AdminConnectorsTabProps) {
-  const canCustomConnectors = useFeature("custom_connectors");
-  const canExternalFileSources = useFeature("external_file_sources");
-  const visibleConnectors = useMemo(
-    () =>
-      canCustomConnectors
-        ? connectors
-        : connectors.filter((c) => KNOWN_SERVERS.includes(c.server_id) || c.enabled),
-    [connectors, canCustomConnectors],
-  );
-  const [connSearch, setConnSearch] = useState("");
-  const filteredConnectors = useMemo(() => {
-    const q = connSearch.trim().toLowerCase();
-    return q
-      ? visibleConnectors.filter((c) =>
-          [c.server_id, c.display_name, c.url].some((s) => s.toLowerCase().includes(q)),
-        )
-      : visibleConnectors;
-  }, [visibleConnectors, connSearch]);
-  const [connModal, setConnModal] = useState<{ editing?: ConnectorConfig } | null>(null);
-  const [connSecretInput, setConnSecretInput] = useState("");
-  const [connForm, setConnForm] = useState<ConnectorForm>(EMPTY_CONN);
+  setConnModal,
+  connSecretInput,
+  setConnSecretInput,
+  connForm,
+  setConnForm,
+}: UseConnectorActionsOptions) {
   const openConnEdit = (c?: ConnectorConfig) => {
     setConnForm(
       c
@@ -269,6 +258,511 @@ export function AdminConnectorsTab({
       setDeletingId(null);
     }
   };
+  return {
+    openConnEdit,
+    connSaving,
+    saveConnector,
+    connSecretBusy,
+    clearConnectorSecret,
+    refreshingId,
+    refreshConnectorTools,
+    deletingId,
+    deleteConnector,
+  };
+}
+
+type ConnectorListSectionProps = {
+  divisions: Division[];
+  mayEdit: boolean;
+  canCustomConnectors: boolean;
+  visibleConnectors: ConnectorConfig[];
+  connSearch: string;
+  setConnSearch: Dispatch<SetStateAction<string>>;
+  filteredConnectors: ConnectorConfig[];
+  openConnEdit: (c?: ConnectorConfig) => void;
+  refreshingId: string | null;
+  refreshConnectorTools: (serverId: string) => Promise<void>;
+};
+
+function ConnectorListSection({
+  divisions,
+  mayEdit,
+  canCustomConnectors,
+  visibleConnectors,
+  connSearch,
+  setConnSearch,
+  filteredConnectors,
+  openConnEdit,
+  refreshingId,
+  refreshConnectorTools,
+}: ConnectorListSectionProps) {
+  return (
+    <section className="page-sec">
+      <div className="page-sec-head">
+        <h2 className="page-sec-title">Tools for agents</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {visibleConnectors.length > 8 && (
+            <div className="page-search">
+              <Search size={14} />
+              <input
+                aria-label="Find a connector"
+                value={connSearch}
+                onChange={(e) => setConnSearch(e.target.value)}
+                placeholder="Find a connector…"
+              />
+            </div>
+          )}
+          {mayEdit && canCustomConnectors && (
+            <Button size="sm" variant="outline" onClick={() => openConnEdit()}>
+              <Plus size={13} /> Add connector
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-[7px]">
+        {filteredConnectors.length === 0 ? (
+          <div className="row-list">
+            <div className="list-row lbl">
+              {connSearch.trim()
+                ? "No connector matches."
+                : canCustomConnectors
+                  ? "None yet. Add an MCP server by its address, and agents can use its tools from their next run."
+                  : "Custom connectors are currently disabled."}
+            </div>
+          </div>
+        ) : (
+          filteredConnectors.map((c) => {
+            const tools = c.catalog_tools ?? [];
+            const accessMode = c.access_mode ?? "read_only";
+            const authType = c.auth_type ?? "broker_jwt";
+            const isRefreshing = refreshingId === c.server_id;
+            const isBuiltin = KNOWN_SERVERS.includes(c.server_id);
+            return (
+              <AdminSubRow key={c.server_id} className="flex-col items-stretch gap-1.5">
+                <div className="flex flex-wrap items-start justify-between gap-2.5">
+                  <div className="min-w-0 flex-[1_1_220px]">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <strong>{c.display_name}</strong>
+                      {!c.enabled && <span className="state lbl">Off</span>}
+                      {c.enabled && c.catalog_error && (
+                        <span className="state lbl is-bad">Can’t be reached</span>
+                      )}
+                      {c.enabled && authType === "bearer_secret" && !c.has_secret && (
+                        <span className="state lbl is-warn">Needs a key</span>
+                      )}
+                    </div>
+                    <div className="lbl mt-0.5">
+                      {[
+                        accessMode === "read_write" ? "Reads and changes" : "Reads only",
+                        c.rollout_scope === "divisions"
+                          ? divisions
+                              .filter((d) => c.allowed_divisions.includes(d.division_id))
+                              .map((d) => d.display_name)
+                              .join(", ") || SCOPES.divisions
+                          : c.rollout_scope === "spaces"
+                            ? SCOPES.spaces
+                            : SCOPES.global,
+                        `${SIGN_INS.find((x) => x.id === authType)?.short}${authType === "bearer_secret" && c.has_secret && c.secret_hint ? ` (${c.secret_hint})` : ""}`,
+                        (c.label_groups ?? []).length > 0
+                          ? `Groups: ${(c.label_groups ?? []).join(", ")}`
+                          : c.is_public_data
+                            ? "Public data"
+                            : "",
+                        tools.length > 0 && (tools.length === 1 ? "1 tool" : `${tools.length} tools`),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                    {c.description && <div className="lbl mt-[3px] text-[var(--text)]">{c.description}</div>}
+                    <div className="lbl mt-0.5 [overflow-wrap:anywhere]">
+                      {c.url}
+                      {c.catalog_synced_at ? ` · tools read ${dateTime(c.catalog_synced_at)}` : ""}
+                    </div>
+                    {c.catalog_error && (
+                      <div className="lbl mt-[3px] text-[var(--alert-ink)]">{c.catalog_error}</div>
+                    )}
+                  </div>
+                  {mayEdit && (
+                    <div className="flex max-w-full flex-wrap items-center gap-1">
+                      {(canCustomConnectors || isBuiltin) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={Boolean(refreshingId)}
+                          onClick={() => void refreshConnectorTools(c.server_id)}
+                        >
+                          <RefreshCw size={12} className={isRefreshing ? "animate-spin" : undefined} />
+                          {isRefreshing ? "Reading…" : "Refresh tools"}
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" onClick={() => openConnEdit(c)}>
+                        <Pencil size={12} /> Edit
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                {tools.length > 0 && (
+                  <details className="lbl pl-0.5">
+                    <summary className="cursor-pointer select-none">See its tools</summary>
+                    <div className="mt-1.5 flex flex-col gap-[3px] pl-2.5">
+                      {tools.map((t) => (
+                        <div key={t.name} className="flex flex-wrap items-baseline gap-2">
+                          <code>{`${c.server_id}.${t.name}`}</code>
+                          {t.description && <span>{t.description}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </AdminSubRow>
+            );
+          })
+        )}
+      </div>
+    </section>
+  );
+}
+
+type DeleteConnectorButtonProps = {
+  connModal: { editing?: ConnectorConfig } | null;
+  setConnModal: Dispatch<SetStateAction<{ editing?: ConnectorConfig } | null>>;
+  connSaving: boolean;
+  deletingId: string | null;
+  deleteConnector: (serverId: string) => Promise<void>;
+};
+
+function DeleteConnectorButton({
+  connModal,
+  setConnModal,
+  connSaving,
+  deletingId,
+  deleteConnector,
+}: DeleteConnectorButtonProps) {
+  return (
+    <>
+      <div>
+        {connModal?.editing && !KNOWN_SERVERS.includes(connModal.editing.server_id) && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={Boolean(deletingId) || connSaving}
+            onClick={() => void deleteConnector(connModal.editing!.server_id)}
+          >
+            <Trash2 size={12} />{" "}
+            {deletingId === connModal.editing.server_id ? "Deleting…" : "Delete connector"}
+          </Button>
+        )}
+      </div>
+      <div className="flex gap-2">
+        <Button variant="outline" onClick={() => setConnModal(null)}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="accent" disabled={connSaving}>
+          {connSaving ? "Saving…" : "Save connector"}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+type ConnectorNameFieldsProps = {
+  connForm: ConnectorForm;
+  set: (patch: Partial<ConnectorForm>) => void;
+  editing: ConnectorConfig | undefined;
+};
+
+function ConnectorNameFields({ connForm, set, editing }: ConnectorNameFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <AdminField label="Name">
+        <input
+          required
+          value={connForm.display_name}
+          placeholder="NetSuite"
+          onChange={(e) =>
+            set({
+              display_name: e.target.value,
+              ...(!editing && connForm.server_id === shortNameFrom(connForm.display_name)
+                ? { server_id: shortNameFrom(e.target.value) }
+                : {}),
+            })
+          }
+        />
+      </AdminField>
+      <AdminField
+        label="Short name"
+        hint={
+          editing
+            ? undefined
+            : `Its tools are called ${connForm.server_id || "netsuite"}.something. This can’t be changed later.`
+        }
+      >
+        <input
+          required
+          minLength={2}
+          maxLength={24}
+          pattern="[a-z][a-z0-9_\-]+"
+          title="Small letters, digits, _ and -"
+          disabled={Boolean(editing)}
+          value={connForm.server_id}
+          onChange={(e) => set({ server_id: e.target.value.toLowerCase() })}
+          placeholder="netsuite"
+        />
+      </AdminField>
+    </div>
+  );
+}
+
+type ConnectorSignInFieldsProps = {
+  connSecretInput: string;
+  setConnSecretInput: Dispatch<SetStateAction<string>>;
+  connForm: ConnectorForm;
+  connSecretBusy: boolean;
+  clearConnectorSecret: (serverId: string) => Promise<void>;
+  set: (patch: Partial<ConnectorForm>) => void;
+  editing: ConnectorConfig | undefined;
+};
+
+function ConnectorSignInFields({
+  connSecretInput,
+  setConnSecretInput,
+  connForm,
+  connSecretBusy,
+  clearConnectorSecret,
+  set,
+  editing,
+}: ConnectorSignInFieldsProps) {
+  return (
+    <PickField label="How Conclave signs in to it">
+      <div className="row-list" role="radiogroup" aria-label="How Conclave signs in to it">
+        {SIGN_INS.map((o) => {
+          const on = connForm.auth_type === o.id;
+          return (
+            <div key={o.id} className="pick-group">
+              <label className="pick-row">
+                <input
+                  type="radio"
+                  name="conn-sign-in"
+                  checked={on}
+                  onChange={() => set({ auth_type: o.id })}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block">{o.label}</span>
+                  <span className="lbl block">{o.about}</span>
+                </span>
+              </label>
+              {on && o.id === "bearer_secret" && (
+                <div className="flex flex-wrap items-center gap-1.5 pr-3 pb-3 pl-[35px]">
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    aria-label="Key"
+                    className="h-[34px] min-w-0 flex-[1_1_200px] rounded-lg border border-[var(--input)] bg-[var(--card)] px-2.5 text-[13px] text-[var(--text)]"
+                    value={connSecretInput}
+                    onChange={(e) => setConnSecretInput(e.target.value)}
+                    placeholder={
+                      editing?.has_secret
+                        ? `Saved (${editing.secret_hint || "hidden"}). Paste a new one to replace it`
+                        : "Paste the key or token from the service"
+                    }
+                  />
+                  {editing?.has_secret && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={connSecretBusy}
+                      onClick={() => void clearConnectorSecret(editing.server_id)}
+                    >
+                      Delete the key
+                    </Button>
+                  )}
+                </div>
+              )}
+              {on && o.id === "user_oauth" && (
+                <div className="pr-3 pb-3 pl-[35px]">
+                  <AdminToggle
+                    checked={connForm.allow_shared_room_reads}
+                    onChange={(allow_shared_room_reads) => set({ allow_shared_room_reads })}
+                    label="Also in shared rooms, where others see what was read"
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </PickField>
+  );
+}
+
+type ConnectorClassificationProps = { connForm: ConnectorForm; set: (patch: Partial<ConnectorForm>) => void };
+
+function ConnectorClassification({ connForm, set }: ConnectorClassificationProps) {
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2">
+      <div className="lbl font-semibold">
+        Data classification (required — choose either restricted groups OR public data)
+      </div>
+      <AdminToggle
+        checked={connForm.is_public_data}
+        onChange={(is_public_data) =>
+          set({ is_public_data, ...(is_public_data ? { label_groups: "" } : {}) })
+        }
+        label="Firmwide / public data (no restricted access groups)"
+      />
+      {!connForm.is_public_data && (
+        <AdminField label="Required access groups (comma-separated group IDs)">
+          <input
+            value={connForm.label_groups}
+            onChange={(e) => set({ label_groups: e.target.value })}
+            placeholder="deal_titan, ib_mna"
+          />
+        </AdminField>
+      )}
+    </div>
+  );
+}
+
+type ConnectorPermissionFieldsProps = {
+  connForm: ConnectorForm;
+  set: (patch: Partial<ConnectorForm>) => void;
+};
+
+function ConnectorPermissionFields({ connForm, set }: ConnectorPermissionFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <AdminField
+        label="What agents may do with it"
+        hint={
+          connForm.access_mode === "read_write"
+            ? "Somebody approves each change, unless an approval rule says otherwise."
+            : undefined
+        }
+      >
+        <select
+          value={connForm.access_mode}
+          onChange={(e) => set({ access_mode: e.target.value as ConnectorForm["access_mode"] })}
+        >
+          <option value="read_only">Only read</option>
+          <option value="read_write">Read and make changes</option>
+        </select>
+      </AdminField>
+      <AdminField label="Who can use it">
+        <select
+          value={connForm.rollout_scope}
+          onChange={(e) => set({ rollout_scope: e.target.value as ConnectorForm["rollout_scope"] })}
+        >
+          {Object.entries(SCOPES).map(([id, words]) => (
+            <option key={id} value={id}>
+              {words}
+            </option>
+          ))}
+        </select>
+      </AdminField>
+    </div>
+  );
+}
+
+type ConnectorAdvancedDetailsProps = {
+  connForm: ConnectorForm;
+  set: (patch: Partial<ConnectorForm>) => void;
+  itsTools: { id: string; label: string; about: string | undefined }[];
+};
+
+function ConnectorAdvancedDetails({ connForm, set, itsTools }: ConnectorAdvancedDetailsProps) {
+  return (
+    <AdminDetailsBox summary="More">
+      <div className="mt-2.5 flex flex-col gap-3">
+        <AdminField label="Advice for agents (optional)">
+          <textarea
+            rows={2}
+            className="w-full resize-y"
+            value={connForm.instructions}
+            onChange={(e) => set({ instructions: e.target.value })}
+            placeholder="Check that the purchase order matches before you post a bill."
+          />
+        </AdminField>
+        <AdminField label="Give up on a call after">
+          <NumberSelect
+            presets={[10, 30, 60, 120, 300]}
+            words={seconds}
+            value={connForm.timeout_seconds}
+            onChange={(timeout_seconds) => set({ timeout_seconds })}
+          />
+        </AdminField>
+        <PickField
+          label="Tools that only read"
+          hint={
+            itsTools.length
+              ? "These run without approval, and are tried again when something goes wrong."
+              : undefined
+          }
+        >
+          {itsTools.length ? (
+            <PickList
+              label="Tools that only read"
+              options={itsTools}
+              value={connForm.replay_safe_tools}
+              onChange={(replay_safe_tools) => set({ replay_safe_tools })}
+            />
+          ) : (
+            <span className="lbl">
+              Save the connector and press “Refresh tools”. Then you can tick them here.
+            </span>
+          )}
+        </PickField>
+      </div>
+    </AdminDetailsBox>
+  );
+}
+
+export function AdminConnectorsTab({
+  connectors,
+  divisions,
+  spaces,
+  mayEdit,
+  onChanged,
+}: AdminConnectorsTabProps) {
+  const canCustomConnectors = useFeature("custom_connectors");
+  const canExternalFileSources = useFeature("external_file_sources");
+  const visibleConnectors = useMemo(
+    () =>
+      canCustomConnectors
+        ? connectors
+        : connectors.filter((c) => KNOWN_SERVERS.includes(c.server_id) || c.enabled),
+    [connectors, canCustomConnectors],
+  );
+  const [connSearch, setConnSearch] = useState("");
+  const filteredConnectors = useMemo(() => {
+    const q = connSearch.trim().toLowerCase();
+    return q
+      ? visibleConnectors.filter((c) =>
+          [c.server_id, c.display_name, c.url].some((s) => s.toLowerCase().includes(q)),
+        )
+      : visibleConnectors;
+  }, [visibleConnectors, connSearch]);
+  const [connModal, setConnModal] = useState<{ editing?: ConnectorConfig } | null>(null);
+  const [connSecretInput, setConnSecretInput] = useState("");
+  const [connForm, setConnForm] = useState<ConnectorForm>(EMPTY_CONN);
+  const {
+    openConnEdit,
+    connSaving,
+    saveConnector,
+    connSecretBusy,
+    clearConnectorSecret,
+    refreshingId,
+    refreshConnectorTools,
+    deletingId,
+    deleteConnector,
+  } = useConnectorActions({
+    onChanged,
+    setConnModal,
+    connSecretInput,
+    setConnSecretInput,
+    connForm,
+    setConnForm,
+  });
   const set = (patch: Partial<ConnectorForm>) => setConnForm((f) => ({ ...f, ...patch }));
   const editing = connModal?.editing;
   const losesKey =
@@ -288,132 +782,18 @@ export function AdminConnectorsTab({
     <div data-testid="conclave-admin-connectors-tab" className="flex flex-col gap-4">
       {mayEdit && canExternalFileSources && <FileSourcesSection />}
 
-      <section className="page-sec">
-        <div className="page-sec-head">
-          <h2 className="page-sec-title">Tools for agents</h2>
-          <div className="flex flex-wrap items-center gap-2">
-            {visibleConnectors.length > 8 && (
-              <div className="page-search">
-                <Search size={14} />
-                <input
-                  aria-label="Find a connector"
-                  value={connSearch}
-                  onChange={(e) => setConnSearch(e.target.value)}
-                  placeholder="Find a connector…"
-                />
-              </div>
-            )}
-            {mayEdit && canCustomConnectors && (
-              <Button size="sm" variant="outline" onClick={() => openConnEdit()}>
-                <Plus size={13} /> Add connector
-              </Button>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-[7px]">
-          {filteredConnectors.length === 0 ? (
-            <div className="row-list">
-              <div className="list-row lbl">
-                {connSearch.trim()
-                  ? "No connector matches."
-                  : canCustomConnectors
-                    ? "None yet. Add an MCP server by its address, and agents can use its tools from their next run."
-                    : "Custom connectors are currently disabled."}
-              </div>
-            </div>
-          ) : (
-            filteredConnectors.map((c) => {
-              const tools = c.catalog_tools ?? [];
-              const accessMode = c.access_mode ?? "read_only";
-              const authType = c.auth_type ?? "broker_jwt";
-              const isRefreshing = refreshingId === c.server_id;
-              const isBuiltin = KNOWN_SERVERS.includes(c.server_id);
-              return (
-                <AdminSubRow key={c.server_id} className="flex-col items-stretch gap-1.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2.5">
-                    <div className="min-w-0 flex-[1_1_220px]">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <strong>{c.display_name}</strong>
-                        {!c.enabled && <span className="state lbl">Off</span>}
-                        {c.enabled && c.catalog_error && (
-                          <span className="state lbl is-bad">Can’t be reached</span>
-                        )}
-                        {c.enabled && authType === "bearer_secret" && !c.has_secret && (
-                          <span className="state lbl is-warn">Needs a key</span>
-                        )}
-                      </div>
-                      <div className="lbl mt-0.5">
-                        {[
-                          accessMode === "read_write" ? "Reads and changes" : "Reads only",
-                          c.rollout_scope === "divisions"
-                            ? divisions
-                                .filter((d) => c.allowed_divisions.includes(d.division_id))
-                                .map((d) => d.display_name)
-                                .join(", ") || SCOPES.divisions
-                            : c.rollout_scope === "spaces"
-                              ? SCOPES.spaces
-                              : SCOPES.global,
-                          `${SIGN_INS.find((x) => x.id === authType)?.short}${authType === "bearer_secret" && c.has_secret && c.secret_hint ? ` (${c.secret_hint})` : ""}`,
-                          (c.label_groups ?? []).length > 0
-                            ? `Groups: ${(c.label_groups ?? []).join(", ")}`
-                            : c.is_public_data
-                              ? "Public data"
-                              : "",
-                          tools.length > 0 && (tools.length === 1 ? "1 tool" : `${tools.length} tools`),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
-                      {c.description && (
-                        <div className="lbl mt-[3px] text-[var(--text)]">{c.description}</div>
-                      )}
-                      <div className="lbl mt-0.5 [overflow-wrap:anywhere]">
-                        {c.url}
-                        {c.catalog_synced_at ? ` · tools read ${dateTime(c.catalog_synced_at)}` : ""}
-                      </div>
-                      {c.catalog_error && (
-                        <div className="lbl mt-[3px] text-[var(--alert-ink)]">{c.catalog_error}</div>
-                      )}
-                    </div>
-                    {mayEdit && (
-                      <div className="flex max-w-full flex-wrap items-center gap-1">
-                        {(canCustomConnectors || isBuiltin) && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={Boolean(refreshingId)}
-                            onClick={() => void refreshConnectorTools(c.server_id)}
-                          >
-                            <RefreshCw size={12} className={isRefreshing ? "animate-spin" : undefined} />
-                            {isRefreshing ? "Reading…" : "Refresh tools"}
-                          </Button>
-                        )}
-                        <Button size="sm" variant="ghost" onClick={() => openConnEdit(c)}>
-                          <Pencil size={12} /> Edit
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                  {tools.length > 0 && (
-                    <details className="lbl pl-0.5">
-                      <summary className="cursor-pointer select-none">See its tools</summary>
-                      <div className="mt-1.5 flex flex-col gap-[3px] pl-2.5">
-                        {tools.map((t) => (
-                          <div key={t.name} className="flex flex-wrap items-baseline gap-2">
-                            <code>{`${c.server_id}.${t.name}`}</code>
-                            {t.description && <span>{t.description}</span>}
-                          </div>
-                        ))}
-                      </div>
-                    </details>
-                  )}
-                </AdminSubRow>
-              );
-            })
-          )}
-        </div>
-      </section>
+      <ConnectorListSection
+        divisions={divisions}
+        mayEdit={mayEdit}
+        canCustomConnectors={canCustomConnectors}
+        visibleConnectors={visibleConnectors}
+        connSearch={connSearch}
+        setConnSearch={setConnSearch}
+        filteredConnectors={filteredConnectors}
+        openConnEdit={openConnEdit}
+        refreshingId={refreshingId}
+        refreshConnectorTools={refreshConnectorTools}
+      />
 
       <Modal
         open={Boolean(connModal)}
@@ -424,68 +804,16 @@ export function AdminConnectorsTab({
         onSubmit={(e) => void saveConnector(e)}
         footerClassName="justify-between"
         footer={
-          <>
-            <div>
-              {connModal?.editing && !KNOWN_SERVERS.includes(connModal.editing.server_id) && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={Boolean(deletingId) || connSaving}
-                  onClick={() => void deleteConnector(connModal.editing!.server_id)}
-                >
-                  <Trash2 size={12} />{" "}
-                  {deletingId === connModal.editing.server_id ? "Deleting…" : "Delete connector"}
-                </Button>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setConnModal(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="accent" disabled={connSaving}>
-                {connSaving ? "Saving…" : "Save connector"}
-              </Button>
-            </div>
-          </>
+          <DeleteConnectorButton
+            connModal={connModal}
+            setConnModal={setConnModal}
+            connSaving={connSaving}
+            deletingId={deletingId}
+            deleteConnector={deleteConnector}
+          />
         }
       >
-        <div className="form-row-2">
-          <AdminField label="Name">
-            <input
-              required
-              value={connForm.display_name}
-              placeholder="NetSuite"
-              onChange={(e) =>
-                set({
-                  display_name: e.target.value,
-                  ...(!editing && connForm.server_id === shortNameFrom(connForm.display_name)
-                    ? { server_id: shortNameFrom(e.target.value) }
-                    : {}),
-                })
-              }
-            />
-          </AdminField>
-          <AdminField
-            label="Short name"
-            hint={
-              editing
-                ? undefined
-                : `Its tools are called ${connForm.server_id || "netsuite"}.something. This can’t be changed later.`
-            }
-          >
-            <input
-              required
-              minLength={2}
-              maxLength={24}
-              pattern="[a-z][a-z0-9_\-]+"
-              title="Small letters, digits, _ and -"
-              disabled={Boolean(editing)}
-              value={connForm.server_id}
-              onChange={(e) => set({ server_id: e.target.value.toLowerCase() })}
-              placeholder="netsuite"
-            />
-          </AdminField>
-        </div>
+        <ConnectorNameFields connForm={connForm} set={set} editing={editing} />
         <AdminField label="Address" hint="An MCP server over HTTP.">
           <input
             required
@@ -502,65 +830,15 @@ export function AdminConnectorsTab({
           />
         </AdminField>
 
-        <PickField label="How Conclave signs in to it">
-          <div className="row-list" role="radiogroup" aria-label="How Conclave signs in to it">
-            {SIGN_INS.map((o) => {
-              const on = connForm.auth_type === o.id;
-              return (
-                <div key={o.id} className="pick-group">
-                  <label className="pick-row">
-                    <input
-                      type="radio"
-                      name="conn-sign-in"
-                      checked={on}
-                      onChange={() => set({ auth_type: o.id })}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block">{o.label}</span>
-                      <span className="lbl block">{o.about}</span>
-                    </span>
-                  </label>
-                  {on && o.id === "bearer_secret" && (
-                    <div className="flex flex-wrap items-center gap-1.5 pr-3 pb-3 pl-[35px]">
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        aria-label="Key"
-                        className="h-[34px] min-w-0 flex-[1_1_200px] rounded-lg border border-[var(--input)] bg-[var(--card)] px-2.5 text-[13px] text-[var(--text)]"
-                        value={connSecretInput}
-                        onChange={(e) => setConnSecretInput(e.target.value)}
-                        placeholder={
-                          editing?.has_secret
-                            ? `Saved (${editing.secret_hint || "hidden"}). Paste a new one to replace it`
-                            : "Paste the key or token from the service"
-                        }
-                      />
-                      {editing?.has_secret && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={connSecretBusy}
-                          onClick={() => void clearConnectorSecret(editing.server_id)}
-                        >
-                          Delete the key
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                  {on && o.id === "user_oauth" && (
-                    <div className="pr-3 pb-3 pl-[35px]">
-                      <AdminToggle
-                        checked={connForm.allow_shared_room_reads}
-                        onChange={(allow_shared_room_reads) => set({ allow_shared_room_reads })}
-                        label="Also in shared rooms, where others see what was read"
-                      />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </PickField>
+        <ConnectorSignInFields
+          connSecretInput={connSecretInput}
+          setConnSecretInput={setConnSecretInput}
+          connForm={connForm}
+          connSecretBusy={connSecretBusy}
+          clearConnectorSecret={clearConnectorSecret}
+          set={set}
+          editing={editing}
+        />
         {!KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) &&
           (connForm.access_mode === "read_only" ||
             (connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads)) && (
@@ -580,27 +858,7 @@ export function AdminConnectorsTab({
           )}
         {connForm.auth_type !== "user_oauth" &&
           !KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) && (
-            <div className="flex flex-col gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2">
-              <div className="lbl font-semibold">
-                Data classification (required — choose either restricted groups OR public data)
-              </div>
-              <AdminToggle
-                checked={connForm.is_public_data}
-                onChange={(is_public_data) =>
-                  set({ is_public_data, ...(is_public_data ? { label_groups: "" } : {}) })
-                }
-                label="Firmwide / public data (no restricted access groups)"
-              />
-              {!connForm.is_public_data && (
-                <AdminField label="Required access groups (comma-separated group IDs)">
-                  <input
-                    value={connForm.label_groups}
-                    onChange={(e) => set({ label_groups: e.target.value })}
-                    placeholder="deal_titan, ib_mna"
-                  />
-                </AdminField>
-              )}
-            </div>
+            <ConnectorClassification connForm={connForm} set={set} />
           )}
         {losesKey && !connSecretInput.trim() && (
           <span role="status" className="lbl text-[var(--warn-ink)]">
@@ -608,36 +866,7 @@ export function AdminConnectorsTab({
           </span>
         )}
 
-        <div className="form-row-2">
-          <AdminField
-            label="What agents may do with it"
-            hint={
-              connForm.access_mode === "read_write"
-                ? "Somebody approves each change, unless an approval rule says otherwise."
-                : undefined
-            }
-          >
-            <select
-              value={connForm.access_mode}
-              onChange={(e) => set({ access_mode: e.target.value as ConnectorForm["access_mode"] })}
-            >
-              <option value="read_only">Only read</option>
-              <option value="read_write">Read and make changes</option>
-            </select>
-          </AdminField>
-          <AdminField label="Who can use it">
-            <select
-              value={connForm.rollout_scope}
-              onChange={(e) => set({ rollout_scope: e.target.value as ConnectorForm["rollout_scope"] })}
-            >
-              {Object.entries(SCOPES).map(([id, words]) => (
-                <option key={id} value={id}>
-                  {words}
-                </option>
-              ))}
-            </select>
-          </AdminField>
-        </div>
+        <ConnectorPermissionFields connForm={connForm} set={set} />
         {connForm.rollout_scope === "divisions" && (
           <PickList
             label="Divisions"
@@ -660,48 +889,7 @@ export function AdminConnectorsTab({
           label="Agents can use it now"
         />
 
-        <AdminDetailsBox summary="More">
-          <div className="mt-2.5 flex flex-col gap-3">
-            <AdminField label="Advice for agents (optional)">
-              <textarea
-                rows={2}
-                className="w-full resize-y"
-                value={connForm.instructions}
-                onChange={(e) => set({ instructions: e.target.value })}
-                placeholder="Check that the purchase order matches before you post a bill."
-              />
-            </AdminField>
-            <AdminField label="Give up on a call after">
-              <NumberSelect
-                presets={[10, 30, 60, 120, 300]}
-                words={seconds}
-                value={connForm.timeout_seconds}
-                onChange={(timeout_seconds) => set({ timeout_seconds })}
-              />
-            </AdminField>
-            <PickField
-              label="Tools that only read"
-              hint={
-                itsTools.length
-                  ? "These run without approval, and are tried again when something goes wrong."
-                  : undefined
-              }
-            >
-              {itsTools.length ? (
-                <PickList
-                  label="Tools that only read"
-                  options={itsTools}
-                  value={connForm.replay_safe_tools}
-                  onChange={(replay_safe_tools) => set({ replay_safe_tools })}
-                />
-              ) : (
-                <span className="lbl">
-                  Save the connector and press “Refresh tools”. Then you can tick them here.
-                </span>
-              )}
-            </PickField>
-          </div>
-        </AdminDetailsBox>
+        <ConnectorAdvancedDetails connForm={connForm} set={set} itsTools={itsTools} />
       </Modal>
     </div>
   );

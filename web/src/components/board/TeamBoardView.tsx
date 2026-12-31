@@ -1,12 +1,12 @@
 import { EllipsisVertical, House, Link2, Pencil, RefreshCw } from "lucide-react";
-import { useCallback, useState, type ReactNode } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import type { Person } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
 import type { AppRoute } from "@/lib/router";
 import { cn } from "@/lib/utils";
-import { boardLink, widgetsApi } from "@/lib/widgets";
+import { boardLink, type TeamBoard, type Widget, widgetsApi } from "@/lib/widgets";
 import { Menu, MenuItem } from "../ui/Menu";
 import { Page } from "../ui/Page";
 import { Button } from "../ui/primitives";
@@ -14,6 +14,120 @@ import { Source } from "./BoardView";
 import { TeamBoardDialog } from "./TeamBoardDialog";
 import { useWidgets } from "./useWidgets";
 import { WidgetBlock } from "./WidgetBlock";
+
+type TeamBoardActionsProps = {
+  board: TeamBoard;
+  reading: Set<string>;
+  refresh: (ids: string[], force?: boolean) => Promise<void>;
+  end: (shareId: string, live: boolean) => Promise<undefined>;
+  copy: () => Promise<string | number>;
+  widgets: Widget[];
+  setChanging: Dispatch<SetStateAction<boolean>>;
+};
+
+function TeamBoardActions({
+  board,
+  reading,
+  refresh,
+  end,
+  copy,
+  widgets,
+  setChanging,
+}: TeamBoardActionsProps) {
+  return (
+    <>
+      {widgets.length > 0 && (
+        <Button
+          variant="ghost"
+          disabled={reading.size > 0}
+          onClick={() =>
+            void refresh(
+              widgets.map((w) => w.widget_id),
+              true,
+            )
+          }
+        >
+          <RefreshCw size={14} className={cn(reading.size > 0 && "animate-spin")} /> Refresh
+        </Button>
+      )}
+      {board.live && (
+        <Button variant="ghost" onClick={() => void copy()}>
+          <Link2 size={14} /> Copy link
+        </Button>
+      )}
+      {board.share_id && (
+        <Button variant="ghost" onClick={() => void end(board.share_id!, true)}>
+          Stop sharing
+        </Button>
+      )}
+      {board.is_owner && board.live && !board.waiting && (
+        <Button onClick={() => setChanging(true)}>
+          <Pencil size={14} /> Change
+        </Button>
+      )}
+    </>
+  );
+}
+
+type TeamBoardGridProps = {
+  boardId: string;
+  stale: string;
+  reading: Set<string>;
+  refresh: (ids: string[], force?: boolean) => Promise<void>;
+  apply: (
+    change: ((b: TeamBoard) => TeamBoard) | null,
+    save: () => Promise<unknown>,
+    done?: string,
+  ) => Promise<boolean>;
+  widgets: Widget[];
+};
+
+function TeamBoardGrid({ boardId, stale, reading, refresh, apply, widgets }: TeamBoardGridProps) {
+  return (
+    <div className="board-grid">
+      {widgets.map((w) => (
+        <section
+          key={w.widget_id}
+          className={cn("widget", `is-${w.size}`)}
+          aria-label={w.title}
+          data-testid="widget"
+        >
+          <header className="!cursor-default">
+            <h2>{w.title}</h2>
+            <Menu
+              label={`Options for ${w.title}`}
+              align="end"
+              trigger={<EllipsisVertical size={15} />}
+              triggerClassName="icon-tiny"
+            >
+              <MenuItem icon={<RefreshCw size={14} />} onClick={() => void refresh([w.widget_id], true)}>
+                Refresh now
+              </MenuItem>
+              <MenuItem
+                icon={<House size={14} />}
+                onClick={() =>
+                  void apply(null, () => widgetsApi.keepFromBoard(boardId, w.widget_id), "Added to your Home")
+                }
+              >
+                Add to my Home
+              </MenuItem>
+            </Menu>
+          </header>
+          <div className="widget-body">
+            {w.rows ? (
+              <WidgetBlock spec={w.spec} rows={w.rows} />
+            ) : (
+              <p className="widget-note">
+                {reading.has(w.widget_id) ? "Loading…" : w.error || stale || "Not loaded yet."}
+              </p>
+            )}
+          </div>
+          <Source widget={w} reading={reading.has(w.widget_id)} problem={w.due ? stale : ""} />
+        </section>
+      ))}
+    </div>
+  );
+}
 
 export function TeamBoardView({
   boardId,
@@ -74,37 +188,15 @@ export function TeamBoardView({
       }
       actions={
         board && (
-          <>
-            {widgets.length > 0 && (
-              <Button
-                variant="ghost"
-                disabled={reading.size > 0}
-                onClick={() =>
-                  void refresh(
-                    widgets.map((w) => w.widget_id),
-                    true,
-                  )
-                }
-              >
-                <RefreshCw size={14} className={cn(reading.size > 0 && "animate-spin")} /> Refresh
-              </Button>
-            )}
-            {board.live && (
-              <Button variant="ghost" onClick={() => void copy()}>
-                <Link2 size={14} /> Copy link
-              </Button>
-            )}
-            {board.share_id && (
-              <Button variant="ghost" onClick={() => void end(board.share_id!, true)}>
-                Stop sharing
-              </Button>
-            )}
-            {board.is_owner && board.live && !board.waiting && (
-              <Button onClick={() => setChanging(true)}>
-                <Pencil size={14} /> Change
-              </Button>
-            )}
-          </>
+          <TeamBoardActions
+            board={board}
+            reading={reading}
+            refresh={refresh}
+            end={end}
+            copy={copy}
+            widgets={widgets}
+            setChanging={setChanging}
+          />
         )
       }
     >
@@ -133,52 +225,14 @@ export function TeamBoardView({
         </div>
       )}
       {widgets.length > 0 && (
-        <div className="board-grid">
-          {widgets.map((w) => (
-            <section
-              key={w.widget_id}
-              className={cn("widget", `is-${w.size}`)}
-              aria-label={w.title}
-              data-testid="widget"
-            >
-              <header className="!cursor-default">
-                <h2>{w.title}</h2>
-                <Menu
-                  label={`Options for ${w.title}`}
-                  align="end"
-                  trigger={<EllipsisVertical size={15} />}
-                  triggerClassName="icon-tiny"
-                >
-                  <MenuItem icon={<RefreshCw size={14} />} onClick={() => void refresh([w.widget_id], true)}>
-                    Refresh now
-                  </MenuItem>
-                  <MenuItem
-                    icon={<House size={14} />}
-                    onClick={() =>
-                      void apply(
-                        null,
-                        () => widgetsApi.keepFromBoard(boardId, w.widget_id),
-                        "Added to your Home",
-                      )
-                    }
-                  >
-                    Add to my Home
-                  </MenuItem>
-                </Menu>
-              </header>
-              <div className="widget-body">
-                {w.rows ? (
-                  <WidgetBlock spec={w.spec} rows={w.rows} />
-                ) : (
-                  <p className="widget-note">
-                    {reading.has(w.widget_id) ? "Loading…" : w.error || stale || "Not loaded yet."}
-                  </p>
-                )}
-              </div>
-              <Source widget={w} reading={reading.has(w.widget_id)} problem={w.due ? stale : ""} />
-            </section>
-          ))}
-        </div>
+        <TeamBoardGrid
+          boardId={boardId}
+          stale={stale}
+          reading={reading}
+          refresh={refresh}
+          apply={apply}
+          widgets={widgets}
+        />
       )}
       {board?.live && (
         <p className="lbl mt-3">

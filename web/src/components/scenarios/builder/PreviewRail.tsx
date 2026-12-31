@@ -3,13 +3,13 @@ import { CheckCircle2, XCircle } from "lucide-react";
 import { NumberTicker } from "@/components/affectui/number-ticker";
 import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
 import { formatInput, formatValue, snap } from "@/lib/scenario-engine";
-import type { ScenarioInputDoc } from "@/lib/scenarios";
+import type { CalculatorTestResults, CalculatorValidateResult, ScenarioInputDoc } from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
 import { Badge, Input } from "../../ui/primitives";
 
 import { Select, Switch } from "./controls";
-import { useBuilder } from "./context";
-import { itemAt, isNumeric, type ItemRef } from "./model";
+import { type Builder, useBuilder } from "./context";
+import { itemAt, isNumeric, type ItemRef, type Issues } from "./model";
 
 const RANGE = "w-full h-5 accent-[var(--brand-accent)] cursor-pointer";
 
@@ -61,6 +61,86 @@ function TryInput({ input }: { input: ScenarioInputDoc }) {
         onChange={(e) => set(snap(bounded, Number(e.target.value)))}
       />
     </label>
+  );
+}
+
+type PreviewResultsCardProps = {
+  onOpenTests: () => void;
+  b: Builder;
+  validation: CalculatorValidateResult | null;
+  issues: Issues;
+  invalid: boolean;
+  tests: CalculatorTestResults | undefined;
+  placed: { ref: ItemRef; label: string; text: string }[];
+  warnings: string[];
+};
+
+function PreviewResultsCard({
+  onOpenTests,
+  b,
+  validation,
+  issues,
+  invalid,
+  tests,
+  placed,
+  warnings,
+}: PreviewResultsCardProps) {
+  return (
+    <div
+      className="cb-card flex flex-col gap-2 text-[13px]"
+      data-testid="builder-checks"
+      data-valid={validation ? String(validation.valid) : "pending"}
+    >
+      {b.validating || !validation ? (
+        <span className="inline-flex items-center gap-2 text-[var(--muted-text)]">
+          <MatrixLoader size={11} active />
+          <ShimmerText active>Checking…</ShimmerText>
+        </span>
+      ) : invalid ? (
+        <>
+          <strong className="inline-flex items-center gap-1.5 text-[var(--alert-ink)]">
+            <XCircle size={14} /> {validation.problems.length}{" "}
+            {validation.problems.length === 1 ? "problem" : "problems"} to fix before saving
+          </strong>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[12.5px] leading-snug">
+            {placed.map((p, i) => (
+              <li key={i}>
+                <button type="button" className="cb-link" onClick={() => b.reveal(p.ref)}>
+                  {p.label}
+                </button>
+                : {p.text}
+              </li>
+            ))}
+            {issues.general.map((text, i) => (
+              <li key={`g${i}`}>{text}</li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <span className="inline-flex items-center gap-1.5">
+          <CheckCircle2 size={14} className="text-[var(--ok)]" /> No problems
+        </span>
+      )}
+      {!b.inRoom && tests && tests.total > 0 && (
+        <button
+          type="button"
+          className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[13px] text-[var(--text)] cursor-pointer hover:underline"
+          onClick={onOpenTests}
+        >
+          {tests.all_passed ? (
+            <CheckCircle2 size={14} className="text-[var(--ok)]" />
+          ) : (
+            <XCircle size={14} className="text-[var(--alert-ink)]" />
+          )}
+          {tests.passed} of {tests.total} tests pass
+        </button>
+      )}
+      {warnings.map((w, i) => (
+        <span key={i} className="text-[12.5px] leading-snug text-[var(--muted-text)]">
+          {w}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -141,61 +221,16 @@ export function PreviewRail({ onOpenTests }: { onOpenTests: () => void }) {
         </div>
       )}
 
-      <div
-        className="cb-card flex flex-col gap-2 text-[13px]"
-        data-testid="builder-checks"
-        data-valid={validation ? String(validation.valid) : "pending"}
-      >
-        {b.validating || !validation ? (
-          <span className="inline-flex items-center gap-2 text-[var(--muted-text)]">
-            <MatrixLoader size={11} active />
-            <ShimmerText active>Checking…</ShimmerText>
-          </span>
-        ) : invalid ? (
-          <>
-            <strong className="inline-flex items-center gap-1.5 text-[var(--alert-ink)]">
-              <XCircle size={14} /> {validation.problems.length}{" "}
-              {validation.problems.length === 1 ? "problem" : "problems"} to fix before saving
-            </strong>
-            <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[12.5px] leading-snug">
-              {placed.map((p, i) => (
-                <li key={i}>
-                  <button type="button" className="cb-link" onClick={() => b.reveal(p.ref)}>
-                    {p.label}
-                  </button>
-                  : {p.text}
-                </li>
-              ))}
-              {issues.general.map((text, i) => (
-                <li key={`g${i}`}>{text}</li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 size={14} className="text-[var(--ok)]" /> No problems
-          </span>
-        )}
-        {!b.inRoom && tests && tests.total > 0 && (
-          <button
-            type="button"
-            className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[13px] text-[var(--text)] cursor-pointer hover:underline"
-            onClick={onOpenTests}
-          >
-            {tests.all_passed ? (
-              <CheckCircle2 size={14} className="text-[var(--ok)]" />
-            ) : (
-              <XCircle size={14} className="text-[var(--alert-ink)]" />
-            )}
-            {tests.passed} of {tests.total} tests pass
-          </button>
-        )}
-        {warnings.map((w, i) => (
-          <span key={i} className="text-[12.5px] leading-snug text-[var(--muted-text)]">
-            {w}
-          </span>
-        ))}
-      </div>
+      <PreviewResultsCard
+        onOpenTests={onOpenTests}
+        b={b}
+        validation={validation}
+        issues={issues}
+        invalid={invalid}
+        tests={tests}
+        placed={placed}
+        warnings={warnings}
+      />
     </aside>
   );
 }

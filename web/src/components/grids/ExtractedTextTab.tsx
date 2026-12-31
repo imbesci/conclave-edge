@@ -7,7 +7,16 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { gridsApi, type FileTextChunk, type FileTextWindow } from "@/lib/grids";
@@ -48,18 +57,25 @@ function shortenFindQuery(raw: string): string | null {
   return clipped.length >= 6 && clipped !== raw.trim() ? clipped : null;
 }
 
-export function ExtractedTextTab({
+type UseTextWindowOptions = {
+  spaceId: string;
+  artifactId: string;
+  initialPage: number | null;
+  initialOrd: number | null;
+  highlight: string | null;
+  setWin: Dispatch<SetStateAction<FileTextWindow | null>>;
+  setChunks: Dispatch<SetStateAction<FileTextChunk[]>>;
+};
+
+function useTextWindow({
   spaceId,
   artifactId,
-  mode,
-  initialPage = null,
-  initialOrd = null,
-  highlight = null,
-  fallbackChunks = [],
-  onRequestComment,
-}: ExtractedTextTabProps) {
-  const [win, setWin] = useState<FileTextWindow | null>(null);
-  const [chunks, setChunks] = useState<FileTextChunk[]>(fallbackChunks);
+  initialPage,
+  initialOrd,
+  highlight,
+  setWin,
+  setChunks,
+}: UseTextWindowOptions) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
@@ -108,8 +124,49 @@ export function ExtractedTextTab({
     if (initialOrd != null && initialOrd >= 0) return { from_ord: Math.max(0, initialOrd - 1) };
     return {};
   }, [initialPage, initialOrd, highlight]);
-  const [pageInput, setPageInput] = useState(initialPage ? String(initialPage) : "");
-  const [findInput, setFindInput] = useState("");
+  return { loading, error, reqSeqRef, loadWindow, initialWindowOpts };
+}
+
+type UseTextFindOptions = {
+  spaceId: string;
+  artifactId: string;
+  initialPage: number | null;
+  initialOrd: number | null;
+  highlight: string | null;
+  win: FileTextWindow | null;
+  setWin: Dispatch<SetStateAction<FileTextWindow | null>>;
+  chunks: FileTextChunk[];
+  reqSeqRef: RefObject<number>;
+  loadWindow: (
+    opts?: { page?: number; from_ord?: number; find?: string },
+    fallbackOrd?: number | null,
+  ) => Promise<void>;
+  initialWindowOpts:
+    | { page: number; find?: undefined; from_ord?: undefined }
+    | { find: string; page?: undefined; from_ord?: undefined }
+    | { from_ord: number; page?: undefined; find?: undefined }
+    | { page?: undefined; find?: undefined; from_ord?: undefined };
+  pageInput: string;
+  setPageInput: Dispatch<SetStateAction<string>>;
+  setFindInput: Dispatch<SetStateAction<string>>;
+};
+
+function useTextFind({
+  spaceId,
+  artifactId,
+  initialPage,
+  initialOrd,
+  highlight,
+  win,
+  setWin,
+  chunks,
+  reqSeqRef,
+  loadWindow,
+  initialWindowOpts,
+  pageInput,
+  setPageInput,
+  setFindInput,
+}: UseTextFindOptions) {
   const [activeFind, setActiveFind] = useState("");
   const [matchIdx, setMatchIdx] = useState(0);
   const movedRef = useRef(false);
@@ -188,6 +245,60 @@ export function ExtractedTextTab({
   useEffect(() => {
     if (targetChunkId) targetRef.current?.scrollIntoView({ block: "center" });
   }, [targetChunkId]);
+  return {
+    activeFind,
+    setActiveFind,
+    matchIdx,
+    setMatchIdx,
+    movedRef,
+    activeHighlight,
+    targetChunkId,
+    targetRef,
+  };
+}
+
+type UseTextNavigationOptions = {
+  spaceId: string;
+  artifactId: string;
+  win: FileTextWindow | null;
+  setWin: Dispatch<SetStateAction<FileTextWindow | null>>;
+  chunks: FileTextChunk[];
+  setChunks: Dispatch<SetStateAction<FileTextChunk[]>>;
+  loadWindow: (
+    opts?: { page?: number; from_ord?: number; find?: string },
+    fallbackOrd?: number | null,
+  ) => Promise<void>;
+  pageInput: string;
+  findInput: string;
+  activeFind: string;
+  setActiveFind: Dispatch<SetStateAction<string>>;
+  setMatchIdx: Dispatch<SetStateAction<number>>;
+  movedRef: RefObject<boolean>;
+};
+
+function useTextNavigation({
+  spaceId,
+  artifactId,
+  win,
+  setWin,
+  chunks,
+  setChunks,
+  loadWindow,
+  pageInput,
+  findInput,
+  activeFind,
+  setActiveFind,
+  setMatchIdx,
+  movedRef,
+}: UseTextNavigationOptions): {
+  retrying: boolean;
+  handleJumpPage: (e: React.FormEvent) => void;
+  handleFind: (e: React.FormEvent) => void;
+  jumpToMatch: (idx: number) => void;
+  loadingMore: "after" | "before" | null;
+  loadEdge: (dir: "before" | "after") => Promise<void>;
+  handleReadAgain: () => Promise<void>;
+} {
   const [retrying, setRetrying] = useState(false);
   const handleJumpPage = (e: React.FormEvent) => {
     e.preventDefault();
@@ -254,73 +365,243 @@ export function ExtractedTextTab({
       setRetrying(false);
     }
   };
+  return { retrying, handleJumpPage, handleFind, jumpToMatch, loadingMore, loadEdge, handleReadAgain };
+}
+
+type ExtractedTextToolbarProps = {
+  win: FileTextWindow | null;
+  loading: boolean;
+  pageInput: string;
+  setPageInput: Dispatch<SetStateAction<string>>;
+  findInput: string;
+  setFindInput: Dispatch<SetStateAction<string>>;
+  handleJumpPage: (e: React.FormEvent) => void;
+  handleFind: (e: React.FormEvent) => void;
+  maxPage: number | undefined;
+};
+
+function ExtractedTextToolbar({
+  win,
+  loading,
+  pageInput,
+  setPageInput,
+  findInput,
+  setFindInput,
+  handleJumpPage,
+  handleFind,
+  maxPage,
+}: ExtractedTextToolbarProps) {
+  return (
+    <div className="flex flex-wrap gap-2 items-center p-2.5 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)]">
+      <form onSubmit={handleJumpPage} className="inline-flex items-center gap-1.5">
+        <label className="lbl whitespace-nowrap" htmlFor="extracted-page-input">
+          Page
+        </label>
+        <input
+          id="extracted-page-input"
+          type="number"
+          min={1}
+          max={maxPage}
+          value={pageInput}
+          onChange={(e) => setPageInput(e.target.value)}
+          placeholder={maxPage ? `1–${maxPage}` : "e.g. 12"}
+          className={cn(MINI_INPUT, "w-[86px]")}
+        />
+        <Button type="submit" size="sm" variant="outline" disabled={!pageInput.trim() || loading}>
+          Go
+        </Button>
+      </form>
+
+      <form onSubmit={handleFind} className="inline-flex items-center gap-1.5 flex-[1_1_180px] min-w-0">
+        <div className="relative flex-1 min-w-[120px]">
+          <Search
+            size={12}
+            className="absolute left-2 top-1/2 -translate-y-1/2 text-[var(--muted-text)] pointer-events-none"
+          />
+          <input
+            value={findInput}
+            onChange={(e) => setFindInput(e.target.value)}
+            placeholder="Find text in this file…"
+            aria-label="Find text in this file"
+            className={cn(MINI_INPUT, "w-full pl-[26px]")}
+          />
+        </div>
+        <Button type="submit" size="sm" variant="outline" disabled={loading}>
+          Find
+        </Button>
+      </form>
+
+      {win && win.sections > 0 && (
+        <span className="lbl whitespace-nowrap">
+          {win.sections.toLocaleString()} sections{maxPage ? ` · ${maxPage.toLocaleString()} pages` : ""}
+        </span>
+      )}
+    </div>
+  );
+}
+
+type MatchCounterProps = {
+  win: FileTextWindow;
+  activeFind: string;
+  matchIdx: number;
+  jumpToMatch: (idx: number) => void;
+};
+
+function MatchCounter({ win, activeFind, matchIdx, jumpToMatch }: MatchCounterProps) {
+  return (
+    <div className="lbl flex items-center justify-between gap-2 flex-wrap">
+      <span>
+        {win.matches.length === 0
+          ? `No matches for “${activeFind}”.`
+          : `Match ${matchIdx + 1} of ${win.matches.length}${win.matches[matchIdx]?.page ? ` (Page ${win.matches[matchIdx]!.page})` : ""}`}
+      </span>
+      {win.matches.length > 1 && (
+        <div className="inline-flex gap-1">
+          <Button size="sm" variant="outline" onClick={() => jumpToMatch(matchIdx - 1)}>
+            <ChevronUp size={12} /> Prev
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => jumpToMatch(matchIdx + 1)}>
+            <ChevronDown size={12} /> Next
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type ExtractedPassageProps = {
+  mode: string | undefined;
+  onRequestComment: ((anchor: ReviewAnchor) => void) | undefined;
+  activeHighlight: string | null;
+  targetRef: RefObject<HTMLDivElement | null>;
+  c: FileTextChunk;
+  isTarget: boolean;
+};
+
+function ExtractedPassage({
+  mode,
+  onRequestComment,
+  activeHighlight,
+  targetRef,
+  c,
+  isTarget,
+}: ExtractedPassageProps) {
+  return (
+    <div
+      ref={isTarget ? targetRef : undefined}
+      className={cn("cite-passage", isTarget && "!border-[var(--brand-accent)] !bg-[var(--accent-bg)]")}
+    >
+      <div className="lbl mb-1 flex items-center justify-between gap-2">
+        <span>
+          {c.heading ? <b>{c.heading}</b> : `Section ${c.ord + 1}`}
+          {c.page ? ` · Page ${c.page}` : ""}
+          {isTarget && " · Jumped here"}
+        </span>
+        {mode === "pdf" && c.page && onRequestComment && (
+          <button
+            type="button"
+            className="link-btn text-[11.5px] inline-flex items-center gap-1"
+            onClick={() => {
+              const sel = window.getSelection()?.toString()?.trim();
+              onRequestComment({
+                kind: "page",
+                page: c.page!,
+                quote: sel ? sel.slice(0, 400) : c.text.slice(0, 180),
+              });
+            }}
+          >
+            <MessageSquarePlus size={11} /> Comment on Page {c.page}
+          </button>
+        )}
+      </div>
+      <div className="whitespace-pre-wrap text-[13px] leading-[1.55]">
+        {activeHighlight ? <WithQuote text={c.text} quote={activeHighlight} /> : c.text}
+      </div>
+    </div>
+  );
+}
+
+export function ExtractedTextTab({
+  spaceId,
+  artifactId,
+  mode,
+  initialPage = null,
+  initialOrd = null,
+  highlight = null,
+  fallbackChunks = [],
+  onRequestComment,
+}: ExtractedTextTabProps) {
+  const [win, setWin] = useState<FileTextWindow | null>(null);
+  const [chunks, setChunks] = useState<FileTextChunk[]>(fallbackChunks);
+  const { loading, error, reqSeqRef, loadWindow, initialWindowOpts } = useTextWindow({
+    spaceId,
+    artifactId,
+    initialPage,
+    initialOrd,
+    highlight,
+    setWin,
+    setChunks,
+  });
+  const [pageInput, setPageInput] = useState(initialPage ? String(initialPage) : "");
+  const [findInput, setFindInput] = useState("");
+  const {
+    activeFind,
+    setActiveFind,
+    matchIdx,
+    setMatchIdx,
+    movedRef,
+    activeHighlight,
+    targetChunkId,
+    targetRef,
+  } = useTextFind({
+    spaceId,
+    artifactId,
+    initialPage,
+    initialOrd,
+    highlight,
+    win,
+    setWin,
+    chunks,
+    reqSeqRef,
+    loadWindow,
+    initialWindowOpts,
+    pageInput,
+    setPageInput,
+    setFindInput,
+  });
+  const { retrying, handleJumpPage, handleFind, jumpToMatch, loadingMore, loadEdge, handleReadAgain } =
+    useTextNavigation({
+      spaceId,
+      artifactId,
+      win,
+      setWin,
+      chunks,
+      setChunks,
+      loadWindow,
+      pageInput,
+      findInput,
+      activeFind,
+      setActiveFind,
+      setMatchIdx,
+      movedRef,
+    });
   const maxPage = win?.page_count || win?.last_page_with_text || undefined;
   return (
     <div className="p-3.5 flex flex-col gap-2.5">
-      <div className="flex flex-wrap gap-2 items-center p-2.5 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)]">
-        <form onSubmit={handleJumpPage} className="inline-flex items-center gap-1.5">
-          <label className="lbl whitespace-nowrap" htmlFor="extracted-page-input">
-            Page
-          </label>
-          <input
-            id="extracted-page-input"
-            type="number"
-            min={1}
-            max={maxPage}
-            value={pageInput}
-            onChange={(e) => setPageInput(e.target.value)}
-            placeholder={maxPage ? `1–${maxPage}` : "e.g. 12"}
-            className={cn(MINI_INPUT, "w-[86px]")}
-          />
-          <Button type="submit" size="sm" variant="outline" disabled={!pageInput.trim() || loading}>
-            Go
-          </Button>
-        </form>
-
-        <form onSubmit={handleFind} className="inline-flex items-center gap-1.5 flex-[1_1_180px] min-w-0">
-          <div className="relative flex-1 min-w-[120px]">
-            <Search
-              size={12}
-              className="absolute left-2 top-1/2 -translate-y-1/2 text-[var(--muted-text)] pointer-events-none"
-            />
-            <input
-              value={findInput}
-              onChange={(e) => setFindInput(e.target.value)}
-              placeholder="Find text in this file…"
-              aria-label="Find text in this file"
-              className={cn(MINI_INPUT, "w-full pl-[26px]")}
-            />
-          </div>
-          <Button type="submit" size="sm" variant="outline" disabled={loading}>
-            Find
-          </Button>
-        </form>
-
-        {win && win.sections > 0 && (
-          <span className="lbl whitespace-nowrap">
-            {win.sections.toLocaleString()} sections{maxPage ? ` · ${maxPage.toLocaleString()} pages` : ""}
-          </span>
-        )}
-      </div>
+      <ExtractedTextToolbar
+        win={win}
+        loading={loading}
+        pageInput={pageInput}
+        setPageInput={setPageInput}
+        findInput={findInput}
+        setFindInput={setFindInput}
+        handleJumpPage={handleJumpPage}
+        handleFind={handleFind}
+        maxPage={maxPage}
+      />
 
       {activeFind && win && (
-        <div className="lbl flex items-center justify-between gap-2 flex-wrap">
-          <span>
-            {win.matches.length === 0
-              ? `No matches for “${activeFind}”.`
-              : `Match ${matchIdx + 1} of ${win.matches.length}${win.matches[matchIdx]?.page ? ` (Page ${win.matches[matchIdx]!.page})` : ""}`}
-          </span>
-          {win.matches.length > 1 && (
-            <div className="inline-flex gap-1">
-              <Button size="sm" variant="outline" onClick={() => jumpToMatch(matchIdx - 1)}>
-                <ChevronUp size={12} /> Prev
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => jumpToMatch(matchIdx + 1)}>
-                <ChevronDown size={12} /> Next
-              </Button>
-            </div>
-          )}
-        </div>
+        <MatchCounter win={win} activeFind={activeFind} matchIdx={matchIdx} jumpToMatch={jumpToMatch} />
       )}
 
       {error && <div className="alert-box">{error}</div>}
@@ -388,41 +669,15 @@ export function ExtractedTextTab({
         chunks.map((c) => {
           const isTarget = targetChunkId === c.chunk_id;
           return (
-            <div
+            <ExtractedPassage
               key={c.chunk_id}
-              ref={isTarget ? targetRef : undefined}
-              className={cn(
-                "cite-passage",
-                isTarget && "!border-[var(--brand-accent)] !bg-[var(--accent-bg)]",
-              )}
-            >
-              <div className="lbl mb-1 flex items-center justify-between gap-2">
-                <span>
-                  {c.heading ? <b>{c.heading}</b> : `Section ${c.ord + 1}`}
-                  {c.page ? ` · Page ${c.page}` : ""}
-                  {isTarget && " · Jumped here"}
-                </span>
-                {mode === "pdf" && c.page && onRequestComment && (
-                  <button
-                    type="button"
-                    className="link-btn text-[11.5px] inline-flex items-center gap-1"
-                    onClick={() => {
-                      const sel = window.getSelection()?.toString()?.trim();
-                      onRequestComment({
-                        kind: "page",
-                        page: c.page!,
-                        quote: sel ? sel.slice(0, 400) : c.text.slice(0, 180),
-                      });
-                    }}
-                  >
-                    <MessageSquarePlus size={11} /> Comment on Page {c.page}
-                  </button>
-                )}
-              </div>
-              <div className="whitespace-pre-wrap text-[13px] leading-[1.55]">
-                {activeHighlight ? <WithQuote text={c.text} quote={activeHighlight} /> : c.text}
-              </div>
-            </div>
+              mode={mode}
+              onRequestComment={onRequestComment}
+              activeHighlight={activeHighlight}
+              targetRef={targetRef}
+              c={c}
+              isTarget={isTarget}
+            />
           );
         })
       )}

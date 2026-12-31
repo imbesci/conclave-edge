@@ -1,5 +1,5 @@
 import { Check, Clock, Plus, Power, Settings2, ShieldAlert, Sliders, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { ApiError, type Division, type Space } from "@/lib/api";
@@ -49,28 +49,7 @@ function summarizeRequest(req: FeatureChangeRequest): string {
   return req.action;
 }
 
-export function AdminFeaturesTab({
-  divisions,
-  spaces,
-  onChanged,
-  onApprovalsChanged,
-}: AdminFeaturesTabProps) {
-  const [catalog, setCatalog] = useState<FeatureCatalogResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const load = useCallback(async () => {
-    try {
-      setCatalog(await featureFlagsApi.catalog());
-    } catch (err) {
-      toast.error((err as Error).message || "Could not load feature flags");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => void load(), [load]);
-  const reloadAll = useCallback(async () => {
-    await load();
-    onChanged?.();
-  }, [load, onChanged]);
+function useFeatureFilters(catalog: FeatureCatalogResponse | null, reloadAll: () => Promise<void>) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const runBusy = async (
     key: string,
@@ -128,6 +107,30 @@ export function AdminFeaturesTab({
       "Could not save private room policy",
     );
   };
+  return {
+    busyKey,
+    runBusy,
+    search,
+    setSearch,
+    category,
+    setCategory,
+    filteredFeatures,
+    pendingRequests,
+    recentRequests,
+    setFirmPrivateRoomPolicy,
+  };
+}
+
+function useKillSwitches(
+  onApprovalsChanged: (() => void) | undefined,
+  reloadAll: () => Promise<void>,
+  runBusy: (
+    key: string,
+    fn: () => Promise<void>,
+    errMsg: string,
+    onStale?: () => Promise<void> | void,
+  ) => Promise<void>,
+) {
   const executeKillSwitch = (f: FeatureFlagItem, nextKilled: boolean, reason: string) =>
     runBusy(
       f.feature_key,
@@ -210,6 +213,370 @@ export function AdminFeaturesTab({
     await reloadAll();
     onApprovalsChanged?.();
   };
+  return {
+    executeKillSwitch,
+    killModal,
+    setKillModal,
+    toggleKillSwitch,
+    quickToggleGlobal,
+    removeRule,
+    refreshStaleApproval,
+  };
+}
+
+type PrivateRoomPolicyCardProps = {
+  catalog: FeatureCatalogResponse;
+  busyKey: string | null;
+  setFirmPrivateRoomPolicy: (policy: PrivateRoomPolicy) => void;
+};
+
+function PrivateRoomPolicyCard({ catalog, busyKey, setFirmPrivateRoomPolicy }: PrivateRoomPolicyCardProps) {
+  return (
+    <AdminCard as="div">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_240px]">
+          <strong className="flex items-center gap-1.5 text-[13.5px]">
+            <Sliders size={14} /> Private rooms with mixed entitlements
+          </strong>
+          <p className="lbl mt-[3px] mb-0">
+            Choose how in-room features behave when room members have different flags. Can also be overridden
+            per feature.
+          </p>
+        </div>
+        <div className="seg max-w-full" role="group" aria-label="Private room mixed-entitlement policy">
+          {(["acting_user", "intersection"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={cn(catalog.settings.private_room_policy === mode && "on")}
+              disabled={!catalog.can_govern || busyKey === "__settings__"}
+              onClick={() => setFirmPrivateRoomPolicy(mode)}
+            >
+              {mode === "acting_user" ? (
+                "Acting user's flags"
+              ) : (
+                <span>
+                  Room intersection<span className="max-sm:hidden"> (all members)</span>
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+    </AdminCard>
+  );
+}
+
+type PendingFeatureApprovalsProps = {
+  onApprovalsChanged: (() => void) | undefined;
+  reloadAll: () => Promise<void>;
+  busyKey: string | null;
+  runBusy: (
+    key: string,
+    fn: () => Promise<void>,
+    errMsg: string,
+    onStale?: () => Promise<void> | void,
+  ) => Promise<void>;
+  pendingRequests: FeatureChangeRequest[];
+  refreshStaleApproval: () => Promise<void>;
+  decideRequest: (req: FeatureChangeRequest, allow: boolean) => Promise<void>;
+};
+
+function PendingFeatureApprovals({
+  onApprovalsChanged,
+  reloadAll,
+  busyKey,
+  runBusy,
+  pendingRequests,
+  refreshStaleApproval,
+  decideRequest,
+}: PendingFeatureApprovalsProps) {
+  return (
+    <AdminCard as="div" className="border-[var(--warn-line)]">
+      <strong className="flex items-center gap-1.5 text-[13.5px]">
+        <Clock size={14} /> Pending &amp; scheduled approvals ({pendingRequests.length})
+      </strong>
+      <div className="flex flex-col gap-2.5">
+        {pendingRequests.map((req) => (
+          <div
+            key={req.request_id}
+            className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg bg-[var(--surface-subtle)] px-2.5 py-2"
+          >
+            <div className="flex min-w-0 flex-col gap-[3px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <strong className="text-[13px]">{req.feature_name || req.feature_key}</strong>
+                <Badge variant="outline">{summarizeRequest(req)}</Badge>
+                <Badge variant={req.status === "scheduled" ? "secondary" : "warning"}>{req.status}</Badge>
+              </div>
+              <span className="lbl">
+                By {req.requested_by_name || req.requested_by} · {dateTime(req.created_at)}
+                {req.stages.length > 0 &&
+                  ` · Stage ${Math.min(req.current_stage + 1, req.stages.length)}/${req.stages.length}`}
+                {req.expires_at && ` · Time-boxed until ${dateTime(req.expires_at)}`}
+                {req.reason ? ` · "${req.reason}"` : ""}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {req.can_decide && req.status === "pending" && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="accent"
+                    disabled={busyKey === req.request_id}
+                    onClick={() => void decideRequest(req, true)}
+                  >
+                    <Check size={12} /> Approve
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyKey === req.request_id}
+                    onClick={() => void decideRequest(req, false)}
+                  >
+                    <X size={12} /> Decline
+                  </Button>
+                </>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busyKey === req.request_id}
+                onClick={() =>
+                  void runBusy(
+                    req.request_id,
+                    async () => {
+                      await featureFlagsApi.cancelRequest(req.request_id);
+                      toast.success("Request cancelled");
+                      await reloadAll();
+                      onApprovalsChanged?.();
+                    },
+                    "Could not cancel request",
+                    refreshStaleApproval,
+                  )
+                }
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </AdminCard>
+  );
+}
+
+type FeatureFilterBarProps = {
+  search: string;
+  setSearch: Dispatch<SetStateAction<string>>;
+  category: string;
+  setCategory: Dispatch<SetStateAction<string>>;
+};
+
+function FeatureFilterBar({ search, setSearch, category, setCategory }: FeatureFilterBarProps) {
+  return (
+    <AdminFilterBar
+      search={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Filter features…"
+      searchAriaLabel="Filter features"
+      filters={
+        <div className="seg" role="group" aria-label="Feature category">
+          {Object.entries(CATEGORY_LABELS).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={cn(category === id && "on")}
+              onClick={() => setCategory(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      }
+    />
+  );
+}
+
+type FeatureListProps = {
+  catalog: FeatureCatalogResponse;
+  busyKey: string | null;
+  filteredFeatures: FeatureFlagItem[];
+  toggleKillSwitch: (f: FeatureFlagItem) => Promise<void>;
+  quickToggleGlobal: (f: FeatureFlagItem) => Promise<void>;
+  removeRule: (
+    f: FeatureFlagItem,
+    scopeKind: FeatureFlagItem["rules"][number]["scope_kind"],
+    scopeId: string,
+  ) => Promise<void>;
+  setRuleModal: Dispatch<SetStateAction<FeatureFlagItem | null>>;
+  setGovModal: Dispatch<SetStateAction<FeatureFlagItem | null>>;
+};
+
+function FeatureList({
+  catalog,
+  busyKey,
+  filteredFeatures,
+  toggleKillSwitch,
+  quickToggleGlobal,
+  removeRule,
+  setRuleModal,
+  setGovModal,
+}: FeatureListProps) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      {filteredFeatures.map((f) => {
+        const isBusy = busyKey === f.feature_key;
+        const stageSummary =
+          f.approval_policy.enable_stages.length === 0
+            ? "Direct toggle (no approval)"
+            : f.approval_policy.enable_stages.map(targetLabel).join(" → ");
+        return (
+          <AdminCard
+            key={f.feature_key}
+            as="div"
+            data-testid={`feature-row-${f.feature_key}`}
+            className={cn(f.kill_switched && "border-[var(--alert-line)]")}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-[1_1_320px] flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-[13.5px]">{f.display_name}</strong>
+                  <code className="text-[11px] text-[var(--muted-text)]">{f.feature_key}</code>
+                  {f.kill_switched ? (
+                    <Badge variant="destructive">Kill-switched</Badge>
+                  ) : f.default_enabled ? (
+                    <Badge variant="success">Default ON</Badge>
+                  ) : (
+                    <Badge variant="outline">Default OFF</Badge>
+                  )}
+                  {f.private_room_policy && (
+                    <Badge variant="secondary">
+                      Rooms: {f.private_room_policy === "intersection" ? "Intersection" : "Acting user"}
+                    </Badge>
+                  )}
+                </div>
+                <p className="lbl m-0">{f.description}</p>
+                <div className="lbl mt-0.5 flex flex-wrap gap-2.5">
+                  <span>Owners: {f.owners.map(targetLabel).join(", ") || "None"}</span>
+                  <span>· Approval: {stageSummary}</span>
+                  {f.kill_switched && f.kill_reason && (
+                    <span className="text-[var(--alert-ink)]">· Killed: {f.kill_reason}</span>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isBusy}
+                  onClick={() => void quickToggleGlobal(f)}
+                >
+                  <Power size={12} /> {f.default_enabled ? "Disable globally" : "Enable globally"}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setRuleModal(f)}>
+                  <Plus size={12} /> Scoped rule
+                </Button>
+                {catalog.can_govern && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setGovModal(f)}
+                    title="Configure owners & approval workflow"
+                  >
+                    <Settings2 size={13} /> Owners &amp; rules
+                  </Button>
+                )}
+                {f.can_kill && (
+                  <Button
+                    size="sm"
+                    variant={f.kill_switched ? "accent" : "ghost"}
+                    disabled={isBusy}
+                    onClick={() => void toggleKillSwitch(f)}
+                    title={f.kill_switched ? "Lift emergency kill switch" : "Instant emergency kill switch"}
+                  >
+                    <ShieldAlert size={13} /> {f.kill_switched ? "Lift kill" : "Kill"}
+                  </Button>
+                )}
+              </div>
+            </div>
+            {f.rules.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 border-t border-[var(--line)] pt-1.5">
+                {f.rules.map((r) => (
+                  <span
+                    key={r.rule_id}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] px-2 py-[3px] text-[12px]",
+                      r.effect === "deny" ? "bg-[var(--alert-bg)]" : "bg-[var(--surface-subtle)]",
+                    )}
+                  >
+                    <strong>{r.effect === "deny" ? "Deny" : "Allow"}</strong>
+                    <span>
+                      {r.scope_kind}:{r.scope_id}
+                    </span>
+                    {r.expires_at && <span className="lbl">until {dateTime(r.expires_at)}</span>}
+                    <button
+                      type="button"
+                      className="icon-tiny"
+                      aria-label={`Remove ${r.scope_kind}:${r.scope_id} rule`}
+                      disabled={busyKey === `${f.feature_key}:${r.scope_kind}:${r.scope_id}`}
+                      onClick={() => void removeRule(f, r.scope_kind, r.scope_id)}
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </AdminCard>
+        );
+      })}
+    </div>
+  );
+}
+
+export function AdminFeaturesTab({
+  divisions,
+  spaces,
+  onChanged,
+  onApprovalsChanged,
+}: AdminFeaturesTabProps) {
+  const [catalog, setCatalog] = useState<FeatureCatalogResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    try {
+      setCatalog(await featureFlagsApi.catalog());
+    } catch (err) {
+      toast.error((err as Error).message || "Could not load feature flags");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+  const reloadAll = useCallback(async () => {
+    await load();
+    onChanged?.();
+  }, [load, onChanged]);
+  const {
+    busyKey,
+    runBusy,
+    search,
+    setSearch,
+    category,
+    setCategory,
+    filteredFeatures,
+    pendingRequests,
+    recentRequests,
+    setFirmPrivateRoomPolicy,
+  } = useFeatureFilters(catalog, reloadAll);
+  const {
+    executeKillSwitch,
+    killModal,
+    setKillModal,
+    toggleKillSwitch,
+    quickToggleGlobal,
+    removeRule,
+    refreshStaleApproval,
+  } = useKillSwitches(onApprovalsChanged, reloadAll, runBusy);
   const decideRequest = (req: FeatureChangeRequest, allow: boolean) =>
     runBusy(
       req.request_id,
@@ -230,241 +597,36 @@ export function AdminFeaturesTab({
   if (!catalog) return <div className="alert-box">Could not load feature flag catalog.</div>;
   return (
     <div className="flex flex-col gap-4" data-testid="admin-features-tab">
-      <AdminCard as="div">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 flex-[1_1_240px]">
-            <strong className="flex items-center gap-1.5 text-[13.5px]">
-              <Sliders size={14} /> Private rooms with mixed entitlements
-            </strong>
-            <p className="lbl mt-[3px] mb-0">
-              Choose how in-room features behave when room members have different flags. Can also be
-              overridden per feature.
-            </p>
-          </div>
-          <div className="seg max-w-full" role="group" aria-label="Private room mixed-entitlement policy">
-            {(["acting_user", "intersection"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                className={cn(catalog.settings.private_room_policy === mode && "on")}
-                disabled={!catalog.can_govern || busyKey === "__settings__"}
-                onClick={() => setFirmPrivateRoomPolicy(mode)}
-              >
-                {mode === "acting_user" ? (
-                  "Acting user's flags"
-                ) : (
-                  <span>
-                    Room intersection<span className="max-sm:hidden"> (all members)</span>
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-      </AdminCard>
-
-      {pendingRequests.length > 0 && (
-        <AdminCard as="div" className="border-[var(--warn-line)]">
-          <strong className="flex items-center gap-1.5 text-[13.5px]">
-            <Clock size={14} /> Pending &amp; scheduled approvals ({pendingRequests.length})
-          </strong>
-          <div className="flex flex-col gap-2.5">
-            {pendingRequests.map((req) => (
-              <div
-                key={req.request_id}
-                className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg bg-[var(--surface-subtle)] px-2.5 py-2"
-              >
-                <div className="flex min-w-0 flex-col gap-[3px]">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <strong className="text-[13px]">{req.feature_name || req.feature_key}</strong>
-                    <Badge variant="outline">{summarizeRequest(req)}</Badge>
-                    <Badge variant={req.status === "scheduled" ? "secondary" : "warning"}>{req.status}</Badge>
-                  </div>
-                  <span className="lbl">
-                    By {req.requested_by_name || req.requested_by} · {dateTime(req.created_at)}
-                    {req.stages.length > 0 &&
-                      ` · Stage ${Math.min(req.current_stage + 1, req.stages.length)}/${req.stages.length}`}
-                    {req.expires_at && ` · Time-boxed until ${dateTime(req.expires_at)}`}
-                    {req.reason ? ` · "${req.reason}"` : ""}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {req.can_decide && req.status === "pending" && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="accent"
-                        disabled={busyKey === req.request_id}
-                        onClick={() => void decideRequest(req, true)}
-                      >
-                        <Check size={12} /> Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busyKey === req.request_id}
-                        onClick={() => void decideRequest(req, false)}
-                      >
-                        <X size={12} /> Decline
-                      </Button>
-                    </>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busyKey === req.request_id}
-                    onClick={() =>
-                      void runBusy(
-                        req.request_id,
-                        async () => {
-                          await featureFlagsApi.cancelRequest(req.request_id);
-                          toast.success("Request cancelled");
-                          await reloadAll();
-                          onApprovalsChanged?.();
-                        },
-                        "Could not cancel request",
-                        refreshStaleApproval,
-                      )
-                    }
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </AdminCard>
-      )}
-
-      <AdminFilterBar
-        search={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Filter features…"
-        searchAriaLabel="Filter features"
-        filters={
-          <div className="seg" role="group" aria-label="Feature category">
-            {Object.entries(CATEGORY_LABELS).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={cn(category === id && "on")}
-                onClick={() => setCategory(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        }
+      <PrivateRoomPolicyCard
+        catalog={catalog}
+        busyKey={busyKey}
+        setFirmPrivateRoomPolicy={setFirmPrivateRoomPolicy}
       />
 
-      <div className="flex flex-col gap-2.5">
-        {filteredFeatures.map((f) => {
-          const isBusy = busyKey === f.feature_key;
-          const stageSummary =
-            f.approval_policy.enable_stages.length === 0
-              ? "Direct toggle (no approval)"
-              : f.approval_policy.enable_stages.map(targetLabel).join(" → ");
-          return (
-            <AdminCard
-              key={f.feature_key}
-              as="div"
-              data-testid={`feature-row-${f.feature_key}`}
-              className={cn(f.kill_switched && "border-[var(--alert-line)]")}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex flex-[1_1_320px] flex-col gap-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <strong className="text-[13.5px]">{f.display_name}</strong>
-                    <code className="text-[11px] text-[var(--muted-text)]">{f.feature_key}</code>
-                    {f.kill_switched ? (
-                      <Badge variant="destructive">Kill-switched</Badge>
-                    ) : f.default_enabled ? (
-                      <Badge variant="success">Default ON</Badge>
-                    ) : (
-                      <Badge variant="outline">Default OFF</Badge>
-                    )}
-                    {f.private_room_policy && (
-                      <Badge variant="secondary">
-                        Rooms: {f.private_room_policy === "intersection" ? "Intersection" : "Acting user"}
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="lbl m-0">{f.description}</p>
-                  <div className="lbl mt-0.5 flex flex-wrap gap-2.5">
-                    <span>Owners: {f.owners.map(targetLabel).join(", ") || "None"}</span>
-                    <span>· Approval: {stageSummary}</span>
-                    {f.kill_switched && f.kill_reason && (
-                      <span className="text-[var(--alert-ink)]">· Killed: {f.kill_reason}</span>
-                    )}
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={isBusy}
-                    onClick={() => void quickToggleGlobal(f)}
-                  >
-                    <Power size={12} /> {f.default_enabled ? "Disable globally" : "Enable globally"}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setRuleModal(f)}>
-                    <Plus size={12} /> Scoped rule
-                  </Button>
-                  {catalog.can_govern && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setGovModal(f)}
-                      title="Configure owners & approval workflow"
-                    >
-                      <Settings2 size={13} /> Owners &amp; rules
-                    </Button>
-                  )}
-                  {f.can_kill && (
-                    <Button
-                      size="sm"
-                      variant={f.kill_switched ? "accent" : "ghost"}
-                      disabled={isBusy}
-                      onClick={() => void toggleKillSwitch(f)}
-                      title={f.kill_switched ? "Lift emergency kill switch" : "Instant emergency kill switch"}
-                    >
-                      <ShieldAlert size={13} /> {f.kill_switched ? "Lift kill" : "Kill"}
-                    </Button>
-                  )}
-                </div>
-              </div>
-              {f.rules.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 border-t border-[var(--line)] pt-1.5">
-                  {f.rules.map((r) => (
-                    <span
-                      key={r.rule_id}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] px-2 py-[3px] text-[12px]",
-                        r.effect === "deny" ? "bg-[var(--alert-bg)]" : "bg-[var(--surface-subtle)]",
-                      )}
-                    >
-                      <strong>{r.effect === "deny" ? "Deny" : "Allow"}</strong>
-                      <span>
-                        {r.scope_kind}:{r.scope_id}
-                      </span>
-                      {r.expires_at && <span className="lbl">until {dateTime(r.expires_at)}</span>}
-                      <button
-                        type="button"
-                        className="icon-tiny"
-                        aria-label={`Remove ${r.scope_kind}:${r.scope_id} rule`}
-                        disabled={busyKey === `${f.feature_key}:${r.scope_kind}:${r.scope_id}`}
-                        onClick={() => void removeRule(f, r.scope_kind, r.scope_id)}
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </AdminCard>
-          );
-        })}
-      </div>
+      {pendingRequests.length > 0 && (
+        <PendingFeatureApprovals
+          onApprovalsChanged={onApprovalsChanged}
+          reloadAll={reloadAll}
+          busyKey={busyKey}
+          runBusy={runBusy}
+          pendingRequests={pendingRequests}
+          refreshStaleApproval={refreshStaleApproval}
+          decideRequest={decideRequest}
+        />
+      )}
+
+      <FeatureFilterBar search={search} setSearch={setSearch} category={category} setCategory={setCategory} />
+
+      <FeatureList
+        catalog={catalog}
+        busyKey={busyKey}
+        filteredFeatures={filteredFeatures}
+        toggleKillSwitch={toggleKillSwitch}
+        quickToggleGlobal={quickToggleGlobal}
+        removeRule={removeRule}
+        setRuleModal={setRuleModal}
+        setGovModal={setGovModal}
+      />
 
       {recentRequests.length > 0 && (
         <AdminDetailsBox summary={`Recent feature change history (${recentRequests.length})`}>
@@ -576,28 +738,29 @@ function KillSwitchModal({
   );
 }
 
-function RuleRequestModal({
-  feature,
-  divisions,
-  spaces,
-  groups,
-  onClose,
-  onDone,
-}: {
+type UseRuleRequestOptions = {
   feature: FeatureFlagItem;
-  divisions: Division[];
-  spaces: Space[];
-  groups: { group_id: string; display_name: string }[];
-  onClose: () => void;
   onDone: () => void;
-}) {
-  const [saving, setSaving] = useState(false);
-  const [scopeKind, setScopeKind] = useState<"division" | "space" | "group" | "user" | "global">("division");
-  const [scopeId, setScopeId] = useState(divisions[0]?.division_id ?? "");
-  const [effect, setEffect] = useState<"allow" | "deny">("allow");
-  const [reason, setReason] = useState("");
-  const [scheduledFor, setScheduledFor] = useState("");
-  const [expiresHours, setExpiresHours] = useState("");
+  setSaving: Dispatch<SetStateAction<boolean>>;
+  scopeKind: "space" | "division" | "global" | "user" | "group";
+  scopeId: string;
+  effect: "allow" | "deny";
+  reason: string;
+  scheduledFor: string;
+  expiresHours: string;
+};
+
+function useRuleRequest({
+  feature,
+  onDone,
+  setSaving,
+  scopeKind,
+  scopeId,
+  effect,
+  reason,
+  scheduledFor,
+  expiresHours,
+}: UseRuleRequestOptions) {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (scopeKind !== "global" && !scopeId.trim()) return void toast.error("Choose a target scope");
@@ -631,6 +794,101 @@ function RuleRequestModal({
       setSaving(false);
     }
   };
+  return submit;
+}
+
+type RuleEffectFieldsProps = {
+  divisions: Division[];
+  spaces: Space[];
+  groups: { group_id: string; display_name: string }[];
+  scopeKind: "space" | "division" | "global" | "user" | "group";
+  setScopeKind: Dispatch<SetStateAction<"space" | "division" | "global" | "user" | "group">>;
+  setScopeId: Dispatch<SetStateAction<string>>;
+  effect: "allow" | "deny";
+  setEffect: Dispatch<SetStateAction<"allow" | "deny">>;
+};
+
+function RuleEffectFields({
+  divisions,
+  spaces,
+  groups,
+  scopeKind,
+  setScopeKind,
+  setScopeId,
+  effect,
+  setEffect,
+}: RuleEffectFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <AdminField label="Effect">
+        <select value={effect} onChange={(e) => setEffect(e.target.value as "allow" | "deny")}>
+          <option value="allow">Allow</option>
+          <option value="deny">Deny</option>
+        </select>
+      </AdminField>
+      <AdminField label="Scope">
+        <select
+          value={scopeKind}
+          onChange={(e) => {
+            const next = e.target.value as typeof scopeKind;
+            setScopeKind(next);
+            setScopeId(
+              next === "division"
+                ? (divisions[0]?.division_id ?? "")
+                : next === "space"
+                  ? (spaces[0]?.space_id ?? "")
+                  : next === "group"
+                    ? (groups[0]?.group_id ?? "")
+                    : next === "global"
+                      ? "*"
+                      : "",
+            );
+          }}
+        >
+          <option value="division">Division</option>
+          <option value="space">Space / room</option>
+          <option value="group">ACG / Entra group</option>
+          <option value="user">Specific user</option>
+          <option value="global">Global (firm-wide)</option>
+        </select>
+      </AdminField>
+    </div>
+  );
+}
+
+function RuleRequestModal({
+  feature,
+  divisions,
+  spaces,
+  groups,
+  onClose,
+  onDone,
+}: {
+  feature: FeatureFlagItem;
+  divisions: Division[];
+  spaces: Space[];
+  groups: { group_id: string; display_name: string }[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [scopeKind, setScopeKind] = useState<"division" | "space" | "group" | "user" | "global">("division");
+  const [scopeId, setScopeId] = useState(divisions[0]?.division_id ?? "");
+  const [effect, setEffect] = useState<"allow" | "deny">("allow");
+  const [reason, setReason] = useState("");
+  const [scheduledFor, setScheduledFor] = useState("");
+  const [expiresHours, setExpiresHours] = useState("");
+  const submit = useRuleRequest({
+    feature,
+    onDone,
+    setSaving,
+    scopeKind,
+    scopeId,
+    effect,
+    reason,
+    scheduledFor,
+    expiresHours,
+  });
   return (
     <Modal
       open
@@ -651,40 +909,16 @@ function RuleRequestModal({
         </>
       }
     >
-      <div className="form-row-2">
-        <AdminField label="Effect">
-          <select value={effect} onChange={(e) => setEffect(e.target.value as "allow" | "deny")}>
-            <option value="allow">Allow</option>
-            <option value="deny">Deny</option>
-          </select>
-        </AdminField>
-        <AdminField label="Scope">
-          <select
-            value={scopeKind}
-            onChange={(e) => {
-              const next = e.target.value as typeof scopeKind;
-              setScopeKind(next);
-              setScopeId(
-                next === "division"
-                  ? (divisions[0]?.division_id ?? "")
-                  : next === "space"
-                    ? (spaces[0]?.space_id ?? "")
-                    : next === "group"
-                      ? (groups[0]?.group_id ?? "")
-                      : next === "global"
-                        ? "*"
-                        : "",
-              );
-            }}
-          >
-            <option value="division">Division</option>
-            <option value="space">Space / room</option>
-            <option value="group">ACG / Entra group</option>
-            <option value="user">Specific user</option>
-            <option value="global">Global (firm-wide)</option>
-          </select>
-        </AdminField>
-      </div>
+      <RuleEffectFields
+        divisions={divisions}
+        spaces={spaces}
+        groups={groups}
+        scopeKind={scopeKind}
+        setScopeKind={setScopeKind}
+        setScopeId={setScopeId}
+        effect={effect}
+        setEffect={setEffect}
+      />
       {scopeKind === "division" && (
         <AdminField label="Division">
           <select value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
@@ -834,6 +1068,86 @@ function TargetPicker({
   );
 }
 
+type FeatureOwnersProps = {
+  roles: { role_id: string; name: string; built_in: boolean }[];
+  groups: { group_id: string; display_name: string }[];
+  owners: FeatureTarget[];
+  setOwners: Dispatch<SetStateAction<FeatureTarget[]>>;
+  pillCls: "inline-flex items-center gap-1 rounded-full bg-[var(--surface-subtle)] px-2 py-[3px] text-[11px] font-semibold tabular-nums text-[var(--muted-text)]";
+};
+
+function FeatureOwners({ roles, groups, owners, setOwners, pillCls }: FeatureOwnersProps) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <strong className="text-[12.5px]">Feature owners</strong>
+      <div className="flex flex-wrap gap-1.5">
+        {owners.map((o, idx) => (
+          <span key={`${o.kind}:${o.id}:${idx}`} className={pillCls}>
+            {targetLabel(o)}
+            <button
+              type="button"
+              className="icon-tiny"
+              onClick={() => setOwners((p) => p.filter((_, i) => i !== idx))}
+            >
+              <X size={10} />
+            </button>
+          </span>
+        ))}
+      </div>
+      <TargetPicker
+        defaultRoleId={roles[0]?.role_id ?? "platform_admin"}
+        roles={roles}
+        groups={groups}
+        addLabel="Add owner"
+        onAdd={(t) => setOwners((p) => [...p, t])}
+      />
+    </div>
+  );
+}
+
+type ApprovalStagesFieldProps = {
+  roles: { role_id: string; name: string; built_in: boolean }[];
+  groups: { group_id: string; display_name: string }[];
+  stages: FeatureTarget[];
+  setStages: Dispatch<SetStateAction<FeatureTarget[]>>;
+  pillCls: "inline-flex items-center gap-1 rounded-full bg-[var(--surface-subtle)] px-2 py-[3px] text-[11px] font-semibold tabular-nums text-[var(--muted-text)]";
+};
+
+function ApprovalStagesField({ roles, groups, stages, setStages, pillCls }: ApprovalStagesFieldProps) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <strong className="text-[12.5px]">Temporal approval stages (for enabling / widening)</strong>
+      {stages.length === 0 ? (
+        <span className="lbl">No approval stages — owners can toggle directly.</span>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {stages.map((st, idx) => (
+            <span key={`${st.kind}:${st.id}:${idx}`} className={pillCls}>
+              {idx + 1}. {targetLabel(st)}
+              <button
+                type="button"
+                className="icon-tiny"
+                onClick={() => setStages((p) => p.filter((_, i) => i !== idx))}
+              >
+                <X size={10} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <TargetPicker
+        allowOwnerOption
+        defaultRoleId="compliance_admin"
+        roles={roles}
+        groups={groups}
+        addLabel="Add stage"
+        disabled={stages.length >= 4}
+        onAdd={(t) => setStages((p) => (p.length >= 4 ? p : [...p, t]))}
+      />
+    </div>
+  );
+}
+
 function GovernanceModal({
   feature,
   roles,
@@ -906,60 +1220,14 @@ function GovernanceModal({
         </>
       }
     >
-      <div className="flex flex-col gap-1.5">
-        <strong className="text-[12.5px]">Feature owners</strong>
-        <div className="flex flex-wrap gap-1.5">
-          {owners.map((o, idx) => (
-            <span key={`${o.kind}:${o.id}:${idx}`} className={pillCls}>
-              {targetLabel(o)}
-              <button
-                type="button"
-                className="icon-tiny"
-                onClick={() => setOwners((p) => p.filter((_, i) => i !== idx))}
-              >
-                <X size={10} />
-              </button>
-            </span>
-          ))}
-        </div>
-        <TargetPicker
-          defaultRoleId={roles[0]?.role_id ?? "platform_admin"}
-          roles={roles}
-          groups={groups}
-          addLabel="Add owner"
-          onAdd={(t) => setOwners((p) => [...p, t])}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <strong className="text-[12.5px]">Temporal approval stages (for enabling / widening)</strong>
-        {stages.length === 0 ? (
-          <span className="lbl">No approval stages — owners can toggle directly.</span>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {stages.map((st, idx) => (
-              <span key={`${st.kind}:${st.id}:${idx}`} className={pillCls}>
-                {idx + 1}. {targetLabel(st)}
-                <button
-                  type="button"
-                  className="icon-tiny"
-                  onClick={() => setStages((p) => p.filter((_, i) => i !== idx))}
-                >
-                  <X size={10} />
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-        <TargetPicker
-          allowOwnerOption
-          defaultRoleId="compliance_admin"
-          roles={roles}
-          groups={groups}
-          addLabel="Add stage"
-          disabled={stages.length >= 4}
-          onAdd={(t) => setStages((p) => (p.length >= 4 ? p : [...p, t]))}
-        />
-      </div>
+      <FeatureOwners roles={roles} groups={groups} owners={owners} setOwners={setOwners} pillCls={pillCls} />
+      <ApprovalStagesField
+        roles={roles}
+        groups={groups}
+        stages={stages}
+        setStages={setStages}
+        pillCls={pillCls}
+      />
       <AdminToggle
         checked={disableNeedsApproval}
         onChange={setDisableNeedsApproval}

@@ -10,7 +10,16 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { ThinkingState } from "@/components/affectui/thinking-state";
@@ -58,7 +67,7 @@ import { Avatar, Button } from "../ui/primitives";
 import { ModeSelect } from "../ui/ModeSelect";
 import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import type { CitationTarget } from "../viewers/CitationDrawer";
-import { Markdown } from "../viewers/Markdown";
+import { Markdown, type SourceRef } from "../viewers/Markdown";
 import { indexCitations, startOf as shortenAnswer } from "@/lib/citations";
 import { useAnswerRefs } from "./useAnswerRefs";
 import { HouseFigureNotes } from "./CalculationProof";
@@ -105,53 +114,39 @@ type SpaceThreadDrawerProps = {
 
 const NO_FILES: Artifact[] = [];
 
-export function SpaceThreadDrawer({
+type UseThreadAudienceOptions = {
+  spaceId: string;
+  me: string;
+  spaceKind: "personal" | "private" | "division" | undefined;
+  rootMessage: Message;
+  people: Person[];
+  onTypingChange: ((typing: boolean) => void) | undefined;
+  isPersonal: boolean;
+  draftKey: string;
+  setText: Dispatch<SetStateAction<string>>;
+};
+
+function useThreadAudience({
   spaceId,
   me,
   spaceKind,
-  spaceEpoch,
   rootMessage,
-  focusMessageId,
-  replyCountHint,
-  liveMessageTick = 0,
-  focusReplyId = null,
   people,
-  files,
-  approvals = [],
-  taskStatuses = {},
-  modelsCatalog,
-  pinnedByMessageId,
-  typingInThread = [],
-  modelPref,
-  streams,
-  startOf,
   onTypingChange,
-  onClose,
-  onReplied,
-  onThreadSeen,
-  onOpenArtifact,
-  onInspectCitation,
-  onOpenTask,
-  onCancelTask,
-  readOnly = false,
-  onPin,
-  onUnpin,
-  onShare,
-  onLineage,
-  onTaskLineage,
-  onApprovalDecided,
-  onQuestionAnswered,
-}: SpaceThreadDrawerProps) {
-  const isPersonal = spaceKind === "personal";
-  const draftKey = threadDraftKey(me, rootMessage.message_id);
-  const [text, setText] = useState(() => readDraft(draftKey).text);
-  useEffect(() => {
-    saveDraft(draftKey, { text, files: [], artifacts: [] });
-  }, [draftKey, text]);
-  const effectiveFocusId = focusMessageId ?? focusReplyId ?? null;
-  const showingOlderRef = useRef(false);
-  const [showingOlder, setShowingOlder] = useState(false);
-  showingOlderRef.current = showingOlder;
+  isPersonal,
+  draftKey,
+  setText,
+}: UseThreadAudienceOptions): {
+  mountedRef: RefObject<boolean>;
+  rootText: string;
+  rootAuthorName: string;
+  audience: AudienceMode;
+  setAudience: Dispatch<SetStateAction<AudienceMode>>;
+  chooseAudience: (next: AudienceMode) => void;
+  signalTyping: (active: boolean) => void;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  scrollToBottom: () => void;
+} {
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -221,44 +216,48 @@ export function SpaceThreadDrawer({
       if (el) el.scrollTop = el.scrollHeight;
     });
   }, []);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const latestReplyStampRef = useRef<string | null | undefined>(rootMessage.last_reply_at);
-  const loadedRepliesRef = useRef(false);
-  const [replies, setReplies] = useState<Message[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [pendingTaskIds, setPendingTaskIds] = useState<string[]>([]);
-  const [rootExpanded, setRootExpanded] = useState(false);
-  const newestForRef = useRef<string | null>(null);
-  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
-  const [threadNotice, setThreadNotice] = useState("");
-  useEffect(() => {
-    setReplies([]);
-    setPendingTaskIds([]);
-    setLoading(true);
-    setLoadError(null);
-    setRootExpanded(false);
-    setHiddenFrom([]);
-    setThreadNotice("");
-    setShowingOlder(false);
-    newestForRef.current = null;
-    loadedRepliesRef.current = false;
-    latestReplyStampRef.current = rootMessage.last_reply_at;
-    setAudience(loadRoomAudience(me, spaceId, spaceKind, people.length));
-    inputRef.current?.focus();
-  }, [me, spaceId, spaceKind, rootMessage.message_id]);
-  useEffect(() => {
-    if (isPersonal) return;
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "m") {
-        e.preventDefault();
-        chooseAudience(audience === "people" ? "agent" : "people");
-        inputRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isPersonal, audience, chooseAudience]);
+  return {
+    mountedRef,
+    rootText,
+    rootAuthorName,
+    audience,
+    setAudience,
+    chooseAudience,
+    signalTyping,
+    scrollRef,
+    scrollToBottom,
+  };
+}
+
+type UseThreadRepliesOptions = {
+  spaceId: string;
+  rootMessage: Message;
+  onThreadSeen: ((rootId: string, stamp?: string | null) => void) | undefined;
+  effectiveFocusId: string | null;
+  setShowingOlder: Dispatch<SetStateAction<boolean>>;
+  latestReplyStampRef: RefObject<string | null | undefined>;
+  loadedRepliesRef: RefObject<boolean>;
+  setReplies: Dispatch<SetStateAction<Message[]>>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
+  setLoadError: Dispatch<SetStateAction<string | null>>;
+  setPendingTaskIds: Dispatch<SetStateAction<string[]>>;
+  newestForRef: RefObject<string | null>;
+};
+
+function useThreadReplies({
+  spaceId,
+  rootMessage,
+  onThreadSeen,
+  effectiveFocusId,
+  setShowingOlder,
+  latestReplyStampRef,
+  loadedRepliesRef,
+  setReplies,
+  setLoading,
+  setLoadError,
+  setPendingTaskIds,
+  newestForRef,
+}: UseThreadRepliesOptions) {
   const fetchSeqRef = useRef(0);
   const fetchReplies = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
@@ -313,29 +312,36 @@ export function SpaceThreadDrawer({
       }
     }
   }, [spaceId, rootMessage.message_id, rootMessage.last_reply_at, effectiveFocusId, onThreadSeen]);
-  const [focusedReplyId, setFocusedReplyId] = useState<string | null>(effectiveFocusId);
-  const focusScrolledRef = useRef<string | null>(null);
-  const showNewest = useCallback(async () => {
-    newestForRef.current = effectiveFocusId;
-    focusScrolledRef.current = effectiveFocusId;
-    setFocusedReplyId(null);
-    await fetchReplies();
-    scrollToBottom();
-  }, [effectiveFocusId, fetchReplies, scrollToBottom]);
-  const hasActiveRun = pendingTaskIds.length > 0 || streams.length > 0;
-  useEffect(() => {
-    void fetchReplies();
-  }, [fetchReplies, replyCountHint, liveMessageTick]);
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const onVis = () => {
-      if (document.visibilityState === "visible" && loadedRepliesRef.current) {
-        onThreadSeen?.(rootMessage.message_id, latestReplyStampRef.current);
-      }
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, [onThreadSeen, rootMessage.message_id]);
+  return fetchReplies;
+}
+
+type UseThreadRefreshOptions = {
+  streams: StreamDraft[];
+  effectiveFocusId: string | null;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  scrollToBottom: () => void;
+  replies: Message[];
+  pendingTaskIds: string[];
+  setPendingTaskIds: Dispatch<SetStateAction<string[]>>;
+  fetchReplies: () => Promise<void>;
+  setFocusedReplyId: Dispatch<SetStateAction<string | null>>;
+  focusScrolledRef: RefObject<string | null>;
+  hasActiveRun: boolean;
+};
+
+function useThreadRefresh({
+  streams,
+  effectiveFocusId,
+  scrollRef,
+  scrollToBottom,
+  replies,
+  pendingTaskIds,
+  setPendingTaskIds,
+  fetchReplies,
+  setFocusedReplyId,
+  focusScrolledRef,
+  hasActiveRun,
+}: UseThreadRefreshOptions) {
   useEffect(() => {
     const intervalMs = hasActiveRun ? 1500 : 8000;
     return startVisibleInterval(() => {
@@ -378,11 +384,42 @@ export function SpaceThreadDrawer({
     }
     scrollToBottom();
   }, [replies.length, streams.length, scrollToBottom, effectiveFocusId]);
-  const [role, setRole] = useState<ReviewRole>("lead");
-  const effectiveAudience = useMemo(
-    () => previewAudience(text, isPersonal ? "agent" : audience, role, spaceKind, people),
-    [text, isPersonal, audience, role, spaceKind, people],
-  );
+}
+
+type UseThreadMentionsOptions = {
+  spaceId: string;
+  me: string;
+  spaceKind: "personal" | "private" | "division" | undefined;
+  spaceEpoch: number | undefined;
+  rootMessage: Message;
+  people: Person[];
+  files: Artifact[];
+  hiddenFrom: { principal_id: string; display_name: string }[];
+  setHiddenFrom: Dispatch<SetStateAction<{ principal_id: string; display_name: string }[]>>;
+  setThreadNotice: Dispatch<SetStateAction<string>>;
+  role: ReviewRole;
+  effectiveAudience: {
+    to: AudienceMode;
+    role: ReviewRole | null;
+    triggeredByMention: boolean;
+    mentions: string[];
+  };
+};
+
+function useThreadMentions({
+  spaceId,
+  me,
+  spaceKind,
+  spaceEpoch,
+  rootMessage,
+  people,
+  files,
+  hiddenFrom,
+  setHiddenFrom,
+  setThreadNotice,
+  role,
+  effectiveAudience,
+}: UseThreadMentionsOptions) {
   const willAskAgent = effectiveAudience.to === "agent";
   const effectiveRole: ReviewRole = effectiveAudience.role ?? role;
   const peopleKey = useMemo(
@@ -453,19 +490,36 @@ export function SpaceThreadDrawer({
     setMention({ start: cursor - (m[1]?.length ?? 0) - 1, query: m[1] ?? "" });
     setMentionIdx(0);
   };
-  const applyMention = (item: { label: string }) => {
-    if (!mention) return;
-    const cursor = inputRef.current?.selectionStart ?? text.length;
-    const next = `${text.slice(0, mention.start)}${item.label} ${text.slice(cursor)}`;
-    setText(next);
-    setMention(null);
-    window.setTimeout(() => {
-      const pos = mention.start + item.label.length + 1;
-      inputRef.current?.focus();
-      inputRef.current?.setSelectionRange(pos, pos);
-    }, 0);
-  };
-  const pendingReplies = useThreadPendingReplies(me, rootMessage.message_id);
+  return { willAskAgent, mention, setMention, mentionCandidates, mentionIdx, setMentionIdx, detectMention };
+}
+
+type UseReplyDispatchOptions = {
+  me: string;
+  rootMessage: Message;
+  modelPref: ThreadModelPref;
+  onReplied: () => void;
+  showingOlderRef: RefObject<boolean>;
+  mountedRef: RefObject<boolean>;
+  scrollToBottom: () => void;
+  replies: Message[];
+  setReplies: Dispatch<SetStateAction<Message[]>>;
+  setPendingTaskIds: Dispatch<SetStateAction<string[]>>;
+  showNewest: () => Promise<void>;
+};
+
+function useReplyDispatch({
+  me,
+  rootMessage,
+  modelPref,
+  onReplied,
+  showingOlderRef,
+  mountedRef,
+  scrollToBottom,
+  replies,
+  setReplies,
+  setPendingTaskIds,
+  showNewest,
+}: UseReplyDispatchOptions) {
   useEffect(() => mountThreadOwner(me, rootMessage.message_id), [me, rootMessage.message_id]);
   useEffect(() => {
     pruneThreadPendingReplies(me, rootMessage.message_id, (p) => {
@@ -527,33 +581,34 @@ export function SpaceThreadDrawer({
       failThreadPendingReply(entry, msg);
     }
   };
-  const [checkAnswer, setCheckAnswer] = useState(false);
-  const sendReply = async () => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    const entry: PendingThreadReply = {
-      clientId: nextClientId("topt"),
-      me,
-      spaceId,
-      rootMessageId: rootMessage.message_id,
-      text: trimmed,
-      to: isPersonal ? "agent" : audience,
-      asAgent: willAskAgent,
-      role: willAskAgent ? (effectiveAudience.role ?? role) : null,
-      checkAnswer: willAskAgent ? checkAnswer : false,
-      createdAt: new Date().toISOString(),
-      preExistingIds: new Set(replies.map((r) => r.message_id)),
-      status: "sending",
-    };
-    setText("");
-    saveDraft(draftKey, { text: "", files: [], artifacts: [] });
-    setCheckAnswer(false);
-    setMention(null);
-    signalTyping(false);
-    addThreadPendingReply(entry);
-    scrollToBottom();
-    void dispatchReply(entry);
-  };
+  return dispatchReply;
+}
+
+type UseThreadDisplayOptions = {
+  spaceId: string;
+  rootMessage: Message;
+  files: Artifact[];
+  streams: StreamDraft[];
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  onInspectCitation: ((target: CitationTarget) => void) | undefined;
+  rootText: string;
+  replies: Message[];
+  pendingTaskIds: string[];
+  pendingReplies: readonly PendingThreadReply[];
+};
+
+function useThreadDisplay({
+  spaceId,
+  rootMessage,
+  files,
+  streams,
+  onOpenArtifact,
+  onInspectCitation,
+  rootText,
+  replies,
+  pendingTaskIds,
+  pendingReplies,
+}: UseThreadDisplayOptions) {
   const copyThreadLink = () => {
     const url = `${window.location.origin}/spaces/${encodeURIComponent(spaceId)}/messages/${encodeURIComponent(rootMessage.message_id)}?thread=${encodeURIComponent(rootMessage.message_id)}`;
     void navigator.clipboard
@@ -597,104 +652,785 @@ export function SpaceThreadDrawer({
     onInspectCitation,
     onOpenArtifact,
   );
+  return {
+    copyThreadLink,
+    visiblePendingReplies,
+    streamingTaskIds,
+    unstreamedPendingIds,
+    showAgentSteps,
+    showAnswering,
+    isLongRoot,
+    rootRef,
+  };
+}
+
+type ThreadTitleProps = {
+  spaceKind: "personal" | "private" | "division" | undefined;
+  spaceEpoch: number | undefined;
+  rootMessage: Message;
+  isPersonal: boolean;
+  replies: Message[];
+  hiddenFrom: { principal_id: string; display_name: string }[];
+  threadNotice: string;
+};
+
+function ThreadTitle({
+  spaceKind,
+  spaceEpoch,
+  rootMessage,
+  isPersonal,
+  replies,
+  hiddenFrom,
+  threadNotice,
+}: ThreadTitleProps) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <MessageSquare size={14} className="text-blue-500 shrink-0" />
+        <strong>Thread</strong>
+        {replies.length > 0 && (
+          <span className="lbl">
+            {replies.length} {replies.length === 1 ? "reply" : "replies"}
+          </span>
+        )}
+      </div>
+      <div className="lbl" style={{ fontSize: 11, marginTop: 1 }}>
+        {isPersonal
+          ? "Agent sees context up to this message"
+          : hiddenFrom.length > 0 ||
+              Boolean(threadNotice) ||
+              (spaceKind === "private" && spaceEpoch != null && rootMessage.epoch < spaceEpoch)
+            ? "Replies stay here · started before a room membership change"
+            : "Replies stay here · agent sees context up to this message"}
+      </div>
+    </div>
+  );
+}
+
+type ThreadHeaderActionsProps = {
+  me: string;
+  files: Artifact[];
+  approvals: Approval[];
+  taskStatuses: Record<string, string>;
+  streams: StreamDraft[];
+  onClose: () => void;
+  onOpenTask: ((taskId: string) => void) | undefined;
+  onCancelTask: ((taskId: string) => void) | undefined;
+  onTaskLineage: ((taskId: string) => void) | undefined;
+  replies: Message[];
+  loadError: string | null;
+  copyThreadLink: () => void;
+};
+
+function ThreadHeaderActions({
+  me,
+  files,
+  approvals,
+  taskStatuses,
+  streams,
+  onClose,
+  onOpenTask,
+  onCancelTask,
+  onTaskLineage,
+  replies,
+  loadError,
+  copyThreadLink,
+}: ThreadHeaderActionsProps) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+      {!loadError && (
+        <ChatRunSwimlane
+          inThread
+          me={me}
+          messages={replies}
+          streams={streams}
+          taskStatuses={taskStatuses}
+          approvals={approvals}
+          files={files}
+          onOpenTask={onOpenTask}
+          onCancelTask={onCancelTask}
+          onLineage={onTaskLineage}
+        />
+      )}
+      <Button
+        size="icon"
+        variant="ghost"
+        title="Copy thread link"
+        aria-label="Copy thread link"
+        onClick={copyThreadLink}
+      >
+        <Link2 size={13} />
+      </Button>
+      <Button size="icon" variant="ghost" aria-label="Close thread" onClick={onClose}>
+        <X size={14} />
+      </Button>
+    </div>
+  );
+}
+
+type ThreadAnchorCardProps = {
+  rootMessage: Message;
+  rootText: string;
+  rootAuthorName: string;
+  rootExpanded: boolean;
+  setRootExpanded: Dispatch<SetStateAction<boolean>>;
+  isLongRoot: boolean;
+  rootRef: (id: string) => SourceRef | null;
+};
+
+function ThreadAnchorCard({
+  rootMessage,
+  rootText,
+  rootAuthorName,
+  rootExpanded,
+  setRootExpanded,
+  isLongRoot,
+  rootRef,
+}: ThreadAnchorCardProps) {
+  return (
+    <div className="thread-anchor-card">
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 6,
+          marginBottom: 6,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+          {rootMessage.kind === "agent" ? (
+            <span className="ai-avatar" style={{ width: 20, height: 20 }}>
+              <Sparkles size={11} />
+            </span>
+          ) : (
+            <Avatar pid={rootMessage.author} name={rootAuthorName} />
+          )}
+          <strong className="truncate" style={{ fontSize: 12.5 }}>
+            {rootAuthorName}
+          </strong>
+          <span className="lbl">{time(rootMessage.created_at)}</span>
+        </div>
+        {isLongRoot && (
+          <button
+            type="button"
+            className="link-btn"
+            style={{ fontSize: 11, display: "inline-flex", alignItems: "center", gap: 2 }}
+            onClick={() => setRootExpanded((v) => !v)}
+          >
+            {rootExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+            {rootExpanded ? "Collapse" : "Full"}
+          </button>
+        )}
+      </div>
+      <div style={{ fontSize: 12.5 }}>
+        <Markdown
+          content={isLongRoot && !rootExpanded ? shortenAnswer(rootText, 240) : rootText}
+          refs={rootMessage.kind === "agent" ? rootRef : undefined}
+          hideIds={rootMessage.kind === "agent"}
+        />
+        <HouseFigureNotes figures={calculationsOf(rootMessage.body).figures} />
+      </div>
+    </div>
+  );
+}
+
+type PendingReplyRowProps = {
+  me: string;
+  people: Person[];
+  isPersonal: boolean;
+  setText: Dispatch<SetStateAction<string>>;
+  chooseAudience: (next: AudienceMode) => void;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  setRole: Dispatch<SetStateAction<ReviewRole>>;
+  dispatchReply: (entry: PendingThreadReply) => Promise<void>;
+  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
+  streamingTaskIds: Set<string>;
+  p: PendingThreadReply;
+};
+
+function PendingReplyRow({
+  me,
+  people,
+  isPersonal,
+  setText,
+  chooseAudience,
+  inputRef,
+  setRole,
+  dispatchReply,
+  setCheckAnswer,
+  streamingTaskIds,
+  p,
+}: PendingReplyRowProps) {
+  return (
+    <div className="thread-msg-slot">
+      <OptimisticMessageRow
+        inThread
+        me={me}
+        displayName={nameOf(people, me)}
+        text={p.text}
+        createdAt={p.createdAt}
+        asAgent={p.asAgent}
+        status={p.status === "sent" ? "sending" : p.status}
+        showStartingIndicator={!p.resolvedTaskId || !streamingTaskIds.has(p.resolvedTaskId)}
+        error={p.error}
+        onRetry={() => void dispatchReply(p)}
+        onEdit={() => {
+          removeThreadPendingReply(p.me, p.rootMessageId, p.clientId);
+          if (!isPersonal) chooseAudience(p.to);
+          if (p.role) setRole(p.role);
+          setCheckAnswer(p.checkAnswer);
+          setText((prev) => {
+            if (!prev.trim()) return p.text;
+            if (prev.trim() === p.text.trim()) return prev;
+            return `${p.text}\n${prev}`;
+          });
+          window.setTimeout(() => inputRef.current?.focus(), 0);
+        }}
+        onDismiss={() => removeThreadPendingReply(p.me, p.rootMessageId, p.clientId)}
+      />
+    </div>
+  );
+}
+
+type ThreadAnsweringRowProps = { showAgentSteps: boolean };
+
+function ThreadAnsweringRow({ showAgentSteps }: ThreadAnsweringRowProps) {
+  return (
+    <div className="thread-msg is-agent">
+      <ThinkingState
+        status="thinking"
+        title={showAgentSteps ? "Thinking" : "Working"}
+        showTimer={false}
+        collapsible={false}
+        steps={
+          showAgentSteps
+            ? [
+                {
+                  id: "thread-answering",
+                  label: "Agent is answering in this thread…",
+                  status: "active",
+                },
+              ]
+            : []
+        }
+      />
+    </div>
+  );
+}
+
+type ThreadMentionListProps = {
+  mentionCandidates: { key: string; label: string; detail: string }[];
+  mentionIdx: number;
+  applyMention: (item: { label: string }) => void;
+};
+
+function ThreadMentionList({ mentionCandidates, mentionIdx, applyMention }: ThreadMentionListProps) {
+  return (
+    <div className="review-mention-pop" role="listbox" aria-label="Mention suggestions">
+      {mentionCandidates.map((item, i) => (
+        <button
+          key={item.key}
+          type="button"
+          role="option"
+          aria-selected={i === mentionIdx}
+          className={cn("suggest-item", i === mentionIdx && "is-active")}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            applyMention(item);
+          }}
+        >
+          <span className="suggest-lbl">{item.label}</span>
+          <span className="suggest-det">{item.detail}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type ReplyAudienceBarProps = {
+  chooseAudience: (next: AudienceMode) => void;
+  role: ReviewRole;
+  setRole: Dispatch<SetStateAction<ReviewRole>>;
+  effectiveAudience: {
+    to: AudienceMode;
+    role: ReviewRole | null;
+    triggeredByMention: boolean;
+    mentions: string[];
+  };
+  willAskAgent: boolean;
+};
+
+function ReplyAudienceBar({
+  chooseAudience,
+  role,
+  setRole,
+  effectiveAudience,
+  willAskAgent,
+}: ReplyAudienceBarProps) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 6,
+        flexWrap: "wrap",
+      }}
+    >
+      <div className="seg" role="radiogroup" aria-label="Thread recipient">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!willAskAgent}
+          className={cn(!willAskAgent && "on")}
+          onClick={() => chooseAudience("people")}
+        >
+          <span>Message people</span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={willAskAgent}
+          className={cn(willAskAgent && "on")}
+          onClick={() => chooseAudience("agent")}
+        >
+          <span>Ask the agent</span>
+        </button>
+      </div>
+      {willAskAgent && (
+        <ModeSelect className="version-select" value={effectiveAudience.role ?? role} onChange={setRole} />
+      )}
+    </div>
+  );
+}
+
+type ThreadReplyInputProps = {
+  text: string;
+  setText: Dispatch<SetStateAction<string>>;
+  signalTyping: (active: boolean) => void;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  threadNotice: string;
+  willAskAgent: boolean;
+  mention: { start: number; query: string } | null;
+  setMention: Dispatch<SetStateAction<{ start: number; query: string } | null>>;
+  mentionCandidates: { key: string; label: string; detail: string }[];
+  mentionIdx: number;
+  setMentionIdx: Dispatch<SetStateAction<number>>;
+  detectMention: (val: string, cursor: number) => void;
+  applyMention: (item: { label: string }) => void;
+  sendReply: () => Promise<void>;
+};
+
+function ThreadReplyInput({
+  text,
+  setText,
+  signalTyping,
+  inputRef,
+  threadNotice,
+  willAskAgent,
+  mention,
+  setMention,
+  mentionCandidates,
+  mentionIdx,
+  setMentionIdx,
+  detectMention,
+  applyMention,
+  sendReply,
+}: ThreadReplyInputProps) {
+  return (
+    <textarea
+      ref={inputRef}
+      rows={2}
+      value={text}
+      onChange={(e) => {
+        const v = e.target.value;
+        setText(v);
+        detectMention(v, e.target.selectionStart ?? v.length);
+        signalTyping(v.trim().length > 0);
+      }}
+      onKeyDown={(e) => {
+        if (mention && mentionCandidates.length > 0) {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setMentionIdx((i) => (i + 1) % mentionCandidates.length);
+            return;
+          }
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setMentionIdx((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+            return;
+          }
+          if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+            e.preventDefault();
+            applyMention(mentionCandidates[mentionIdx] ?? mentionCandidates[0]!);
+            return;
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setMention(null);
+            return;
+          }
+        }
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          void sendReply();
+        }
+      }}
+      placeholder={
+        willAskAgent
+          ? threadNotice
+            ? "Ask the agent (include any context it needs from earlier in this thread)…"
+            : "Ask the agent using context up to this message…"
+          : "Reply to teammates, or @agent to ask the agent…"
+      }
+      aria-label={willAskAgent ? "Ask the agent in thread" : "Reply to teammates in thread"}
+      className="thread-composer-input"
+    />
+  );
+}
+
+type ReplyActionsProps = {
+  spaceId: string;
+  text: string;
+  effectiveAudience: {
+    to: AudienceMode;
+    role: ReviewRole | null;
+    triggeredByMention: boolean;
+    mentions: string[];
+  };
+  willAskAgent: boolean;
+  checkAnswer: boolean;
+  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
+};
+
+function ReplyActions({
+  spaceId,
+  text,
+  effectiveAudience,
+  willAskAgent,
+  checkAnswer,
+  setCheckAnswer,
+}: ReplyActionsProps) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: 6,
+        flexWrap: "wrap",
+      }}
+    >
+      <span className="lbl" style={{ fontSize: 11 }}>
+        {effectiveAudience.triggeredByMention
+          ? "The agent will answer"
+          : willAskAgent
+            ? "The agent will answer"
+            : "The agent won't answer"}
+      </span>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        {willAskAgent && (
+          <CheckAnswerToggle spaceId={spaceId} checked={checkAnswer} onChange={setCheckAnswer} />
+        )}
+        <Button type="submit" size="sm" variant={willAskAgent ? "accent" : "default"} disabled={!text.trim()}>
+          {willAskAgent ? <Bot size={12} /> : <Send size={12} />}
+          {willAskAgent ? "Ask agent" : "Send reply"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function SpaceThreadDrawer({
+  spaceId,
+  me,
+  spaceKind,
+  spaceEpoch,
+  rootMessage,
+  focusMessageId,
+  replyCountHint,
+  liveMessageTick = 0,
+  focusReplyId = null,
+  people,
+  files,
+  approvals = [],
+  taskStatuses = {},
+  modelsCatalog,
+  pinnedByMessageId,
+  typingInThread = [],
+  modelPref,
+  streams,
+  startOf,
+  onTypingChange,
+  onClose,
+  onReplied,
+  onThreadSeen,
+  onOpenArtifact,
+  onInspectCitation,
+  onOpenTask,
+  onCancelTask,
+  readOnly = false,
+  onPin,
+  onUnpin,
+  onShare,
+  onLineage,
+  onTaskLineage,
+  onApprovalDecided,
+  onQuestionAnswered,
+}: SpaceThreadDrawerProps) {
+  const isPersonal = spaceKind === "personal";
+  const draftKey = threadDraftKey(me, rootMessage.message_id);
+  const [text, setText] = useState(() => readDraft(draftKey).text);
+  useEffect(() => {
+    saveDraft(draftKey, { text, files: [], artifacts: [] });
+  }, [draftKey, text]);
+  const effectiveFocusId = focusMessageId ?? focusReplyId ?? null;
+  const showingOlderRef = useRef(false);
+  const [showingOlder, setShowingOlder] = useState(false);
+  showingOlderRef.current = showingOlder;
+  const {
+    mountedRef,
+    rootText,
+    rootAuthorName,
+    audience,
+    setAudience,
+    chooseAudience,
+    signalTyping,
+    scrollRef,
+    scrollToBottom,
+  } = useThreadAudience({
+    spaceId,
+    me,
+    spaceKind,
+    rootMessage,
+    people,
+    onTypingChange,
+    isPersonal,
+    draftKey,
+    setText,
+  });
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const latestReplyStampRef = useRef<string | null | undefined>(rootMessage.last_reply_at);
+  const loadedRepliesRef = useRef(false);
+  const [replies, setReplies] = useState<Message[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pendingTaskIds, setPendingTaskIds] = useState<string[]>([]);
+  const [rootExpanded, setRootExpanded] = useState(false);
+  const newestForRef = useRef<string | null>(null);
+  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
+  const [threadNotice, setThreadNotice] = useState("");
+  useEffect(() => {
+    setReplies([]);
+    setPendingTaskIds([]);
+    setLoading(true);
+    setLoadError(null);
+    setRootExpanded(false);
+    setHiddenFrom([]);
+    setThreadNotice("");
+    setShowingOlder(false);
+    newestForRef.current = null;
+    loadedRepliesRef.current = false;
+    latestReplyStampRef.current = rootMessage.last_reply_at;
+    setAudience(loadRoomAudience(me, spaceId, spaceKind, people.length));
+    inputRef.current?.focus();
+  }, [me, spaceId, spaceKind, rootMessage.message_id]);
+  useEffect(() => {
+    if (isPersonal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        chooseAudience(audience === "people" ? "agent" : "people");
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isPersonal, audience, chooseAudience]);
+  const fetchReplies = useThreadReplies({
+    spaceId,
+    rootMessage,
+    onThreadSeen,
+    effectiveFocusId,
+    setShowingOlder,
+    latestReplyStampRef,
+    loadedRepliesRef,
+    setReplies,
+    setLoading,
+    setLoadError,
+    setPendingTaskIds,
+    newestForRef,
+  });
+  const [focusedReplyId, setFocusedReplyId] = useState<string | null>(effectiveFocusId);
+  const focusScrolledRef = useRef<string | null>(null);
+  const showNewest = useCallback(async () => {
+    newestForRef.current = effectiveFocusId;
+    focusScrolledRef.current = effectiveFocusId;
+    setFocusedReplyId(null);
+    await fetchReplies();
+    scrollToBottom();
+  }, [effectiveFocusId, fetchReplies, scrollToBottom]);
+  const hasActiveRun = pendingTaskIds.length > 0 || streams.length > 0;
+  useEffect(() => {
+    void fetchReplies();
+  }, [fetchReplies, replyCountHint, liveMessageTick]);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVis = () => {
+      if (document.visibilityState === "visible" && loadedRepliesRef.current) {
+        onThreadSeen?.(rootMessage.message_id, latestReplyStampRef.current);
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [onThreadSeen, rootMessage.message_id]);
+  useThreadRefresh({
+    streams,
+    effectiveFocusId,
+    scrollRef,
+    scrollToBottom,
+    replies,
+    pendingTaskIds,
+    setPendingTaskIds,
+    fetchReplies,
+    setFocusedReplyId,
+    focusScrolledRef,
+    hasActiveRun,
+  });
+  const [role, setRole] = useState<ReviewRole>("lead");
+  const effectiveAudience = useMemo(
+    () => previewAudience(text, isPersonal ? "agent" : audience, role, spaceKind, people),
+    [text, isPersonal, audience, role, spaceKind, people],
+  );
+  const { willAskAgent, mention, setMention, mentionCandidates, mentionIdx, setMentionIdx, detectMention } =
+    useThreadMentions({
+      spaceId,
+      me,
+      spaceKind,
+      spaceEpoch,
+      rootMessage,
+      people,
+      files,
+      hiddenFrom,
+      setHiddenFrom,
+      setThreadNotice,
+      role,
+      effectiveAudience,
+    });
+  const applyMention = (item: { label: string }) => {
+    if (!mention) return;
+    const cursor = inputRef.current?.selectionStart ?? text.length;
+    const next = `${text.slice(0, mention.start)}${item.label} ${text.slice(cursor)}`;
+    setText(next);
+    setMention(null);
+    window.setTimeout(() => {
+      const pos = mention.start + item.label.length + 1;
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(pos, pos);
+    }, 0);
+  };
+  const pendingReplies = useThreadPendingReplies(me, rootMessage.message_id);
+  const dispatchReply = useReplyDispatch({
+    me,
+    rootMessage,
+    modelPref,
+    onReplied,
+    showingOlderRef,
+    mountedRef,
+    scrollToBottom,
+    replies,
+    setReplies,
+    setPendingTaskIds,
+    showNewest,
+  });
+  const [checkAnswer, setCheckAnswer] = useState(false);
+  const sendReply = async () => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const entry: PendingThreadReply = {
+      clientId: nextClientId("topt"),
+      me,
+      spaceId,
+      rootMessageId: rootMessage.message_id,
+      text: trimmed,
+      to: isPersonal ? "agent" : audience,
+      asAgent: willAskAgent,
+      role: willAskAgent ? (effectiveAudience.role ?? role) : null,
+      checkAnswer: willAskAgent ? checkAnswer : false,
+      createdAt: new Date().toISOString(),
+      preExistingIds: new Set(replies.map((r) => r.message_id)),
+      status: "sending",
+    };
+    setText("");
+    saveDraft(draftKey, { text: "", files: [], artifacts: [] });
+    setCheckAnswer(false);
+    setMention(null);
+    signalTyping(false);
+    addThreadPendingReply(entry);
+    scrollToBottom();
+    void dispatchReply(entry);
+  };
+  const {
+    copyThreadLink,
+    visiblePendingReplies,
+    streamingTaskIds,
+    unstreamedPendingIds,
+    showAgentSteps,
+    showAnswering,
+    isLongRoot,
+    rootRef,
+  } = useThreadDisplay({
+    spaceId,
+    rootMessage,
+    files,
+    streams,
+    onOpenArtifact,
+    onInspectCitation,
+    rootText,
+    replies,
+    pendingTaskIds,
+    pendingReplies,
+  });
   return (
     <aside className="aside thread-drawer" data-testid="conclave-thread-drawer" aria-label="Message thread">
       <div className="drawer-head">
-        <div style={{ minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <MessageSquare size={14} className="text-blue-500 shrink-0" />
-            <strong>Thread</strong>
-            {replies.length > 0 && (
-              <span className="lbl">
-                {replies.length} {replies.length === 1 ? "reply" : "replies"}
-              </span>
-            )}
-          </div>
-          <div className="lbl" style={{ fontSize: 11, marginTop: 1 }}>
-            {isPersonal
-              ? "Agent sees context up to this message"
-              : hiddenFrom.length > 0 ||
-                  Boolean(threadNotice) ||
-                  (spaceKind === "private" && spaceEpoch != null && rootMessage.epoch < spaceEpoch)
-                ? "Replies stay here · started before a room membership change"
-                : "Replies stay here · agent sees context up to this message"}
-          </div>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
-          {!loadError && (
-            <ChatRunSwimlane
-              inThread
-              me={me}
-              messages={replies}
-              streams={streams}
-              taskStatuses={taskStatuses}
-              approvals={approvals}
-              files={files}
-              onOpenTask={onOpenTask}
-              onCancelTask={onCancelTask}
-              onLineage={onTaskLineage}
-            />
-          )}
-          <Button
-            size="icon"
-            variant="ghost"
-            title="Copy thread link"
-            aria-label="Copy thread link"
-            onClick={copyThreadLink}
-          >
-            <Link2 size={13} />
-          </Button>
-          <Button size="icon" variant="ghost" aria-label="Close thread" onClick={onClose}>
-            <X size={14} />
-          </Button>
-        </div>
+        <ThreadTitle
+          spaceKind={spaceKind}
+          spaceEpoch={spaceEpoch}
+          rootMessage={rootMessage}
+          isPersonal={isPersonal}
+          replies={replies}
+          hiddenFrom={hiddenFrom}
+          threadNotice={threadNotice}
+        />
+        <ThreadHeaderActions
+          me={me}
+          files={files}
+          approvals={approvals}
+          taskStatuses={taskStatuses}
+          streams={streams}
+          onClose={onClose}
+          onOpenTask={onOpenTask}
+          onCancelTask={onCancelTask}
+          onTaskLineage={onTaskLineage}
+          replies={replies}
+          loadError={loadError}
+          copyThreadLink={copyThreadLink}
+        />
       </div>
 
       <div ref={scrollRef} className="thread-drawer-scroll">
-        <div className="thread-anchor-card">
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 6,
-              marginBottom: 6,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-              {rootMessage.kind === "agent" ? (
-                <span className="ai-avatar" style={{ width: 20, height: 20 }}>
-                  <Sparkles size={11} />
-                </span>
-              ) : (
-                <Avatar pid={rootMessage.author} name={rootAuthorName} />
-              )}
-              <strong className="truncate" style={{ fontSize: 12.5 }}>
-                {rootAuthorName}
-              </strong>
-              <span className="lbl">{time(rootMessage.created_at)}</span>
-            </div>
-            {isLongRoot && (
-              <button
-                type="button"
-                className="link-btn"
-                style={{ fontSize: 11, display: "inline-flex", alignItems: "center", gap: 2 }}
-                onClick={() => setRootExpanded((v) => !v)}
-              >
-                {rootExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                {rootExpanded ? "Collapse" : "Full"}
-              </button>
-            )}
-          </div>
-          <div style={{ fontSize: 12.5 }}>
-            <Markdown
-              content={isLongRoot && !rootExpanded ? shortenAnswer(rootText, 240) : rootText}
-              refs={rootMessage.kind === "agent" ? rootRef : undefined}
-              hideIds={rootMessage.kind === "agent"}
-            />
-            <HouseFigureNotes figures={calculationsOf(rootMessage.body).figures} />
-          </div>
-        </div>
+        <ThreadAnchorCard
+          rootMessage={rootMessage}
+          rootText={rootText}
+          rootAuthorName={rootAuthorName}
+          rootExpanded={rootExpanded}
+          setRootExpanded={setRootExpanded}
+          isLongRoot={isLongRoot}
+          rootRef={rootRef}
+        />
 
         {loading && <div className="lbl">Loading replies…</div>}
         {loadError && (
@@ -765,33 +1501,20 @@ export function SpaceThreadDrawer({
         )}
 
         {visiblePendingReplies.map((p) => (
-          <div key={p.clientId} className="thread-msg-slot">
-            <OptimisticMessageRow
-              inThread
-              me={me}
-              displayName={nameOf(people, me)}
-              text={p.text}
-              createdAt={p.createdAt}
-              asAgent={p.asAgent}
-              status={p.status === "sent" ? "sending" : p.status}
-              showStartingIndicator={!p.resolvedTaskId || !streamingTaskIds.has(p.resolvedTaskId)}
-              error={p.error}
-              onRetry={() => void dispatchReply(p)}
-              onEdit={() => {
-                removeThreadPendingReply(p.me, p.rootMessageId, p.clientId);
-                if (!isPersonal) chooseAudience(p.to);
-                if (p.role) setRole(p.role);
-                setCheckAnswer(p.checkAnswer);
-                setText((prev) => {
-                  if (!prev.trim()) return p.text;
-                  if (prev.trim() === p.text.trim()) return prev;
-                  return `${p.text}\n${prev}`;
-                });
-                window.setTimeout(() => inputRef.current?.focus(), 0);
-              }}
-              onDismiss={() => removeThreadPendingReply(p.me, p.rootMessageId, p.clientId)}
-            />
-          </div>
+          <PendingReplyRow
+            key={p.clientId}
+            me={me}
+            people={people}
+            isPersonal={isPersonal}
+            setText={setText}
+            chooseAudience={chooseAudience}
+            inputRef={inputRef}
+            setRole={setRole}
+            dispatchReply={dispatchReply}
+            setCheckAnswer={setCheckAnswer}
+            streamingTaskIds={streamingTaskIds}
+            p={p}
+          />
         ))}
 
         {streams.map((draft) => (
@@ -806,27 +1529,7 @@ export function SpaceThreadDrawer({
           />
         ))}
 
-        {showAnswering && (
-          <div className="thread-msg is-agent">
-            <ThinkingState
-              status="thinking"
-              title={showAgentSteps ? "Thinking" : "Working"}
-              showTimer={false}
-              collapsible={false}
-              steps={
-                showAgentSteps
-                  ? [
-                      {
-                        id: "thread-answering",
-                        label: "Agent is answering in this thread…",
-                        status: "active",
-                      },
-                    ]
-                  : []
-              }
-            />
-          </div>
-        )}
+        {showAnswering && <ThreadAnsweringRow showAgentSteps={showAgentSteps} />}
 
         {typingInThread.length > 0 && (
           <div className="lbl" style={{ padding: "2px 4px", fontSize: 11.5 }} data-testid="thread-typing">
@@ -846,64 +1549,21 @@ export function SpaceThreadDrawer({
           style={{ position: "relative" }}
         >
           {mention && mentionCandidates.length > 0 && (
-            <div className="review-mention-pop" role="listbox" aria-label="Mention suggestions">
-              {mentionCandidates.map((item, i) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="option"
-                  aria-selected={i === mentionIdx}
-                  className={cn("suggest-item", i === mentionIdx && "is-active")}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    applyMention(item);
-                  }}
-                >
-                  <span className="suggest-lbl">{item.label}</span>
-                  <span className="suggest-det">{item.detail}</span>
-                </button>
-              ))}
-            </div>
+            <ThreadMentionList
+              mentionCandidates={mentionCandidates}
+              mentionIdx={mentionIdx}
+              applyMention={applyMention}
+            />
           )}
 
           {!isPersonal && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 6,
-                flexWrap: "wrap",
-              }}
-            >
-              <div className="seg" role="radiogroup" aria-label="Thread recipient">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={!willAskAgent}
-                  className={cn(!willAskAgent && "on")}
-                  onClick={() => chooseAudience("people")}
-                >
-                  <span>Message people</span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={willAskAgent}
-                  className={cn(willAskAgent && "on")}
-                  onClick={() => chooseAudience("agent")}
-                >
-                  <span>Ask the agent</span>
-                </button>
-              </div>
-              {willAskAgent && (
-                <ModeSelect
-                  className="version-select"
-                  value={effectiveAudience.role ?? role}
-                  onChange={setRole}
-                />
-              )}
-            </div>
+            <ReplyAudienceBar
+              chooseAudience={chooseAudience}
+              role={role}
+              setRole={setRole}
+              effectiveAudience={effectiveAudience}
+              willAskAgent={willAskAgent}
+            />
           )}
 
           {threadNotice && (
@@ -913,87 +1573,31 @@ export function SpaceThreadDrawer({
             </div>
           )}
 
-          <textarea
-            ref={inputRef}
-            rows={2}
-            value={text}
-            onChange={(e) => {
-              const v = e.target.value;
-              setText(v);
-              detectMention(v, e.target.selectionStart ?? v.length);
-              signalTyping(v.trim().length > 0);
-            }}
-            onKeyDown={(e) => {
-              if (mention && mentionCandidates.length > 0) {
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setMentionIdx((i) => (i + 1) % mentionCandidates.length);
-                  return;
-                }
-                if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setMentionIdx((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
-                  return;
-                }
-                if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-                  e.preventDefault();
-                  applyMention(mentionCandidates[mentionIdx] ?? mentionCandidates[0]!);
-                  return;
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  setMention(null);
-                  return;
-                }
-              }
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void sendReply();
-              }
-            }}
-            placeholder={
-              willAskAgent
-                ? threadNotice
-                  ? "Ask the agent (include any context it needs from earlier in this thread)…"
-                  : "Ask the agent using context up to this message…"
-                : "Reply to teammates, or @agent to ask the agent…"
-            }
-            aria-label={willAskAgent ? "Ask the agent in thread" : "Reply to teammates in thread"}
-            className="thread-composer-input"
+          <ThreadReplyInput
+            text={text}
+            setText={setText}
+            signalTyping={signalTyping}
+            inputRef={inputRef}
+            threadNotice={threadNotice}
+            willAskAgent={willAskAgent}
+            mention={mention}
+            setMention={setMention}
+            mentionCandidates={mentionCandidates}
+            mentionIdx={mentionIdx}
+            setMentionIdx={setMentionIdx}
+            detectMention={detectMention}
+            applyMention={applyMention}
+            sendReply={sendReply}
           />
 
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 6,
-              flexWrap: "wrap",
-            }}
-          >
-            <span className="lbl" style={{ fontSize: 11 }}>
-              {effectiveAudience.triggeredByMention
-                ? "The agent will answer"
-                : willAskAgent
-                  ? "The agent will answer"
-                  : "The agent won't answer"}
-            </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              {willAskAgent && (
-                <CheckAnswerToggle spaceId={spaceId} checked={checkAnswer} onChange={setCheckAnswer} />
-              )}
-              <Button
-                type="submit"
-                size="sm"
-                variant={willAskAgent ? "accent" : "default"}
-                disabled={!text.trim()}
-              >
-                {willAskAgent ? <Bot size={12} /> : <Send size={12} />}
-                {willAskAgent ? "Ask agent" : "Send reply"}
-              </Button>
-            </div>
-          </div>
+          <ReplyActions
+            spaceId={spaceId}
+            text={text}
+            effectiveAudience={effectiveAudience}
+            willAskAgent={willAskAgent}
+            checkAnswer={checkAnswer}
+            setCheckAnswer={setCheckAnswer}
+          />
         </form>
       )}
     </aside>

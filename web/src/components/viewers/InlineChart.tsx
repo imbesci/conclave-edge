@@ -1,5 +1,5 @@
 import { BarChart3, MapPin, Maximize2, MessageSquarePlus, Table2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useMemo, useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -65,21 +65,21 @@ type InlineChartProps = {
   bare?: number;
 };
 
-export function InlineChart({
-  spec,
-  compact = false,
-  showExpand = false,
-  onExpand,
+type UseChartDataOptions = {
+  comments: ArtifactComment[] | undefined;
+  onRequestComment: ((anchor: ChartAnchor) => void) | undefined;
+  chart: ChartSpec | null;
+  hiddenKeys: Set<string>;
+  setPickedAnchor: Dispatch<SetStateAction<ChartAnchor | null>>;
+};
+
+function useChartData({
   comments,
-  activeCommentId,
   onRequestComment,
-  onClickCommentMark,
-  bare,
-}: InlineChartProps) {
-  const chart = useMemo(() => parseChartSpec(spec), [spec]);
-  const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
-  const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
-  const [pickedAnchor, setPickedAnchor] = useState<ChartAnchor | null>(null);
+  chart,
+  hiddenKeys,
+  setPickedAnchor,
+}: UseChartDataOptions) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   const openChartComments = useMemo(
@@ -146,43 +146,40 @@ export function InlineChart({
       };
     });
   }, [chart, seriesWithColors, xKey]);
+  return { containerRef, openChartComments, pickPoint, seriesWithColors, visibleSeries, xKey, waterfallData };
+}
 
-  if (!chart) return null;
+type UseChartBodyOptions = {
+  compact: boolean;
+  onRequestComment: ((anchor: ChartAnchor) => void) | undefined;
+  bare: number | undefined;
+  chart: ChartSpec;
+  containerRef: RefObject<HTMLDivElement | null>;
+  pickPoint: (seriesLabel?: string, pointLabel?: string | number) => void;
+  seriesWithColors: { color: string; key: string; label: string }[];
+  visibleSeries: { color: string; key: string; label: string }[];
+  xKey: string;
+  waterfallData: { label: string; base: number; value: number; raw: number; color: string }[];
+  prefix: string;
+  suffix: string;
+  height: number;
+};
 
-  const prefix = chart.valuePrefix ?? "";
-  const suffix = chart.valueSuffix ?? "";
-  const height = bare ?? (compact ? 235 : 310);
-
-  const toggleSeries = (key: string) => {
-    setHiddenKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else if (seriesWithColors.length - next.size > 1) next.add(key);
-      return next;
-    });
-  };
-
-  const exportCsv = () => {
-    const cols = [xKey, ...chart.series.map((s) => s.key)];
-    const esc = (v: unknown) => {
-      if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
-      let s = String(v ?? "");
-      const isPlainNegative = /^-\d+(?:\.\d+)?$/.test(s);
-      if (!isPlainNegative && (/^[=+\-@]/.test(s.trimStart()) || /^[\t\r\n]/.test(s))) {
-        s = `'${s}`;
-      }
-      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const lines = [cols.map(esc).join(","), ...chart.data.map((r) => cols.map((k) => esc(r[k])).join(","))];
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${(chart.title || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-  };
-
+function useChartBody({
+  compact,
+  onRequestComment,
+  bare,
+  chart,
+  containerRef,
+  pickPoint,
+  seriesWithColors,
+  visibleSeries,
+  xKey,
+  waterfallData,
+  prefix,
+  suffix,
+  height,
+}: UseChartBodyOptions) {
   const downloadSvg = () => {
     const svg = containerRef.current?.querySelector("svg");
     if (!svg) return;
@@ -424,49 +421,250 @@ export function InlineChart({
       </ResponsiveContainer>
     );
   };
+  return { downloadSvg, renderChartBody };
+}
+
+type ChartHeadProps = {
+  showExpand: boolean;
+  onExpand: (() => void) | undefined;
+  chart: ChartSpec;
+  viewMode: "table" | "chart";
+  setViewMode: Dispatch<SetStateAction<"table" | "chart">>;
+  exportCsv: () => void;
+  downloadSvg: () => void;
+};
+
+function ChartHead({
+  showExpand,
+  onExpand,
+  chart,
+  viewMode,
+  setViewMode,
+  exportCsv,
+  downloadSvg,
+}: ChartHeadProps) {
+  return (
+    <div className="chart-head">
+      <div style={{ minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+          <BarChart3 size={15} color="var(--brand-accent)" />
+          <b className="chart-title">{chart.title || "Interactive Chart"}</b>
+          <span className="chart-kind">{chart.type.replace("_", " ")}</span>
+        </div>
+        {chart.subtitle && (
+          <div className="lbl" style={{ marginTop: 2 }}>
+            {chart.subtitle}
+          </div>
+        )}
+      </div>
+      <div className="chart-actions">
+        <button
+          className="btn small"
+          type="button"
+          title={viewMode === "chart" ? "Show data table" : "Show chart"}
+          onClick={() => setViewMode((m) => (m === "chart" ? "table" : "chart"))}
+        >
+          {viewMode === "chart" ? <Table2 size={13} /> : <BarChart3 size={13} />}
+          {viewMode === "chart" ? "Data" : "Chart"}
+        </button>
+        <button className="btn small" type="button" title="Export CSV" onClick={exportCsv}>
+          CSV
+        </button>
+        {viewMode === "chart" && (
+          <button className="btn small" type="button" title="Download SVG" onClick={downloadSvg}>
+            SVG
+          </button>
+        )}
+        {showExpand && onExpand && (
+          <button className="btn small" type="button" title="Open in Artifact Drawer" onClick={onExpand}>
+            <Maximize2 size={13} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type ChartSelectBarProps = {
+  onRequestComment: (anchor: ChartAnchor) => void;
+  pickedAnchor: ChartAnchor;
+  setPickedAnchor: Dispatch<SetStateAction<ChartAnchor | null>>;
+};
+
+function ChartSelectBar({ onRequestComment, pickedAnchor, setPickedAnchor }: ChartSelectBarProps) {
+  return (
+    <div
+      className="review-select-bar"
+      style={{ borderRadius: 8, marginTop: 6, border: "1px solid var(--line)" }}
+    >
+      <span className="review-anchor-pill">
+        <MapPin size={11} />
+        {pickedAnchor.quote || pickedAnchor.series || String(pickedAnchor.point ?? "")}
+      </span>
+      <div style={{ display: "flex", gap: 6 }}>
+        <button
+          type="button"
+          className="btn primary small"
+          onClick={() => {
+            onRequestComment(pickedAnchor);
+            setPickedAnchor(null);
+          }}
+        >
+          <MessageSquarePlus size={12} />
+          Comment
+        </button>
+        <button type="button" className="btn small" onClick={() => setPickedAnchor(null)}>
+          Clear
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type ChartDataTableProps = {
+  onRequestComment: ((anchor: ChartAnchor) => void) | undefined;
+  chart: ChartSpec;
+  openChartComments: ArtifactComment[];
+  pickPoint: (seriesLabel?: string, pointLabel?: string | number) => void;
+  xKey: string;
+  prefix: string;
+  suffix: string;
+};
+
+function ChartDataTable({
+  onRequestComment,
+  chart,
+  openChartComments,
+  pickPoint,
+  xKey,
+  prefix,
+  suffix,
+}: ChartDataTableProps) {
+  return (
+    <div className="md-table-wrap" style={{ margin: "6px 0 0", maxHeight: 280, overflow: "auto" }}>
+      <table className="md-table">
+        <thead>
+          <tr>
+            <th>{xKey}</th>
+            {chart.series.map((s) => (
+              <th key={s.key} className="num">
+                {s.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {chart.data.map((row, idx) => {
+            const ptLabel = String(row[xKey] ?? "");
+            const rowHasComment = openChartComments.some((c) => String(c.anchor?.point ?? "") === ptLabel);
+            return (
+              <tr key={idx} className={cn(rowHasComment && "review-commented-row")}>
+                <td>{ptLabel}</td>
+                {chart.series.map((s) => (
+                  <td
+                    key={s.key}
+                    className="num"
+                    style={onRequestComment ? { cursor: "pointer" } : undefined}
+                    title={onRequestComment ? `Click to comment on ${s.label}, ${ptLabel}` : undefined}
+                    onClick={() => pickPoint(s.label, ptLabel)}
+                  >
+                    {row[s.key] !== undefined && row[s.key] !== null && String(row[s.key]).trim() !== ""
+                      ? fmtExact(Number(row[s.key]), prefix, suffix)
+                      : "—"}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function InlineChart({
+  spec,
+  compact = false,
+  showExpand = false,
+  onExpand,
+  comments,
+  activeCommentId,
+  onRequestComment,
+  onClickCommentMark,
+  bare,
+}: InlineChartProps) {
+  const chart = useMemo(() => parseChartSpec(spec), [spec]);
+  const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
+  const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
+  const [pickedAnchor, setPickedAnchor] = useState<ChartAnchor | null>(null);
+  const { containerRef, openChartComments, pickPoint, seriesWithColors, visibleSeries, xKey, waterfallData } =
+    useChartData({ comments, onRequestComment, chart, hiddenKeys, setPickedAnchor });
+
+  if (!chart) return null;
+
+  const prefix = chart.valuePrefix ?? "";
+  const suffix = chart.valueSuffix ?? "";
+  const height = bare ?? (compact ? 235 : 310);
+
+  const toggleSeries = (key: string) => {
+    setHiddenKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else if (seriesWithColors.length - next.size > 1) next.add(key);
+      return next;
+    });
+  };
+
+  const exportCsv = () => {
+    const cols = [xKey, ...chart.series.map((s) => s.key)];
+    const esc = (v: unknown) => {
+      if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
+      let s = String(v ?? "");
+      const isPlainNegative = /^-\d+(?:\.\d+)?$/.test(s);
+      if (!isPlainNegative && (/^[=+\-@]/.test(s.trimStart()) || /^[\t\r\n]/.test(s))) {
+        s = `'${s}`;
+      }
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [cols.map(esc).join(","), ...chart.data.map((r) => cols.map((k) => esc(r[k])).join(","))];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(chart.title || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const { downloadSvg, renderChartBody } = useChartBody({
+    compact,
+    onRequestComment,
+    bare,
+    chart,
+    containerRef,
+    pickPoint,
+    seriesWithColors,
+    visibleSeries,
+    xKey,
+    waterfallData,
+    prefix,
+    suffix,
+    height,
+  });
 
   if (bare) return <div style={{ width: "100%", height }}>{renderChartBody()}</div>;
 
   return (
     <div className={cn("chart-card", compact && "compact")} data-testid="conclave-chart" ref={containerRef}>
-      <div className="chart-head">
-        <div style={{ minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-            <BarChart3 size={15} color="var(--brand-accent)" />
-            <b className="chart-title">{chart.title || "Interactive Chart"}</b>
-            <span className="chart-kind">{chart.type.replace("_", " ")}</span>
-          </div>
-          {chart.subtitle && (
-            <div className="lbl" style={{ marginTop: 2 }}>
-              {chart.subtitle}
-            </div>
-          )}
-        </div>
-        <div className="chart-actions">
-          <button
-            className="btn small"
-            type="button"
-            title={viewMode === "chart" ? "Show data table" : "Show chart"}
-            onClick={() => setViewMode((m) => (m === "chart" ? "table" : "chart"))}
-          >
-            {viewMode === "chart" ? <Table2 size={13} /> : <BarChart3 size={13} />}
-            {viewMode === "chart" ? "Data" : "Chart"}
-          </button>
-          <button className="btn small" type="button" title="Export CSV" onClick={exportCsv}>
-            CSV
-          </button>
-          {viewMode === "chart" && (
-            <button className="btn small" type="button" title="Download SVG" onClick={downloadSvg}>
-              SVG
-            </button>
-          )}
-          {showExpand && onExpand && (
-            <button className="btn small" type="button" title="Open in Artifact Drawer" onClick={onExpand}>
-              <Maximize2 size={13} />
-            </button>
-          )}
-        </div>
-      </div>
+      <ChartHead
+        showExpand={showExpand}
+        onExpand={onExpand}
+        chart={chart}
+        viewMode={viewMode}
+        setViewMode={setViewMode}
+        exportCsv={exportCsv}
+        downloadSvg={downloadSvg}
+      />
 
       {chart.type !== "waterfall" && chart.type !== "donut" && seriesWithColors.length > 1 && (
         <div className="chart-legend" role="group" aria-label="Chart series">
@@ -485,31 +683,11 @@ export function InlineChart({
       )}
 
       {onRequestComment && pickedAnchor && (
-        <div
-          className="review-select-bar"
-          style={{ borderRadius: 8, marginTop: 6, border: "1px solid var(--line)" }}
-        >
-          <span className="review-anchor-pill">
-            <MapPin size={11} />
-            {pickedAnchor.quote || pickedAnchor.series || String(pickedAnchor.point ?? "")}
-          </span>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button
-              type="button"
-              className="btn primary small"
-              onClick={() => {
-                onRequestComment(pickedAnchor);
-                setPickedAnchor(null);
-              }}
-            >
-              <MessageSquarePlus size={12} />
-              Comment
-            </button>
-            <button type="button" className="btn small" onClick={() => setPickedAnchor(null)}>
-              Clear
-            </button>
-          </div>
-        </div>
+        <ChartSelectBar
+          onRequestComment={onRequestComment}
+          pickedAnchor={pickedAnchor}
+          setPickedAnchor={setPickedAnchor}
+        />
       )}
 
       {openChartComments.length > 0 && onClickCommentMark && (
@@ -540,46 +718,15 @@ export function InlineChart({
       )}
 
       {viewMode === "table" ? (
-        <div className="md-table-wrap" style={{ margin: "6px 0 0", maxHeight: 280, overflow: "auto" }}>
-          <table className="md-table">
-            <thead>
-              <tr>
-                <th>{xKey}</th>
-                {chart.series.map((s) => (
-                  <th key={s.key} className="num">
-                    {s.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {chart.data.map((row, idx) => {
-                const ptLabel = String(row[xKey] ?? "");
-                const rowHasComment = openChartComments.some(
-                  (c) => String(c.anchor?.point ?? "") === ptLabel,
-                );
-                return (
-                  <tr key={idx} className={cn(rowHasComment && "review-commented-row")}>
-                    <td>{ptLabel}</td>
-                    {chart.series.map((s) => (
-                      <td
-                        key={s.key}
-                        className="num"
-                        style={onRequestComment ? { cursor: "pointer" } : undefined}
-                        title={onRequestComment ? `Click to comment on ${s.label}, ${ptLabel}` : undefined}
-                        onClick={() => pickPoint(s.label, ptLabel)}
-                      >
-                        {row[s.key] !== undefined && row[s.key] !== null && String(row[s.key]).trim() !== ""
-                          ? fmtExact(Number(row[s.key]), prefix, suffix)
-                          : "—"}
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ChartDataTable
+          onRequestComment={onRequestComment}
+          chart={chart}
+          openChartComments={openChartComments}
+          pickPoint={pickPoint}
+          xKey={xKey}
+          prefix={prefix}
+          suffix={suffix}
+        />
       ) : (
         <div style={{ width: "100%", height, marginTop: 4 }}>{renderChartBody()}</div>
       )}

@@ -248,49 +248,12 @@ type Branch = {
   over: number;
 };
 
-export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
-  const {
-    rootTaskId,
-    steps,
-    subagents = [],
-    draft,
-    runStatus,
-    hasPendingApproval = false,
-    files = [],
-  } = input;
-  const live = runStatus === "running";
-  const fittedWidth = Math.max(120, input.fittedWidth ?? FITTED_WIDTH);
-  const pendingFor = new Set(live ? input.pendingApprovalTaskIds : []);
-  const items = nestSteps(steps, rootTaskId, subagents);
-
-  const heard = known([
-    ...steps.flatMap((s) => [startMs(s), parseMs(s.endedAt)]),
-    ...subagents.flatMap((s) => [s.queued_at, s.started_at, s.ended_at].map(parseMs)),
-  ]);
-  const wallMs = input.nowMs ?? Date.now();
-  const saidOffsetMs = input.clockOffsetMs ?? draft?.serverClockOffsetMs ?? 0;
-  const offsetMs = live && heard.length ? Math.max(saidOffsetMs, Math.max(...heard) - wallMs) : saidOffsetMs;
-  const serverNowMs = wallMs + offsetMs;
-  const originMs =
-    parseMs(draft?.started_at) ??
-    parseMs(input.startedAt) ??
-    (heard.length ? Math.min(...heard) : serverNowMs);
-  const at = (ms: number) => Math.max(0, (ms - originMs) / 1000);
-  const atTime = (iso?: string) => {
-    const ms = parseMs(iso);
-    return ms === undefined ? undefined : at(ms);
-  };
-  const endedMs = live ? undefined : parseMs(input.endedAt);
-  const wallSec = endedMs !== undefined && endedMs >= originMs ? at(endedMs) : undefined;
-  const finishedSec = wallSec ?? Math.max(0, (input.durationMs ?? 0) / 1000);
-  const elapsed = Math.max(live ? at(serverNowMs) : finishedSec, ...heard.map(at));
-  const scale = live ? LIVE_SCALES.find(([upTo]) => elapsed <= upTo)?.[1] : undefined;
-  const isFitted = scale === undefined;
-  const ahead = !live ? 0 : scale ? AHEAD_WIDTH / scale : Math.max(3, elapsed * AHEAD_SHARE);
-  const span = Math.max(1, elapsed + ahead);
-  const pixelsPerSecond = scale ?? fittedWidth / span;
-  const leastSec = (LABEL_PADDING + 10 * LABEL_CHAR) / pixelsPerSecond;
-
+function createBurstTiming(
+  runStatus: "failed" | "done" | "running" | "cancelled",
+  live: boolean,
+  at: (ms: number) => number,
+  atTime: (iso?: string) => number | undefined,
+) {
   const burstsOf = (own: RunStep[], first: number): Burst[] => {
     let cursor = first;
     const timed = own.map((step) => {
@@ -319,6 +282,14 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
     const last = own[own.length - 1]!;
     return last.status === "failed" || last.status === "cancelled" || last.error ? "error" : "done";
   };
+  return { burstsOf, stepsStatus };
+}
+
+function createBarBuilders(
+  files: Artifact[],
+  pixelsPerSecond: number,
+  stepsStatus: (own: RunStep[], open: boolean) => SwimlaneTaskStatus,
+) {
   const stepsPart = (burst: Burst, id: string, end: number): Part => ({
     id,
     kind: "steps",
@@ -405,7 +376,32 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
     }
     return out;
   };
+  return { stepsPart, barOf, roomFor, barsOf, joined };
+}
 
+type CreateBranchBuilderOptions = {
+  rootTaskId: string;
+  runStatus: "failed" | "done" | "running" | "cancelled";
+  files: Artifact[];
+  live: boolean;
+  pendingFor: Set<string>;
+  at: (ms: number) => number;
+  atTime: (iso?: string) => number | undefined;
+  elapsed: number;
+  leastSec: number;
+};
+
+function createBranchBuilder({
+  rootTaskId,
+  runStatus,
+  files,
+  live,
+  pendingFor,
+  at,
+  atTime,
+  elapsed,
+  leastSec,
+}: CreateBranchBuilderOptions) {
   const laneIds = new Set([rootTaskId]);
   const branchOf = (run: SubagentRun, leadAt: number): Branch => {
     const laneId =
@@ -485,6 +481,129 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
     }
     return { run, status, laneId, pills, spawn, over: end };
   };
+  return branchOf;
+}
+
+type BuildLanesOptions = {
+  rootTaskId: string;
+  runStatus: "running" | "failed" | "done" | "cancelled";
+  live: boolean;
+  branches: Branch[];
+  leadPills: SwimlaneTask[];
+  handoffs: SwimlaneHandoff[];
+};
+
+function buildLanes({ rootTaskId, runStatus, live, branches, leadPills, handoffs }: BuildLanesOptions) {
+  for (const b of branches) {
+    const earlier = leadPills.filter((p) => p.start < b.spawn - SAME);
+    const from = earlier[earlier.length - 1] ?? leadPills[0];
+    if (from) {
+      handoffs.push({
+        id: `out:${b.laneId}`,
+        fromTaskId: from.id,
+        toTaskId: b.pills[0]!.id,
+        sourceAnchor: "bottom",
+        atTime: b.spawn,
+        status: HANDOFF_STATUS[b.status],
+      });
+    }
+    if (isOpen(b.status)) continue;
+    const back = leadPills.filter((p) => p.start <= b.over + SAME);
+    const to = back[back.length - 1];
+    if (to && to.end > b.over + SAME) {
+      handoffs.push({
+        id: `in:${b.laneId}`,
+        fromTaskId: b.pills[b.pills.length - 1]!.id,
+        toTaskId: to.id,
+        sourceAnchor: "end",
+        targetAnchor: "edge",
+        status: b.status === "failed" ? "error" : "done",
+      });
+    }
+  }
+
+  const lanes: SwimlaneAgent[] = [
+    {
+      id: rootTaskId,
+      name: "Agent",
+      tone: "blue",
+      glyph: "plus",
+      status: live ? "active" : runStatus === "done" ? "done" : "error",
+    },
+    ...branches.map((b, i): SwimlaneAgent => ({
+      id: b.laneId,
+      name: b.run.title,
+      role: "Subtask",
+      parentId: rootTaskId,
+      tone: TONES[i % TONES.length],
+      glyph: GLYPHS[i % GLYPHS.length],
+      status: LANE_STATUS[b.status],
+    })),
+  ];
+  return lanes;
+}
+
+export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
+  const {
+    rootTaskId,
+    steps,
+    subagents = [],
+    draft,
+    runStatus,
+    hasPendingApproval = false,
+    files = [],
+  } = input;
+  const live = runStatus === "running";
+  const fittedWidth = Math.max(120, input.fittedWidth ?? FITTED_WIDTH);
+  const pendingFor = new Set(live ? input.pendingApprovalTaskIds : []);
+  const items = nestSteps(steps, rootTaskId, subagents);
+
+  const heard = known([
+    ...steps.flatMap((s) => [startMs(s), parseMs(s.endedAt)]),
+    ...subagents.flatMap((s) => [s.queued_at, s.started_at, s.ended_at].map(parseMs)),
+  ]);
+  const wallMs = input.nowMs ?? Date.now();
+  const saidOffsetMs = input.clockOffsetMs ?? draft?.serverClockOffsetMs ?? 0;
+  const offsetMs = live && heard.length ? Math.max(saidOffsetMs, Math.max(...heard) - wallMs) : saidOffsetMs;
+  const serverNowMs = wallMs + offsetMs;
+  const originMs =
+    parseMs(draft?.started_at) ??
+    parseMs(input.startedAt) ??
+    (heard.length ? Math.min(...heard) : serverNowMs);
+  const at = (ms: number) => Math.max(0, (ms - originMs) / 1000);
+  const atTime = (iso?: string) => {
+    const ms = parseMs(iso);
+    return ms === undefined ? undefined : at(ms);
+  };
+  const endedMs = live ? undefined : parseMs(input.endedAt);
+  const wallSec = endedMs !== undefined && endedMs >= originMs ? at(endedMs) : undefined;
+  const finishedSec = wallSec ?? Math.max(0, (input.durationMs ?? 0) / 1000);
+  const elapsed = Math.max(live ? at(serverNowMs) : finishedSec, ...heard.map(at));
+  const scale = live ? LIVE_SCALES.find(([upTo]) => elapsed <= upTo)?.[1] : undefined;
+  const isFitted = scale === undefined;
+  const ahead = !live ? 0 : scale ? AHEAD_WIDTH / scale : Math.max(3, elapsed * AHEAD_SHARE);
+  const span = Math.max(1, elapsed + ahead);
+  const pixelsPerSecond = scale ?? fittedWidth / span;
+  const leastSec = (LABEL_PADDING + 10 * LABEL_CHAR) / pixelsPerSecond;
+
+  const { burstsOf, stepsStatus } = createBurstTiming(runStatus, live, at, atTime);
+  const { stepsPart, barOf, roomFor, barsOf, joined } = createBarBuilders(
+    files,
+    pixelsPerSecond,
+    stepsStatus,
+  );
+
+  const branchOf = createBranchBuilder({
+    rootTaskId,
+    runStatus,
+    files,
+    live,
+    pendingFor,
+    at,
+    atTime,
+    elapsed,
+    leastSec,
+  });
 
   const ownSteps = items.flatMap((i) => (i.kind === "group" ? i.group.steps : []));
   const bursts = burstsOf(ownSteps, 0);
@@ -653,52 +772,7 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
     makeWait(openPill, leadAsks ? WAITS_FOR_ANSWER : WAITS);
 
   const handoffs: SwimlaneHandoff[] = [];
-  for (const b of branches) {
-    const earlier = leadPills.filter((p) => p.start < b.spawn - SAME);
-    const from = earlier[earlier.length - 1] ?? leadPills[0];
-    if (from) {
-      handoffs.push({
-        id: `out:${b.laneId}`,
-        fromTaskId: from.id,
-        toTaskId: b.pills[0]!.id,
-        sourceAnchor: "bottom",
-        atTime: b.spawn,
-        status: HANDOFF_STATUS[b.status],
-      });
-    }
-    if (isOpen(b.status)) continue;
-    const back = leadPills.filter((p) => p.start <= b.over + SAME);
-    const to = back[back.length - 1];
-    if (to && to.end > b.over + SAME) {
-      handoffs.push({
-        id: `in:${b.laneId}`,
-        fromTaskId: b.pills[b.pills.length - 1]!.id,
-        toTaskId: to.id,
-        sourceAnchor: "end",
-        targetAnchor: "edge",
-        status: b.status === "failed" ? "error" : "done",
-      });
-    }
-  }
-
-  const lanes: SwimlaneAgent[] = [
-    {
-      id: rootTaskId,
-      name: "Agent",
-      tone: "blue",
-      glyph: "plus",
-      status: live ? "active" : runStatus === "done" ? "done" : "error",
-    },
-    ...branches.map((b, i): SwimlaneAgent => ({
-      id: b.laneId,
-      name: b.run.title,
-      role: "Subtask",
-      parentId: rootTaskId,
-      tone: TONES[i % TONES.length],
-      glyph: GLYPHS[i % GLYPHS.length],
-      status: LANE_STATUS[b.status],
-    })),
-  ];
+  const lanes = buildLanes({ rootTaskId, runStatus, live, branches, leadPills, handoffs });
   const tasks = [...leadPills, ...branches.flatMap((b) => b.pills)];
   const handoffsMetric: Fraction | undefined =
     branches.length > 0

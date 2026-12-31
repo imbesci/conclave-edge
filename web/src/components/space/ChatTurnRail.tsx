@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import type { Message, Person, StreamDraft } from "@/lib/api";
 import { cn, nameOf, time } from "@/lib/utils";
@@ -77,26 +86,25 @@ export function buildChatTurns(messages: readonly Message[], people: readonly Pe
   return turns;
 }
 
-export function ChatTurnRail({
-  messages,
-  drafts,
-  people,
+type UseRailTrackingOptions = {
+  feedRef: React.RefObject<HTMLElement | null>;
+  feedListRef: RefObject<MessageFeedHandle | null> | undefined;
+  turns: ChatTurnItem[];
+  turnsRef: RefObject<ChatTurnItem[]>;
+  activeId: string | null;
+  setActiveId: Dispatch<SetStateAction<string | null>>;
+  pinnedClickRef: RefObject<{ id: string; until: number } | null>;
+};
+
+function useRailTracking({
   feedRef,
   feedListRef,
-  onSelectTurn,
-}: {
-  messages: readonly Message[];
-  drafts: Record<string, StreamDraft>;
-  people: readonly Person[];
-  feedRef: React.RefObject<HTMLElement | null>;
-  feedListRef?: React.RefObject<MessageFeedHandle | null>;
-  onSelectTurn: (messageId: string) => void;
-}) {
-  const turns = useMemo(() => buildChatTurns(messages, people), [messages, people]);
-  const turnsRef = useRef<ChatTurnItem[]>(turns);
-  turnsRef.current = turns;
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const pinnedClickRef = useRef<{ id: string; until: number } | null>(null);
+  turns,
+  turnsRef,
+  activeId,
+  setActiveId,
+  pinnedClickRef,
+}: UseRailTrackingOptions) {
   const syncActiveFromScroll = useCallback(() => {
     const feedEl = feedRef.current;
     const curTurns = turnsRef.current;
@@ -187,71 +195,44 @@ export function ChatTurnRail({
       track.scrollTop = btnBottom - track.clientHeight + 10;
     }
   }, [activeId, turns]);
-  const [hovered, setHovered] = useState<{ turnId: string; top: number } | null>(null);
-  useEffect(() => {
-    if (hovered && !turns.some((t) => t.id === hovered.turnId)) {
-      setHovered(null);
-    }
-  }, [turns, hovered]);
-  const hoveredTurn = useMemo(() => {
-    if (!hovered) return null;
-    return turns.find((t) => t.id === hovered.turnId) ?? null;
-  }, [hovered, turns]);
-  const hoveredLivePreview = useMemo(() => {
-    if (!hoveredTurn) return "";
-    if (!hoveredTurn.hasFinalReply && hoveredTurn.taskId) {
-      const liveText = drafts[hoveredTurn.taskId]?.text;
-      if (liveText) return stripMarkdownPreview(liveText).slice(0, 180);
-    }
-    return hoveredTurn.preview;
-  }, [hoveredTurn, drafts]);
-  const railRef = useRef<HTMLDivElement>(null);
-  const lastPointerTypeRef = useRef<string>("mouse");
-  if (turns.length < 2) return null;
-  const effectiveActiveId =
-    activeId && turns.some((t) => t.id === activeId) ? activeId : turns[turns.length - 1]!.id;
-  const showPreview = (turn: ChatTurnItem, el: HTMLElement) => {
-    const rail = railRef.current;
-    const stage = rail?.parentElement;
-    const railRect = rail?.getBoundingClientRect();
-    const btnRect = el.getBoundingClientRect();
-    const rawTop = railRect ? btnRect.top - railRect.top + btnRect.height / 2 : 0;
-    if (railRect && stage) {
-      const stageRect = stage.getBoundingClientRect();
-      const halfCard = 52;
-      const minTop = stageRect.top - railRect.top + halfCard;
-      const maxTop = stageRect.bottom - railRect.top - halfCard;
-      const clamped = maxTop >= minTop ? Math.max(minTop, Math.min(maxTop, rawTop)) : rawTop;
-      setHovered({ turnId: turn.id, top: clamped });
-      return;
-    }
-    setHovered({ turnId: turn.id, top: rawTop });
-  };
-  const focusTickAt = (nextIdx: number) => {
-    const target = turns[nextIdx];
-    if (!target) return;
-    const btn = tickRefs.current.get(target.id);
-    btn?.focus();
-    if (btn) showPreview(target, btn);
-  };
-  const handleTickKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      focusTickAt(Math.min(turns.length - 1, idx + 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      focusTickAt(Math.max(0, idx - 1));
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      focusTickAt(0);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      focusTickAt(turns.length - 1);
-    } else if (e.key === "Escape") {
-      setHovered(null);
-      e.currentTarget.blur();
-    }
-  };
+  return { trackRef, tickRefs };
+}
+
+type TurnRailProps = {
+  onSelectTurn: (messageId: string) => void;
+  turns: ChatTurnItem[];
+  setActiveId: Dispatch<SetStateAction<string | null>>;
+  pinnedClickRef: RefObject<{ id: string; until: number } | null>;
+  trackRef: RefObject<HTMLDivElement | null>;
+  tickRefs: RefObject<Map<string, HTMLButtonElement>>;
+  hovered: { turnId: string; top: number } | null;
+  setHovered: Dispatch<SetStateAction<{ turnId: string; top: number } | null>>;
+  hoveredTurn: ChatTurnItem | null;
+  hoveredLivePreview: string;
+  railRef: RefObject<HTMLDivElement | null>;
+  lastPointerTypeRef: RefObject<string>;
+  effectiveActiveId: string;
+  showPreview: (turn: ChatTurnItem, el: HTMLElement) => void;
+  handleTickKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => void;
+};
+
+function TurnRail({
+  onSelectTurn,
+  turns,
+  setActiveId,
+  pinnedClickRef,
+  trackRef,
+  tickRefs,
+  hovered,
+  setHovered,
+  hoveredTurn,
+  hoveredLivePreview,
+  railRef,
+  lastPointerTypeRef,
+  effectiveActiveId,
+  showPreview,
+  handleTickKeyDown,
+}: TurnRailProps) {
   return (
     <nav
       ref={railRef}
@@ -322,5 +303,120 @@ export function ChatTurnRail({
         </div>
       )}
     </nav>
+  );
+}
+
+export function ChatTurnRail({
+  messages,
+  drafts,
+  people,
+  feedRef,
+  feedListRef,
+  onSelectTurn,
+}: {
+  messages: readonly Message[];
+  drafts: Record<string, StreamDraft>;
+  people: readonly Person[];
+  feedRef: React.RefObject<HTMLElement | null>;
+  feedListRef?: React.RefObject<MessageFeedHandle | null>;
+  onSelectTurn: (messageId: string) => void;
+}) {
+  const turns = useMemo(() => buildChatTurns(messages, people), [messages, people]);
+  const turnsRef = useRef<ChatTurnItem[]>(turns);
+  turnsRef.current = turns;
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const pinnedClickRef = useRef<{ id: string; until: number } | null>(null);
+  const { trackRef, tickRefs } = useRailTracking({
+    feedRef,
+    feedListRef,
+    turns,
+    turnsRef,
+    activeId,
+    setActiveId,
+    pinnedClickRef,
+  });
+  const [hovered, setHovered] = useState<{ turnId: string; top: number } | null>(null);
+  useEffect(() => {
+    if (hovered && !turns.some((t) => t.id === hovered.turnId)) {
+      setHovered(null);
+    }
+  }, [turns, hovered]);
+  const hoveredTurn = useMemo(() => {
+    if (!hovered) return null;
+    return turns.find((t) => t.id === hovered.turnId) ?? null;
+  }, [hovered, turns]);
+  const hoveredLivePreview = useMemo(() => {
+    if (!hoveredTurn) return "";
+    if (!hoveredTurn.hasFinalReply && hoveredTurn.taskId) {
+      const liveText = drafts[hoveredTurn.taskId]?.text;
+      if (liveText) return stripMarkdownPreview(liveText).slice(0, 180);
+    }
+    return hoveredTurn.preview;
+  }, [hoveredTurn, drafts]);
+  const railRef = useRef<HTMLDivElement>(null);
+  const lastPointerTypeRef = useRef<string>("mouse");
+  if (turns.length < 2) return null;
+  const effectiveActiveId =
+    activeId && turns.some((t) => t.id === activeId) ? activeId : turns[turns.length - 1]!.id;
+  const showPreview = (turn: ChatTurnItem, el: HTMLElement) => {
+    const rail = railRef.current;
+    const stage = rail?.parentElement;
+    const railRect = rail?.getBoundingClientRect();
+    const btnRect = el.getBoundingClientRect();
+    const rawTop = railRect ? btnRect.top - railRect.top + btnRect.height / 2 : 0;
+    if (railRect && stage) {
+      const stageRect = stage.getBoundingClientRect();
+      const halfCard = 52;
+      const minTop = stageRect.top - railRect.top + halfCard;
+      const maxTop = stageRect.bottom - railRect.top - halfCard;
+      const clamped = maxTop >= minTop ? Math.max(minTop, Math.min(maxTop, rawTop)) : rawTop;
+      setHovered({ turnId: turn.id, top: clamped });
+      return;
+    }
+    setHovered({ turnId: turn.id, top: rawTop });
+  };
+  const focusTickAt = (nextIdx: number) => {
+    const target = turns[nextIdx];
+    if (!target) return;
+    const btn = tickRefs.current.get(target.id);
+    btn?.focus();
+    if (btn) showPreview(target, btn);
+  };
+  const handleTickKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      focusTickAt(Math.min(turns.length - 1, idx + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      focusTickAt(Math.max(0, idx - 1));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      focusTickAt(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      focusTickAt(turns.length - 1);
+    } else if (e.key === "Escape") {
+      setHovered(null);
+      e.currentTarget.blur();
+    }
+  };
+  return (
+    <TurnRail
+      onSelectTurn={onSelectTurn}
+      turns={turns}
+      setActiveId={setActiveId}
+      pinnedClickRef={pinnedClickRef}
+      trackRef={trackRef}
+      tickRefs={tickRefs}
+      hovered={hovered}
+      setHovered={setHovered}
+      hoveredTurn={hoveredTurn}
+      hoveredLivePreview={hoveredLivePreview}
+      railRef={railRef}
+      lastPointerTypeRef={lastPointerTypeRef}
+      effectiveActiveId={effectiveActiveId}
+      showPreview={showPreview}
+      handleTickKeyDown={handleTickKeyDown}
+    />
   );
 }

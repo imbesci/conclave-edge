@@ -10,7 +10,16 @@ import {
   WelcomeScreen,
 } from "@excalidraw/excalidraw";
 import type { AppState, Collaborator, ExcalidrawImperativeAPI, SocketId } from "@excalidraw/excalidraw/types";
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  type ForwardedRef,
+  forwardRef,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import {
@@ -115,52 +124,29 @@ function toCollaboratorMap(
   }
   return map;
 }
+type CanvasCallbacks = Pick<
+  DiagramCanvasProps,
+  "onDirtyChange" | "onSelectionChange" | "onCollaboratorsChange" | "onStatusChange" | "onRemoteVersion"
+>;
+type UseRemoteUpdatesOptions = {
+  onDirtyChange: ((dirty: boolean) => void) | undefined;
+  onSelectionChange: ((selected: SelectedDiagramElement[]) => void) | undefined;
+  onCollaboratorsChange: ((collaborators: DiagramCollaboratorWire[]) => void) | undefined;
+  onStatusChange: ((status: DiagramConnectionStatus) => void) | undefined;
+  onRemoteVersion: ((ev: RemoteVersionEvent) => void) | undefined;
+  dirtyRef: RefObject<boolean>;
+  applyingRemoteRef: RefObject<boolean>;
+};
 
-export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>(function DiagramCanvas(
-  {
-    diagramId,
-    seriesId,
-    initialDocument,
-    readOnly = false,
-    liveEnabled,
-    reconnectKey = 0,
-    compact = false,
-    onDirtyChange,
-    onSelectionChange,
-    onCollaboratorsChange,
-    onStatusChange,
-    onRemoteVersion,
-  },
-  ref,
-) {
-  const effectiveLive = liveEnabled ?? !readOnly;
-  const { isDark } = useTheme();
-  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
-  const loadingApiRef = useRef<ExcalidrawImperativeAPI | null>(null);
-  const waitingRef = useRef<Array<() => void>>([]);
-  const liveRef = useRef<DiagramLiveHandle | null>(null);
-  const selfClientIdRef = useRef<string | null>(null);
-  const collabListRef = useRef<Map<string, DiagramCollaboratorWire>>(new Map());
-  const ackedSigRef = useRef<Map<string, string>>(new Map());
-  const ackedSeqRef = useRef<Map<string, number>>(new Map());
-  const inFlightRef = useRef<Map<string, Map<string, string>>>(new Map());
-  const rejectedSigRef = useRef<Map<string, string>>(new Map());
-  const batchSeqRef = useRef(0);
-  const dirtyRef = useRef(false);
-  const applyingRemoteRef = useRef(false);
-  const livePausedRef = useRef(false);
-  const pendingSendRef = useRef<ExcalidrawElementLike[] | null>(null);
-  const sendTimerRef = useRef<number | undefined>(undefined);
-  const retryTimerRef = useRef<number | undefined>(undefined);
-  const lastCursorSentRef = useRef(0);
-  const latestDiagramIdRef = useRef(diagramId);
-  latestDiagramIdRef.current = diagramId;
-  const prevRef = useRef({ seriesId, diagramId, effectiveLive });
-  const readOnlyRef = useRef(readOnly);
-  readOnlyRef.current = readOnly;
-  const lastSelectionKeyRef = useRef("");
-  const [ready, setReady] = useState(false);
-
+function useRemoteUpdates({
+  onDirtyChange,
+  onSelectionChange,
+  onCollaboratorsChange,
+  onStatusChange,
+  onRemoteVersion,
+  dirtyRef,
+  applyingRemoteRef,
+}: UseRemoteUpdatesOptions) {
   const cbRef = useRef({
     onDirtyChange,
     onSelectionChange,
@@ -193,7 +179,42 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
       applyingRemoteRef.current = false;
     }
   }, []);
+  return { cbRef, setDirty, runRemote };
+}
 
+type UseCanvasSyncOptions = {
+  apiRef: RefObject<ExcalidrawImperativeAPI | null>;
+  waitingRef: RefObject<(() => void)[]>;
+  liveRef: RefObject<DiagramLiveHandle | null>;
+  selfClientIdRef: RefObject<string | null>;
+  collabListRef: RefObject<Map<string, DiagramCollaboratorWire>>;
+  ackedSigRef: RefObject<Map<string, string>>;
+  ackedSeqRef: RefObject<Map<string, number>>;
+  inFlightRef: RefObject<Map<string, Map<string, string>>>;
+  rejectedSigRef: RefObject<Map<string, string>>;
+  batchSeqRef: RefObject<number>;
+  livePausedRef: RefObject<boolean>;
+  readOnlyRef: RefObject<boolean>;
+  cbRef: RefObject<CanvasCallbacks>;
+  setDirty: (next: boolean) => void;
+};
+
+function useCanvasSync({
+  apiRef,
+  waitingRef,
+  liveRef,
+  selfClientIdRef,
+  collabListRef,
+  ackedSigRef,
+  ackedSeqRef,
+  inFlightRef,
+  rejectedSigRef,
+  batchSeqRef,
+  livePausedRef,
+  readOnlyRef,
+  cbRef,
+  setDirty,
+}: UseCanvasSyncOptions) {
   const whenLoaded = useCallback((apply: () => void) => {
     if (apiRef.current) apply();
     else waitingRef.current.push(apply);
@@ -252,7 +273,43 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
     },
     [isKnownOrInFlight, setDirty],
   );
+  return {
+    whenLoaded,
+    recordAckedBaseline,
+    isKnownOrInFlight,
+    pushCollaborators,
+    pauseLive,
+    transmitElements,
+  };
+}
 
+type UsePendingElementsOptions = {
+  apiRef: RefObject<ExcalidrawImperativeAPI | null>;
+  ackedSigRef: RefObject<Map<string, string>>;
+  ackedSeqRef: RefObject<Map<string, number>>;
+  inFlightRef: RefObject<Map<string, Map<string, string>>>;
+  rejectedSigRef: RefObject<Map<string, string>>;
+  pendingSendRef: RefObject<ExcalidrawElementLike[] | null>;
+  sendTimerRef: RefObject<number | undefined>;
+  readOnlyRef: RefObject<boolean>;
+  setDirty: (next: boolean) => void;
+  runRemote: <T>(fn: () => T) => T;
+  transmitElements: (els: readonly ExcalidrawElementLike[], resendUnacked?: boolean) => void;
+};
+
+function usePendingElements({
+  apiRef,
+  ackedSigRef,
+  ackedSeqRef,
+  inFlightRef,
+  rejectedSigRef,
+  pendingSendRef,
+  sendTimerRef,
+  readOnlyRef,
+  setDirty,
+  runRemote,
+  transmitElements,
+}: UsePendingElementsOptions) {
   const flushPendingElements = useCallback(() => {
     if (sendTimerRef.current !== undefined) {
       window.clearTimeout(sendTimerRef.current);
@@ -341,243 +398,187 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
     },
     [runRemote, setDirty, transmitElements],
   );
+  return { flushPendingElements, reconcileBase };
+}
 
-  useEffect(() => {
-    const api = apiRef.current;
-    const prev = prevRef.current;
-    const changed =
-      prev.seriesId !== seriesId ||
-      prev.effectiveLive !== effectiveLive ||
-      (!effectiveLive && prev.diagramId !== diagramId);
-    prevRef.current = { seriesId, diagramId, effectiveLive };
-    if (!api || !changed) return;
+type ApplyAcknowledgedBatchOptions = {
+  apiRef: RefObject<ExcalidrawImperativeAPI | null>;
+  ackedSigRef: RefObject<Map<string, string>>;
+  ackedSeqRef: RefObject<Map<string, number>>;
+  inFlightRef: RefObject<Map<string, Map<string, string>>>;
+  runRemote: <T>(fn: () => T) => T;
+  msg: { type: "ack"; batch_id: string; seq: number; sync_elements?: ExcalidrawElementLike[] };
+};
 
-    runRemote(() => {
-      api.updateScene({
-        elements: (initialDocument.elements ?? []) as never,
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
-      recordAckedBaseline(readAllElements(api));
-      lastSelectionKeyRef.current = "";
-      cbRef.current.onSelectionChange?.([]);
-      setDirty(false);
-      fitScene(api, 40);
-    });
-  }, [diagramId, seriesId, effectiveLive, initialDocument, recordAckedBaseline, runRemote, setDirty]);
-
-  useEffect(() => {
-    livePausedRef.current = false;
-    if (!seriesId || !effectiveLive) {
-      collabListRef.current.clear();
-      pushCollaborators();
-      cbRef.current.onStatusChange?.("offline");
-      return;
+function applyAcknowledgedBatch({
+  apiRef,
+  ackedSigRef,
+  ackedSeqRef,
+  inFlightRef,
+  runRemote,
+  msg,
+}: ApplyAcknowledgedBatchOptions) {
+  {
+    const batch = inFlightRef.current.get(msg.batch_id);
+    const ackSeq = typeof msg.seq === "number" ? msg.seq : 0;
+    if (batch) {
+      for (const [elId, sig] of batch.entries()) {
+        if (sig.endsWith(":1")) ackedSigRef.current.delete(elId);
+        else ackedSigRef.current.set(elId, sig);
+        if (ackSeq > 0) ackedSeqRef.current.set(elId, ackSeq);
+      }
+      inFlightRef.current.delete(msg.batch_id);
     }
-    collabListRef.current.clear();
-    const handle = liveDiagram(latestDiagramIdRef.current, (msg) => {
-      switch (msg.type) {
-        case "status":
-          if (msg.state === "paused") pauseLive();
-          else cbRef.current.onStatusChange?.(msg.state);
-          return;
-        case "hello":
-          selfClientIdRef.current = msg.client_id;
-          pushCollaborators();
-          return;
-        case "live_paused":
-          pauseLive();
-          return;
-        case "error":
-          toast.error(msg.detail || "Live diagram update rejected");
-          return;
-        case "diagram_collaborators":
-          collabListRef.current.clear();
-          for (const c of msg.collaborators) collabListRef.current.set(c.client_id, c);
-          pushCollaborators();
-          return;
-        case "diagram_cursor":
-          collabListRef.current.set(msg.collaborator.client_id, msg.collaborator);
-          pushCollaborators();
-          return;
-        case "ack": {
-          const batch = inFlightRef.current.get(msg.batch_id);
-          const ackSeq = typeof msg.seq === "number" ? msg.seq : 0;
-          if (batch) {
-            for (const [elId, sig] of batch.entries()) {
-              if (sig.endsWith(":1")) ackedSigRef.current.delete(elId);
-              else ackedSigRef.current.set(elId, sig);
-              if (ackSeq > 0) ackedSeqRef.current.set(elId, ackSeq);
-            }
-            inFlightRef.current.delete(msg.batch_id);
-          }
-          if (Array.isArray(msg.sync_elements) && msg.sync_elements.length > 0 && apiRef.current) {
-            const api = apiRef.current;
-            const syncById = new Map(msg.sync_elements.map((se) => [se.id, se]));
-            runRemote(() => {
-              const cur = readAllElements(api);
-              const replaced = cur.map((el) => syncById.get(el.id) ?? el);
-              for (const [sid, se] of syncById.entries()) {
-                if (!cur.some((el) => el.id === sid)) replaced.push(se);
-              }
-              api.updateScene({ elements: replaced as never, captureUpdate: CaptureUpdateAction.NEVER });
-              for (const el of readAllElements(api)) {
-                if (!syncById.has(el.id)) continue;
-                if (el.isDeleted) ackedSigRef.current.delete(el.id);
-                else ackedSigRef.current.set(el.id, elementSig(el));
-              }
-            });
-          }
-          return;
+    if (Array.isArray(msg.sync_elements) && msg.sync_elements.length > 0 && apiRef.current) {
+      const api = apiRef.current;
+      const syncById = new Map(msg.sync_elements.map((se) => [se.id, se]));
+      runRemote(() => {
+        const cur = readAllElements(api);
+        const replaced = cur.map((el) => syncById.get(el.id) ?? el);
+        for (const [sid, se] of syncById.entries()) {
+          if (!cur.some((el) => el.id === sid)) replaced.push(se);
         }
-        case "nack": {
-          const failedBatch = inFlightRef.current.get(msg.batch_id);
-          inFlightRef.current.delete(msg.batch_id);
-          if (msg.retryable) {
-            if (retryTimerRef.current === undefined) {
-              retryTimerRef.current = window.setTimeout(() => {
-                retryTimerRef.current = undefined;
-                if (!apiRef.current || readOnlyRef.current || livePausedRef.current) return;
-                transmitElements(readAllElements(apiRef.current), true);
-              }, 1500);
-            }
-          } else {
-            if (failedBatch) {
-              for (const [elId, sig] of failedBatch.entries()) rejectedSigRef.current.set(elId, sig);
-            }
-            toast.error(msg.detail || "Live diagram update rejected");
-          }
-          return;
+        api.updateScene({ elements: replaced as never, captureUpdate: CaptureUpdateAction.NEVER });
+        for (const el of readAllElements(api)) {
+          if (!syncById.has(el.id)) continue;
+          if (el.isDeleted) ackedSigRef.current.delete(el.id);
+          else ackedSigRef.current.set(el.id, elementSig(el));
         }
-        case "diagram_snapshot": {
-          inFlightRef.current.clear();
-          if (msg.live === false) {
-            pauseLive();
-            if (Array.isArray(msg.elements)) {
-              whenLoaded(() =>
-                runRemote(() => {
-                  const api = apiRef.current!;
-                  api.updateScene({
-                    elements: msg.elements as never,
-                    captureUpdate: CaptureUpdateAction.NEVER,
-                  });
-                  recordAckedBaseline(readAllElements(api));
-                  setDirty(false);
-                }),
-              );
-            }
-            return;
-          }
-          collabListRef.current.clear();
-          for (const c of msg.collaborators) collabListRef.current.set(c.client_id, c);
-          pushCollaborators();
-          if (Array.isArray(msg.elements)) {
-            whenLoaded(() =>
-              reconcileBase(msg.elements, {
-                seq: typeof msg.seq === "number" ? msg.seq : 0,
-                replace: false,
-                isSelf: false,
-                preserveHigherSeq: false,
-                clearRejected: false,
-                forceDirty: Boolean(msg.dirty),
-                keepDirtyIfClean: true,
-              }),
-            );
-          }
-          return;
-        }
-        case "diagram_elements": {
-          if (!Array.isArray(msg.elements)) return;
-          whenLoaded(() =>
-            runRemote(() => {
-              const api = apiRef.current!;
-              const merged = reconcileElements(
-                api.getSceneElementsIncludingDeleted() as never,
-                msg.elements as never,
-                api.getAppState(),
-              );
-              api.updateScene({ elements: merged, captureUpdate: CaptureUpdateAction.NEVER });
-              const mergedById = new Map(readAllElements(api).map((el) => [el.id, el]));
-              const elSeq = typeof msg.seq === "number" ? msg.seq : 0;
-              for (const inc of msg.elements) {
-                const cur = mergedById.get(inc.id);
-                if (cur && elementSig(cur) === elementSig(inc)) {
-                  if (cur.isDeleted) ackedSigRef.current.delete(cur.id);
-                  else ackedSigRef.current.set(cur.id, elementSig(cur));
-                  if (elSeq > 0) ackedSeqRef.current.set(cur.id, elSeq);
-                }
-              }
-              setDirty(true);
-            }),
-          );
-          return;
-        }
-        case "diagram_version": {
-          const isSelf = Boolean(msg.sender_client_id && msg.sender_client_id === selfClientIdRef.current);
-          if (Array.isArray(msg.elements)) {
-            whenLoaded(() =>
-              reconcileBase(msg.elements, {
-                seq: typeof msg.seq === "number" ? msg.seq : 0,
-                replace: Boolean(msg.replace),
-                isSelf,
-                preserveHigherSeq: true,
-                clearRejected: true,
-              }),
-            );
-          }
-          if (!isSelf) cbRef.current.onRemoteVersion?.(msg);
-        }
-      }
-    });
-    liveRef.current = handle;
-    return () => {
-      if (retryTimerRef.current !== undefined) {
-        window.clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = undefined;
-      }
-      if (sendTimerRef.current !== undefined) {
-        window.clearTimeout(sendTimerRef.current);
-        sendTimerRef.current = undefined;
-        const pending = pendingSendRef.current;
-        pendingSendRef.current = null;
-        if (pending && !readOnlyRef.current && !livePausedRef.current) {
-          const changed = pending.filter((el) => !isKnownOrInFlight(el, elementSig(el)));
-          if (changed.length > 0) handle.sendElements(changed, `b_${++batchSeqRef.current}`);
-        }
-      }
-      handle.close();
-      liveRef.current = null;
-      waitingRef.current = [];
-    };
-  }, [
-    seriesId,
-    effectiveLive,
-    reconnectKey,
-    pushCollaborators,
-    pauseLive,
-    recordAckedBaseline,
-    reconcileBase,
-    runRemote,
-    whenLoaded,
-    isKnownOrInFlight,
-    transmitElements,
-    setDirty,
-  ]);
+      });
+    }
+    return;
+  }
+}
 
-  const openCanvas = useCallback(
-    (api: ExcalidrawImperativeAPI) => {
-      loadingApiRef.current = null;
-      apiRef.current = api;
-      const mounted = readAllElements(api);
-      recordAckedBaseline(mounted);
-      setDirty(false);
-      setReady(true);
-      pushCollaborators();
-      for (const apply of waitingRef.current.splice(0)) apply();
-      if (mounted.length > 0) fitScene(api, 50);
+function applyResyncedElements(
+  whenLoaded: (apply: () => void) => void,
+  reconcileBase: (
+    serverElements: ExcalidrawElementLike[],
+    opts: {
+      seq: number;
+      replace: boolean;
+      isSelf: boolean;
+      preserveHigherSeq: boolean;
+      clearRejected: boolean;
+      forceDirty?: boolean;
+      keepDirtyIfClean?: boolean;
     },
-    [pushCollaborators, recordAckedBaseline, setDirty],
-  );
+  ) => void,
+  msg: {
+    type: "diagram_snapshot";
+    series_id: string;
+    artifact_id: string;
+    version: number;
+    seq?: number;
+    live?: boolean;
+    paused_reason?: string;
+    elements: ExcalidrawElementLike[];
+    dirty: boolean;
+    dirty_by?: string;
+    collaborators: DiagramCollaboratorWire[];
+  },
+) {
+  if (Array.isArray(msg.elements)) {
+    whenLoaded(() =>
+      reconcileBase(msg.elements, {
+        seq: typeof msg.seq === "number" ? msg.seq : 0,
+        replace: false,
+        isSelf: false,
+        preserveHigherSeq: false,
+        clearRejected: false,
+        forceDirty: Boolean(msg.dirty),
+        keepDirtyIfClean: true,
+      }),
+    );
+  }
+  return;
+}
 
+type ApplyRemoteElementsOptions = {
+  apiRef: RefObject<ExcalidrawImperativeAPI | null>;
+  ackedSigRef: RefObject<Map<string, string>>;
+  ackedSeqRef: RefObject<Map<string, number>>;
+  setDirty: (next: boolean) => void;
+  runRemote: <T>(fn: () => T) => T;
+  whenLoaded: (apply: () => void) => void;
+  msg: {
+    type: "diagram_elements";
+    series_id: string;
+    seq?: number;
+    sender_client_id?: string;
+    actor?: string;
+    actor_name?: string;
+    elements: ExcalidrawElementLike[];
+    dirty?: boolean;
+  };
+};
+
+function applyRemoteElements({
+  apiRef,
+  ackedSigRef,
+  ackedSeqRef,
+  setDirty,
+  runRemote,
+  whenLoaded,
+  msg,
+}: ApplyRemoteElementsOptions) {
+  {
+    if (!Array.isArray(msg.elements)) return;
+    whenLoaded(() =>
+      runRemote(() => {
+        const api = apiRef.current!;
+        const merged = reconcileElements(
+          api.getSceneElementsIncludingDeleted() as never,
+          msg.elements as never,
+          api.getAppState(),
+        );
+        api.updateScene({ elements: merged, captureUpdate: CaptureUpdateAction.NEVER });
+        const mergedById = new Map(readAllElements(api).map((el) => [el.id, el]));
+        const elSeq = typeof msg.seq === "number" ? msg.seq : 0;
+        for (const inc of msg.elements) {
+          const cur = mergedById.get(inc.id);
+          if (cur && elementSig(cur) === elementSig(inc)) {
+            if (cur.isDeleted) ackedSigRef.current.delete(cur.id);
+            else ackedSigRef.current.set(cur.id, elementSig(cur));
+            if (elSeq > 0) ackedSeqRef.current.set(cur.id, elSeq);
+          }
+        }
+        setDirty(true);
+      }),
+    );
+    return;
+  }
+}
+
+type UseCanvasChangeOptions = {
+  readOnly: boolean;
+  effectiveLive: boolean;
+  loadingApiRef: RefObject<ExcalidrawImperativeAPI | null>;
+  applyingRemoteRef: RefObject<boolean>;
+  livePausedRef: RefObject<boolean>;
+  pendingSendRef: RefObject<ExcalidrawElementLike[] | null>;
+  sendTimerRef: RefObject<number | undefined>;
+  lastSelectionKeyRef: RefObject<string>;
+  cbRef: RefObject<CanvasCallbacks>;
+  isKnownOrInFlight: (el: ExcalidrawElementLike, sig: string) => boolean;
+  flushPendingElements: () => void;
+  openCanvas: (api: ExcalidrawImperativeAPI) => void;
+};
+
+function useCanvasChange({
+  readOnly,
+  effectiveLive,
+  loadingApiRef,
+  applyingRemoteRef,
+  livePausedRef,
+  pendingSendRef,
+  sendTimerRef,
+  lastSelectionKeyRef,
+  cbRef,
+  isKnownOrInFlight,
+  flushPendingElements,
+  openCanvas,
+}: UseCanvasChangeOptions) {
   const handleChange = useCallback(
     (elements: readonly unknown[], appState?: AppState) => {
       if (loadingApiRef.current) {
@@ -608,23 +609,40 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
     },
     [readOnly, effectiveLive, isKnownOrInFlight, flushPendingElements, openCanvas],
   );
+  return handleChange;
+}
 
-  const handlePointerUpdate = useCallback(
-    (payload: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "up" | "down" }) => {
-      if (!liveRef.current || !effectiveLive || livePausedRef.current) return;
-      const now = performance.now();
-      if (now - lastCursorSentRef.current < 100 && payload.button !== "down") return;
-      lastCursorSentRef.current = now;
-      liveRef.current.sendCursor({
-        pointer: payload.pointer,
-        button: payload.button,
-        selectedElementIds:
-          (apiRef.current?.getAppState().selectedElementIds as Record<string, boolean>) ?? {},
-      });
-    },
-    [effectiveLive],
-  );
+type UseExcalidrawApiOptions = {
+  initialDocument: DiagramDocument;
+  ref: ForwardedRef<DiagramCanvasHandle>;
+  isDark: boolean;
+  apiRef: RefObject<ExcalidrawImperativeAPI | null>;
+  loadingApiRef: RefObject<ExcalidrawImperativeAPI | null>;
+  liveRef: RefObject<DiagramLiveHandle | null>;
+  selfClientIdRef: RefObject<string | null>;
+  dirtyRef: RefObject<boolean>;
+  latestDiagramIdRef: RefObject<string>;
+  prevRef: RefObject<{ seriesId: string; diagramId: string; effectiveLive: boolean }>;
+  setDirty: (next: boolean) => void;
+  recordAckedBaseline: (els: readonly ExcalidrawElementLike[]) => void;
+  openCanvas: (api: ExcalidrawImperativeAPI) => void;
+};
 
+function useExcalidrawApi({
+  initialDocument,
+  ref,
+  isDark,
+  apiRef,
+  loadingApiRef,
+  liveRef,
+  selfClientIdRef,
+  dirtyRef,
+  latestDiagramIdRef,
+  prevRef,
+  setDirty,
+  recordAckedBaseline,
+  openCanvas,
+}: UseExcalidrawApiOptions) {
   const exportPayload = useCallback(
     (opaqueBg = false) => {
       const api = apiRef.current;
@@ -713,7 +731,35 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
     },
     [openCanvas],
   );
+  return handleExcalidrawApi;
+}
 
+type CanvasStageProps = {
+  initialDocument: DiagramDocument;
+  readOnly: boolean;
+  compact: boolean;
+  effectiveLive: boolean;
+  isDark: boolean;
+  ready: boolean;
+  handleChange: (elements: readonly unknown[], appState?: AppState) => void;
+  handlePointerUpdate: (payload: {
+    pointer: { x: number; y: number; tool: "pointer" | "laser" };
+    button: "up" | "down";
+  }) => void;
+  handleExcalidrawApi: (api: ExcalidrawImperativeAPI) => void;
+};
+
+function CanvasStage({
+  initialDocument,
+  readOnly,
+  compact,
+  effectiveLive,
+  isDark,
+  ready,
+  handleChange,
+  handlePointerUpdate,
+  handleExcalidrawApi,
+}: CanvasStageProps) {
   return (
     <div
       className="dg-canvas-stage relative flex-1 min-w-0 min-h-0 h-full"
@@ -767,5 +813,334 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
         </WelcomeScreen>
       </Excalidraw>
     </div>
+  );
+}
+
+export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>(function DiagramCanvas(
+  {
+    diagramId,
+    seriesId,
+    initialDocument,
+    readOnly = false,
+    liveEnabled,
+    reconnectKey = 0,
+    compact = false,
+    onDirtyChange,
+    onSelectionChange,
+    onCollaboratorsChange,
+    onStatusChange,
+    onRemoteVersion,
+  },
+  ref,
+) {
+  const effectiveLive = liveEnabled ?? !readOnly;
+  const { isDark } = useTheme();
+  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  const loadingApiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  const waitingRef = useRef<Array<() => void>>([]);
+  const liveRef = useRef<DiagramLiveHandle | null>(null);
+  const selfClientIdRef = useRef<string | null>(null);
+  const collabListRef = useRef<Map<string, DiagramCollaboratorWire>>(new Map());
+  const ackedSigRef = useRef<Map<string, string>>(new Map());
+  const ackedSeqRef = useRef<Map<string, number>>(new Map());
+  const inFlightRef = useRef<Map<string, Map<string, string>>>(new Map());
+  const rejectedSigRef = useRef<Map<string, string>>(new Map());
+  const batchSeqRef = useRef(0);
+  const dirtyRef = useRef(false);
+  const applyingRemoteRef = useRef(false);
+  const livePausedRef = useRef(false);
+  const pendingSendRef = useRef<ExcalidrawElementLike[] | null>(null);
+  const sendTimerRef = useRef<number | undefined>(undefined);
+  const retryTimerRef = useRef<number | undefined>(undefined);
+  const lastCursorSentRef = useRef(0);
+  const latestDiagramIdRef = useRef(diagramId);
+  latestDiagramIdRef.current = diagramId;
+  const prevRef = useRef({ seriesId, diagramId, effectiveLive });
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+  const lastSelectionKeyRef = useRef("");
+  const [ready, setReady] = useState(false);
+
+  const { cbRef, setDirty, runRemote } = useRemoteUpdates({
+    onDirtyChange,
+    onSelectionChange,
+    onCollaboratorsChange,
+    onStatusChange,
+    onRemoteVersion,
+    dirtyRef,
+    applyingRemoteRef,
+  });
+
+  const {
+    whenLoaded,
+    recordAckedBaseline,
+    isKnownOrInFlight,
+    pushCollaborators,
+    pauseLive,
+    transmitElements,
+  } = useCanvasSync({
+    apiRef,
+    waitingRef,
+    liveRef,
+    selfClientIdRef,
+    collabListRef,
+    ackedSigRef,
+    ackedSeqRef,
+    inFlightRef,
+    rejectedSigRef,
+    batchSeqRef,
+    livePausedRef,
+    readOnlyRef,
+    cbRef,
+    setDirty,
+  });
+
+  const { flushPendingElements, reconcileBase } = usePendingElements({
+    apiRef,
+    ackedSigRef,
+    ackedSeqRef,
+    inFlightRef,
+    rejectedSigRef,
+    pendingSendRef,
+    sendTimerRef,
+    readOnlyRef,
+    setDirty,
+    runRemote,
+    transmitElements,
+  });
+
+  useEffect(() => {
+    const api = apiRef.current;
+    const prev = prevRef.current;
+    const changed =
+      prev.seriesId !== seriesId ||
+      prev.effectiveLive !== effectiveLive ||
+      (!effectiveLive && prev.diagramId !== diagramId);
+    prevRef.current = { seriesId, diagramId, effectiveLive };
+    if (!api || !changed) return;
+
+    runRemote(() => {
+      api.updateScene({
+        elements: (initialDocument.elements ?? []) as never,
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+      recordAckedBaseline(readAllElements(api));
+      lastSelectionKeyRef.current = "";
+      cbRef.current.onSelectionChange?.([]);
+      setDirty(false);
+      fitScene(api, 40);
+    });
+  }, [diagramId, seriesId, effectiveLive, initialDocument, recordAckedBaseline, runRemote, setDirty]);
+
+  useEffect(() => {
+    livePausedRef.current = false;
+    if (!seriesId || !effectiveLive) {
+      collabListRef.current.clear();
+      pushCollaborators();
+      cbRef.current.onStatusChange?.("offline");
+      return;
+    }
+    collabListRef.current.clear();
+    const handle = liveDiagram(latestDiagramIdRef.current, (msg) => {
+      switch (msg.type) {
+        case "status":
+          if (msg.state === "paused") pauseLive();
+          else cbRef.current.onStatusChange?.(msg.state);
+          return;
+        case "hello":
+          selfClientIdRef.current = msg.client_id;
+          pushCollaborators();
+          return;
+        case "live_paused":
+          pauseLive();
+          return;
+        case "error":
+          toast.error(msg.detail || "Live diagram update rejected");
+          return;
+        case "diagram_collaborators":
+          collabListRef.current.clear();
+          for (const c of msg.collaborators) collabListRef.current.set(c.client_id, c);
+          pushCollaborators();
+          return;
+        case "diagram_cursor":
+          collabListRef.current.set(msg.collaborator.client_id, msg.collaborator);
+          pushCollaborators();
+          return;
+        case "ack":
+          applyAcknowledgedBatch({ apiRef, ackedSigRef, ackedSeqRef, inFlightRef, runRemote, msg });
+          return;
+        case "nack": {
+          const failedBatch = inFlightRef.current.get(msg.batch_id);
+          inFlightRef.current.delete(msg.batch_id);
+          if (msg.retryable) {
+            if (retryTimerRef.current === undefined) {
+              retryTimerRef.current = window.setTimeout(() => {
+                retryTimerRef.current = undefined;
+                if (!apiRef.current || readOnlyRef.current || livePausedRef.current) return;
+                transmitElements(readAllElements(apiRef.current), true);
+              }, 1500);
+            }
+          } else {
+            if (failedBatch) {
+              for (const [elId, sig] of failedBatch.entries()) rejectedSigRef.current.set(elId, sig);
+            }
+            toast.error(msg.detail || "Live diagram update rejected");
+          }
+          return;
+        }
+        case "diagram_snapshot": {
+          inFlightRef.current.clear();
+          if (msg.live === false) {
+            pauseLive();
+            if (Array.isArray(msg.elements)) {
+              whenLoaded(() =>
+                runRemote(() => {
+                  const api = apiRef.current!;
+                  api.updateScene({
+                    elements: msg.elements as never,
+                    captureUpdate: CaptureUpdateAction.NEVER,
+                  });
+                  recordAckedBaseline(readAllElements(api));
+                  setDirty(false);
+                }),
+              );
+            }
+            return;
+          }
+          collabListRef.current.clear();
+          for (const c of msg.collaborators) collabListRef.current.set(c.client_id, c);
+          pushCollaborators();
+          applyResyncedElements(whenLoaded, reconcileBase, msg);
+          return;
+        }
+        case "diagram_elements":
+          applyRemoteElements({ apiRef, ackedSigRef, ackedSeqRef, setDirty, runRemote, whenLoaded, msg });
+          return;
+        case "diagram_version": {
+          const isSelf = Boolean(msg.sender_client_id && msg.sender_client_id === selfClientIdRef.current);
+          if (Array.isArray(msg.elements)) {
+            whenLoaded(() =>
+              reconcileBase(msg.elements, {
+                seq: typeof msg.seq === "number" ? msg.seq : 0,
+                replace: Boolean(msg.replace),
+                isSelf,
+                preserveHigherSeq: true,
+                clearRejected: true,
+              }),
+            );
+          }
+          if (!isSelf) cbRef.current.onRemoteVersion?.(msg);
+        }
+      }
+    });
+    liveRef.current = handle;
+    return () => {
+      if (retryTimerRef.current !== undefined) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = undefined;
+      }
+      if (sendTimerRef.current !== undefined) {
+        window.clearTimeout(sendTimerRef.current);
+        sendTimerRef.current = undefined;
+        const pending = pendingSendRef.current;
+        pendingSendRef.current = null;
+        if (pending && !readOnlyRef.current && !livePausedRef.current) {
+          const changed = pending.filter((el) => !isKnownOrInFlight(el, elementSig(el)));
+          if (changed.length > 0) handle.sendElements(changed, `b_${++batchSeqRef.current}`);
+        }
+      }
+      handle.close();
+      liveRef.current = null;
+      waitingRef.current = [];
+    };
+  }, [
+    seriesId,
+    effectiveLive,
+    reconnectKey,
+    pushCollaborators,
+    pauseLive,
+    recordAckedBaseline,
+    reconcileBase,
+    runRemote,
+    whenLoaded,
+    isKnownOrInFlight,
+    transmitElements,
+    setDirty,
+  ]);
+
+  const openCanvas = useCallback(
+    (api: ExcalidrawImperativeAPI) => {
+      loadingApiRef.current = null;
+      apiRef.current = api;
+      const mounted = readAllElements(api);
+      recordAckedBaseline(mounted);
+      setDirty(false);
+      setReady(true);
+      pushCollaborators();
+      for (const apply of waitingRef.current.splice(0)) apply();
+      if (mounted.length > 0) fitScene(api, 50);
+    },
+    [pushCollaborators, recordAckedBaseline, setDirty],
+  );
+
+  const handleChange = useCanvasChange({
+    readOnly,
+    effectiveLive,
+    loadingApiRef,
+    applyingRemoteRef,
+    livePausedRef,
+    pendingSendRef,
+    sendTimerRef,
+    lastSelectionKeyRef,
+    cbRef,
+    isKnownOrInFlight,
+    flushPendingElements,
+    openCanvas,
+  });
+
+  const handlePointerUpdate = useCallback(
+    (payload: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "up" | "down" }) => {
+      if (!liveRef.current || !effectiveLive || livePausedRef.current) return;
+      const now = performance.now();
+      if (now - lastCursorSentRef.current < 100 && payload.button !== "down") return;
+      lastCursorSentRef.current = now;
+      liveRef.current.sendCursor({
+        pointer: payload.pointer,
+        button: payload.button,
+        selectedElementIds:
+          (apiRef.current?.getAppState().selectedElementIds as Record<string, boolean>) ?? {},
+      });
+    },
+    [effectiveLive],
+  );
+
+  const handleExcalidrawApi = useExcalidrawApi({
+    initialDocument,
+    ref,
+    isDark,
+    apiRef,
+    loadingApiRef,
+    liveRef,
+    selfClientIdRef,
+    dirtyRef,
+    latestDiagramIdRef,
+    prevRef,
+    setDirty,
+    recordAckedBaseline,
+    openCanvas,
+  });
+
+  return (
+    <CanvasStage
+      initialDocument={initialDocument}
+      readOnly={readOnly}
+      compact={compact}
+      effectiveLive={effectiveLive}
+      isDark={isDark}
+      ready={ready}
+      handleChange={handleChange}
+      handlePointerUpdate={handlePointerUpdate}
+      handleExcalidrawApi={handleExcalidrawApi}
+    />
   );
 });

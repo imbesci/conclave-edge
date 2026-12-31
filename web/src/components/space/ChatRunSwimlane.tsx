@@ -148,23 +148,35 @@ type PanelProps = {
   onStop?: () => void;
 };
 
-function RunTimelinePanel(props: PanelProps) {
-  const {
-    run,
-    state,
-    draft,
-    active,
-    onChoose,
-    approvals,
-    files,
-    inThread,
-    width,
-    maxVisibleLanes,
-    onOpen,
-    onLineage,
-    onStop,
-  } = props;
-  const { id, prompt, status } = run;
+type UseRunCardOptions = {
+  run: ChatRun;
+  state: RunState | undefined;
+  draft: StreamDraft | undefined;
+  approvals: Approval[] | undefined;
+  files: Artifact[] | undefined;
+  width: number;
+  onOpen: (() => void) | undefined;
+  onLineage: (() => void) | undefined;
+  onStop: (() => void) | undefined;
+  id: string;
+  prompt: string | null | undefined;
+  status: string | undefined;
+};
+
+function useRunCard({
+  run,
+  state,
+  draft,
+  approvals,
+  files,
+  width,
+  onOpen,
+  onLineage,
+  onStop,
+  id,
+  prompt,
+  status,
+}: UseRunCardOptions) {
   const isActive = Boolean(status && !isOver(status));
   const handlers = useRef({ onOpen, onLineage, onStop });
   handlers.current = { onOpen, onLineage, onStop };
@@ -306,6 +318,40 @@ function RunTimelinePanel(props: PanelProps) {
       ),
     [statusLabel, asks],
   );
+  return { isActive, card, canOpen, menuItems, openRun, headerActions };
+}
+
+function RunTimelinePanel(props: PanelProps) {
+  const {
+    run,
+    state,
+    draft,
+    active,
+    onChoose,
+    approvals,
+    files,
+    inThread,
+    width,
+    maxVisibleLanes,
+    onOpen,
+    onLineage,
+    onStop,
+  } = props;
+  const { id, prompt, status } = run;
+  const { isActive, card, canOpen, menuItems, openRun, headerActions } = useRunCard({
+    run,
+    state,
+    draft,
+    approvals,
+    files,
+    width,
+    onOpen,
+    onLineage,
+    onStop,
+    id,
+    prompt,
+    status,
+  });
   if (!card) return null;
   const { statusLabel: _, asks: __, ...shown } = card;
   return (

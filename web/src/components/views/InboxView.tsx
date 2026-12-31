@@ -1,9 +1,10 @@
 import { ExternalLink, Inbox } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 
 import {
   api,
   ApiError,
+  type Approval,
   getCachedInbox,
   getCacheEpoch,
   setCachedInbox,
@@ -35,6 +36,7 @@ import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { LineageModal } from "../viewers/LineageModal";
 import { Page } from "../ui/Page";
+import type { WidgetShare } from "@/lib/widgets";
 
 type InboxFilter = "all" | "approvals" | "questions" | "alerts" | "mentions";
 
@@ -63,12 +65,7 @@ export function keepQuestions(shown: AgentQuestion[], fresh: AgentQuestion[]): A
   ];
 }
 
-export function InboxView({
-  focusApprovalId,
-  onOpenSpace,
-  onApprovalsChanged,
-  onNotificationsChanged,
-}: InboxViewProps) {
+function useInboxData(focusApprovalId: string | undefined, onNotificationsChanged: (() => void) | undefined) {
   const [data, setData] = useState<InboxData | undefined>(() => getCachedInbox());
   const shownRef = useRef<InboxData | undefined>(data);
   const setQuestions = useCallback((change: (questions: AgentQuestion[]) => AgentQuestion[]) => {
@@ -193,6 +190,375 @@ export function InboxView({
       alive = false;
     };
   }, [focusApprovalId]);
+  return {
+    data,
+    setQuestions,
+    loading,
+    loadFailed,
+    newCount,
+    setNewCount,
+    settling,
+    load,
+    settledNotice,
+    setSettledNotice,
+  };
+}
+
+type InboxFiltersProps = {
+  alerts: InboxAlert[];
+  mentions: {
+    message_id: string;
+    space_id: string;
+    space_name: string;
+    author: string;
+    author_name: string;
+    text: string;
+    created_at: string;
+  }[];
+  approvalTotal: number;
+  openQuestions: number;
+  totalCount: number;
+  filter: InboxFilter;
+  setFilter: Dispatch<SetStateAction<InboxFilter>>;
+};
+
+function InboxFilters({
+  alerts,
+  mentions,
+  approvalTotal,
+  openQuestions,
+  totalCount,
+  filter,
+  setFilter,
+}: InboxFiltersProps) {
+  return (
+    <div className="page-filters">
+      <div className="seg" role="group" aria-label="What to show">
+        {(
+          [
+            ["all", "All", totalCount],
+            ["approvals", "Approvals", approvalTotal],
+            ["questions", "Questions", openQuestions],
+            ["alerts", "Alerts", alerts.length],
+            ["mentions", "Mentions", mentions.length],
+          ] as const
+        ).map(([id, label, count]) => (
+          <button
+            key={id}
+            type="button"
+            className={cn(filter === id && "on")}
+            aria-pressed={filter === id}
+            onClick={() => setFilter(id)}
+          >
+            {label}
+            {count > 0 && <span className="seg-count">{count}</span>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type InboxLoadProblemProps = { data: InboxData | undefined; load: () => Promise<void> };
+
+function InboxLoadProblem({ data, load }: InboxLoadProblemProps) {
+  return (
+    <div
+      className="alert-box"
+      role="alert"
+      style={{
+        marginBottom: 14,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        flexWrap: "wrap",
+        gap: 10,
+      }}
+    >
+      <span>
+        {data ? "Could not refresh the inbox. This list may be out of date." : "Could not load the inbox."}
+      </span>
+      <Button size="sm" variant="outline" onClick={() => void load()}>
+        Retry
+      </Button>
+    </div>
+  );
+}
+
+type ApprovalsSectionProps = {
+  onOpenSpace: (spaceId: string) => void;
+  onApprovalsChanged: (() => void) | undefined;
+  newCount: number;
+  setNewCount: Dispatch<SetStateAction<number>>;
+  settling: boolean;
+  load: () => Promise<void>;
+  approvals: Approval[];
+  featureRequests: FeatureChangeRequest[];
+  calculatorPromotions: CalculatorPromotion[];
+  pageShares: PageShare[];
+  widgetShares: WidgetShare[];
+  memoryChangeRequests: MemoryChangeRequest[];
+  memorySharesPending: MemoryShare[];
+  memoryGraduationReady: MemoryGraduationReady[];
+  filter: "all" | "approvals";
+};
+
+function ApprovalsSection({
+  onOpenSpace,
+  onApprovalsChanged,
+  newCount,
+  setNewCount,
+  settling,
+  load,
+  approvals,
+  featureRequests,
+  calculatorPromotions,
+  pageShares,
+  widgetShares,
+  memoryChangeRequests,
+  memorySharesPending,
+  memoryGraduationReady,
+  filter,
+}: ApprovalsSectionProps) {
+  return (
+    <section className="inbox-section">
+      {filter === "all" && <h2 className="page-sec-title">To approve</h2>}
+      {newCount > 0 && (
+        <div
+          className="safe-note"
+          role="status"
+          style={{
+            marginBottom: 10,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <span>
+            {newCount === 1 ? "1 new request" : `${newCount} new requests`}, added at the end of the list.
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => setNewCount(0)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+      <div className="inbox-stack">
+        {featureRequests.map((fr) => (
+          <FeatureApprovalInboxCard
+            key={fr.request_id}
+            request={fr}
+            paused={settling}
+            onDecided={() => {
+              void load();
+              onApprovalsChanged?.();
+            }}
+          />
+        ))}
+        {pageShares.map((share) => (
+          <PageShareInboxCard key={share.share_id} share={share} />
+        ))}
+        {widgetShares.map((share) => (
+          <WidgetShareInboxCard
+            key={share.share_id}
+            share={share}
+            onDecided={() => {
+              void load();
+              onApprovalsChanged?.();
+            }}
+          />
+        ))}
+        {calculatorPromotions.map((cp) => (
+          <CalculatorPromotionInboxCard
+            key={cp.request_id}
+            promotion={cp}
+            paused={settling}
+            onDecided={() => {
+              void load();
+              onApprovalsChanged?.();
+            }}
+          />
+        ))}
+        {memoryChangeRequests.map((mr) => (
+          <MemoryChangeInboxCard
+            key={mr.request_id}
+            request={mr}
+            paused={settling}
+            onDecided={() => {
+              void load();
+              onApprovalsChanged?.();
+            }}
+          />
+        ))}
+        {memorySharesPending.map((sh) => (
+          <MemoryShareInboxCard
+            key={sh.share_id}
+            share={sh}
+            paused={settling}
+            onDecided={() => {
+              void load();
+              onApprovalsChanged?.();
+            }}
+          />
+        ))}
+        {memoryGraduationReady.map((cand) => (
+          <MemoryGraduationInboxCard
+            key={cand.memory_id}
+            candidate={cand}
+            paused={settling}
+            onDecided={() => {
+              void load();
+              onApprovalsChanged?.();
+            }}
+          />
+        ))}
+        {approvals.map((a) => (
+          <div key={a.approval_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <ApprovalCard
+              approval={a}
+              paused={settling}
+              onDecided={() => {
+                void load();
+                onApprovalsChanged?.();
+              }}
+            />
+            {a.space_id && a.space_name && (
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="link-btn is-icon-link"
+                  onClick={() => onOpenSpace(a.space_id!)}
+                >
+                  Open {a.space_name} <ExternalLink size={11} />
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+type QuestionsSectionProps = {
+  onOpenSpace: (spaceId: string) => void;
+  onApprovalsChanged: (() => void) | undefined;
+  onNotificationsChanged: (() => void) | undefined;
+  setQuestions: (change: (questions: AgentQuestion[]) => AgentQuestion[]) => void;
+  settling: boolean;
+  questions: AgentQuestion[];
+  filter: "all" | "questions";
+};
+
+function QuestionsSection({
+  onOpenSpace,
+  onApprovalsChanged,
+  onNotificationsChanged,
+  setQuestions,
+  settling,
+  questions,
+  filter,
+}: QuestionsSectionProps) {
+  return (
+    <section className="inbox-section">
+      {filter === "all" && <h2 className="page-sec-title">To answer</h2>}
+      <div className="inbox-stack">
+        {questions.map((q) => (
+          <div key={q.question_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <QuestionCard
+              question={q}
+              paused={settling}
+              onAnswered={(now) => {
+                setQuestions((list) =>
+                  list.map((x) => (x.question_id === now.question_id ? { ...x, ...now } : x)),
+                );
+                if (onApprovalsChanged) onApprovalsChanged();
+                else onNotificationsChanged?.();
+              }}
+            />
+            {q.space_id && (
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="link-btn is-icon-link"
+                  onClick={() => onOpenSpace(q.space_id!)}
+                >
+                  Open {q.space_name || "space"} <ExternalLink size={11} />
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+type AlertsSectionProps = {
+  onOpenSpace: (spaceId: string) => void;
+  alerts: InboxAlert[];
+  filter: "all" | "alerts";
+  setDiffReq: Dispatch<SetStateAction<DiffRequest | null>>;
+  setLineageId: Dispatch<SetStateAction<string | null>>;
+};
+
+function AlertsSection({ onOpenSpace, alerts, filter, setDiffReq, setLineageId }: AlertsSectionProps) {
+  return (
+    <section className="inbox-section">
+      {filter === "all" && <h2 className="page-sec-title">Alerts</h2>}
+      <div className="row-list">
+        {alerts.map((al) => (
+          <Row
+            key={al.run_id}
+            title={al.playbook_name}
+            meta={[al.space_name, dateTime(al.completed_at)]}
+            note={al.diff?.reasons?.join(", ")}
+            text={al.text}
+            onOpen={() => onOpenSpace(al.space_id)}
+          >
+            {al.previous_run_id && (
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Compare with the run before"
+                onClick={() =>
+                  setDiffReq({
+                    kind: "playbook_runs",
+                    playbookId: al.playbook_id,
+                    leftRunId: al.previous_run_id!,
+                    rightRunId: al.run_id,
+                  })
+                }
+              >
+                What changed
+              </Button>
+            )}
+            {al.message_id && <MadeButton onClick={() => setLineageId(al.message_id!)} />}
+          </Row>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function InboxView({
+  focusApprovalId,
+  onOpenSpace,
+  onApprovalsChanged,
+  onNotificationsChanged,
+}: InboxViewProps) {
+  const {
+    data,
+    setQuestions,
+    loading,
+    loadFailed,
+    newCount,
+    setNewCount,
+    settling,
+    load,
+    settledNotice,
+    setSettledNotice,
+  } = useInboxData(focusApprovalId, onNotificationsChanged);
   const approvals = data?.approvals ?? [];
   const featureRequests: FeatureChangeRequest[] = data?.feature_requests ?? [];
   const calculatorPromotions: CalculatorPromotion[] = data?.calculator_promotions ?? [];
@@ -226,30 +592,15 @@ export function InboxView({
   return (
     <Page hub="inbox">
       {totalCount > 0 && (
-        <div className="page-filters">
-          <div className="seg" role="group" aria-label="What to show">
-            {(
-              [
-                ["all", "All", totalCount],
-                ["approvals", "Approvals", approvalTotal],
-                ["questions", "Questions", openQuestions],
-                ["alerts", "Alerts", alerts.length],
-                ["mentions", "Mentions", mentions.length],
-              ] as const
-            ).map(([id, label, count]) => (
-              <button
-                key={id}
-                type="button"
-                className={cn(filter === id && "on")}
-                aria-pressed={filter === id}
-                onClick={() => setFilter(id)}
-              >
-                {label}
-                {count > 0 && <span className="seg-count">{count}</span>}
-              </button>
-            ))}
-          </div>
-        </div>
+        <InboxFilters
+          alerts={alerts}
+          mentions={mentions}
+          approvalTotal={approvalTotal}
+          openQuestions={openQuestions}
+          totalCount={totalCount}
+          filter={filter}
+          setFilter={setFilter}
+        />
       )}
 
       {settledNotice && (
@@ -273,29 +624,7 @@ export function InboxView({
 
       {loading && !data && <div className="lbl">Loading inbox…</div>}
 
-      {loadFailed && (
-        <div
-          className="alert-box"
-          role="alert"
-          style={{
-            marginBottom: 14,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 10,
-          }}
-        >
-          <span>
-            {data
-              ? "Could not refresh the inbox. This list may be out of date."
-              : "Could not load the inbox."}
-          </span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>
-            Retry
-          </Button>
-        </div>
-      )}
+      {loadFailed && <InboxLoadProblem data={data} load={load} />}
 
       {!loading && data && totalCount === 0 && (
         <div className="page-empty">
@@ -306,193 +635,45 @@ export function InboxView({
       )}
 
       {showApprovals && approvalTotal > 0 && (
-        <section className="inbox-section">
-          {filter === "all" && <h2 className="page-sec-title">To approve</h2>}
-          {newCount > 0 && (
-            <div
-              className="safe-note"
-              role="status"
-              style={{
-                marginBottom: 10,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-              }}
-            >
-              <span>
-                {newCount === 1 ? "1 new request" : `${newCount} new requests`}, added at the end of the list.
-              </span>
-              <Button size="sm" variant="ghost" onClick={() => setNewCount(0)}>
-                Dismiss
-              </Button>
-            </div>
-          )}
-          <div className="inbox-stack">
-            {featureRequests.map((fr) => (
-              <FeatureApprovalInboxCard
-                key={fr.request_id}
-                request={fr}
-                paused={settling}
-                onDecided={() => {
-                  void load();
-                  onApprovalsChanged?.();
-                }}
-              />
-            ))}
-            {pageShares.map((share) => (
-              <PageShareInboxCard key={share.share_id} share={share} />
-            ))}
-            {widgetShares.map((share) => (
-              <WidgetShareInboxCard
-                key={share.share_id}
-                share={share}
-                onDecided={() => {
-                  void load();
-                  onApprovalsChanged?.();
-                }}
-              />
-            ))}
-            {calculatorPromotions.map((cp) => (
-              <CalculatorPromotionInboxCard
-                key={cp.request_id}
-                promotion={cp}
-                paused={settling}
-                onDecided={() => {
-                  void load();
-                  onApprovalsChanged?.();
-                }}
-              />
-            ))}
-            {memoryChangeRequests.map((mr) => (
-              <MemoryChangeInboxCard
-                key={mr.request_id}
-                request={mr}
-                paused={settling}
-                onDecided={() => {
-                  void load();
-                  onApprovalsChanged?.();
-                }}
-              />
-            ))}
-            {memorySharesPending.map((sh) => (
-              <MemoryShareInboxCard
-                key={sh.share_id}
-                share={sh}
-                paused={settling}
-                onDecided={() => {
-                  void load();
-                  onApprovalsChanged?.();
-                }}
-              />
-            ))}
-            {memoryGraduationReady.map((cand) => (
-              <MemoryGraduationInboxCard
-                key={cand.memory_id}
-                candidate={cand}
-                paused={settling}
-                onDecided={() => {
-                  void load();
-                  onApprovalsChanged?.();
-                }}
-              />
-            ))}
-            {approvals.map((a) => (
-              <div key={a.approval_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <ApprovalCard
-                  approval={a}
-                  paused={settling}
-                  onDecided={() => {
-                    void load();
-                    onApprovalsChanged?.();
-                  }}
-                />
-                {a.space_id && a.space_name && (
-                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button
-                      type="button"
-                      className="link-btn is-icon-link"
-                      onClick={() => onOpenSpace(a.space_id!)}
-                    >
-                      Open {a.space_name} <ExternalLink size={11} />
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
+        <ApprovalsSection
+          onOpenSpace={onOpenSpace}
+          onApprovalsChanged={onApprovalsChanged}
+          newCount={newCount}
+          setNewCount={setNewCount}
+          settling={settling}
+          load={load}
+          approvals={approvals}
+          featureRequests={featureRequests}
+          calculatorPromotions={calculatorPromotions}
+          pageShares={pageShares}
+          widgetShares={widgetShares}
+          memoryChangeRequests={memoryChangeRequests}
+          memorySharesPending={memorySharesPending}
+          memoryGraduationReady={memoryGraduationReady}
+          filter={filter}
+        />
       )}
 
       {showQuestions && questions.length > 0 && (
-        <section className="inbox-section">
-          {filter === "all" && <h2 className="page-sec-title">To answer</h2>}
-          <div className="inbox-stack">
-            {questions.map((q) => (
-              <div key={q.question_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <QuestionCard
-                  question={q}
-                  paused={settling}
-                  onAnswered={(now) => {
-                    setQuestions((list) =>
-                      list.map((x) => (x.question_id === now.question_id ? { ...x, ...now } : x)),
-                    );
-                    if (onApprovalsChanged) onApprovalsChanged();
-                    else onNotificationsChanged?.();
-                  }}
-                />
-                {q.space_id && (
-                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button
-                      type="button"
-                      className="link-btn is-icon-link"
-                      onClick={() => onOpenSpace(q.space_id!)}
-                    >
-                      Open {q.space_name || "space"} <ExternalLink size={11} />
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
+        <QuestionsSection
+          onOpenSpace={onOpenSpace}
+          onApprovalsChanged={onApprovalsChanged}
+          onNotificationsChanged={onNotificationsChanged}
+          setQuestions={setQuestions}
+          settling={settling}
+          questions={questions}
+          filter={filter}
+        />
       )}
 
       {showAlerts && alerts.length > 0 && (
-        <section className="inbox-section">
-          {filter === "all" && <h2 className="page-sec-title">Alerts</h2>}
-          <div className="row-list">
-            {alerts.map((al) => (
-              <Row
-                key={al.run_id}
-                title={al.playbook_name}
-                meta={[al.space_name, dateTime(al.completed_at)]}
-                note={al.diff?.reasons?.join(", ")}
-                text={al.text}
-                onOpen={() => onOpenSpace(al.space_id)}
-              >
-                {al.previous_run_id && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    title="Compare with the run before"
-                    onClick={() =>
-                      setDiffReq({
-                        kind: "playbook_runs",
-                        playbookId: al.playbook_id,
-                        leftRunId: al.previous_run_id!,
-                        rightRunId: al.run_id,
-                      })
-                    }
-                  >
-                    What changed
-                  </Button>
-                )}
-                {al.message_id && <MadeButton onClick={() => setLineageId(al.message_id!)} />}
-              </Row>
-            ))}
-          </div>
-        </section>
+        <AlertsSection
+          onOpenSpace={onOpenSpace}
+          alerts={alerts}
+          filter={filter}
+          setDiffReq={setDiffReq}
+          setLineageId={setLineageId}
+        />
       )}
 
       {showMentions && mentions.length > 0 && (

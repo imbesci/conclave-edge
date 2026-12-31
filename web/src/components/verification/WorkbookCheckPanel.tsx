@@ -1,5 +1,5 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, RotateCcw, Sheet } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ThinkingState } from "@/components/affectui/thinking-state";
@@ -21,113 +21,27 @@ const KIND_LABELS: Record<string, string> = {
 
 type SeverityFilter = "all" | "high" | "medium" | "low";
 
-export function WorkbookCheckPanel({
-  artifactId,
+type WorkbookCheckReportProps = {
+  onJumpToCell: ((sheet: string, cell: string) => void) | undefined;
+  data: WorkbookCheck | null;
+  runCheck: () => Promise<void>;
+  sevFilter: SeverityFilter;
+  setSevFilter: Dispatch<SetStateAction<SeverityFilter>>;
+  findings: WorkbookFinding[];
+  counts: { high: number; medium: number; low: number };
+  visible: WorkbookFinding[];
+};
+
+function WorkbookCheckReport({
   onJumpToCell,
-}: {
-  artifactId: string;
-  onJumpToCell?: (sheet: string, cell: string) => void;
-}) {
-  const seqRef = useRef(0);
-  const [data, setData] = useState<WorkbookCheck | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const runCheck = useCallback(async () => {
-    const seq = ++seqRef.current;
-    setRunning(true);
-    setError(null);
-    try {
-      const res = await verificationApi.runWorkbookCheck(artifactId);
-      if (seq !== seqRef.current) return;
-      setData(res);
-    } catch (err) {
-      if (seq !== seqRef.current) return;
-      const msg = (err as Error).message || "Could not check workbook formulas";
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      if (seq === seqRef.current) {
-        setRunning(false);
-        setLoading(false);
-      }
-    }
-  }, [artifactId]);
-  const [sevFilter, setSevFilter] = useState<SeverityFilter>("all");
-  useEffect(() => {
-    const seq = ++seqRef.current;
-    setLoading(true);
-    setError(null);
-    setData(null);
-    setSevFilter("all");
-    void verificationApi
-      .getWorkbookCheck(artifactId)
-      .then((res) => {
-        if (seq !== seqRef.current) return;
-        if (res.status === "none") {
-          void runCheck();
-        } else {
-          setData(res);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (seq !== seqRef.current) return;
-        setError((err as Error).message || "Could not load workbook check");
-        setLoading(false);
-      });
-  }, [artifactId, runCheck]);
-  const findings: WorkbookFinding[] = data?.findings ?? [];
-  const counts = useMemo(() => {
-    const out = { high: 0, medium: 0, low: 0 };
-    for (const f of findings) out[f.severity]++;
-    return out;
-  }, [findings]);
-  const visible = useMemo(
-    () => (sevFilter === "all" ? findings : findings.filter((f) => f.severity === sevFilter)),
-    [findings, sevFilter],
-  );
-  if (loading || running) {
-    return (
-      <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
-        <ThinkingState
-          status="thinking"
-          title={running ? "Checking workbook" : "Loading check"}
-          showTimer={false}
-          variant="panel"
-          collapsible={false}
-          steps={[
-            {
-              id: "wb-check",
-              kind: running ? "search" : "default",
-              label: running
-                ? "Inspecting Excel formulas, references, and cached values…"
-                : "Loading formula check…",
-              status: "active",
-            },
-          ]}
-        />
-      </div>
-    );
-  }
-  if (error) {
-    return (
-      <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
-        <div className="alert-box" role="alert">
-          <div className="mb-1.5 flex items-center gap-1.5">
-            <AlertCircle size={14} />
-            <strong>Could not check this workbook</strong>
-          </div>
-          <div className="text-[12.5px]">{error}</div>
-          <div className="mt-2.5">
-            <Button size="sm" variant="outline" onClick={() => void runCheck()}>
-              <RotateCcw size={12} /> Try again
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  data,
+  runCheck,
+  sevFilter,
+  setSevFilter,
+  findings,
+  counts,
+  visible,
+}: WorkbookCheckReportProps) {
   return (
     <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[9px] border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
@@ -249,5 +163,126 @@ export function WorkbookCheckPanel({
         </>
       )}
     </div>
+  );
+}
+
+export function WorkbookCheckPanel({
+  artifactId,
+  onJumpToCell,
+}: {
+  artifactId: string;
+  onJumpToCell?: (sheet: string, cell: string) => void;
+}) {
+  const seqRef = useRef(0);
+  const [data, setData] = useState<WorkbookCheck | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const runCheck = useCallback(async () => {
+    const seq = ++seqRef.current;
+    setRunning(true);
+    setError(null);
+    try {
+      const res = await verificationApi.runWorkbookCheck(artifactId);
+      if (seq !== seqRef.current) return;
+      setData(res);
+    } catch (err) {
+      if (seq !== seqRef.current) return;
+      const msg = (err as Error).message || "Could not check workbook formulas";
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      if (seq === seqRef.current) {
+        setRunning(false);
+        setLoading(false);
+      }
+    }
+  }, [artifactId]);
+  const [sevFilter, setSevFilter] = useState<SeverityFilter>("all");
+  useEffect(() => {
+    const seq = ++seqRef.current;
+    setLoading(true);
+    setError(null);
+    setData(null);
+    setSevFilter("all");
+    void verificationApi
+      .getWorkbookCheck(artifactId)
+      .then((res) => {
+        if (seq !== seqRef.current) return;
+        if (res.status === "none") {
+          void runCheck();
+        } else {
+          setData(res);
+          setLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (seq !== seqRef.current) return;
+        setError((err as Error).message || "Could not load workbook check");
+        setLoading(false);
+      });
+  }, [artifactId, runCheck]);
+  const findings: WorkbookFinding[] = data?.findings ?? [];
+  const counts = useMemo(() => {
+    const out = { high: 0, medium: 0, low: 0 };
+    for (const f of findings) out[f.severity]++;
+    return out;
+  }, [findings]);
+  const visible = useMemo(
+    () => (sevFilter === "all" ? findings : findings.filter((f) => f.severity === sevFilter)),
+    [findings, sevFilter],
+  );
+  if (loading || running) {
+    return (
+      <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
+        <ThinkingState
+          status="thinking"
+          title={running ? "Checking workbook" : "Loading check"}
+          showTimer={false}
+          variant="panel"
+          collapsible={false}
+          steps={[
+            {
+              id: "wb-check",
+              kind: running ? "search" : "default",
+              label: running
+                ? "Inspecting Excel formulas, references, and cached values…"
+                : "Loading formula check…",
+              status: "active",
+            },
+          ]}
+        />
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
+        <div className="alert-box" role="alert">
+          <div className="mb-1.5 flex items-center gap-1.5">
+            <AlertCircle size={14} />
+            <strong>Could not check this workbook</strong>
+          </div>
+          <div className="text-[12.5px]">{error}</div>
+          <div className="mt-2.5">
+            <Button size="sm" variant="outline" onClick={() => void runCheck()}>
+              <RotateCcw size={12} /> Try again
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <WorkbookCheckReport
+      onJumpToCell={onJumpToCell}
+      data={data}
+      runCheck={runCheck}
+      sevFilter={sevFilter}
+      setSevFilter={setSevFilter}
+      findings={findings}
+      counts={counts}
+      visible={visible}
+    />
   );
 }

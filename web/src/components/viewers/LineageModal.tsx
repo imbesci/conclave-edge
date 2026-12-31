@@ -15,7 +15,7 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { SegmentedControl } from "@/components/affectui/segmented-control";
 import { ThinkingState } from "@/components/affectui/thinking-state";
@@ -77,11 +77,27 @@ type LineageModalProps = {
   onClose: () => void;
 };
 
-export function LineageModal({ messageId, artifactId, taskId, onClose }: LineageModalProps) {
-  const { isDark } = useTheme();
-  const [graph, setGraph] = useState<LineageGraph | undefined>(undefined);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [mode, setMode] = useState<"graph" | "list">("graph");
+type UseLineageGraphOptions = {
+  messageId: string | undefined;
+  artifactId: string | undefined;
+  taskId: string | undefined;
+  onClose: () => void;
+  isDark: boolean;
+  graph: LineageGraph | undefined;
+  setGraph: Dispatch<SetStateAction<LineageGraph | undefined>>;
+  setError: Dispatch<SetStateAction<string | undefined>>;
+};
+
+function useLineageGraph({
+  messageId,
+  artifactId,
+  taskId,
+  onClose,
+  isDark,
+  graph,
+  setGraph,
+  setError,
+}: UseLineageGraphOptions) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -250,7 +266,38 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
     () => (selectedNodeId ? graph?.nodes.find((n) => n.id === selectedNodeId) : undefined),
     [graph, selectedNodeId],
   );
+  return { setSelectedNodeId, grouped, flowData, selectedNode };
+}
 
+type LineagePanelProps = {
+  onClose: () => void;
+  isDark: boolean;
+  graph: LineageGraph | undefined;
+  error: string | undefined;
+  mode: "list" | "graph";
+  setMode: Dispatch<SetStateAction<"list" | "graph">>;
+  setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
+  grouped: {
+    kind: string;
+    label: string;
+    nodes: { [k: string]: any; id: string; kind: string; title: string }[];
+  }[];
+  flowData: { nodes: Node[]; edges: Edge[] };
+  selectedNode: { [k: string]: any; id: string; kind: string; title: string } | undefined;
+};
+
+function LineagePanel({
+  onClose,
+  isDark,
+  graph,
+  error,
+  mode,
+  setMode,
+  setSelectedNodeId,
+  grouped,
+  flowData,
+  selectedNode,
+}: LineagePanelProps) {
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="How this was made" onClick={onClose}>
       <div
@@ -428,5 +475,37 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
         </div>
       </div>
     </div>
+  );
+}
+
+export function LineageModal({ messageId, artifactId, taskId, onClose }: LineageModalProps) {
+  const { isDark } = useTheme();
+  const [graph, setGraph] = useState<LineageGraph | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [mode, setMode] = useState<"graph" | "list">("graph");
+  const { setSelectedNodeId, grouped, flowData, selectedNode } = useLineageGraph({
+    messageId,
+    artifactId,
+    taskId,
+    onClose,
+    isDark,
+    graph,
+    setGraph,
+    setError,
+  });
+
+  return (
+    <LineagePanel
+      onClose={onClose}
+      isDark={isDark}
+      graph={graph}
+      error={error}
+      mode={mode}
+      setMode={setMode}
+      setSelectedNodeId={setSelectedNodeId}
+      grouped={grouped}
+      flowData={flowData}
+      selectedNode={selectedNode}
+    />
   );
 }

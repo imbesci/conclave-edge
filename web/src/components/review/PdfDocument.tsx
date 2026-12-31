@@ -1,6 +1,10 @@
 import { ChevronDown, ChevronUp, Minus, MoveHorizontal, Plus, Search, X } from "lucide-react";
 import {
+  type Dispatch,
+  type ForwardedRef,
   forwardRef,
+  type RefObject,
+  type SetStateAction,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -94,35 +98,44 @@ function layLines(into: HTMLElement, lines: ScannedLine[], width: number, height
   return spans.map((s) => s.span);
 }
 
-export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(function PdfDocument(
-  {
-    url,
-    spaceId,
-    artifactId,
-    page = null,
-    target = "",
-    quotes = [],
-    onPageCount,
-    onPageChange,
-    onQuoteFound,
-    onLoadError,
-    selectionAction,
-    overlay,
-    tools,
-  },
-  ref,
-) {
-  const callbacks = useRef({ onPageCount, onPageChange, onQuoteFound, onLoadError });
-  callbacks.current = { onPageCount, onPageChange, onQuoteFound, onLoadError };
-  const [opened, setOpened] = useState<Opened | null>(null);
-  const [error, setError] = useState("");
-  const [sizes, setSizes] = useState<Record<number, Size>>({});
-  const [fallbackSize, setFallbackSize] = useState<Size | null>(null);
-  const [current, setCurrent] = useState(1);
-  const textsRef = useRef(new Map<number, string[]>());
-  const [found, setFound] = useState<{ quote: PdfQuote; page: number }[]>([]);
-  const [hits, setHits] = useState<{ page: number; nth: number }[] | null>(null);
-  const [selection, setSelection] = useState<(PdfSelection & { x: number; y: number }) | null>(null);
+type UsePdfRoomOptions = {
+  url: string;
+  spaceId: string | undefined;
+  artifactId: string | undefined;
+  page: number | null;
+  callbacks: RefObject<{
+    onPageCount: ((n: number) => void) | undefined;
+    onPageChange: ((page: number) => void) | undefined;
+    onQuoteFound: ((found: boolean) => void) | undefined;
+    onLoadError: (() => void) | undefined;
+  }>;
+  setOpened: Dispatch<SetStateAction<Opened | null>>;
+  setError: Dispatch<SetStateAction<string>>;
+  setSizes: Dispatch<SetStateAction<Record<number, Size>>>;
+  setFallbackSize: Dispatch<SetStateAction<Size | null>>;
+  setCurrent: Dispatch<SetStateAction<number>>;
+  textsRef: RefObject<Map<number, string[]>>;
+  setFound: Dispatch<SetStateAction<{ quote: PdfQuote; page: number }[]>>;
+  setHits: Dispatch<SetStateAction<{ page: number; nth: number }[] | null>>;
+  setSelection: Dispatch<SetStateAction<(PdfSelection & { x: number; y: number }) | null>>;
+};
+
+function usePdfRoom({
+  url,
+  spaceId,
+  artifactId,
+  page,
+  callbacks,
+  setOpened,
+  setError,
+  setSizes,
+  setFallbackSize,
+  setCurrent,
+  textsRef,
+  setFound,
+  setHits,
+  setSelection,
+}: UsePdfRoomOptions) {
   useEffect(() => {
     let live = true;
     let loadingTask: ReturnType<PdfJs["getDocument"]> | null = null;
@@ -191,11 +204,37 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  const count = opened?.doc.numPages ?? 0;
-  const first = fallbackSize ?? sizes[1] ?? Object.values(sizes)[0];
-  const fit = first && room > 40 ? Math.min(2.2, (room - 2 * GAP) / first.width) : 0;
-  const [zoom, setZoom] = useState<number | null>(null);
-  const scale = zoom ?? fit;
+  return { scrollRef, room };
+}
+
+type UsePdfPagesOptions = {
+  callbacks: RefObject<{
+    onPageCount: ((n: number) => void) | undefined;
+    onPageChange: ((page: number) => void) | undefined;
+    onQuoteFound: ((found: boolean) => void) | undefined;
+    onLoadError: (() => void) | undefined;
+  }>;
+  sizes: Record<number, Size>;
+  current: number;
+  setCurrent: Dispatch<SetStateAction<number>>;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  room: number;
+  count: number;
+  first: Size;
+  scale: number;
+};
+
+function usePdfPages({
+  callbacks,
+  sizes,
+  current,
+  setCurrent,
+  scrollRef,
+  room,
+  count,
+  first,
+  scale,
+}: UsePdfPagesOptions) {
   const tops = useMemo(() => {
     const out: number[] = [];
     let y = GAP;
@@ -257,6 +296,43 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     },
     [onScroll],
   );
+  return { tops, topsRef, placeRef, view, onScroll, goToPage };
+}
+
+type UsePdfSearchOptions = {
+  url: string;
+  page: number | null;
+  target: string | number;
+  quotes: PdfQuote[];
+  callbacks: RefObject<{
+    onPageCount: ((n: number) => void) | undefined;
+    onPageChange: ((page: number) => void) | undefined;
+    onQuoteFound: ((found: boolean) => void) | undefined;
+    onLoadError: (() => void) | undefined;
+  }>;
+  opened: Opened | null;
+  textsRef: RefObject<Map<number, string[]>>;
+  setFound: Dispatch<SetStateAction<{ quote: PdfQuote; page: number }[]>>;
+  setHits: Dispatch<SetStateAction<{ page: number; nth: number }[] | null>>;
+  placeRef: RefObject<{ page: number; share: number } | null>;
+  view: { from: number; to: number };
+  goToPage: (p: number) => void;
+};
+
+function usePdfSearch({
+  url,
+  page,
+  target,
+  quotes,
+  callbacks,
+  opened,
+  textsRef,
+  setFound,
+  setHits,
+  placeRef,
+  view,
+  goToPage,
+}: UsePdfSearchOptions) {
   const textOf = useCallback(async (from: Opened, p: number): Promise<string[]> => {
     const known = textsRef.current.get(p);
     if (known) return known;
@@ -339,6 +415,38 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     goalRef.current = { page: all[n]!.page, quote: null };
     if (all[n]!.page < view.from || all[n]!.page > view.to) goToPage(all[n]!.page);
   };
+  return { goalRef, finding, setFinding, query, setQuery, showHit, hit };
+}
+
+type UsePdfInteractionOptions = {
+  selectionAction: ((selection: PdfSelection, done: () => void) => ReactNode) | undefined;
+  ref: ForwardedRef<PdfDocumentHandle>;
+  setSizes: Dispatch<SetStateAction<Record<number, Size>>>;
+  setHits: Dispatch<SetStateAction<{ page: number; nth: number }[] | null>>;
+  selection: (PdfSelection & { x: number; y: number }) | null;
+  setSelection: Dispatch<SetStateAction<(PdfSelection & { x: number; y: number }) | null>>;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  topsRef: RefObject<number[]>;
+  goToPage: (p: number) => void;
+  goalRef: RefObject<{ page: number; quote: string | null } | null>;
+  setFinding: Dispatch<SetStateAction<boolean>>;
+  setQuery: Dispatch<SetStateAction<string>>;
+};
+
+function usePdfInteraction({
+  selectionAction,
+  ref,
+  setSizes,
+  setHits,
+  selection,
+  setSelection,
+  scrollRef,
+  topsRef,
+  goToPage,
+  goalRef,
+  setFinding,
+  setQuery,
+}: UsePdfInteractionOptions) {
   const findRef = useRef<HTMLInputElement>(null);
   const openFind = useCallback((words?: string) => {
     setFinding(true);
@@ -402,6 +510,281 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     document.addEventListener("selectionchange", onChange);
     return () => document.removeEventListener("selectionchange", onChange);
   }, [selection]);
+  return { findRef, openFind, stopFinding, onMarked, onSize, readSelection, endSelection };
+}
+
+type PdfPageControlsProps = {
+  current: number;
+  count: number;
+  zoom: number | null;
+  setZoom: Dispatch<SetStateAction<number | null>>;
+  scale: number;
+  goToPage: (p: number) => void;
+  zoomBy: (dir: 1 | -1) => void;
+  pageInput: string | null;
+  setPageInput: Dispatch<SetStateAction<string | null>>;
+};
+
+function PdfPageControls({
+  current,
+  count,
+  zoom,
+  setZoom,
+  scale,
+  goToPage,
+  zoomBy,
+  pageInput,
+  setPageInput,
+}: PdfPageControlsProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-2.5 max-sm:gap-1.5">
+      <label className="lbl pdf-doc-page inline-flex items-center gap-1.5 whitespace-nowrap max-sm:gap-1">
+        <span className="hide-sm">Page</span>
+        <input
+          className="h-7 w-[46px] max-sm:w-[38px] rounded-md border border-[var(--input)] bg-[var(--card)] px-1.5 text-center font-[inherit] text-[12.5px] text-[var(--text)] box-border"
+          inputMode="numeric"
+          aria-label="Page"
+          value={pageInput ?? String(current)}
+          disabled={!count}
+          onChange={(e) => {
+            setPageInput(e.target.value);
+            const n = Number(e.target.value);
+            if (Number.isInteger(n) && n >= 1 && n <= count) goToPage(n);
+          }}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => setPageInput(null)}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
+        {count > 0 && (
+          <span>
+            <span className="max-sm:hidden">of </span>
+            <span className="hidden max-sm:inline">/</span>
+            {count}
+          </span>
+        )}
+      </label>
+      <span className="inline-flex items-center gap-0.5">
+        <Button
+          size="icon"
+          variant="ghost"
+          className="max-sm:h-7 max-sm:w-7"
+          aria-label="Zoom out"
+          title="Zoom out"
+          onClick={() => zoomBy(-1)}
+        >
+          <Minus size={14} />
+        </Button>
+        <span className="lbl min-w-[40px] max-sm:min-w-[34px] text-center tabular-nums" aria-label="Zoom">
+          {scale ? `${Math.round(scale * 100)}%` : ""}
+        </span>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="max-sm:h-7 max-sm:w-7"
+          aria-label="Zoom in"
+          title="Zoom in"
+          onClick={() => zoomBy(1)}
+        >
+          <Plus size={14} />
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="max-sm:hidden"
+          aria-label="Fit width"
+          title="Fit width"
+          aria-pressed={zoom === null}
+          onClick={() => setZoom(null)}
+        >
+          <MoveHorizontal size={14} />
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+type PdfFindBarProps = {
+  tools: ReactNode;
+  hits: { page: number; nth: number }[] | null;
+  finding: boolean;
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  hit: number;
+  showHit: (all: { page: number; nth: number }[], i: number) => void;
+  findRef: RefObject<HTMLInputElement | null>;
+  openFind: (words?: string) => void;
+  stopFinding: () => void;
+};
+
+function PdfFindBar({
+  tools,
+  hits,
+  finding,
+  query,
+  setQuery,
+  hit,
+  showHit,
+  findRef,
+  openFind,
+  stopFinding,
+}: PdfFindBarProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-2.5 max-sm:gap-1">
+      {finding ? (
+        <span
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--input)] bg-[var(--card)] pr-1.5 pl-2.5 text-[var(--muted-text)] focus-within:border-[var(--ring)] [&_button]:grid [&_button]:size-[22px] max-sm:[&_button]:size-7 [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:border-0 [&_button]:bg-transparent [&_button]:text-inherit [&_button:hover:not(:disabled)]:bg-[var(--hover)] [&_button:hover:not(:disabled)]:text-[var(--text)] [&_button:disabled]:opacity-40"
+          role="search"
+        >
+          <Search size={13} aria-hidden />
+          <input
+            ref={findRef}
+            className="w-[150px] max-sm:w-[110px] border-0 bg-transparent font-[inherit] text-[12.5px] text-[var(--text)] outline-none"
+            value={query}
+            placeholder="Find in this file…"
+            aria-label="Find in this file"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                stopFinding();
+              } else if (e.key === "Enter" && hits?.length) {
+                e.preventDefault();
+                showHit(hits, hit + (e.shiftKey ? -1 : 1));
+              }
+            }}
+          />
+          <span className="lbl whitespace-nowrap tabular-nums" role="status">
+            {query.trim() && hits ? (hits.length ? `${hit + 1} of ${hits.length}` : "None") : ""}
+          </span>
+          <button
+            type="button"
+            aria-label="Previous match"
+            disabled={!hits?.length}
+            onClick={() => hits && showHit(hits, hit - 1)}
+          >
+            <ChevronUp size={14} />
+          </button>
+          <button
+            type="button"
+            aria-label="Next match"
+            disabled={!hits?.length}
+            onClick={() => hits && showHit(hits, hit + 1)}
+          >
+            <ChevronDown size={14} />
+          </button>
+          <button type="button" aria-label="Close find" onClick={stopFinding}>
+            <X size={14} />
+          </button>
+        </span>
+      ) : (
+        <Button
+          size="icon"
+          variant="ghost"
+          className="max-sm:h-7 max-sm:w-7"
+          aria-label="Find in this file"
+          title="Find in this file"
+          onClick={() => openFind()}
+        >
+          <Search size={14} />
+        </Button>
+      )}
+      {tools}
+    </div>
+  );
+}
+
+export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(function PdfDocument(
+  {
+    url,
+    spaceId,
+    artifactId,
+    page = null,
+    target = "",
+    quotes = [],
+    onPageCount,
+    onPageChange,
+    onQuoteFound,
+    onLoadError,
+    selectionAction,
+    overlay,
+    tools,
+  },
+  ref,
+) {
+  const callbacks = useRef({ onPageCount, onPageChange, onQuoteFound, onLoadError });
+  callbacks.current = { onPageCount, onPageChange, onQuoteFound, onLoadError };
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [error, setError] = useState("");
+  const [sizes, setSizes] = useState<Record<number, Size>>({});
+  const [fallbackSize, setFallbackSize] = useState<Size | null>(null);
+  const [current, setCurrent] = useState(1);
+  const textsRef = useRef(new Map<number, string[]>());
+  const [found, setFound] = useState<{ quote: PdfQuote; page: number }[]>([]);
+  const [hits, setHits] = useState<{ page: number; nth: number }[] | null>(null);
+  const [selection, setSelection] = useState<(PdfSelection & { x: number; y: number }) | null>(null);
+  const { scrollRef, room } = usePdfRoom({
+    url,
+    spaceId,
+    artifactId,
+    page,
+    callbacks,
+    setOpened,
+    setError,
+    setSizes,
+    setFallbackSize,
+    setCurrent,
+    textsRef,
+    setFound,
+    setHits,
+    setSelection,
+  });
+  const count = opened?.doc.numPages ?? 0;
+  const first = fallbackSize ?? sizes[1] ?? Object.values(sizes)[0];
+  const fit = first && room > 40 ? Math.min(2.2, (room - 2 * GAP) / first.width) : 0;
+  const [zoom, setZoom] = useState<number | null>(null);
+  const scale = zoom ?? fit;
+  const { tops, topsRef, placeRef, view, onScroll, goToPage } = usePdfPages({
+    callbacks,
+    sizes,
+    current,
+    setCurrent,
+    scrollRef,
+    room,
+    count,
+    first,
+    scale,
+  });
+  const { goalRef, finding, setFinding, query, setQuery, showHit, hit } = usePdfSearch({
+    url,
+    page,
+    target,
+    quotes,
+    callbacks,
+    opened,
+    textsRef,
+    setFound,
+    setHits,
+    placeRef,
+    view,
+    goToPage,
+  });
+  const { findRef, openFind, stopFinding, onMarked, onSize, readSelection, endSelection } = usePdfInteraction(
+    {
+      selectionAction,
+      ref,
+      setSizes,
+      setHits,
+      selection,
+      setSelection,
+      scrollRef,
+      topsRef,
+      goToPage,
+      goalRef,
+      setFinding,
+      setQuery,
+    },
+  );
   const zoomBy = (dir: 1 | -1) => {
     const next =
       dir > 0 ? ZOOMS.find((z) => z > scale + 0.01) : [...ZOOMS].reverse().find((z) => z < scale - 0.01);
@@ -414,131 +797,29 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   return (
     <div className="flex h-full min-w-0 min-h-0 flex-1 flex-col" data-testid="pdf-document">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[var(--line)] bg-[var(--card)] px-3 py-1.5 max-sm:gap-x-1.5 max-sm:px-2.5 max-sm:py-1">
-        <div className="flex flex-wrap items-center gap-2.5 max-sm:gap-1.5">
-          <label className="lbl pdf-doc-page inline-flex items-center gap-1.5 whitespace-nowrap max-sm:gap-1">
-            <span className="hide-sm">Page</span>
-            <input
-              className="h-7 w-[46px] max-sm:w-[38px] rounded-md border border-[var(--input)] bg-[var(--card)] px-1.5 text-center font-[inherit] text-[12.5px] text-[var(--text)] box-border"
-              inputMode="numeric"
-              aria-label="Page"
-              value={pageInput ?? String(current)}
-              disabled={!count}
-              onChange={(e) => {
-                setPageInput(e.target.value);
-                const n = Number(e.target.value);
-                if (Number.isInteger(n) && n >= 1 && n <= count) goToPage(n);
-              }}
-              onFocus={(e) => e.target.select()}
-              onBlur={() => setPageInput(null)}
-              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-            />
-            {count > 0 && (
-              <span>
-                <span className="max-sm:hidden">of </span>
-                <span className="hidden max-sm:inline">/</span>
-                {count}
-              </span>
-            )}
-          </label>
-          <span className="inline-flex items-center gap-0.5">
-            <Button
-              size="icon"
-              variant="ghost"
-              className="max-sm:h-7 max-sm:w-7"
-              aria-label="Zoom out"
-              title="Zoom out"
-              onClick={() => zoomBy(-1)}
-            >
-              <Minus size={14} />
-            </Button>
-            <span className="lbl min-w-[40px] max-sm:min-w-[34px] text-center tabular-nums" aria-label="Zoom">
-              {scale ? `${Math.round(scale * 100)}%` : ""}
-            </span>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="max-sm:h-7 max-sm:w-7"
-              aria-label="Zoom in"
-              title="Zoom in"
-              onClick={() => zoomBy(1)}
-            >
-              <Plus size={14} />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="max-sm:hidden"
-              aria-label="Fit width"
-              title="Fit width"
-              aria-pressed={zoom === null}
-              onClick={() => setZoom(null)}
-            >
-              <MoveHorizontal size={14} />
-            </Button>
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5 max-sm:gap-1">
-          {finding ? (
-            <span
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--input)] bg-[var(--card)] pr-1.5 pl-2.5 text-[var(--muted-text)] focus-within:border-[var(--ring)] [&_button]:grid [&_button]:size-[22px] max-sm:[&_button]:size-7 [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:border-0 [&_button]:bg-transparent [&_button]:text-inherit [&_button:hover:not(:disabled)]:bg-[var(--hover)] [&_button:hover:not(:disabled)]:text-[var(--text)] [&_button:disabled]:opacity-40"
-              role="search"
-            >
-              <Search size={13} aria-hidden />
-              <input
-                ref={findRef}
-                className="w-[150px] max-sm:w-[110px] border-0 bg-transparent font-[inherit] text-[12.5px] text-[var(--text)] outline-none"
-                value={query}
-                placeholder="Find in this file…"
-                aria-label="Find in this file"
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    stopFinding();
-                  } else if (e.key === "Enter" && hits?.length) {
-                    e.preventDefault();
-                    showHit(hits, hit + (e.shiftKey ? -1 : 1));
-                  }
-                }}
-              />
-              <span className="lbl whitespace-nowrap tabular-nums" role="status">
-                {query.trim() && hits ? (hits.length ? `${hit + 1} of ${hits.length}` : "None") : ""}
-              </span>
-              <button
-                type="button"
-                aria-label="Previous match"
-                disabled={!hits?.length}
-                onClick={() => hits && showHit(hits, hit - 1)}
-              >
-                <ChevronUp size={14} />
-              </button>
-              <button
-                type="button"
-                aria-label="Next match"
-                disabled={!hits?.length}
-                onClick={() => hits && showHit(hits, hit + 1)}
-              >
-                <ChevronDown size={14} />
-              </button>
-              <button type="button" aria-label="Close find" onClick={stopFinding}>
-                <X size={14} />
-              </button>
-            </span>
-          ) : (
-            <Button
-              size="icon"
-              variant="ghost"
-              className="max-sm:h-7 max-sm:w-7"
-              aria-label="Find in this file"
-              title="Find in this file"
-              onClick={() => openFind()}
-            >
-              <Search size={14} />
-            </Button>
-          )}
-          {tools}
-        </div>
+        <PdfPageControls
+          current={current}
+          count={count}
+          zoom={zoom}
+          setZoom={setZoom}
+          scale={scale}
+          goToPage={goToPage}
+          zoomBy={zoomBy}
+          pageInput={pageInput}
+          setPageInput={setPageInput}
+        />
+        <PdfFindBar
+          tools={tools}
+          hits={hits}
+          finding={finding}
+          query={query}
+          setQuery={setQuery}
+          hit={hit}
+          showHit={showHit}
+          findRef={findRef}
+          openFind={openFind}
+          stopFinding={stopFinding}
+        />
       </div>
 
       <div
@@ -599,31 +880,27 @@ type Mark = {
   kind: "quote" | "active" | "hit" | "hit-now";
 };
 
-function PdfPageView({
-  opened,
-  page,
-  top,
-  size,
-  scale,
-  quotes,
-  query,
-  nth,
-  onSize,
-  onMarked,
-  children,
-}: {
+type UsePageRenderingOptions = {
   opened: Opened;
   page: number;
-  top: number;
-  size: Size;
   scale: number;
   quotes: PdfQuote[];
   query: string;
   nth: number | null;
   onSize: (page: number, size: Size) => void;
   onMarked: (page: number, kind: "quote" | "hit", top: number, height: number) => void;
-  children?: ReactNode;
-}) {
+};
+
+function usePageRendering({
+  opened,
+  page,
+  scale,
+  quotes,
+  query,
+  nth,
+  onSize,
+  onMarked,
+}: UsePageRenderingOptions) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState<{ divs: HTMLElement[]; strs: string[]; scale: number } | null>(null);
@@ -735,6 +1012,44 @@ function PdfPageView({
     }
     setMarks(all);
   }, [text, scale, quotesKey, query, nth, page, onMarked]);
+  return { canvasRef, textRef, failed, boxRef, marks };
+}
+
+function PdfPageView({
+  opened,
+  page,
+  top,
+  size,
+  scale,
+  quotes,
+  query,
+  nth,
+  onSize,
+  onMarked,
+  children,
+}: {
+  opened: Opened;
+  page: number;
+  top: number;
+  size: Size;
+  scale: number;
+  quotes: PdfQuote[];
+  query: string;
+  nth: number | null;
+  onSize: (page: number, size: Size) => void;
+  onMarked: (page: number, kind: "quote" | "hit", top: number, height: number) => void;
+  children?: ReactNode;
+}) {
+  const { canvasRef, textRef, failed, boxRef, marks } = usePageRendering({
+    opened,
+    page,
+    scale,
+    quotes,
+    query,
+    nth,
+    onSize,
+    onMarked,
+  });
   return (
     <div
       ref={boxRef}

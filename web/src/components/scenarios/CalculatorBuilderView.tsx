@@ -1,11 +1,16 @@
 import { List, Plus, Send, Workflow } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { SegmentedControl } from "@/components/affectui/segmented-control";
 import { useFeature } from "@/lib/feature-flags";
 import type { FeatureViewProps } from "@/lib/features";
-import { calculatorLibraryApi, type CalculatorTargetsResponse } from "@/lib/scenarios";
+import {
+  calculatorLibraryApi,
+  type LibraryCalculatorDetail,
+  type ScenarioDocument,
+  type CalculatorTargetsResponse,
+} from "@/lib/scenarios";
 import { Page, Tabs } from "../ui/Page";
 import { Button } from "../ui/primitives";
 import { BuilderContext, type Builder } from "./builder/context";
@@ -15,7 +20,7 @@ import { itemAt, type ItemRef } from "./builder/model";
 import { PreviewRail } from "./builder/PreviewRail";
 import { SaveButton } from "./builder/SaveButton";
 import { TestsTab } from "./builder/TestsTab";
-import { useCalculatorDraft, type BuilderSource } from "./builder/useCalculatorDraft";
+import { type BuilderMode, useCalculatorDraft, type BuilderSource } from "./builder/useCalculatorDraft";
 import { Worksheet } from "./builder/Worksheet";
 import { PromoteCalculatorModal } from "./PromoteCalculatorModal";
 
@@ -29,6 +34,136 @@ const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] = [
   { value: "worksheet", label: "Worksheet", icon: <List size={13} /> },
   { value: "map", label: "Map", icon: <Workflow size={13} /> },
 ];
+
+type BuilderTitleBarProps = {
+  draft: ReturnType<typeof useCalculatorDraft>;
+  layout: Layout;
+  setLayout: Dispatch<SetStateAction<Layout>>;
+  mode: BuilderMode;
+  calc: LibraryCalculatorDetail | null;
+  doc: ScenarioDocument;
+  inRoom: boolean;
+  tab: Tab;
+  setTab: Dispatch<SetStateAction<Tab>>;
+  back: { label: string; onClick: () => void };
+  setPromoting: Dispatch<SetStateAction<boolean>>;
+  blocked: boolean;
+  where: string;
+  tabs: (
+    | { id: "build"; label: string; count?: undefined }
+    | { id: "tests"; label: string; count: number }
+    | { id: "details"; label: string; count?: undefined }
+  )[];
+};
+
+function BuilderTitleBar({
+  draft,
+  layout,
+  setLayout,
+  mode,
+  calc,
+  doc,
+  inRoom,
+  tab,
+  setTab,
+  back,
+  setPromoting,
+  blocked,
+  where,
+  tabs,
+}: BuilderTitleBarProps) {
+  return (
+    <Page
+      testId="calculator-builder-view"
+      back={back}
+      title={
+        <input
+          className="cb-title"
+          aria-label="Calculator name"
+          data-testid="builder-title"
+          value={doc.title}
+          maxLength={160}
+          placeholder="Name this calculator"
+          onChange={(e) => draft.setTitle(e.target.value)}
+        />
+      }
+      meta={
+        <>
+          <span>{where}</span>
+          {mode === "personal" && calc && <span>Version {calc.active_version}</span>}
+          {draft.isDirty && <span data-testid="builder-unsaved">Unsaved changes</span>}
+        </>
+      }
+      actions={
+        <>
+          {mode === "personal" && calc && (
+            <Button
+              data-testid="builder-promote-btn"
+              onClick={() =>
+                draft.isDirty
+                  ? toast.error("Save your changes first, so what you share includes them.")
+                  : setPromoting(true)
+              }
+            >
+              <Send size={13} /> Share
+            </Button>
+          )}
+          {inRoom && (
+            <Button disabled={draft.saving || blocked} onClick={() => void draft.savePersonal("")}>
+              <Plus size={13} /> Save a copy for me
+            </Button>
+          )}
+          {inRoom ? (
+            <SaveButton
+              label="Save to the room"
+              askNote
+              disabled={blocked}
+              saving={draft.saving}
+              testId="builder-save-room-btn"
+              onSave={(note) => void draft.saveRoom(note)}
+            />
+          ) : (
+            <SaveButton
+              label={
+                mode === "personal" && calc
+                  ? `Save version ${calc.active_version + 1}`
+                  : mode === "copy"
+                    ? "Save my copy"
+                    : "Save"
+              }
+              askNote={mode === "personal"}
+              disabled={blocked}
+              saving={draft.saving}
+              testId="builder-save-btn"
+              onSave={(note) => void draft.savePersonal(note)}
+            />
+          )}
+        </>
+      }
+      tabs={<Tabs label="Calculator" items={tabs} value={tab} onChange={setTab} />}
+    >
+      <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 max-[920px]:grid-cols-1">
+        <div className="flex min-w-0 flex-col gap-4">
+          {tab === "build" && (
+            <>
+              <SegmentedControl<Layout>
+                className="self-start"
+                aria-label="How to show the calculator"
+                options={LAYOUTS}
+                value={layout}
+                onChange={setLayout}
+              />
+              {layout === "map" ? <FlowMap /> : <Worksheet />}
+            </>
+          )}
+          {tab === "tests" && <TestsTab />}
+          {tab === "details" && <DetailsTab />}
+        </div>
+        <PreviewRail onOpenTests={() => setTab("tests")} />
+      </div>
+    </Page>
+  );
+}
 
 export function CalculatorBuilderView({
   calcId,
@@ -111,95 +246,22 @@ export function CalculatorBuilderView({
   ];
   return (
     <BuilderContext.Provider value={builder}>
-      <Page
-        testId="calculator-builder-view"
+      <BuilderTitleBar
+        draft={draft}
+        layout={layout}
+        setLayout={setLayout}
+        mode={mode}
+        calc={calc}
+        doc={doc}
+        inRoom={inRoom}
+        tab={tab}
+        setTab={setTab}
         back={back}
-        title={
-          <input
-            className="cb-title"
-            aria-label="Calculator name"
-            data-testid="builder-title"
-            value={doc.title}
-            maxLength={160}
-            placeholder="Name this calculator"
-            onChange={(e) => draft.setTitle(e.target.value)}
-          />
-        }
-        meta={
-          <>
-            <span>{where}</span>
-            {mode === "personal" && calc && <span>Version {calc.active_version}</span>}
-            {draft.isDirty && <span data-testid="builder-unsaved">Unsaved changes</span>}
-          </>
-        }
-        actions={
-          <>
-            {mode === "personal" && calc && (
-              <Button
-                data-testid="builder-promote-btn"
-                onClick={() =>
-                  draft.isDirty
-                    ? toast.error("Save your changes first, so what you share includes them.")
-                    : setPromoting(true)
-                }
-              >
-                <Send size={13} /> Share
-              </Button>
-            )}
-            {inRoom && (
-              <Button disabled={draft.saving || blocked} onClick={() => void draft.savePersonal("")}>
-                <Plus size={13} /> Save a copy for me
-              </Button>
-            )}
-            {inRoom ? (
-              <SaveButton
-                label="Save to the room"
-                askNote
-                disabled={blocked}
-                saving={draft.saving}
-                testId="builder-save-room-btn"
-                onSave={(note) => void draft.saveRoom(note)}
-              />
-            ) : (
-              <SaveButton
-                label={
-                  mode === "personal" && calc
-                    ? `Save version ${calc.active_version + 1}`
-                    : mode === "copy"
-                      ? "Save my copy"
-                      : "Save"
-                }
-                askNote={mode === "personal"}
-                disabled={blocked}
-                saving={draft.saving}
-                testId="builder-save-btn"
-                onSave={(note) => void draft.savePersonal(note)}
-              />
-            )}
-          </>
-        }
-        tabs={<Tabs label="Calculator" items={tabs} value={tab} onChange={setTab} />}
-      >
-        <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 max-[920px]:grid-cols-1">
-          <div className="flex min-w-0 flex-col gap-4">
-            {tab === "build" && (
-              <>
-                <SegmentedControl<Layout>
-                  className="self-start"
-                  aria-label="How to show the calculator"
-                  options={LAYOUTS}
-                  value={layout}
-                  onChange={setLayout}
-                />
-                {layout === "map" ? <FlowMap /> : <Worksheet />}
-              </>
-            )}
-            {tab === "tests" && <TestsTab />}
-            {tab === "details" && <DetailsTab />}
-          </div>
-          <PreviewRail onOpenTests={() => setTab("tests")} />
-        </div>
-      </Page>
+        setPromoting={setPromoting}
+        blocked={blocked}
+        where={where}
+        tabs={tabs}
+      />
 
       {promoting && calc && (
         <PromoteCalculatorModal

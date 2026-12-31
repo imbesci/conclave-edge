@@ -1,6 +1,17 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Bell, Command as CommandIcon, Loader2, Menu } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  lazy,
+  type RefObject,
+  type SetStateAction,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Toaster, toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
@@ -154,75 +165,7 @@ const PENDING_BACKUP_MS = 300_000;
 const TOLD_SPREAD_MS = 1_000;
 const TOLD_GAP_MS = 3_000;
 
-export function App() {
-  configureToastDefaults();
-  const {
-    isDark,
-    toggle: toggleTheme,
-    applyFromServer: applyThemeFromServer,
-    setPersistHandler: setThemePersistHandler,
-  } = useTheme();
-  const spaceViewRef = useRef<SpaceViewHandle>(null);
-  const navRef = useRef<HTMLElement>(null);
-  const lastSpaceIdRef = useRef<string | null>(null);
-  const lastWinWidthRef = useRef<number>(window.innerWidth);
-  const hoverTimerRef = useRef<number | undefined>(undefined);
-
-  const [authMode, setAuthMode] = useState<"dev" | "alb" | "entra">("dev");
-  const [authChecked, setAuthChecked] = useState(false);
-  const [unreachable, setUnreachable] = useState(false);
-  const [signInCount, setSignInCount] = useState(0);
-  const sessionRef = useRef(0);
-  const [me, setMe] = useState<Person | null>(null);
-  const [authError, setAuthError] = useState<string | undefined>(undefined);
-  const [reauthOverlay, setReauthOverlay] = useState(false);
-
-  const [route, setRoute] = useState<AppRoute>(() =>
-    parseRoute(window.location.pathname, window.location.search, window.location.hash),
-  );
-  const routeRef = useRef<AppRoute>(route);
-  routeRef.current = route;
-  const historyIdxRef = useRef<number>(
-    typeof (window.history.state as any)?.__conclaveIdx === "number"
-      ? (window.history.state as any).__conclaveIdx
-      : 0,
-  );
-  const revertingPopRef = useRef(false);
-  const allowPopRef = useRef(false);
-  const [spaces, setSpaces] = useState<Space[]>([]);
-  const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
-  const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
-  const [pendingPrompt, setPendingPrompt] = useState<{
-    id: number;
-    text: string;
-    skill?: Skill;
-    send?: boolean;
-  } | null>(null);
-  const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
-  const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
-  const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
-  const prefWriteSeqRef = useRef(0);
-  const [pendingApprovals, setPendingApprovals] = useState(0);
-  const lastToolApprovalsRef = useRef(0);
-  const lastFeatRequestsRef = useRef(0);
-  const lastCalcPromoRef = useRef(0);
-  const lastPageSharesRef = useRef(0);
-  const lastWidgetSharesRef = useRef(0);
-  const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
-  const [scopedPilots, setScopedPilots] = useState<string[]>([]);
-  const [scopedPilotsLoaded, setScopedPilotsLoaded] = useState(false);
-  const calculatorsEnabledRef = useRef(true);
-  calculatorsEnabledRef.current = userFeatures.calculators !== false;
-  const pagesEnabledRef = useRef(true);
-  pagesEnabledRef.current = userFeatures.pages !== false;
-  const boardEnabledRef = useRef(true);
-  boardEnabledRef.current = userFeatures.board !== false;
-  const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
-  const [featuresVersion, setFeaturesVersion] = useState(0);
-  const [showArchived, setShowArchived] = useState(false);
-
-  const [navWidth, setNavWidth] = useState<number>(readNavWidth);
-  const [navResizing, setNavResizing] = useState(false);
+function useNavLayout(navWidth: number) {
   const [navCollapsed, setNavCollapsed] = useState(() => {
     try {
       return localStorage.getItem(NAV_COLLAPSED_KEY) === "1";
@@ -284,24 +227,45 @@ export function App() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [mobileNavOpen, cmdOpen, closeMobileNav]);
+  return {
+    navCollapsed,
+    setNavCollapsed,
+    setViewportWidth,
+    effectiveNavWidth,
+    mobileNavOpen,
+    setMobileNavOpen,
+    cmdOpen,
+    setCmdOpen,
+    openMobileNav,
+    closeMobileNav,
+  };
+}
 
-  const activeSpaceId = route.view === "space" ? route.spaceId : null;
-  const [lastSpaceId, setLastSpaceId] = useState<string | null>(activeSpaceId);
-  useEffect(() => {
-    if (activeSpaceId) setLastSpaceId(activeSpaceId);
-  }, [activeSpaceId]);
-  const activeSpace = useMemo(
-    () => (activeSpaceId ? (spaces.find((s) => s.space_id === activeSpaceId) ?? null) : null),
-    [activeSpaceId, spaces],
-  );
-  const myId = me?.principal_id ?? "";
-  const spaceContext = useMemo(() => ({ spaceId: activeSpaceId ?? "", me: myId }), [activeSpaceId, myId]);
-  if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
+type UseAppNavigationOptions = {
+  navRef: RefObject<HTMLElement | null>;
+  lastWinWidthRef: RefObject<number>;
+  setRoute: Dispatch<SetStateAction<AppRoute>>;
+  routeRef: RefObject<AppRoute>;
+  historyIdxRef: RefObject<number>;
+  revertingPopRef: RefObject<boolean>;
+  allowPopRef: RefObject<boolean>;
+  setViewportWidth: Dispatch<SetStateAction<number>>;
+  mobileNavOpen: boolean;
+  setMobileNavOpen: Dispatch<SetStateAction<boolean>>;
+};
 
-  const hasAdminRole = seesAdmin(me);
-  const canPlat = seesPlatform(me);
-  const mayManageKeys = can(me, "keys.manage");
-
+function useAppNavigation({
+  navRef,
+  lastWinWidthRef,
+  setRoute,
+  routeRef,
+  historyIdxRef,
+  revertingPopRef,
+  allowPopRef,
+  setViewportWidth,
+  mobileNavOpen,
+  setMobileNavOpen,
+}: UseAppNavigationOptions) {
   const navigate = useCallback((next: AppRoute, replace = false, opts?: { confirmed?: boolean }) => {
     const curUrl = routePath(routeRef.current);
     const url = routePath(next);
@@ -424,9 +388,34 @@ export function App() {
       }, 0);
     }
   }, [mobileNavOpen]);
+  return navigate;
+}
 
-  const spacesAskedAtRef = useRef(0);
-  const spacesAskRef = useRef({ asked: 0, shown: 0 });
+type UsePendingApprovalsOptions = {
+  sessionRef: RefObject<number>;
+  setPendingApprovals: Dispatch<SetStateAction<number>>;
+  lastToolApprovalsRef: RefObject<number>;
+  lastFeatRequestsRef: RefObject<number>;
+  lastCalcPromoRef: RefObject<number>;
+  lastPageSharesRef: RefObject<number>;
+  lastWidgetSharesRef: RefObject<number>;
+  calculatorsEnabledRef: RefObject<boolean>;
+  pagesEnabledRef: RefObject<boolean>;
+  boardEnabledRef: RefObject<boolean>;
+};
+
+function usePendingApprovals({
+  sessionRef,
+  setPendingApprovals,
+  lastToolApprovalsRef,
+  lastFeatRequestsRef,
+  lastCalcPromoRef,
+  lastPageSharesRef,
+  lastWidgetSharesRef,
+  calculatorsEnabledRef,
+  pagesEnabledRef,
+  boardEnabledRef,
+}: UsePendingApprovalsOptions) {
   const pendingAskedAtRef = useRef(0);
   const pendingAskRef = useRef({ asked: 0, shown: 0 });
   const pendingFailedRef = useRef(false);
@@ -462,7 +451,36 @@ export function App() {
       );
     }
   }, []);
+  return { pendingAskedAtRef, pendingAskRef, pendingFailedRef, refreshPending };
+}
 
+type UseSpaceListOptions = {
+  sessionRef: RefObject<number>;
+  me: Person | null;
+  reauthOverlay: boolean;
+  setReauthOverlay: Dispatch<SetStateAction<boolean>>;
+  setSpaces: Dispatch<SetStateAction<Space[]>>;
+  showArchived: boolean;
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  spacesAskedAtRef: RefObject<number>;
+  spacesAskRef: RefObject<{ asked: number; shown: number }>;
+  pendingAskedAtRef: RefObject<number>;
+  refreshPending: () => Promise<void>;
+};
+
+function useSpaceList({
+  sessionRef,
+  me,
+  reauthOverlay,
+  setReauthOverlay,
+  setSpaces,
+  showArchived,
+  navigate,
+  spacesAskedAtRef,
+  spacesAskRef,
+  pendingAskedAtRef,
+  refreshPending,
+}: UseSpaceListOptions) {
   const refreshSpaces = useCallback(
     async (archived = showArchived, withPending = true) => {
       const session = sessionRef.current;
@@ -532,14 +550,47 @@ export function App() {
     (sid: string) => navigate({ view: "space", spaceId: sid }),
     [navigate],
   );
-  const handleOpenTask = useCallback((tid: string) => navigate({ view: "task", taskId: tid }), [navigate]);
-  const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
-  const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
-  const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
-  const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "roles" }), [navigate]);
-  const handleOpenPreferences = useCallback(() => navigate({ view: "preferences" }), [navigate]);
-  const handleOpenNewRoom = useCallback(() => navigate({ view: "new-room" }), [navigate]);
+  return {
+    refreshSpaces,
+    handleAuthExpired,
+    handleRoomsChanged,
+    handleToldRoomsChanged,
+    handleToldPendingChanged,
+    handleSelectSpace,
+  };
+}
 
+type UseUserPreferenceUpdatesOptions = {
+  applyThemeFromServer: (next: ThemePreference) => void;
+  setThemePersistHandler: (fn: ((next: ThemePreference) => void) | null) => void;
+  sessionRef: RefObject<number>;
+  me: Person | null;
+  userPrefs: UserPreferences;
+  setUserPrefs: Dispatch<SetStateAction<UserPreferences>>;
+  userPrefsLoaded: boolean;
+  setUserPrefsLoaded: Dispatch<SetStateAction<boolean>>;
+  prefWriteSeqRef: RefObject<number>;
+  setUserFeatures: Dispatch<SetStateAction<FeatureFlagMap>>;
+  setScopedPilots: Dispatch<SetStateAction<string[]>>;
+  setScopedPilotsLoaded: Dispatch<SetStateAction<boolean>>;
+  setFeaturesVersion: Dispatch<SetStateAction<number>>;
+};
+
+function useUserPreferenceUpdates({
+  applyThemeFromServer,
+  setThemePersistHandler,
+  sessionRef,
+  me,
+  userPrefs,
+  setUserPrefs,
+  userPrefsLoaded,
+  setUserPrefsLoaded,
+  prefWriteSeqRef,
+  setUserFeatures,
+  setScopedPilots,
+  setScopedPilotsLoaded,
+  setFeaturesVersion,
+}: UseUserPreferenceUpdatesOptions) {
   const updateUserPreferences = useCallback(
     async (patch: UserPreferencesPatch): Promise<UserPreferences | null> => {
       const session = sessionRef.current;
@@ -625,17 +676,38 @@ export function App() {
       })
       .catch(() => undefined);
   }, []);
+  return { updateUserPreferences, userPrefsValue, handleFeaturesChanged };
+}
 
-  const unread = useUnread({
-    me,
-    reauthOverlay,
-    onAuthExpired: handleAuthExpired,
-    onRoomsChanged: handleToldRoomsChanged,
-    onPendingChanged: handleToldPendingChanged,
-    onFeaturesChanged: handleFeaturesChanged,
-    navigate,
-  });
+type UseActiveSpaceOptions = {
+  me: Person | null;
+  route: AppRoute;
+  spaces: Space[];
+  userFeatures: FeatureFlagMap;
+  scopedPilots: string[];
+  scopedPilotsLoaded: boolean;
+  spaceFeatures: { spaceId: string; map: FeatureFlagMap } | null;
+  setSpaceFeatures: Dispatch<SetStateAction<{ spaceId: string; map: FeatureFlagMap } | null>>;
+  featuresVersion: number;
+  activeSpaceId: string | null;
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  unread: ReturnType<typeof useUnread>;
+};
 
+function useActiveSpace({
+  me,
+  route,
+  spaces,
+  userFeatures,
+  scopedPilots,
+  scopedPilotsLoaded,
+  spaceFeatures,
+  setSpaceFeatures,
+  featuresVersion,
+  activeSpaceId,
+  navigate,
+  unread,
+}: UseActiveSpaceOptions) {
   const hasUnreadRooms = useMemo(() => {
     for (const s of spaces) {
       if (!s.member || s.archived_at || s.space_id === activeSpaceId) continue;
@@ -684,6 +756,728 @@ export function App() {
       navigate(fallback ? { view: "space", spaceId: fallback.space_id } : { view: "inbox" }, true);
     }
   }, [me, route, userFeatures, scopedPilots, scopedPilotsLoaded, spaces, navigate]);
+  return { hasUnreadRooms, activeSpaceFeatures };
+}
+
+type RestoreRouteAfterSignInOptions = {
+  setRoute: Dispatch<SetStateAction<AppRoute>>;
+  routeRef: RefObject<AppRoute>;
+  historyIdxRef: RefObject<number>;
+  person: Person;
+  switchedPrincipal: boolean;
+  spList: Space[];
+  prefs: UserPreferences | null;
+};
+
+function restoreRouteAfterSignIn({
+  setRoute,
+  routeRef,
+  historyIdxRef,
+  person,
+  switchedPrincipal,
+  spList,
+  prefs,
+}: RestoreRouteAfterSignInOptions) {
+  const curRoute = switchedPrincipal
+    ? { view: "root" as const }
+    : parseRoute(window.location.pathname, window.location.search, window.location.hash);
+  if (curRoute.view === "root") {
+    const firstPersonal = spList.find((s) => s.member && s.kind === "personal" && !s.archived_at);
+    const firstAny = firstPersonal ?? spList.find((s) => s.member && !s.archived_at);
+    const home =
+      person.features?.board !== false && startsOnBoard(prefs ?? preferencesBeforeLoad(person.principal_id));
+    if (home || firstAny) {
+      const nextRoute: AppRoute = home ? { view: "board" } : { view: "space", spaceId: firstAny!.space_id };
+      routeRef.current = nextRoute;
+      setRoute(nextRoute);
+      window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", routePath(nextRoute));
+    } else {
+      routeRef.current = { view: "inbox" };
+      setRoute({ view: "inbox" });
+    }
+  } else {
+    routeRef.current = curRoute;
+    setRoute(curRoute);
+  }
+}
+
+type UseNotificationUpdatesOptions = {
+  sessionRef: RefObject<number>;
+  me: Person | null;
+  reauthOverlay: boolean;
+  setRecentSpaceIds: Dispatch<SetStateAction<string[]>>;
+  setModelsCatalog: Dispatch<SetStateAction<ModelsCatalog | undefined>>;
+  showArchived: boolean;
+  activeSpaceId: string | null;
+  spacesAskedAtRef: RefObject<number>;
+  pendingAskedAtRef: RefObject<number>;
+  pendingFailedRef: RefObject<boolean>;
+  refreshPending: () => Promise<void>;
+  refreshSpaces: (archived?: boolean, withPending?: boolean) => Promise<Space[] | null>;
+  unread: ReturnType<typeof useUnread>;
+  bootstrapSession: (isReauthAttempt?: boolean) => Promise<void>;
+};
+
+function useNotificationUpdates({
+  sessionRef,
+  me,
+  reauthOverlay,
+  setRecentSpaceIds,
+  setModelsCatalog,
+  showArchived,
+  activeSpaceId,
+  spacesAskedAtRef,
+  pendingAskedAtRef,
+  pendingFailedRef,
+  refreshPending,
+  refreshSpaces,
+  unread,
+  bootstrapSession,
+}: UseNotificationUpdatesOptions) {
+  useEffect(() => {
+    void bootstrapSession(false);
+  }, []);
+
+  const prevShowArchivedRef = useRef(showArchived);
+  useEffect(() => {
+    if (prevShowArchivedRef.current === showArchived) return;
+    prevShowArchivedRef.current = showArchived;
+    if (me) void refreshSpaces(showArchived);
+  }, [me, showArchived, refreshSpaces]);
+
+  const refreshModels = useCallback(() => {
+    const session = sessionRef.current;
+    void api
+      .models(true)
+      .then((next) => {
+        if (sessionRef.current !== session) return;
+        setModelsCatalog((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const { liveConnectedRef, refreshUnread } = unread;
+  useEffect(() => {
+    if (!me || reauthOverlay) return;
+    const extra = Math.random() * 0.2;
+    const poll = () => {
+      if (document.hidden) return;
+      const told = liveConnectedRef.current;
+      const now = Date.now();
+      const withPending =
+        now - pendingAskedAtRef.current >=
+        (told && !pendingFailedRef.current ? PENDING_BACKUP_MS : PENDING_POLL_MS);
+      if (withPending) refreshModels();
+      if (!told) void refreshUnread();
+      if (!told || now - spacesAskedAtRef.current >= SPACES_BACKUP_MS * (1 + extra))
+        void refreshSpaces(showArchived, withPending);
+      else if (withPending) void refreshPending();
+    };
+    const looked = () => {
+      if (document.hidden) return;
+      refreshModels();
+      void refreshSpaces(showArchived);
+      void refreshUnread();
+    };
+    const timer = window.setInterval(poll, SPACES_POLL_MS);
+    document.addEventListener("visibilitychange", looked);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", looked);
+    };
+  }, [
+    me,
+    reauthOverlay,
+    showArchived,
+    refreshSpaces,
+    refreshPending,
+    refreshModels,
+    liveConnectedRef,
+    refreshUnread,
+  ]);
+
+  useEffect(() => {
+    if (!me || !activeSpaceId) return;
+    setRecentSpaceIds(recordRecentSpace(me.principal_id, activeSpaceId));
+  }, [me, activeSpaceId]);
+
+  const handleNotificationsChanged = useCallback(() => {
+    void unread.refreshUnread();
+  }, [unread.refreshUnread]);
+  return handleNotificationsChanged;
+}
+
+type UseWorkspaceActionsOptions = {
+  spaceViewRef: RefObject<SpaceViewHandle | null>;
+  lastSpaceIdRef: RefObject<string | null>;
+  route: AppRoute;
+  spaces: Space[];
+  setSearchDraft: Dispatch<SetStateAction<{ q: string; opened: number }>>;
+  setPendingPrompt: Dispatch<
+    SetStateAction<{ id: number; text: string; skill?: Skill; send?: boolean } | null>
+  >;
+  showArchived: boolean;
+  activeSpaceId: string | null;
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  refreshSpaces: (archived?: boolean, withPending?: boolean) => Promise<Space[] | null>;
+  unread: ReturnType<typeof useUnread>;
+};
+
+function useWorkspaceActions({
+  spaceViewRef,
+  lastSpaceIdRef,
+  route,
+  spaces,
+  setSearchDraft,
+  setPendingPrompt,
+  showArchived,
+  activeSpaceId,
+  navigate,
+  refreshSpaces,
+  unread,
+}: UseWorkspaceActionsOptions) {
+  const handleInboxApprovalsChanged = useCallback(() => {
+    void refreshSpaces(showArchived);
+    void unread.refreshUnread();
+  }, [refreshSpaces, showArchived, unread.refreshUnread]);
+
+  const handleOpenSearchPage = useCallback(
+    ({ q, spaceId }: { q: string; spaceId?: string | null }) => {
+      setSearchDraft((prev) => ({ q, opened: prev.opened + 1 }));
+      navigate({ view: "search", initialSpaceId: spaceId ?? undefined });
+    },
+    [navigate],
+  );
+
+  const handleAskAgent = useCallback(
+    (prompt: string) => {
+      const clean = prompt.trim();
+      if (!clean) return;
+      if (route.view === "space" && spaceViewRef.current) {
+        spaceViewRef.current.prefillPrompt(clean);
+        return;
+      }
+      const fallbackId =
+        lastSpaceIdRef.current ??
+        spaces.find((s) => s.member && s.kind === "personal" && !s.archived_at)?.space_id ??
+        spaces.find((s) => s.member && !s.archived_at)?.space_id;
+      if (fallbackId) {
+        setPendingPrompt({ id: Date.now(), text: clean });
+        navigate({ view: "space", spaceId: fallbackId });
+      }
+    },
+    [route.view, spaces, navigate],
+  );
+  const handleAskInNewChat = async (text: string): Promise<boolean> => {
+    try {
+      const created = await api.newPersonalSession("New session");
+      await refreshSpaces(showArchived);
+      setPendingPrompt({ id: Date.now(), text, send: true });
+      navigate({ view: "space", spaceId: created.space_id });
+      return true;
+    } catch (err) {
+      toast.error((err as Error).message || "Could not start a new chat");
+      return false;
+    }
+  };
+  const handleNewPersonalSession = async () => {
+    if (!(await confirmDiscardUnsaved())) return;
+    try {
+      const created = await api.newPersonalSession("New session");
+      await refreshSpaces(showArchived);
+      navigate({ view: "space", spaceId: created.space_id }, false, { confirmed: true });
+    } catch (err) {
+      toast.error((err as Error).message || "Could not start new session");
+    }
+  };
+
+  const handleRenameSession = async (sp: Space, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === sp.name) return;
+    try {
+      await api.updateSpace(sp.space_id, { name: trimmed });
+      await refreshSpaces(showArchived);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not rename session");
+    }
+  };
+
+  const handleArchiveSession = async (sp: Space, archived: boolean) => {
+    if (
+      archived &&
+      !(await confirmDialog({
+        title: `Archive “${sp.name}”?`,
+        body: "You can restore it later from Archived sessions.",
+        confirm: "Archive",
+      }))
+    ) {
+      return;
+    }
+    try {
+      await api.updateSpace(sp.space_id, { archived });
+      const list = await refreshSpaces(showArchived);
+      toast.success(archived ? "Session archived" : "Session restored");
+      if (archived && activeSpaceId === sp.space_id && list) {
+        const next = list.find((s) => s.member && !s.archived_at && s.space_id !== sp.space_id);
+        if (next) navigate({ view: "space", spaceId: next.space_id });
+        else navigate({ view: "inbox" });
+      }
+    } catch (err) {
+      toast.error((err as Error).message || "Could not update session");
+    }
+  };
+  return {
+    handleInboxApprovalsChanged,
+    handleOpenSearchPage,
+    handleAskAgent,
+    handleAskInNewChat,
+    handleNewPersonalSession,
+    handleRenameSession,
+    handleArchiveSession,
+  };
+}
+
+type UseShellActionsOptions = {
+  hoverTimerRef: RefObject<number | undefined>;
+  setMe: Dispatch<SetStateAction<Person | null>>;
+  setAuthError: Dispatch<SetStateAction<string | undefined>>;
+  setReauthOverlay: Dispatch<SetStateAction<boolean>>;
+  setRoute: Dispatch<SetStateAction<AppRoute>>;
+  routeRef: RefObject<AppRoute>;
+  historyIdxRef: RefObject<number>;
+  setNavWidth: Dispatch<SetStateAction<number>>;
+  setNavResizing: Dispatch<SetStateAction<boolean>>;
+  effectiveNavWidth: number;
+  forgetPerson: () => void;
+};
+
+function useShellActions({
+  hoverTimerRef,
+  setMe,
+  setAuthError,
+  setReauthOverlay,
+  setRoute,
+  routeRef,
+  historyIdxRef,
+  setNavWidth,
+  setNavResizing,
+  effectiveNavWidth,
+  forgetPerson,
+}: UseShellActionsOptions) {
+  const handleSignOut = async () => {
+    if (!(await confirmDiscardUnsaved())) return;
+    closeEvidencePanel({ force: true });
+    await Promise.race([
+      disableBrowserPush().catch(() => undefined),
+      new Promise((done) => window.setTimeout(done, 2000)),
+    ]);
+    signInAs(null);
+    setBearerToken(null);
+    setGraphToken(null);
+    forgetPerson();
+    setMe(null);
+    setReauthOverlay(false);
+    setAuthError(undefined);
+    routeRef.current = { view: "root" };
+    setRoute({ view: "root" });
+    window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", "/");
+  };
+
+  const startNavResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = effectiveNavWidth;
+    setNavResizing(true);
+    const onMove = (ev: PointerEvent) => {
+      const clamped = clampNavWidth(startW + (ev.clientX - startX));
+      setNavWidth(clamped);
+      try {
+        localStorage.setItem(NAV_WIDTH_KEY, String(clamped));
+      } catch {}
+    };
+    const onUp = () => {
+      setNavResizing(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const scheduleHoverPrefetch = (fn: () => void) => {
+    window.clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = window.setTimeout(fn, 110);
+  };
+  return { handleSignOut, startNavResize, scheduleHoverPrefetch };
+}
+
+type ServerUnreachableProps = {
+  setAuthChecked: Dispatch<SetStateAction<boolean>>;
+  bootstrapSession: (isReauthAttempt?: boolean) => Promise<void>;
+};
+
+function ServerUnreachable({ setAuthChecked, bootstrapSession }: ServerUnreachableProps) {
+  return (
+    <div className="signin" data-testid="conclave-unreachable">
+      <div className="signin-card" role="alert">
+        <strong style={{ fontSize: 16 }}>Can&apos;t reach Conclave</strong>
+        <p className="lbl" style={{ margin: "6px 0 14px" }}>
+          Check your connection, then try again.
+        </p>
+        <Button
+          variant="accent"
+          onClick={() => {
+            setAuthChecked(false);
+            void bootstrapSession(false);
+          }}
+        >
+          Retry
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+type MobileTopBarProps = {
+  mobileNavOpen: boolean;
+  setCmdOpen: Dispatch<SetStateAction<boolean>>;
+  openMobileNav: () => void;
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  unread: ReturnType<typeof useUnread>;
+  hasUnreadRooms: boolean;
+};
+
+function MobileTopBar({
+  mobileNavOpen,
+  setCmdOpen,
+  openMobileNav,
+  navigate,
+  unread,
+  hasUnreadRooms,
+}: MobileTopBarProps) {
+  return (
+    <div className="mobile-bar" inert={mobileNavOpen || undefined}>
+      <Button
+        size="icon"
+        variant="ghost"
+        className="mobile-menu-btn"
+        aria-label="Open navigation"
+        onClick={openMobileNav}
+      >
+        <Menu size={17} />
+        {hasUnreadRooms && (
+          <>
+            <span className="mobile-menu-dot" aria-hidden="true" />
+            <span className="sr-only">Unread chats</span>
+          </>
+        )}
+      </Button>
+      <strong style={{ fontSize: 14 }}>Conclave</strong>
+      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Open notifications"
+          onClick={() => navigate({ view: "notifications", tab: "list" })}
+          style={{ position: "relative" }}
+        >
+          <Bell size={15} />
+          {unread.notificationCount > 0 && (
+            <span className="ri-badge mention mobile-bell-badge">
+              {formatBadgeCount(unread.notificationCount, unread.cap)}
+            </span>
+          )}
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Open command palette"
+          onClick={() => setCmdOpen(true)}
+        >
+          <CommandIcon size={15} />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+type AppSearchViewProps = {
+  me: Person;
+  route: { view: "search"; initialQuery?: string; initialPersonId?: string; initialSpaceId?: string };
+  spaces: Space[];
+  searchDraft: { q: string; opened: number };
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  handleAuthExpired: () => void;
+  handleAskAgent: (prompt: string) => void;
+};
+
+function AppSearchView({
+  me,
+  route,
+  spaces,
+  searchDraft,
+  navigate,
+  handleAuthExpired,
+  handleAskAgent,
+}: AppSearchViewProps) {
+  return (
+    <SearchView
+      me={me}
+      spaces={spaces}
+      openedCount={searchDraft.opened}
+      initialQuery={route.initialQuery ?? searchDraft.q}
+      initialPersonId={route.initialPersonId}
+      initialSpaceId={route.initialSpaceId}
+      navigate={navigate}
+      onAskAgent={handleAskAgent}
+      onAuthExpired={handleAuthExpired}
+    />
+  );
+}
+
+type ShortcutsDialogProps = {
+  authMode: "dev" | "alb" | "entra";
+  authError: string | undefined;
+  bootstrapSession: (isReauthAttempt?: boolean) => Promise<void>;
+};
+
+function ShortcutsDialog({ authMode, authError, bootstrapSession }: ShortcutsDialogProps) {
+  return (
+    <Dialog.Root open>
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay" style={{ zIndex: 120 }} data-testid="conclave-reauth-overlay">
+          <Dialog.Content
+            aria-label="Session expired — sign in again"
+            aria-describedby={undefined}
+            className="outline-none"
+            onOpenAutoFocus={(e) => {
+              const root =
+                e.currentTarget instanceof Element
+                  ? e.currentTarget
+                  : e.target instanceof Element
+                    ? e.target
+                    : null;
+              const target = root?.querySelector<HTMLElement>(
+                'input:not([type="hidden"]):not(:disabled), button.signin-user-btn',
+              );
+              if (target) {
+                e.preventDefault();
+                target.focus();
+              }
+            }}
+            onEscapeKeyDown={(e) => e.preventDefault()}
+            onPointerDownOutside={(e) => e.preventDefault()}
+            onInteractOutside={(e) => e.preventDefault()}
+          >
+            <Dialog.Title className="sr-only">Session expired — sign in again</Dialog.Title>
+            <SignIn
+              authMode={authMode}
+              error={authError}
+              isReauth
+              onSignedIn={() => void bootstrapSession(true)}
+            />
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+export function App() {
+  configureToastDefaults();
+  const {
+    isDark,
+    toggle: toggleTheme,
+    applyFromServer: applyThemeFromServer,
+    setPersistHandler: setThemePersistHandler,
+  } = useTheme();
+  const spaceViewRef = useRef<SpaceViewHandle>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const lastSpaceIdRef = useRef<string | null>(null);
+  const lastWinWidthRef = useRef<number>(window.innerWidth);
+  const hoverTimerRef = useRef<number | undefined>(undefined);
+
+  const [authMode, setAuthMode] = useState<"dev" | "alb" | "entra">("dev");
+  const [authChecked, setAuthChecked] = useState(false);
+  const [unreachable, setUnreachable] = useState(false);
+  const [signInCount, setSignInCount] = useState(0);
+  const sessionRef = useRef(0);
+  const [me, setMe] = useState<Person | null>(null);
+  const [authError, setAuthError] = useState<string | undefined>(undefined);
+  const [reauthOverlay, setReauthOverlay] = useState(false);
+
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseRoute(window.location.pathname, window.location.search, window.location.hash),
+  );
+  const routeRef = useRef<AppRoute>(route);
+  routeRef.current = route;
+  const historyIdxRef = useRef<number>(
+    typeof (window.history.state as any)?.__conclaveIdx === "number"
+      ? (window.history.state as any).__conclaveIdx
+      : 0,
+  );
+  const revertingPopRef = useRef(false);
+  const allowPopRef = useRef(false);
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
+  const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
+  const [pendingPrompt, setPendingPrompt] = useState<{
+    id: number;
+    text: string;
+    skill?: Skill;
+    send?: boolean;
+  } | null>(null);
+  const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
+  const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
+  const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
+  const prefWriteSeqRef = useRef(0);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const lastToolApprovalsRef = useRef(0);
+  const lastFeatRequestsRef = useRef(0);
+  const lastCalcPromoRef = useRef(0);
+  const lastPageSharesRef = useRef(0);
+  const lastWidgetSharesRef = useRef(0);
+  const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
+  const [scopedPilots, setScopedPilots] = useState<string[]>([]);
+  const [scopedPilotsLoaded, setScopedPilotsLoaded] = useState(false);
+  const calculatorsEnabledRef = useRef(true);
+  calculatorsEnabledRef.current = userFeatures.calculators !== false;
+  const pagesEnabledRef = useRef(true);
+  pagesEnabledRef.current = userFeatures.pages !== false;
+  const boardEnabledRef = useRef(true);
+  boardEnabledRef.current = userFeatures.board !== false;
+  const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
+  const [featuresVersion, setFeaturesVersion] = useState(0);
+  const [showArchived, setShowArchived] = useState(false);
+
+  const [navWidth, setNavWidth] = useState<number>(readNavWidth);
+  const [navResizing, setNavResizing] = useState(false);
+  const {
+    navCollapsed,
+    setNavCollapsed,
+    setViewportWidth,
+    effectiveNavWidth,
+    mobileNavOpen,
+    setMobileNavOpen,
+    cmdOpen,
+    setCmdOpen,
+    openMobileNav,
+    closeMobileNav,
+  } = useNavLayout(navWidth);
+
+  const activeSpaceId = route.view === "space" ? route.spaceId : null;
+  const [lastSpaceId, setLastSpaceId] = useState<string | null>(activeSpaceId);
+  useEffect(() => {
+    if (activeSpaceId) setLastSpaceId(activeSpaceId);
+  }, [activeSpaceId]);
+  const activeSpace = useMemo(
+    () => (activeSpaceId ? (spaces.find((s) => s.space_id === activeSpaceId) ?? null) : null),
+    [activeSpaceId, spaces],
+  );
+  const myId = me?.principal_id ?? "";
+  const spaceContext = useMemo(() => ({ spaceId: activeSpaceId ?? "", me: myId }), [activeSpaceId, myId]);
+  if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
+
+  const hasAdminRole = seesAdmin(me);
+  const canPlat = seesPlatform(me);
+  const mayManageKeys = can(me, "keys.manage");
+
+  const navigate = useAppNavigation({
+    navRef,
+    lastWinWidthRef,
+    setRoute,
+    routeRef,
+    historyIdxRef,
+    revertingPopRef,
+    allowPopRef,
+    setViewportWidth,
+    mobileNavOpen,
+    setMobileNavOpen,
+  });
+
+  const spacesAskedAtRef = useRef(0);
+  const spacesAskRef = useRef({ asked: 0, shown: 0 });
+  const { pendingAskedAtRef, pendingAskRef, pendingFailedRef, refreshPending } = usePendingApprovals({
+    sessionRef,
+    setPendingApprovals,
+    lastToolApprovalsRef,
+    lastFeatRequestsRef,
+    lastCalcPromoRef,
+    lastPageSharesRef,
+    lastWidgetSharesRef,
+    calculatorsEnabledRef,
+    pagesEnabledRef,
+    boardEnabledRef,
+  });
+
+  const {
+    refreshSpaces,
+    handleAuthExpired,
+    handleRoomsChanged,
+    handleToldRoomsChanged,
+    handleToldPendingChanged,
+    handleSelectSpace,
+  } = useSpaceList({
+    sessionRef,
+    me,
+    reauthOverlay,
+    setReauthOverlay,
+    setSpaces,
+    showArchived,
+    navigate,
+    spacesAskedAtRef,
+    spacesAskRef,
+    pendingAskedAtRef,
+    refreshPending,
+  });
+  const handleOpenTask = useCallback((tid: string) => navigate({ view: "task", taskId: tid }), [navigate]);
+  const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
+  const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
+  const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
+  const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "roles" }), [navigate]);
+  const handleOpenPreferences = useCallback(() => navigate({ view: "preferences" }), [navigate]);
+  const handleOpenNewRoom = useCallback(() => navigate({ view: "new-room" }), [navigate]);
+
+  const { updateUserPreferences, userPrefsValue, handleFeaturesChanged } = useUserPreferenceUpdates({
+    applyThemeFromServer,
+    setThemePersistHandler,
+    sessionRef,
+    me,
+    userPrefs,
+    setUserPrefs,
+    userPrefsLoaded,
+    setUserPrefsLoaded,
+    prefWriteSeqRef,
+    setUserFeatures,
+    setScopedPilots,
+    setScopedPilotsLoaded,
+    setFeaturesVersion,
+  });
+
+  const unread = useUnread({
+    me,
+    reauthOverlay,
+    onAuthExpired: handleAuthExpired,
+    onRoomsChanged: handleToldRoomsChanged,
+    onPendingChanged: handleToldPendingChanged,
+    onFeaturesChanged: handleFeaturesChanged,
+    navigate,
+  });
+
+  const { hasUnreadRooms, activeSpaceFeatures } = useActiveSpace({
+    me,
+    route,
+    spaces,
+    userFeatures,
+    scopedPilots,
+    scopedPilotsLoaded,
+    spaceFeatures,
+    setSpaceFeatures,
+    featuresVersion,
+    activeSpaceId,
+    navigate,
+    unread,
+  });
 
   const forgetPerson = useCallback(() => {
     sessionRef.current += 1;
@@ -813,30 +1607,15 @@ export function App() {
           return;
         }
 
-        const curRoute = switchedPrincipal
-          ? { view: "root" as const }
-          : parseRoute(window.location.pathname, window.location.search, window.location.hash);
-        if (curRoute.view === "root") {
-          const firstPersonal = spList.find((s) => s.member && s.kind === "personal" && !s.archived_at);
-          const firstAny = firstPersonal ?? spList.find((s) => s.member && !s.archived_at);
-          const home =
-            person.features?.board !== false &&
-            startsOnBoard(prefs ?? preferencesBeforeLoad(person.principal_id));
-          if (home || firstAny) {
-            const nextRoute: AppRoute = home
-              ? { view: "board" }
-              : { view: "space", spaceId: firstAny!.space_id };
-            routeRef.current = nextRoute;
-            setRoute(nextRoute);
-            window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", routePath(nextRoute));
-          } else {
-            routeRef.current = { view: "inbox" };
-            setRoute({ view: "inbox" });
-          }
-        } else {
-          routeRef.current = curRoute;
-          setRoute(curRoute);
-        }
+        restoreRouteAfterSignIn({
+          setRoute,
+          routeRef,
+          historyIdxRef,
+          person,
+          switchedPrincipal,
+          spList,
+          prefs,
+        });
       } catch (err: any) {
         if (!current()) return;
         setAuthChecked(true);
@@ -855,212 +1634,58 @@ export function App() {
     [me?.principal_id, showArchived, forgetPerson, refreshPending],
   );
 
-  useEffect(() => {
-    void bootstrapSession(false);
-  }, []);
-
-  const prevShowArchivedRef = useRef(showArchived);
-  useEffect(() => {
-    if (prevShowArchivedRef.current === showArchived) return;
-    prevShowArchivedRef.current = showArchived;
-    if (me) void refreshSpaces(showArchived);
-  }, [me, showArchived, refreshSpaces]);
-
-  const refreshModels = useCallback(() => {
-    const session = sessionRef.current;
-    void api
-      .models(true)
-      .then((next) => {
-        if (sessionRef.current !== session) return;
-        setModelsCatalog((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-      })
-      .catch(() => undefined);
-  }, []);
-
-  const { liveConnectedRef, refreshUnread } = unread;
-  useEffect(() => {
-    if (!me || reauthOverlay) return;
-    const extra = Math.random() * 0.2;
-    const poll = () => {
-      if (document.hidden) return;
-      const told = liveConnectedRef.current;
-      const now = Date.now();
-      const withPending =
-        now - pendingAskedAtRef.current >=
-        (told && !pendingFailedRef.current ? PENDING_BACKUP_MS : PENDING_POLL_MS);
-      if (withPending) refreshModels();
-      if (!told) void refreshUnread();
-      if (!told || now - spacesAskedAtRef.current >= SPACES_BACKUP_MS * (1 + extra))
-        void refreshSpaces(showArchived, withPending);
-      else if (withPending) void refreshPending();
-    };
-    const looked = () => {
-      if (document.hidden) return;
-      refreshModels();
-      void refreshSpaces(showArchived);
-      void refreshUnread();
-    };
-    const timer = window.setInterval(poll, SPACES_POLL_MS);
-    document.addEventListener("visibilitychange", looked);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", looked);
-    };
-  }, [
+  const handleNotificationsChanged = useNotificationUpdates({
+    sessionRef,
     me,
     reauthOverlay,
+    setRecentSpaceIds,
+    setModelsCatalog,
     showArchived,
-    refreshSpaces,
+    activeSpaceId,
+    spacesAskedAtRef,
+    pendingAskedAtRef,
+    pendingFailedRef,
     refreshPending,
-    refreshModels,
-    liveConnectedRef,
-    refreshUnread,
-  ]);
+    refreshSpaces,
+    unread,
+    bootstrapSession,
+  });
 
-  useEffect(() => {
-    if (!me || !activeSpaceId) return;
-    setRecentSpaceIds(recordRecentSpace(me.principal_id, activeSpaceId));
-  }, [me, activeSpaceId]);
+  const {
+    handleInboxApprovalsChanged,
+    handleOpenSearchPage,
+    handleAskAgent,
+    handleAskInNewChat,
+    handleNewPersonalSession,
+    handleRenameSession,
+    handleArchiveSession,
+  } = useWorkspaceActions({
+    spaceViewRef,
+    lastSpaceIdRef,
+    route,
+    spaces,
+    setSearchDraft,
+    setPendingPrompt,
+    showArchived,
+    activeSpaceId,
+    navigate,
+    refreshSpaces,
+    unread,
+  });
 
-  const handleNotificationsChanged = useCallback(() => {
-    void unread.refreshUnread();
-  }, [unread.refreshUnread]);
-
-  const handleInboxApprovalsChanged = useCallback(() => {
-    void refreshSpaces(showArchived);
-    void unread.refreshUnread();
-  }, [refreshSpaces, showArchived, unread.refreshUnread]);
-
-  const handleOpenSearchPage = useCallback(
-    ({ q, spaceId }: { q: string; spaceId?: string | null }) => {
-      setSearchDraft((prev) => ({ q, opened: prev.opened + 1 }));
-      navigate({ view: "search", initialSpaceId: spaceId ?? undefined });
-    },
-    [navigate],
-  );
-
-  const handleAskAgent = useCallback(
-    (prompt: string) => {
-      const clean = prompt.trim();
-      if (!clean) return;
-      if (route.view === "space" && spaceViewRef.current) {
-        spaceViewRef.current.prefillPrompt(clean);
-        return;
-      }
-      const fallbackId =
-        lastSpaceIdRef.current ??
-        spaces.find((s) => s.member && s.kind === "personal" && !s.archived_at)?.space_id ??
-        spaces.find((s) => s.member && !s.archived_at)?.space_id;
-      if (fallbackId) {
-        setPendingPrompt({ id: Date.now(), text: clean });
-        navigate({ view: "space", spaceId: fallbackId });
-      }
-    },
-    [route.view, spaces, navigate],
-  );
-  const handleAskInNewChat = async (text: string): Promise<boolean> => {
-    try {
-      const created = await api.newPersonalSession("New session");
-      await refreshSpaces(showArchived);
-      setPendingPrompt({ id: Date.now(), text, send: true });
-      navigate({ view: "space", spaceId: created.space_id });
-      return true;
-    } catch (err) {
-      toast.error((err as Error).message || "Could not start a new chat");
-      return false;
-    }
-  };
-  const handleNewPersonalSession = async () => {
-    if (!(await confirmDiscardUnsaved())) return;
-    try {
-      const created = await api.newPersonalSession("New session");
-      await refreshSpaces(showArchived);
-      navigate({ view: "space", spaceId: created.space_id }, false, { confirmed: true });
-    } catch (err) {
-      toast.error((err as Error).message || "Could not start new session");
-    }
-  };
-
-  const handleRenameSession = async (sp: Space, name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed || trimmed === sp.name) return;
-    try {
-      await api.updateSpace(sp.space_id, { name: trimmed });
-      await refreshSpaces(showArchived);
-    } catch (err) {
-      toast.error((err as Error).message || "Could not rename session");
-    }
-  };
-
-  const handleArchiveSession = async (sp: Space, archived: boolean) => {
-    if (
-      archived &&
-      !(await confirmDialog({
-        title: `Archive “${sp.name}”?`,
-        body: "You can restore it later from Archived sessions.",
-        confirm: "Archive",
-      }))
-    ) {
-      return;
-    }
-    try {
-      await api.updateSpace(sp.space_id, { archived });
-      const list = await refreshSpaces(showArchived);
-      toast.success(archived ? "Session archived" : "Session restored");
-      if (archived && activeSpaceId === sp.space_id && list) {
-        const next = list.find((s) => s.member && !s.archived_at && s.space_id !== sp.space_id);
-        if (next) navigate({ view: "space", spaceId: next.space_id });
-        else navigate({ view: "inbox" });
-      }
-    } catch (err) {
-      toast.error((err as Error).message || "Could not update session");
-    }
-  };
-
-  const handleSignOut = async () => {
-    if (!(await confirmDiscardUnsaved())) return;
-    closeEvidencePanel({ force: true });
-    await Promise.race([
-      disableBrowserPush().catch(() => undefined),
-      new Promise((done) => window.setTimeout(done, 2000)),
-    ]);
-    signInAs(null);
-    setBearerToken(null);
-    setGraphToken(null);
-    forgetPerson();
-    setMe(null);
-    setReauthOverlay(false);
-    setAuthError(undefined);
-    routeRef.current = { view: "root" };
-    setRoute({ view: "root" });
-    window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", "/");
-  };
-
-  const startNavResize = (e: React.PointerEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = effectiveNavWidth;
-    setNavResizing(true);
-    const onMove = (ev: PointerEvent) => {
-      const clamped = clampNavWidth(startW + (ev.clientX - startX));
-      setNavWidth(clamped);
-      try {
-        localStorage.setItem(NAV_WIDTH_KEY, String(clamped));
-      } catch {}
-    };
-    const onUp = () => {
-      setNavResizing(false);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
-
-  const scheduleHoverPrefetch = (fn: () => void) => {
-    window.clearTimeout(hoverTimerRef.current);
-    hoverTimerRef.current = window.setTimeout(fn, 110);
-  };
+  const { handleSignOut, startNavResize, scheduleHoverPrefetch } = useShellActions({
+    hoverTimerRef,
+    setMe,
+    setAuthError,
+    setReauthOverlay,
+    setRoute,
+    routeRef,
+    historyIdxRef,
+    setNavWidth,
+    setNavResizing,
+    effectiveNavWidth,
+    forgetPerson,
+  });
   const cancelHoverPrefetch = () => window.clearTimeout(hoverTimerRef.current);
 
   if (!authChecked) {
@@ -1074,25 +1699,7 @@ export function App() {
   }
 
   if (!me && unreachable) {
-    return (
-      <div className="signin" data-testid="conclave-unreachable">
-        <div className="signin-card" role="alert">
-          <strong style={{ fontSize: 16 }}>Can&apos;t reach Conclave</strong>
-          <p className="lbl" style={{ margin: "6px 0 14px" }}>
-            Check your connection, then try again.
-          </p>
-          <Button
-            variant="accent"
-            onClick={() => {
-              setAuthChecked(false);
-              void bootstrapSession(false);
-            }}
-          >
-            Retry
-          </Button>
-        </div>
-      </div>
-    );
+    return <ServerUnreachable setAuthChecked={setAuthChecked} bootstrapSession={bootstrapSession} />;
   }
 
   if (!me) {
@@ -1123,48 +1730,14 @@ export function App() {
           >
             <div className="app">
               {route.view !== "space" && route.view !== "page" && (
-                <div className="mobile-bar" inert={mobileNavOpen || undefined}>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="mobile-menu-btn"
-                    aria-label="Open navigation"
-                    onClick={openMobileNav}
-                  >
-                    <Menu size={17} />
-                    {hasUnreadRooms && (
-                      <>
-                        <span className="mobile-menu-dot" aria-hidden="true" />
-                        <span className="sr-only">Unread chats</span>
-                      </>
-                    )}
-                  </Button>
-                  <strong style={{ fontSize: 14 }}>Conclave</strong>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Open notifications"
-                      onClick={() => navigate({ view: "notifications", tab: "list" })}
-                      style={{ position: "relative" }}
-                    >
-                      <Bell size={15} />
-                      {unread.notificationCount > 0 && (
-                        <span className="ri-badge mention mobile-bell-badge">
-                          {formatBadgeCount(unread.notificationCount, unread.cap)}
-                        </span>
-                      )}
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Open command palette"
-                      onClick={() => setCmdOpen(true)}
-                    >
-                      <CommandIcon size={15} />
-                    </Button>
-                  </div>
-                </div>
+                <MobileTopBar
+                  mobileNavOpen={mobileNavOpen}
+                  setCmdOpen={setCmdOpen}
+                  openMobileNav={openMobileNav}
+                  navigate={navigate}
+                  unread={unread}
+                  hasUnreadRooms={hasUnreadRooms}
+                />
               )}
 
               {mobileNavOpen && (
@@ -1321,7 +1894,7 @@ export function App() {
                       </SpaceContext>
                     )}
                     {route.view === "search" && (
-                      <SearchView
+                      <AppSearchView
                         key={JSON.stringify([
                           me.principal_id,
                           searchDraft.opened,
@@ -1330,14 +1903,12 @@ export function App() {
                           route.initialSpaceId,
                         ])}
                         me={me}
+                        route={route}
                         spaces={spaces}
-                        openedCount={searchDraft.opened}
-                        initialQuery={route.initialQuery ?? searchDraft.q}
-                        initialPersonId={route.initialPersonId}
-                        initialSpaceId={route.initialSpaceId}
+                        searchDraft={searchDraft}
                         navigate={navigate}
-                        onAskAgent={handleAskAgent}
-                        onAuthExpired={handleAuthExpired}
+                        handleAuthExpired={handleAuthExpired}
+                        handleAskAgent={handleAskAgent}
                       />
                     )}
                     {route.view === "memories" && (
@@ -1562,47 +2133,11 @@ export function App() {
               />
 
               {reauthOverlay && (
-                <Dialog.Root open>
-                  <Dialog.Portal>
-                    <Dialog.Overlay
-                      className="overlay"
-                      style={{ zIndex: 120 }}
-                      data-testid="conclave-reauth-overlay"
-                    >
-                      <Dialog.Content
-                        aria-label="Session expired — sign in again"
-                        aria-describedby={undefined}
-                        className="outline-none"
-                        onOpenAutoFocus={(e) => {
-                          const root =
-                            e.currentTarget instanceof Element
-                              ? e.currentTarget
-                              : e.target instanceof Element
-                                ? e.target
-                                : null;
-                          const target = root?.querySelector<HTMLElement>(
-                            'input:not([type="hidden"]):not(:disabled), button.signin-user-btn',
-                          );
-                          if (target) {
-                            e.preventDefault();
-                            target.focus();
-                          }
-                        }}
-                        onEscapeKeyDown={(e) => e.preventDefault()}
-                        onPointerDownOutside={(e) => e.preventDefault()}
-                        onInteractOutside={(e) => e.preventDefault()}
-                      >
-                        <Dialog.Title className="sr-only">Session expired — sign in again</Dialog.Title>
-                        <SignIn
-                          authMode={authMode}
-                          error={authError}
-                          isReauth
-                          onSignedIn={() => void bootstrapSession(true)}
-                        />
-                      </Dialog.Content>
-                    </Dialog.Overlay>
-                  </Dialog.Portal>
-                </Dialog.Root>
+                <ShortcutsDialog
+                  authMode={authMode}
+                  authError={authError}
+                  bootstrapSession={bootstrapSession}
+                />
               )}
 
               <Toaster

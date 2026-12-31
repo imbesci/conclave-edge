@@ -1,5 +1,5 @@
 import { Check, CheckCheck, X, XCircle } from "lucide-react";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
@@ -32,86 +32,42 @@ type ConflictState = {
   payload: PendingSettlePayload;
 };
 
-export function TrackedChangesPanel({
-  spaceId,
-  artifactId,
-  version,
-  changes,
-  loading,
-  onSettled,
-  onOpenVersion,
-}: TrackedChangesPanelProps) {
-  const { closed } = useSpace();
-  const [decisions, setDecisions] = useState<Record<string, "accept" | "reject">>({});
-  const selectedCount = Object.keys(decisions).length;
-  const setChoice = (id: string, choice: "accept" | "reject") => {
-    setDecisions((prev) => {
-      const next = { ...prev };
-      if (next[id] === choice) delete next[id];
-      else next[id] = choice;
-      return next;
-    });
-  };
-  const [removeComments, setRemoveComments] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<ConflictState | null>(null);
-  const settle = async (payload: {
+type TrackedChangesListProps = {
+  version: number;
+  changes: TrackedChange[];
+  onOpenVersion: (artifactId: string) => void;
+  closed: boolean | undefined;
+  decisions: Record<string, "accept" | "reject">;
+  selectedCount: number;
+  setChoice: (id: string, choice: "accept" | "reject") => void;
+  removeComments: boolean;
+  setRemoveComments: Dispatch<SetStateAction<boolean>>;
+  busy: boolean;
+  error: string | null;
+  conflict: ConflictState | null;
+  settle: (payload: {
     decisions?: Record<string, "accept" | "reject">;
     all?: "accept" | "reject";
     remove_comments?: boolean;
     only_if_latest?: boolean;
-  }) => {
-    if (busy) return;
-    const savedPayload: PendingSettlePayload = {
-      ...(payload.all ? { all: payload.all } : {}),
-      ...(payload.decisions ? { decisions: { ...payload.decisions } } : {}),
-      remove_comments: payload.remove_comments ?? removeComments,
-    };
-    setBusy(true);
-    setError(null);
-    setConflict(null);
-    try {
-      const res = await reviewApi.settleTrackedChanges(spaceId, artifactId, {
-        ...savedPayload,
-        only_if_latest: payload.only_if_latest ?? true,
-      });
-      setDecisions({});
-      toast.success(
-        `Saved v${res.artifact.version ?? version + 1} (${res.counts.accepted} accepted, ${res.counts.rejected} rejected)`,
-      );
-      onSettled(res.artifact);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && err.detail?.error === "newer_version") {
-        setConflict({
-          reason: err.detail.reason || "Someone saved a newer version while you were reviewing.",
-          artifactId: err.detail.artifact_id,
-          version: err.detail.version,
-          payload: savedPayload,
-        });
-      } else {
-        const msg = (err as Error).message || "Could not update tracked changes";
-        setError(msg);
-        toast.error(msg);
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (loading) {
-    return (
-      <div className="flex flex-col gap-2.5 p-3.5">
-        <div className="lbl">Checking Word tracked changes…</div>
-      </div>
-    );
-  }
-  if (changes.length === 0) {
-    return (
-      <div className="flex flex-col gap-2.5 p-3.5">
-        <div className="lbl">This version has no pending Word tracked changes.</div>
-      </div>
-    );
-  }
+  }) => Promise<void>;
+};
+
+function TrackedChangesList({
+  version,
+  changes,
+  onOpenVersion,
+  closed,
+  decisions,
+  selectedCount,
+  setChoice,
+  removeComments,
+  setRemoveComments,
+  busy,
+  error,
+  conflict,
+  settle,
+}: TrackedChangesListProps) {
   return (
     <div className="flex flex-col gap-2.5 p-3.5" data-testid="tracked-changes-panel">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
@@ -271,5 +227,104 @@ export function TrackedChangesPanel({
         );
       })}
     </div>
+  );
+}
+
+export function TrackedChangesPanel({
+  spaceId,
+  artifactId,
+  version,
+  changes,
+  loading,
+  onSettled,
+  onOpenVersion,
+}: TrackedChangesPanelProps) {
+  const { closed } = useSpace();
+  const [decisions, setDecisions] = useState<Record<string, "accept" | "reject">>({});
+  const selectedCount = Object.keys(decisions).length;
+  const setChoice = (id: string, choice: "accept" | "reject") => {
+    setDecisions((prev) => {
+      const next = { ...prev };
+      if (next[id] === choice) delete next[id];
+      else next[id] = choice;
+      return next;
+    });
+  };
+  const [removeComments, setRemoveComments] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<ConflictState | null>(null);
+  const settle = async (payload: {
+    decisions?: Record<string, "accept" | "reject">;
+    all?: "accept" | "reject";
+    remove_comments?: boolean;
+    only_if_latest?: boolean;
+  }) => {
+    if (busy) return;
+    const savedPayload: PendingSettlePayload = {
+      ...(payload.all ? { all: payload.all } : {}),
+      ...(payload.decisions ? { decisions: { ...payload.decisions } } : {}),
+      remove_comments: payload.remove_comments ?? removeComments,
+    };
+    setBusy(true);
+    setError(null);
+    setConflict(null);
+    try {
+      const res = await reviewApi.settleTrackedChanges(spaceId, artifactId, {
+        ...savedPayload,
+        only_if_latest: payload.only_if_latest ?? true,
+      });
+      setDecisions({});
+      toast.success(
+        `Saved v${res.artifact.version ?? version + 1} (${res.counts.accepted} accepted, ${res.counts.rejected} rejected)`,
+      );
+      onSettled(res.artifact);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && err.detail?.error === "newer_version") {
+        setConflict({
+          reason: err.detail.reason || "Someone saved a newer version while you were reviewing.",
+          artifactId: err.detail.artifact_id,
+          version: err.detail.version,
+          payload: savedPayload,
+        });
+      } else {
+        const msg = (err as Error).message || "Could not update tracked changes";
+        setError(msg);
+        toast.error(msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-2.5 p-3.5">
+        <div className="lbl">Checking Word tracked changes…</div>
+      </div>
+    );
+  }
+  if (changes.length === 0) {
+    return (
+      <div className="flex flex-col gap-2.5 p-3.5">
+        <div className="lbl">This version has no pending Word tracked changes.</div>
+      </div>
+    );
+  }
+  return (
+    <TrackedChangesList
+      version={version}
+      changes={changes}
+      onOpenVersion={onOpenVersion}
+      closed={closed}
+      decisions={decisions}
+      selectedCount={selectedCount}
+      setChoice={setChoice}
+      removeComments={removeComments}
+      setRemoveComments={setRemoveComments}
+      busy={busy}
+      error={error}
+      conflict={conflict}
+      settle={settle}
+    />
   );
 }

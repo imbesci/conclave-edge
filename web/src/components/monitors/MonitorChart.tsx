@@ -51,78 +51,25 @@ function niceBounds(min: number, max: number): [number, number] {
   return [Number(lo.toPrecision(10)), Number(hi.toPrecision(10))];
 }
 
-export function MonitorChart({
-  series,
-  currency,
-}: {
+type MonitorTrendProps = {
   series: MonitorHistorySeries;
   currency: string | null;
-}) {
-  const numericPoints = useMemo(
-    () =>
-      series.points.filter(
-        (p) => p.value !== null && Number.isFinite(p.value) && p.kind !== "date" && p.kind !== "text",
-      ),
-    [series.points],
-  );
+  kind: string | null;
+  isRating: boolean;
+  chartData: { idx: number; label: string; value: number; shown: string; at: string; asOf: string | null }[];
+  ratingLabelByValue: Map<number, string>;
+  yDomain: [number, number];
+};
 
-  const kind =
-    numericPoints[numericPoints.length - 1]?.kind ?? series.points[series.points.length - 1]?.kind ?? null;
-  const isRating = kind === "rating";
-
-  const chartData = useMemo(
-    () =>
-      numericPoints.map((p, idx) => ({
-        idx,
-        label: p.as_of ? shortDate(p.as_of) : shortDate(p.at),
-        value: p.value as number,
-        shown: p.shown,
-        at: p.at,
-        asOf: p.as_of,
-      })),
-    [numericPoints],
-  );
-
-  const ratingLabelByValue = useMemo(() => {
-    const map = new Map<number, string>();
-    for (const p of numericPoints) {
-      if (p.value !== null) map.set(p.value, p.shown);
-    }
-    for (const l of series.limits) {
-      map.set(l.value, l.shown);
-    }
-    return map;
-  }, [numericPoints, series.limits]);
-
-  const yDomain = useMemo<[number, number]>(() => {
-    const vals = [...chartData.map((d) => d.value), ...series.limits.map((l) => l.value)];
-    if (vals.length === 0) return [0, 1];
-    return niceBounds(Math.min(...vals), Math.max(...vals));
-  }, [chartData, series.limits]);
-
-  if (numericPoints.length === 0) {
-    if (series.points.length === 0) return null;
-    return (
-      <div className="mt-3 pt-2.5 border-t border-[var(--line)] min-w-0">
-        <div className="lbl mb-1.5">Reading history</div>
-        <ul className="list-none p-0 m-0 flex flex-col gap-[5px] text-[12.5px]">
-          {series.points
-            .slice(-8)
-            .reverse()
-            .map((p, i) => (
-              <li
-                key={`${p.at}-${i}`}
-                className="flex justify-between gap-2.5 px-2 py-1 rounded-md bg-[var(--surface-subtle)]"
-              >
-                <strong>{p.shown}</strong>
-                <span className="lbl">{p.as_of ? `As of ${p.as_of}` : formatDateTime(p.at)}</span>
-              </li>
-            ))}
-        </ul>
-      </div>
-    );
-  }
-
+function MonitorTrend({
+  series,
+  currency,
+  kind,
+  isRating,
+  chartData,
+  ratingLabelByValue,
+  yDomain,
+}: MonitorTrendProps) {
   return (
     <div className="mt-3 pt-2.5 border-t border-[var(--line)] min-w-0" data-testid="monitor-trend-chart">
       <div style={{ width: "100%", height: 175 }}>
@@ -196,5 +143,90 @@ export function MonitorChart({
         </ResponsiveContainer>
       </div>
     </div>
+  );
+}
+
+export function MonitorChart({
+  series,
+  currency,
+}: {
+  series: MonitorHistorySeries;
+  currency: string | null;
+}) {
+  const numericPoints = useMemo(
+    () =>
+      series.points.filter(
+        (p) => p.value !== null && Number.isFinite(p.value) && p.kind !== "date" && p.kind !== "text",
+      ),
+    [series.points],
+  );
+
+  const kind =
+    numericPoints[numericPoints.length - 1]?.kind ?? series.points[series.points.length - 1]?.kind ?? null;
+  const isRating = kind === "rating";
+
+  const chartData = useMemo(
+    () =>
+      numericPoints.map((p, idx) => ({
+        idx,
+        label: p.as_of ? shortDate(p.as_of) : shortDate(p.at),
+        value: p.value as number,
+        shown: p.shown,
+        at: p.at,
+        asOf: p.as_of,
+      })),
+    [numericPoints],
+  );
+
+  const ratingLabelByValue = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const p of numericPoints) {
+      if (p.value !== null) map.set(p.value, p.shown);
+    }
+    for (const l of series.limits) {
+      map.set(l.value, l.shown);
+    }
+    return map;
+  }, [numericPoints, series.limits]);
+
+  const yDomain = useMemo<[number, number]>(() => {
+    const vals = [...chartData.map((d) => d.value), ...series.limits.map((l) => l.value)];
+    if (vals.length === 0) return [0, 1];
+    return niceBounds(Math.min(...vals), Math.max(...vals));
+  }, [chartData, series.limits]);
+
+  if (numericPoints.length === 0) {
+    if (series.points.length === 0) return null;
+    return (
+      <div className="mt-3 pt-2.5 border-t border-[var(--line)] min-w-0">
+        <div className="lbl mb-1.5">Reading history</div>
+        <ul className="list-none p-0 m-0 flex flex-col gap-[5px] text-[12.5px]">
+          {series.points
+            .slice(-8)
+            .reverse()
+            .map((p, i) => (
+              <li
+                key={`${p.at}-${i}`}
+                className="flex justify-between gap-2.5 px-2 py-1 rounded-md bg-[var(--surface-subtle)]"
+              >
+                <strong>{p.shown}</strong>
+                <span className="lbl">{p.as_of ? `As of ${p.as_of}` : formatDateTime(p.at)}</span>
+              </li>
+            ))}
+        </ul>
+      </div>
+    );
+  }
+
+  return (
+    <MonitorTrend
+      series={series}
+      currency={currency}
+      kind={kind}
+      isRating={isRating}
+      chartData={chartData}
+      ratingLabelByValue={ratingLabelByValue}
+      yDomain={yDomain}
+    />
   );
 }

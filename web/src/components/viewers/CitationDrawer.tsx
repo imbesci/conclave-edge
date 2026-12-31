@@ -1,7 +1,15 @@
 import { ChevronLeft, ChevronRight, LayoutGrid, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
-import { api, type CitationEvidence } from "@/lib/api";
+import { api, type SourceCitation, type CitationEvidence } from "@/lib/api";
 import { locateCitation, passageOrd, placeOf, type CitationTarget, type Located } from "@/lib/cite-locate";
 import { isTitleDerivedFromBody } from "@/lib/memories";
 import { claimHasNumber, segmentsOf } from "@/lib/passage-match";
@@ -256,6 +264,197 @@ type CitationDrawerProps = {
   onOpenArtifact?: (artifactId: string, opts?: OpenAt) => void;
 };
 
+type CitationBodyProps = {
+  target: CitationTarget;
+  onClose: () => void;
+  setStep: Dispatch<SetStateAction<{ target: CitationTarget; ref: string } | null>>;
+  at: Located | undefined;
+  passageRef: RefObject<HTMLDivElement | null>;
+  passages: SourceCitation[];
+  here: number;
+  citation: CitationEvidence;
+  evidence: Record<string, any>;
+  text: string;
+  isMemory: boolean;
+};
+
+function CitationBody({
+  target,
+  onClose,
+  setStep,
+  at,
+  passageRef,
+  passages,
+  here,
+  citation,
+  evidence,
+  text,
+  isMemory,
+}: CitationBodyProps) {
+  return (
+    <>
+      {isMemory ? (
+        <MemoryCard evidence={evidence} onClose={onClose} />
+      ) : text ? (
+        <>
+          <div ref={passageRef} className="cite-panel-text">
+            {segmentsOf(text, at!.ranges).map((seg, i) =>
+              seg.hit ? (
+                <mark key={i} className="quote-hit">
+                  {seg.text}
+                </mark>
+              ) : (
+                <span key={i}>{seg.text}</span>
+              ),
+            )}
+          </div>
+          {target.claimContext && at!.ranges.length === 0 && (
+            <div className="lbl">
+              This is the passage the agent read. No single sentence in it matches the statement word for
+              word.
+            </div>
+          )}
+        </>
+      ) : citation.kind === "sql_row" ? (
+        <RecordFields
+          fields={(evidence["fields"] ?? {}) as Record<string, unknown>}
+          claim={target.claimContext}
+        />
+      ) : citation.kind === "sql_aggregate" ? (
+        <Totals evidence={evidence} claim={target.claimContext} />
+      ) : citation.kind === "sandbox_cell" ? (
+        <WorkedOut evidence={evidence} />
+      ) : (
+        <div className="lbl">
+          {target.artifactId
+            ? "The agent read this file."
+            : "The agent read this source. No excerpt was kept."}
+        </div>
+      )}
+
+      {here >= 0 && passages.length > 1 && (
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Previous passage"
+            disabled={here === 0}
+            onClick={() => setStep({ target, ref: passages[here - 1]!.object_ref })}
+          >
+            <ChevronLeft size={14} />
+          </Button>
+          <span className="lbl">
+            Passage {here + 1} of {passages.length} the agent read
+          </span>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Next passage"
+            disabled={here === passages.length - 1}
+            onClick={() => setStep({ target, ref: passages[here + 1]!.object_ref })}
+          >
+            <ChevronRight size={14} />
+          </Button>
+        </div>
+      )}
+
+      {citation.related_artifacts.length > 0 && (
+        <div className="chips">
+          {citation.related_artifacts.map((art) => (
+            <button
+              key={art.artifact_id}
+              className="chip"
+              title={`Download ${art.name}`}
+              type="button"
+              onClick={() => void api.download(art).catch(() => undefined)}
+            >
+              <span>↓ {art.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+type CitationActionsProps = {
+  target: CitationTarget;
+  onOpenLineage: ((messageId: string) => void) | undefined;
+  onOpenArtifact: ((artifactId: string, opts?: OpenAt) => void) | undefined;
+  hasHome: boolean;
+  at: Located | undefined;
+  cancelPrefetch: RefObject<((abort?: boolean) => void) | null>;
+  prefetchFile: (on: boolean) => void;
+  citation: CitationEvidence | undefined;
+  evidence: Record<string, any>;
+};
+
+function CitationActions({
+  target,
+  onOpenLineage,
+  onOpenArtifact,
+  hasHome,
+  at,
+  cancelPrefetch,
+  prefetchFile,
+  citation,
+  evidence,
+}: CitationActionsProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {target.artifactId && onOpenArtifact && (
+        <Button
+          size="sm"
+          variant="outline"
+          onMouseEnter={() => prefetchFile(true)}
+          onMouseLeave={() => prefetchFile(false)}
+          onClick={() => {
+            cancelPrefetch.current?.(false);
+            cancelPrefetch.current = null;
+            onOpenArtifact(target.artifactId!, at ? openAt(at) : {});
+          }}
+        >
+          Open file
+        </Button>
+      )}
+      {hasHome && citation?.kind === "sql_aggregate" && evidence["query"] && (
+        <AddToHome
+          from={{
+            object_ref: citation.object_ref,
+            ...(target.messageId
+              ? { message_id: target.messageId }
+              : { task_id: target.taskId ?? citation.task_id }),
+          }}
+        >
+          {(open) => (
+            <Button size="sm" variant="outline" onClick={open}>
+              <LayoutGrid size={13} /> Add to Home
+            </Button>
+          )}
+        </AddToHome>
+      )}
+      {citation && target.messageId && (
+        <ReportCitationAction
+          messageId={target.messageId}
+          server={citation.server}
+          objectRef={citation.object_ref}
+          quote={target.quote ?? at?.quote}
+        />
+      )}
+      {target.messageId && onOpenLineage && (
+        <button className="verif-quiet-btn" type="button" onClick={() => onOpenLineage(target.messageId!)}>
+          How it was made
+        </button>
+      )}
+      {citation && (
+        <span className="lbl ml-auto" title={citation.space_name}>
+          Read {dateTime(citation.read_at)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact }: CitationDrawerProps) {
   const { spaceId } = useSpace();
   const hasHome = useFeature("board");
@@ -340,141 +539,32 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
       ) : !citation ? (
         <div className="lbl">Finding the passage…</div>
       ) : (
-        <>
-          {isMemory ? (
-            <MemoryCard evidence={evidence} onClose={onClose} />
-          ) : text ? (
-            <>
-              <div ref={passageRef} className="cite-panel-text">
-                {segmentsOf(text, at!.ranges).map((seg, i) =>
-                  seg.hit ? (
-                    <mark key={i} className="quote-hit">
-                      {seg.text}
-                    </mark>
-                  ) : (
-                    <span key={i}>{seg.text}</span>
-                  ),
-                )}
-              </div>
-              {target.claimContext && at!.ranges.length === 0 && (
-                <div className="lbl">
-                  This is the passage the agent read. No single sentence in it matches the statement word for
-                  word.
-                </div>
-              )}
-            </>
-          ) : citation.kind === "sql_row" ? (
-            <RecordFields
-              fields={(evidence["fields"] ?? {}) as Record<string, unknown>}
-              claim={target.claimContext}
-            />
-          ) : citation.kind === "sql_aggregate" ? (
-            <Totals evidence={evidence} claim={target.claimContext} />
-          ) : citation.kind === "sandbox_cell" ? (
-            <WorkedOut evidence={evidence} />
-          ) : (
-            <div className="lbl">
-              {target.artifactId
-                ? "The agent read this file."
-                : "The agent read this source. No excerpt was kept."}
-            </div>
-          )}
-
-          {here >= 0 && passages.length > 1 && (
-            <div className="flex items-center gap-1.5">
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="Previous passage"
-                disabled={here === 0}
-                onClick={() => setStep({ target, ref: passages[here - 1]!.object_ref })}
-              >
-                <ChevronLeft size={14} />
-              </Button>
-              <span className="lbl">
-                Passage {here + 1} of {passages.length} the agent read
-              </span>
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="Next passage"
-                disabled={here === passages.length - 1}
-                onClick={() => setStep({ target, ref: passages[here + 1]!.object_ref })}
-              >
-                <ChevronRight size={14} />
-              </Button>
-            </div>
-          )}
-
-          {citation.related_artifacts.length > 0 && (
-            <div className="chips">
-              {citation.related_artifacts.map((art) => (
-                <button
-                  key={art.artifact_id}
-                  className="chip"
-                  title={`Download ${art.name}`}
-                  type="button"
-                  onClick={() => void api.download(art).catch(() => undefined)}
-                >
-                  <span>↓ {art.name}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </>
+        <CitationBody
+          target={target}
+          onClose={onClose}
+          setStep={setStep}
+          at={at}
+          passageRef={passageRef}
+          passages={passages}
+          here={here}
+          citation={citation}
+          evidence={evidence}
+          text={text}
+          isMemory={isMemory}
+        />
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        {target.artifactId && onOpenArtifact && (
-          <Button
-            size="sm"
-            variant="outline"
-            onMouseEnter={() => prefetchFile(true)}
-            onMouseLeave={() => prefetchFile(false)}
-            onClick={() => {
-              cancelPrefetch.current?.(false);
-              cancelPrefetch.current = null;
-              onOpenArtifact(target.artifactId!, at ? openAt(at) : {});
-            }}
-          >
-            Open file
-          </Button>
-        )}
-        {hasHome && citation?.kind === "sql_aggregate" && evidence["query"] && (
-          <AddToHome
-            from={{
-              object_ref: citation.object_ref,
-              ...(target.messageId
-                ? { message_id: target.messageId }
-                : { task_id: target.taskId ?? citation.task_id }),
-            }}
-          >
-            {(open) => (
-              <Button size="sm" variant="outline" onClick={open}>
-                <LayoutGrid size={13} /> Add to Home
-              </Button>
-            )}
-          </AddToHome>
-        )}
-        {citation && target.messageId && (
-          <ReportCitationAction
-            messageId={target.messageId}
-            server={citation.server}
-            objectRef={citation.object_ref}
-            quote={target.quote ?? at?.quote}
-          />
-        )}
-        {target.messageId && onOpenLineage && (
-          <button className="verif-quiet-btn" type="button" onClick={() => onOpenLineage(target.messageId!)}>
-            How it was made
-          </button>
-        )}
-        {citation && (
-          <span className="lbl ml-auto" title={citation.space_name}>
-            Read {dateTime(citation.read_at)}
-          </span>
-        )}
-      </div>
+      <CitationActions
+        target={target}
+        onOpenLineage={onOpenLineage}
+        onOpenArtifact={onOpenArtifact}
+        hasHome={hasHome}
+        at={at}
+        cancelPrefetch={cancelPrefetch}
+        prefetchFile={prefetchFile}
+        citation={citation}
+        evidence={evidence}
+      />
     </aside>
   );
 }

@@ -1,5 +1,5 @@
 import { FileText, Loader2, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { startVisibleInterval } from "@/lib/visibility-poll";
 import { gridsApi, type RoomFileItem } from "@/lib/grids";
@@ -36,15 +36,7 @@ function FileStateBadge({ file }: { file: RoomFileItem }) {
   return <Badge variant="success">Ready</Badge>;
 }
 
-export function RoomFilePicker({
-  spaceId,
-  heading,
-  selected,
-  onChange,
-  exclude = NOTHING,
-  emptyText,
-  reloadKey = 0,
-}: RoomFilePickerProps) {
+function useRoomFiles(spaceId: string, reloadKey: number) {
   const filesRef = useRef<RoomFileItem[]>([]);
   const [files, setFiles] = useState<RoomFileItem[]>([]);
   filesRef.current = files;
@@ -102,6 +94,125 @@ export function RoomFilePicker({
       2500,
     );
   }, [stillReading, load, trimmed]);
+  return { filesRef, files, total, loading, failed, load, query, setQuery, trimmed };
+}
+
+type RoomFileListProps = {
+  spaceId: string;
+  onChange: (next: string[] | ((prev: string[]) => string[])) => void;
+  emptyText: string;
+  filesRef: RefObject<RoomFileItem[]>;
+  files: RoomFileItem[];
+  total: number;
+  loading: boolean;
+  failed: boolean;
+  load: (q: string, count: number, quiet?: boolean) => Promise<RoomFileItem[] | null>;
+  trimmed: string;
+  offered: RoomFileItem[];
+  more: boolean;
+  chosen: Set<string>;
+};
+
+function RoomFileList({
+  spaceId,
+  onChange,
+  emptyText,
+  filesRef,
+  files,
+  total,
+  loading,
+  failed,
+  load,
+  trimmed,
+  offered,
+  more,
+  chosen,
+}: RoomFileListProps) {
+  return (
+    <div className={cn(QUEUE_BOX, "max-h-[240px]")}>
+      {offered.map((f) => (
+        <div key={f.artifact_id} className={QUEUE_ROW}>
+          <label className="inline-flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={chosen.has(f.artifact_id)}
+              onChange={() =>
+                onChange((prev) =>
+                  prev.includes(f.artifact_id)
+                    ? prev.filter((id) => id !== f.artifact_id)
+                    : [...prev, f.artifact_id],
+                )
+              }
+            />
+            <FileText size={13} className="shrink-0 text-[var(--muted-text)]" />
+            <span className="min-w-0 flex-1 truncate text-[var(--text)]" title={f.name}>
+              {f.name}
+            </span>
+          </label>
+          <div className="inline-flex items-center gap-1.5 shrink-0">
+            {f.page_count ? <span className="lbl">{f.page_count}p</span> : null}
+            {f.size_bytes ? <span className="lbl">{formatBytes(f.size_bytes)}</span> : null}
+            <FileStateBadge file={f} />
+            {f.text_state === "failed" && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  void gridsApi
+                    .readFileAgain(spaceId, f.artifact_id)
+                    .then(() => load(trimmed, Math.max(PAGE, filesRef.current.length), true))
+                    .catch(() => undefined)
+                }
+              >
+                Retry
+              </Button>
+            )}
+          </div>
+        </div>
+      ))}
+      {offered.length === 0 && (
+        <div className="lbl p-2.5">
+          {loading || more
+            ? "Loading files…"
+            : failed
+              ? "The files couldn't be loaded. Check your connection and try again."
+              : trimmed
+                ? `No file name contains “${trimmed}”.`
+                : emptyText}
+        </div>
+      )}
+      {more && offered.length > 0 && (
+        <div className={QUEUE_ROW}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={loading}
+            onClick={() => void load(trimmed, files.length + PAGE)}
+          >
+            Show more files
+          </Button>
+          <span className="lbl">
+            {files.length.toLocaleString()} of {total.toLocaleString()}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function RoomFilePicker({
+  spaceId,
+  heading,
+  selected,
+  onChange,
+  exclude = NOTHING,
+  emptyText,
+  reloadKey = 0,
+}: RoomFilePickerProps) {
+  const { filesRef, files, total, loading, failed, load, query, setQuery, trimmed } = useRoomFiles(
+    spaceId,
+    reloadKey,
+  );
   const offered = useMemo(() => files.filter((f) => !exclude.has(f.artifact_id)), [files, exclude]);
   const more = files.length < Math.min(total, MAX_FILES);
   useEffect(() => {
@@ -162,74 +273,21 @@ export function RoomFilePicker({
           }}
         />
       </label>
-      <div className={cn(QUEUE_BOX, "max-h-[240px]")}>
-        {offered.map((f) => (
-          <div key={f.artifact_id} className={QUEUE_ROW}>
-            <label className="inline-flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={chosen.has(f.artifact_id)}
-                onChange={() =>
-                  onChange((prev) =>
-                    prev.includes(f.artifact_id)
-                      ? prev.filter((id) => id !== f.artifact_id)
-                      : [...prev, f.artifact_id],
-                  )
-                }
-              />
-              <FileText size={13} className="shrink-0 text-[var(--muted-text)]" />
-              <span className="min-w-0 flex-1 truncate text-[var(--text)]" title={f.name}>
-                {f.name}
-              </span>
-            </label>
-            <div className="inline-flex items-center gap-1.5 shrink-0">
-              {f.page_count ? <span className="lbl">{f.page_count}p</span> : null}
-              {f.size_bytes ? <span className="lbl">{formatBytes(f.size_bytes)}</span> : null}
-              <FileStateBadge file={f} />
-              {f.text_state === "failed" && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    void gridsApi
-                      .readFileAgain(spaceId, f.artifact_id)
-                      .then(() => load(trimmed, Math.max(PAGE, filesRef.current.length), true))
-                      .catch(() => undefined)
-                  }
-                >
-                  Retry
-                </Button>
-              )}
-            </div>
-          </div>
-        ))}
-        {offered.length === 0 && (
-          <div className="lbl p-2.5">
-            {loading || more
-              ? "Loading files…"
-              : failed
-                ? "The files couldn't be loaded. Check your connection and try again."
-                : trimmed
-                  ? `No file name contains “${trimmed}”.`
-                  : emptyText}
-          </div>
-        )}
-        {more && offered.length > 0 && (
-          <div className={QUEUE_ROW}>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={loading}
-              onClick={() => void load(trimmed, files.length + PAGE)}
-            >
-              Show more files
-            </Button>
-            <span className="lbl">
-              {files.length.toLocaleString()} of {total.toLocaleString()}
-            </span>
-          </div>
-        )}
-      </div>
+      <RoomFileList
+        spaceId={spaceId}
+        onChange={onChange}
+        emptyText={emptyText}
+        filesRef={filesRef}
+        files={files}
+        total={total}
+        loading={loading}
+        failed={failed}
+        load={load}
+        trimmed={trimmed}
+        offered={offered}
+        more={more}
+        chosen={chosen}
+      />
     </div>
   );
 }

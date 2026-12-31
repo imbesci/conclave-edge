@@ -3,6 +3,7 @@ import { CheckCircle2, FlaskConical, Plus, Trash2, XCircle } from "lucide-react"
 import type { Values } from "@/lib/scenario-engine";
 import type {
   CalculatorTestCase,
+  CalculatorTestCheckResult,
   CalculatorTestExpect,
   ScenarioInputDoc,
   ScenarioOutputDoc,
@@ -10,7 +11,7 @@ import type {
 import { Button, Input } from "../../ui/primitives";
 
 import { CommitBox, NumberBox, Section, Select, Switch } from "./controls";
-import { useBuilder } from "./context";
+import { type Builder, useBuilder } from "./context";
 
 const SHOWN: Record<string, number> = { percent: 100, bps: 10_000 };
 
@@ -60,6 +61,102 @@ function ValueBox({
       aria-label={input.label}
       onChange={(v) => v !== undefined && onChange(v)}
     />
+  );
+}
+
+type ExpectedResultsProps = {
+  test: CalculatorTestCase;
+  b: Builder;
+  outcome: { name: string; passed: boolean; checks: CalculatorTestCheckResult[] } | undefined;
+  setExpect: (name: string, spec: CalculatorTestExpect | undefined, was?: string) => void;
+  freeResults: ScenarioOutputDoc[];
+};
+
+function ExpectedResults({ test, b, outcome, setExpect, freeResults }: ExpectedResultsProps) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="grid grid-cols-[minmax(0,1fr)_120px_120px_32px] gap-2 text-[11.5px] font-medium text-[var(--muted-text)] max-sm:hidden">
+        <span>Expect</span>
+        <span>to be</span>
+        <span>give or take</span>
+      </div>
+      {Object.entries(test.expect).map(([name, spec]) => {
+        const result = b.doc.outputs.find((o) => o.name === name);
+        const check = outcome?.checks.find((c) => c.output === name);
+        const yesNo = result?.format === "yes_no";
+        return (
+          <div key={name} className="flex flex-col gap-1">
+            <div className="grid grid-cols-[minmax(0,1fr)_120px_120px_32px] items-center gap-2 max-sm:grid-cols-[minmax(0,1fr)_32px]">
+              <Select
+                value={name}
+                ariaLabel="Result"
+                options={[
+                  ...(result ? [] : [{ value: name, label: `${name} (no longer a result)` }]),
+                  ...b.doc.outputs
+                    .filter((o) => o.name === name || !(o.name in test.expect))
+                    .map((o) => ({ value: o.name, label: o.label })),
+                ]}
+                onChange={(next) => setExpect(next, spec, name)}
+              />
+              {yesNo ? (
+                <Select
+                  value={spec.value ? "yes" : "no"}
+                  ariaLabel="Expected"
+                  options={[
+                    { value: "yes", label: "Yes" },
+                    { value: "no", label: "No" },
+                  ]}
+                  onChange={(v) => setExpect(name, { value: v === "yes" })}
+                />
+              ) : (
+                <NumberBox
+                  value={Number(spec.value)}
+                  aria-label="Expected value"
+                  onChange={(v) => v !== undefined && setExpect(name, { ...spec, value: v })}
+                />
+              )}
+              {yesNo ? (
+                <span />
+              ) : (
+                <NumberBox
+                  optional
+                  placeholder="Exactly"
+                  aria-label="Allowed difference"
+                  value={spec.tolerance}
+                  onChange={(tolerance) =>
+                    setExpect(name, tolerance === undefined ? { value: spec.value } : { ...spec, tolerance })
+                  }
+                />
+              )}
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Remove this check"
+                disabled={Object.keys(test.expect).length <= 1}
+                onClick={() => setExpect(name, undefined)}
+              >
+                <Trash2 size={13} />
+              </Button>
+            </div>
+            {check && !check.passed && (
+              <span className="text-[12.5px] text-[var(--alert-ink)]">
+                Got {check.actual_text}
+                {check.detail ? `. ${check.detail}` : ""}
+              </span>
+            )}
+          </div>
+        );
+      })}
+      {freeResults.length > 0 && (
+        <button
+          type="button"
+          className="cb-link self-start"
+          onClick={() => setExpect(freeResults[0]!.name, expected(b.results, freeResults[0]!))}
+        >
+          <Plus size={12} className="inline -mt-px" /> Check another result
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -157,92 +254,7 @@ function TestCard({ test, index }: { test: CalculatorTestCase; index: number }) 
         )}
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="grid grid-cols-[minmax(0,1fr)_120px_120px_32px] gap-2 text-[11.5px] font-medium text-[var(--muted-text)] max-sm:hidden">
-          <span>Expect</span>
-          <span>to be</span>
-          <span>give or take</span>
-        </div>
-        {Object.entries(test.expect).map(([name, spec]) => {
-          const result = b.doc.outputs.find((o) => o.name === name);
-          const check = outcome?.checks.find((c) => c.output === name);
-          const yesNo = result?.format === "yes_no";
-          return (
-            <div key={name} className="flex flex-col gap-1">
-              <div className="grid grid-cols-[minmax(0,1fr)_120px_120px_32px] items-center gap-2 max-sm:grid-cols-[minmax(0,1fr)_32px]">
-                <Select
-                  value={name}
-                  ariaLabel="Result"
-                  options={[
-                    ...(result ? [] : [{ value: name, label: `${name} (no longer a result)` }]),
-                    ...b.doc.outputs
-                      .filter((o) => o.name === name || !(o.name in test.expect))
-                      .map((o) => ({ value: o.name, label: o.label })),
-                  ]}
-                  onChange={(next) => setExpect(next, spec, name)}
-                />
-                {yesNo ? (
-                  <Select
-                    value={spec.value ? "yes" : "no"}
-                    ariaLabel="Expected"
-                    options={[
-                      { value: "yes", label: "Yes" },
-                      { value: "no", label: "No" },
-                    ]}
-                    onChange={(v) => setExpect(name, { value: v === "yes" })}
-                  />
-                ) : (
-                  <NumberBox
-                    value={Number(spec.value)}
-                    aria-label="Expected value"
-                    onChange={(v) => v !== undefined && setExpect(name, { ...spec, value: v })}
-                  />
-                )}
-                {yesNo ? (
-                  <span />
-                ) : (
-                  <NumberBox
-                    optional
-                    placeholder="Exactly"
-                    aria-label="Allowed difference"
-                    value={spec.tolerance}
-                    onChange={(tolerance) =>
-                      setExpect(
-                        name,
-                        tolerance === undefined ? { value: spec.value } : { ...spec, tolerance },
-                      )
-                    }
-                  />
-                )}
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Remove this check"
-                  disabled={Object.keys(test.expect).length <= 1}
-                  onClick={() => setExpect(name, undefined)}
-                >
-                  <Trash2 size={13} />
-                </Button>
-              </div>
-              {check && !check.passed && (
-                <span className="text-[12.5px] text-[var(--alert-ink)]">
-                  Got {check.actual_text}
-                  {check.detail ? `. ${check.detail}` : ""}
-                </span>
-              )}
-            </div>
-          );
-        })}
-        {freeResults.length > 0 && (
-          <button
-            type="button"
-            className="cb-link self-start"
-            onClick={() => setExpect(freeResults[0]!.name, expected(b.results, freeResults[0]!))}
-          >
-            <Plus size={12} className="inline -mt-px" /> Check another result
-          </button>
-        )}
-      </div>
+      <ExpectedResults test={test} b={b} outcome={outcome} setExpect={setExpect} freeResults={freeResults} />
     </div>
   );
 }

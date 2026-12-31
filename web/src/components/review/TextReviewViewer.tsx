@@ -1,5 +1,5 @@
 import { ArrowDownUp, MapPin, MessageSquarePlus } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ArtifactComment } from "@/lib/api";
 import { findQuote } from "@/lib/quote";
@@ -87,22 +87,27 @@ type TextReviewViewerProps = {
   onClickCommentMark: (commentId: string) => void;
 };
 
-export function TextReviewViewer({
+type UseTextCommentsOptions = {
+  mode: "markdown" | "text" | "json" | "csv";
+  content: string;
+  selectedCommentId: string | null;
+  focusAnchor: ReviewAnchor | null;
+  highlight: string | null;
+  onQuoteMissing: (() => void) | undefined;
+  openComments: ArtifactComment[];
+  setSelectionAnchor: Dispatch<SetStateAction<CellAnchor | TextAnchor | null>>;
+};
+
+function useTextComments({
   mode,
   content,
-  comments,
   selectedCommentId,
   focusAnchor,
-  highlight = null,
+  highlight,
   onQuoteMissing,
-  onRequestComment,
-  onClickCommentMark,
-}: TextReviewViewerProps) {
-  const openComments = useMemo(
-    () => comments.filter((c) => c.status === "open" && !c.deleted_at),
-    [comments],
-  );
-  const [selectionAnchor, setSelectionAnchor] = useState<TextAnchor | CellAnchor | null>(null);
+  openComments,
+  setSelectionAnchor,
+}: UseTextCommentsOptions) {
   useEffect(() => {
     setSelectionAnchor(null);
   }, [content, mode]);
@@ -243,6 +248,163 @@ export function TextReviewViewer({
     }
     return map;
   }, [openComments]);
+  return {
+    markdownMarks,
+    containerRef,
+    handleTextSelection,
+    markedPlainSegments,
+    csvSortCol,
+    setCsvSortCol,
+    setCsvSortDir,
+    csvData,
+    csvRowsShown,
+    csvCommentByCell,
+  };
+}
+
+type CsvTableProps = {
+  focusAnchor: ReviewAnchor | null;
+  highlight: string | null;
+  onClickCommentMark: (commentId: string) => void;
+  setSelectionAnchor: Dispatch<SetStateAction<CellAnchor | TextAnchor | null>>;
+  csvSortCol: number | null;
+  setCsvSortCol: Dispatch<SetStateAction<number | null>>;
+  setCsvSortDir: Dispatch<SetStateAction<"desc" | "asc">>;
+  csvData: { header: { rowNo: number; cells: string[] }; body: { rowNo: number; cells: string[] }[] };
+  csvRowsShown: number;
+  csvCommentByCell: Map<string, ArtifactComment>;
+};
+
+function CsvTable({
+  focusAnchor,
+  highlight,
+  onClickCommentMark,
+  setSelectionAnchor,
+  csvSortCol,
+  setCsvSortCol,
+  setCsvSortDir,
+  csvData,
+  csvRowsShown,
+  csvCommentByCell,
+}: CsvTableProps) {
+  return (
+    <table className="md-table data-table">
+      <thead>
+        <tr>
+          <th className="lbl" style={{ width: 32 }}>
+            #
+          </th>
+          {csvData.header.cells.map((col, idx) => (
+            <th key={idx}>
+              <button
+                type="button"
+                className="link-btn"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontWeight: 600,
+                  color: "inherit",
+                }}
+                onClick={() => {
+                  if (csvSortCol === idx) {
+                    setCsvSortDir((d) => (d === "asc" ? "desc" : "asc"));
+                  } else {
+                    setCsvSortCol(idx);
+                    setCsvSortDir("asc");
+                  }
+                }}
+              >
+                {colLetter(idx)} · {col}
+                <ArrowDownUp size={11} />
+              </button>
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {csvData.body.slice(0, csvRowsShown).map((row) => (
+          <tr key={row.rowNo}>
+            <td className="lbl">{row.rowNo}</td>
+            {csvData.header.cells.map((_, ci) => {
+              const ref = `${colLetter(ci)}${row.rowNo}`;
+              const val = row.cells[ci] ?? "";
+              const cmt = csvCommentByCell.get(ref);
+              const isFocusedCell =
+                focusAnchor?.kind === "cell" &&
+                typeof focusAnchor.range === "string" &&
+                focusAnchor.range.split(":")[0]!.replace(/\$/g, "").toUpperCase() === ref;
+              return (
+                <td
+                  key={ci}
+                  data-csv-cell={ref}
+                  data-review-cmt={cmt?.comment_id}
+                  className={cn(
+                    (cmt || isFocusedCell) && "review-commented-cell",
+                    isFocusedCell && Boolean(highlight) && "is-cited-cell",
+                  )}
+                  style={{
+                    cursor: "pointer",
+                    ...(isFocusedCell ? { outline: "2px solid var(--brand-accent)", outlineOffset: -2 } : {}),
+                  }}
+                  title={cmt ? `${cmt.author_name || cmt.author}: ${cmt.body}` : `Click to comment on ${ref}`}
+                  onClick={() => {
+                    if (cmt) onClickCommentMark(cmt.comment_id);
+                    setSelectionAnchor({
+                      kind: "cell",
+                      range: ref,
+                      ...(val.trim() ? { quote: val.trim() } : {}),
+                    });
+                  }}
+                >
+                  {val}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function TextReviewViewer({
+  mode,
+  content,
+  comments,
+  selectedCommentId,
+  focusAnchor,
+  highlight = null,
+  onQuoteMissing,
+  onRequestComment,
+  onClickCommentMark,
+}: TextReviewViewerProps) {
+  const openComments = useMemo(
+    () => comments.filter((c) => c.status === "open" && !c.deleted_at),
+    [comments],
+  );
+  const [selectionAnchor, setSelectionAnchor] = useState<TextAnchor | CellAnchor | null>(null);
+  const {
+    markdownMarks,
+    containerRef,
+    handleTextSelection,
+    markedPlainSegments,
+    csvSortCol,
+    setCsvSortCol,
+    setCsvSortDir,
+    csvData,
+    csvRowsShown,
+    csvCommentByCell,
+  } = useTextComments({
+    mode,
+    content,
+    selectedCommentId,
+    focusAnchor,
+    highlight,
+    onQuoteMissing,
+    openComments,
+    setSelectionAnchor,
+  });
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       {onRequestComment && selectionAnchor && (
@@ -319,89 +481,18 @@ export function TextReviewViewer({
             <div className="lbl" style={{ marginBottom: 6, fontSize: 11.5 }}>
               Click any cell to comment on it.
             </div>
-            <table className="md-table data-table">
-              <thead>
-                <tr>
-                  <th className="lbl" style={{ width: 32 }}>
-                    #
-                  </th>
-                  {csvData.header.cells.map((col, idx) => (
-                    <th key={idx}>
-                      <button
-                        type="button"
-                        className="link-btn"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          fontWeight: 600,
-                          color: "inherit",
-                        }}
-                        onClick={() => {
-                          if (csvSortCol === idx) {
-                            setCsvSortDir((d) => (d === "asc" ? "desc" : "asc"));
-                          } else {
-                            setCsvSortCol(idx);
-                            setCsvSortDir("asc");
-                          }
-                        }}
-                      >
-                        {colLetter(idx)} · {col}
-                        <ArrowDownUp size={11} />
-                      </button>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {csvData.body.slice(0, csvRowsShown).map((row) => (
-                  <tr key={row.rowNo}>
-                    <td className="lbl">{row.rowNo}</td>
-                    {csvData.header.cells.map((_, ci) => {
-                      const ref = `${colLetter(ci)}${row.rowNo}`;
-                      const val = row.cells[ci] ?? "";
-                      const cmt = csvCommentByCell.get(ref);
-                      const isFocusedCell =
-                        focusAnchor?.kind === "cell" &&
-                        typeof focusAnchor.range === "string" &&
-                        focusAnchor.range.split(":")[0]!.replace(/\$/g, "").toUpperCase() === ref;
-                      return (
-                        <td
-                          key={ci}
-                          data-csv-cell={ref}
-                          data-review-cmt={cmt?.comment_id}
-                          className={cn(
-                            (cmt || isFocusedCell) && "review-commented-cell",
-                            isFocusedCell && Boolean(highlight) && "is-cited-cell",
-                          )}
-                          style={{
-                            cursor: "pointer",
-                            ...(isFocusedCell
-                              ? { outline: "2px solid var(--brand-accent)", outlineOffset: -2 }
-                              : {}),
-                          }}
-                          title={
-                            cmt
-                              ? `${cmt.author_name || cmt.author}: ${cmt.body}`
-                              : `Click to comment on ${ref}`
-                          }
-                          onClick={() => {
-                            if (cmt) onClickCommentMark(cmt.comment_id);
-                            setSelectionAnchor({
-                              kind: "cell",
-                              range: ref,
-                              ...(val.trim() ? { quote: val.trim() } : {}),
-                            });
-                          }}
-                        >
-                          {val}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <CsvTable
+              focusAnchor={focusAnchor}
+              highlight={highlight}
+              onClickCommentMark={onClickCommentMark}
+              setSelectionAnchor={setSelectionAnchor}
+              csvSortCol={csvSortCol}
+              setCsvSortCol={setCsvSortCol}
+              setCsvSortDir={setCsvSortDir}
+              csvData={csvData}
+              csvRowsShown={csvRowsShown}
+              csvCommentByCell={csvCommentByCell}
+            />
             {csvData.body.length > csvRowsShown && (
               <div className="lbl" style={{ marginTop: 8 }}>
                 Showing the first {csvRowsShown.toLocaleString()} of {csvData.body.length.toLocaleString()}{" "}

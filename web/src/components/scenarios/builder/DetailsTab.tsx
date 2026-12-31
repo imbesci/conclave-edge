@@ -3,11 +3,11 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { useFeature } from "@/lib/feature-flags";
-import type { ScenarioChartDoc } from "@/lib/scenarios";
+import type { ScenarioChartDoc, ScenarioDocument } from "@/lib/scenarios";
 import { Button, Input } from "../../ui/primitives";
 
 import { CommitBox, Field, NumberBox, Section, Select, Switch } from "./controls";
-import { useBuilder } from "./context";
+import { type Builder, useBuilder } from "./context";
 import { coerceDocument, isNumeric, setPeriodCount, toSlug } from "./model";
 
 const TEXTAREA =
@@ -132,6 +132,82 @@ function Periods() {
   );
 }
 
+type ExtraTableCardProps = {
+  b: Builder;
+  doc: ScenarioDocument;
+  drawable: (over: string) => { value: string; label: string }[];
+  overOptions: { value: string; label: string }[];
+  setChart: (index: number, patch: Partial<ScenarioChartDoc>) => void;
+  addChart: () => void;
+};
+
+function ExtraTableCard({ b, doc, drawable, overOptions, setChart, addChart }: ExtraTableCardProps) {
+  return (
+    <div className="cb-card flex flex-col gap-2.5">
+      {(doc.charts ?? []).map((chart, index) => (
+        <div
+          key={index}
+          className="grid grid-cols-[minmax(0,1fr)_100px_150px_150px_32px] items-end gap-2 max-sm:grid-cols-2"
+        >
+          <Field label="Chart title">
+            <Input
+              value={chart.title}
+              maxLength={80}
+              onChange={(e) => setChart(index, { title: e.target.value })}
+            />
+          </Field>
+          <Field label="Kind">
+            <Select
+              value={chart.type}
+              options={[
+                { value: "line", label: "Line" },
+                { value: "bar", label: "Bars" },
+              ]}
+              onChange={(type) => setChart(index, { type })}
+            />
+          </Field>
+          <Field label="Along the bottom">
+            <Select
+              value={chart.over}
+              options={overOptions}
+              onChange={(over) =>
+                setChart(index, { over, show: [drawable(over)[0]?.value ?? ""].filter(Boolean) })
+              }
+            />
+          </Field>
+          <Field label={chart.show.length > 1 ? `Showing (and ${chart.show.length - 1} more)` : "Showing"}>
+            <Select
+              value={chart.show[0] ?? ""}
+              options={drawable(chart.over)}
+              onChange={(name) =>
+                setChart(index, { show: [name, ...chart.show.slice(1).filter((n) => n !== name)] })
+              }
+            />
+          </Field>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Remove chart"
+            onClick={() =>
+              b.changeDoc((d) => ({ ...d, charts: (d.charts ?? []).filter((_, i) => i !== index) }))
+            }
+          >
+            <Trash2 size={13} />
+          </Button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="cb-link self-start"
+        disabled={(doc.charts?.length ?? 0) >= 4 || !overOptions.length}
+        onClick={addChart}
+      >
+        <Plus size={12} className="inline -mt-px" /> Add chart
+      </button>
+    </div>
+  );
+}
+
 function Extras() {
   const b = useBuilder();
   const { doc } = b;
@@ -214,68 +290,14 @@ function Extras() {
           </div>
         )}
       </div>
-      <div className="cb-card flex flex-col gap-2.5">
-        {(doc.charts ?? []).map((chart, index) => (
-          <div
-            key={index}
-            className="grid grid-cols-[minmax(0,1fr)_100px_150px_150px_32px] items-end gap-2 max-sm:grid-cols-2"
-          >
-            <Field label="Chart title">
-              <Input
-                value={chart.title}
-                maxLength={80}
-                onChange={(e) => setChart(index, { title: e.target.value })}
-              />
-            </Field>
-            <Field label="Kind">
-              <Select
-                value={chart.type}
-                options={[
-                  { value: "line", label: "Line" },
-                  { value: "bar", label: "Bars" },
-                ]}
-                onChange={(type) => setChart(index, { type })}
-              />
-            </Field>
-            <Field label="Along the bottom">
-              <Select
-                value={chart.over}
-                options={overOptions}
-                onChange={(over) =>
-                  setChart(index, { over, show: [drawable(over)[0]?.value ?? ""].filter(Boolean) })
-                }
-              />
-            </Field>
-            <Field label={chart.show.length > 1 ? `Showing (and ${chart.show.length - 1} more)` : "Showing"}>
-              <Select
-                value={chart.show[0] ?? ""}
-                options={drawable(chart.over)}
-                onChange={(name) =>
-                  setChart(index, { show: [name, ...chart.show.slice(1).filter((n) => n !== name)] })
-                }
-              />
-            </Field>
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="Remove chart"
-              onClick={() =>
-                b.changeDoc((d) => ({ ...d, charts: (d.charts ?? []).filter((_, i) => i !== index) }))
-              }
-            >
-              <Trash2 size={13} />
-            </Button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="cb-link self-start"
-          disabled={(doc.charts?.length ?? 0) >= 4 || !overOptions.length}
-          onClick={addChart}
-        >
-          <Plus size={12} className="inline -mt-px" /> Add chart
-        </button>
-      </div>
+      <ExtraTableCard
+        b={b}
+        doc={doc}
+        drawable={drawable}
+        overOptions={overOptions}
+        setChart={setChart}
+        addChart={addChart}
+      />
     </Section>
   );
 }

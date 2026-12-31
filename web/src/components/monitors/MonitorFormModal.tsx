@@ -1,5 +1,13 @@
 import { Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { MatrixLoader, ThinkingState } from "@/components/affectui/thinking-state";
 import { api, type Person, type Space } from "@/lib/api";
@@ -177,54 +185,27 @@ export type MonitorFormModalProps = {
   onSaved: (monitor: MonitorSummary) => void;
 };
 
-export function MonitorFormModal({
+type UseMonitorDraftOptions = {
+  open: boolean;
+  me: string;
+  setForm: Dispatch<SetStateAction<FormState>>;
+  userTouchedRef: RefObject<boolean>;
+  spaceId: string;
+  setDraft: Dispatch<SetStateAction<MonitorDraft | null>>;
+  setDraftBusy: Dispatch<SetStateAction<boolean>>;
+  setDraftError: Dispatch<SetStateAction<string>>;
+};
+
+function useMonitorDraft({
   open,
-  mode,
   me,
-  spaces = [],
-  fixedSpaceId,
-  initialSpaceId,
-  initialRequest = "",
-  sourceMessageId = null,
-  autoDraft = false,
-  existing = null,
-  onClose,
-  onSaved,
-}: MonitorFormModalProps) {
-  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
-  const resolveSpaceId = () =>
-    fixedSpaceId || existing?.space_id || initialSpaceId || pickDefaultSpace(memberSpaces);
-  const [form, setForm] = useState<FormState>(() => buildInitialForm(mode, existing, me));
-  const tzChoices = useMemo(
-    () => (TIMEZONES.includes(form.timezone) ? TIMEZONES : [form.timezone, ...TIMEZONES]),
-    [form.timezone],
-  );
-  const userTouchedRef = useRef(false);
-  const touch = (updater: Partial<FormState> | ((prev: FormState) => FormState)) => {
-    userTouchedRef.current = true;
-    setForm((prev) => (typeof updater === "function" ? updater(prev) : { ...prev, ...updater }));
-  };
-  const [spaceId, setSpaceId] = useState(resolveSpaceId);
-  const [requestText, setRequestText] = useState(initialRequest);
-  const [draft, setDraft] = useState<MonitorDraft | null>(null);
-  const [draftBusy, setDraftBusy] = useState(false);
-  const [draftError, setDraftError] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!open) return;
-    userTouchedRef.current = false;
-    setError("");
-    setDraft(null);
-    setDraftError("");
-    setDraftBusy(false);
-    setSpaceId(
-      mode === "edit" && existing
-        ? existing.space_id
-        : fixedSpaceId || initialSpaceId || pickDefaultSpace(memberSpaces),
-    );
-    if (mode !== "edit") setRequestText(initialRequest);
-    setForm(buildInitialForm(mode, existing, me));
-  }, [open, mode, existing?.monitor_id, fixedSpaceId, initialRequest, sourceMessageId]);
+  setForm,
+  userTouchedRef,
+  spaceId,
+  setDraft,
+  setDraftBusy,
+  setDraftError,
+}: UseMonitorDraftOptions) {
   const [spacePeople, setSpacePeople] = useState<Person[]>([]);
   useEffect(() => {
     if (!open || !spaceId) return;
@@ -352,50 +333,42 @@ export function MonitorFormModal({
       );
     }
   };
-  useEffect(() => {
-    if (!open || mode !== "create" || !autoDraft) return;
-    const sid = fixedSpaceId || initialSpaceId || pickDefaultSpace(memberSpaces);
-    if (sid && (sourceMessageId || initialRequest.trim()))
-      void runDraft(sid, initialRequest, sourceMessageId);
-  }, [open, mode, autoDraft, sourceMessageId, initialRequest, fixedSpaceId]);
-  const changeSpace = (sid: string) => {
-    draftRunRef.current += 1;
-    stopPolling();
-    setDraft(null);
-    setDraftBusy(false);
-    setDraftError("");
-    setSpaceId(sid);
-  };
-  const renamingRef = useRef("");
-  const followRename = (field: "subject" | "figure", typed: string, otherNames: string[]) => {
-    const from = renamingRef.current;
-    const to = typed.trim();
-    if (!to) return;
-    renamingRef.current = to;
-    if (!from || from === to || otherNames.some((n) => n.trim() === from)) return;
-    setForm((prev) => ({
-      ...prev,
-      conditions: prev.conditions.map((c) => (c[field] === from ? { ...c, [field]: to } : c)),
-    }));
-  };
-  const [saving, setSaving] = useState(false);
-  if (!open) return null;
-  const cleanSubjects = form.subjects.map((s) => s.trim()).filter(Boolean);
-  const cleanFigures = form.figures
-    .map((f) => ({ name: f.name.trim(), note: f.note.trim() }))
-    .filter((f) => f.name);
-  const missingName = (c: ConditionDraftRow, field: "subject" | "figure") => {
-    if (field === "figure" && c.type === "new_document") return "";
-    const names = field === "subject" ? cleanSubjects : cleanFigures.map((f) => f.name);
-    return c[field] && !names.some((n) => n.toLowerCase() === c[field].toLowerCase()) ? c[field] : "";
-  };
-  const docOnly = cleanFigures.length === 0 && form.conditions.every((c) => c.type === "new_document");
-  const estimatedMonthly = docOnly ? 0 : CHECKS_PER_MONTH[form.every];
-  const toggleList = <T,>(key: "onChanges" | "tellPeople", item: T) =>
-    touch((prev) => {
-      const list = prev[key] as unknown as T[];
-      return { ...prev, [key]: list.includes(item) ? list.filter((x) => x !== item) : [...list, item] };
-    });
+  return { spacePeople, stopPolling, draftRunRef, applyProposal, runDraft };
+}
+
+type UseMonitorSubmitOptions = {
+  mode: "create" | "edit";
+  me: string;
+  sourceMessageId: string | null;
+  existing: MonitorSummary | null;
+  onSaved: (monitor: MonitorSummary) => void;
+  form: FormState;
+  spaceId: string;
+  draft: MonitorDraft | null;
+  setError: Dispatch<SetStateAction<string>>;
+  setSaving: Dispatch<SetStateAction<boolean>>;
+  cleanSubjects: string[];
+  cleanFigures: { name: string; note: string }[];
+  missingName: (c: ConditionDraftRow, field: "subject" | "figure") => string;
+  docOnly: boolean;
+};
+
+function useMonitorSubmit({
+  mode,
+  me,
+  sourceMessageId,
+  existing,
+  onSaved,
+  form,
+  spaceId,
+  draft,
+  setError,
+  setSaving,
+  cleanSubjects,
+  cleanFigures,
+  missingName,
+  docOnly,
+}: UseMonitorSubmitOptions) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -464,6 +437,815 @@ export function MonitorFormModal({
       setSaving(false);
     }
   };
+  return handleSubmit;
+}
+
+type MonitorSourceFieldProps = {
+  userTouchedRef: RefObject<boolean>;
+  spaceId: string;
+  requestText: string;
+  setRequestText: Dispatch<SetStateAction<string>>;
+  draftBusy: boolean;
+  runDraft: (sid: string, reqStr: string, msgId: string | null) => Promise<void>;
+};
+
+function MonitorSourceField({
+  userTouchedRef,
+  spaceId,
+  requestText,
+  setRequestText,
+  draftBusy,
+  runDraft,
+}: MonitorSourceFieldProps) {
+  return (
+    <FieldRow
+      label="Describe what to watch (optional)"
+      htmlFor="mon-request-input"
+      hint="Or skip straight to the form below. Suggestions never start watching until you save."
+    >
+      <div className="flex items-center gap-2 flex-wrap">
+        <Input
+          id="mon-request-input"
+          value={requestText}
+          onChange={(e) => setRequestText(e.target.value)}
+          placeholder="Tell me if Northwind's headroom drops below 10%"
+          className="flex-[1_1_240px]"
+        />
+        <Button
+          variant="secondary"
+          disabled={draftBusy || !requestText.trim() || !spaceId}
+          onClick={() => {
+            userTouchedRef.current = false;
+            void runDraft(spaceId, requestText, null);
+          }}
+        >
+          {draftBusy ? <MatrixLoader size={13} active /> : <Sparkles size={13} />}
+          Suggest setup
+        </Button>
+      </div>
+    </FieldRow>
+  );
+}
+
+function DraftingNotice() {
+  return (
+    <ThinkingState
+      status="thinking"
+      title="Drafting monitor"
+      showTimer={false}
+      variant="panel"
+      collapsible={false}
+      steps={[
+        {
+          id: "suggest",
+          kind: "search",
+          label: "Looking up current figures and suggesting conditions — you can already edit the form below",
+          status: "active",
+        },
+      ]}
+    />
+  );
+}
+
+type DraftResultNoticeProps = {
+  userTouchedRef: RefObject<boolean>;
+  spaceId: string;
+  draft: MonitorDraft | null;
+  draftError: string;
+  applyProposal: (p: MonitorDraftProposal) => void;
+};
+
+function DraftResultNotice({
+  userTouchedRef,
+  spaceId,
+  draft,
+  draftError,
+  applyProposal,
+}: DraftResultNoticeProps) {
+  return (
+    <div
+      className="rounded-[10px] border border-[var(--accent-line)] bg-[var(--accent-bg)] px-[13px] py-[11px] text-[12.5px] text-[var(--accent-ink)]"
+      role="status"
+    >
+      {draftError ? (
+        <div>{draftError}</div>
+      ) : draft?.status === "ready" ? (
+        <div>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span>
+              <strong>Suggested setup ready.</strong> Review the figures and conditions below before saving.
+            </span>
+            {draft.proposal && userTouchedRef.current && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => draft.proposal && applyProposal(draft.proposal)}
+              >
+                Apply suggestion
+              </Button>
+            )}
+          </div>
+          {draft.problem && <div className="mt-1">{draft.problem}</div>}
+          {draft.readings.some((r) => r.status === "value") && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {draft.readings
+                .filter((r) => r.status === "value")
+                .map((r, i) => (
+                  <span
+                    key={`${r.subject}-${r.figure}-${i}`}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent-line)] bg-[var(--card)] px-2 py-0.5 text-xs text-[var(--text)]"
+                  >
+                    <span className="text-[var(--muted-text)]">
+                      {r.subject}: {r.figure}
+                    </span>
+                    <span className="font-semibold tabular-nums">{r.shown}</span>
+                    {r.evidence && <EvidenceLink evidence={r.evidence} context={{ spaceId }} />}
+                  </span>
+                ))}
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type MonitorSpaceFieldProps = { memberSpaces: Space[]; spaceId: string; changeSpace: (sid: string) => void };
+
+function MonitorSpaceField({ memberSpaces, spaceId, changeSpace }: MonitorSpaceFieldProps) {
+  return (
+    <FieldRow label="Space" htmlFor="mon-space" hint="Checks only read sources this space is allowed to see.">
+      <select
+        id="mon-space"
+        className="mon-select"
+        value={spaceId}
+        onChange={(e) => changeSpace(e.target.value)}
+      >
+        {memberSpaces.map((s) => (
+          <option key={s.space_id} value={s.space_id}>
+            {s.name} ({s.kind})
+          </option>
+        ))}
+      </select>
+    </FieldRow>
+  );
+}
+
+type MonitorSubjectsFieldProps = {
+  form: FormState;
+  touch: (updater: Partial<FormState> | ((prev: FormState) => FormState)) => void;
+  renamingRef: RefObject<string>;
+  followRename: (field: "subject" | "figure", typed: string, otherNames: string[]) => void;
+};
+
+function MonitorSubjectsField({ form, touch, renamingRef, followRename }: MonitorSubjectsFieldProps) {
+  return (
+    <FieldRow
+      label="Subjects"
+      hint="Add several companies, funds, or issuers to turn this into a watchlist."
+      action={
+        form.subjects.length < 20 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => touch((p) => ({ ...p, subjects: [...p.subjects, ""] }))}
+          >
+            <Plus size={12} /> Add subject
+          </Button>
+        )
+      }
+    >
+      <div className="flex flex-col gap-2">
+        {form.subjects.map((sub, idx) => (
+          <div key={idx} className="flex items-center gap-2 flex-wrap">
+            <Input
+              aria-label={`Subject ${idx + 1}`}
+              value={sub}
+              maxLength={120}
+              placeholder={idx === 0 ? "Northwind Logistics" : "Harbor Utilities"}
+              className="flex-[1_1_200px]"
+              onFocus={() => {
+                renamingRef.current = sub.trim();
+              }}
+              onChange={(e) => {
+                const val = e.target.value;
+                followRename(
+                  "subject",
+                  val,
+                  form.subjects.filter((_, i) => i !== idx),
+                );
+                touch((p) => ({ ...p, subjects: p.subjects.map((x, i) => (i === idx ? val : x)) }));
+              }}
+            />
+            {form.subjects.length > 1 && (
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={`Remove subject ${idx + 1}`}
+                onClick={() => touch((p) => ({ ...p, subjects: p.subjects.filter((_, i) => i !== idx) }))}
+              >
+                <Trash2 size={13} />
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+    </FieldRow>
+  );
+}
+
+type MonitorFiguresFieldProps = {
+  form: FormState;
+  touch: (updater: Partial<FormState> | ((prev: FormState) => FormState)) => void;
+  renamingRef: RefObject<string>;
+  followRename: (field: "subject" | "figure", typed: string, otherNames: string[]) => void;
+};
+
+function MonitorFiguresField({ form, touch, renamingRef, followRename }: MonitorFiguresFieldProps) {
+  return (
+    <FieldRow
+      label="Figures or facts to track"
+      action={
+        form.figures.length < 8 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              touch((p) => ({ ...p, figures: [...p.figures, { key: nextKey(), name: "", note: "" }] }))
+            }
+          >
+            <Plus size={12} /> Add figure
+          </Button>
+        )
+      }
+    >
+      {form.figures.length === 0 ? (
+        <div className="text-xs text-[var(--muted-text)]">
+          No figures — this monitor will only watch for new documents mentioning your subjects.
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {form.figures.map((fig, idx) => (
+            <div key={fig.key} className="flex items-center gap-2 flex-wrap">
+              <Input
+                aria-label={`Figure ${idx + 1} name`}
+                value={fig.name}
+                maxLength={120}
+                placeholder="Covenant headroom"
+                className="flex-[1_1_170px]"
+                onFocus={() => {
+                  renamingRef.current = fig.name.trim();
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  followRename(
+                    "figure",
+                    val,
+                    form.figures.filter((x) => x.key !== fig.key).map((x) => x.name),
+                  );
+                  touch((p) => ({
+                    ...p,
+                    figures: p.figures.map((x) => (x.key === fig.key ? { ...x, name: val } : x)),
+                  }));
+                }}
+              />
+              <Input
+                aria-label={`Figure ${idx + 1} note`}
+                value={fig.note}
+                maxLength={300}
+                placeholder="Optional note (facility, test, period)"
+                className="flex-[1_1_190px]"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  touch((p) => ({
+                    ...p,
+                    figures: p.figures.map((x) => (x.key === fig.key ? { ...x, note: val } : x)),
+                  }));
+                }}
+              />
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={`Remove figure ${idx + 1}`}
+                onClick={() => touch((p) => ({ ...p, figures: p.figures.filter((x) => x.key !== fig.key) }))}
+              >
+                <Trash2 size={13} />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </FieldRow>
+  );
+}
+
+type MonitorConditionsFieldProps = {
+  form: FormState;
+  touch: (updater: Partial<FormState> | ((prev: FormState) => FormState)) => void;
+  cleanSubjects: string[];
+  cleanFigures: { name: string; note: string }[];
+  missingName: (c: ConditionDraftRow, field: "subject" | "figure") => string;
+};
+
+function MonitorConditionsField({
+  form,
+  touch,
+  cleanSubjects,
+  cleanFigures,
+  missingName,
+}: MonitorConditionsFieldProps) {
+  return (
+    <FieldRow
+      label="Alert when"
+      action={
+        form.conditions.length < 20 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => touch((p) => ({ ...p, conditions: [...p.conditions, makeCondition()] }))}
+          >
+            <Plus size={12} /> Add condition
+          </Button>
+        )
+      }
+    >
+      <div className="flex flex-col gap-2">
+        {form.conditions.map((c, idx) => {
+          const updateCond = (patch: Partial<ConditionDraftRow>) =>
+            touch((p) => ({
+              ...p,
+              conditions: p.conditions.map((x) => (x.key === c.key ? { ...x, ...patch } : x)),
+            }));
+          const missSub = missingName(c, "subject");
+          const missFig = missingName(c, "figure");
+          return (
+            <div
+              key={c.key}
+              className="flex flex-col gap-2 rounded-[9px] border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2.5"
+            >
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  aria-label={`Condition ${idx + 1} rule`}
+                  className="mon-select"
+                  value={c.type}
+                  onChange={(e) => updateCond({ type: e.target.value as ConditionType })}
+                >
+                  {CONDITION_LABELS.map(([v, lbl]) => (
+                    <option key={v} value={v}>
+                      {lbl}
+                    </option>
+                  ))}
+                </select>
+
+                {(cleanSubjects.length > 1 || missSub) && (
+                  <select
+                    aria-label={`Condition ${idx + 1} subject`}
+                    className="mon-select"
+                    value={c.subject}
+                    onChange={(e) => updateCond({ subject: e.target.value })}
+                  >
+                    <option value="">All subjects</option>
+                    {missSub && <option value={c.subject}>{c.subject} (no longer listed)</option>}
+                    {cleanSubjects.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {c.type !== "new_document" && (cleanFigures.length > 1 || missFig) && (
+                  <select
+                    aria-label={`Condition ${idx + 1} figure`}
+                    className="mon-select"
+                    value={c.figure}
+                    onChange={(e) => updateCond({ figure: e.target.value })}
+                  >
+                    <option value="">All figures</option>
+                    {missFig && <option value={c.figure}>{c.figure} (no longer listed)</option>}
+                    {cleanFigures.map((f) => (
+                      <option key={f.name} value={f.name}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {form.conditions.length > 1 && (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Remove condition ${idx + 1}`}
+                    className="ml-auto"
+                    onClick={() =>
+                      touch((p) => ({ ...p, conditions: p.conditions.filter((x) => x.key !== c.key) }))
+                    }
+                  >
+                    <Trash2 size={13} />
+                  </Button>
+                )}
+              </div>
+
+              {(c.type === "below" || c.type === "above" || c.type === "crosses") && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Input
+                    aria-label={`Condition ${idx + 1} limit`}
+                    value={c.limit}
+                    maxLength={40}
+                    placeholder="Limit (e.g. 10%, 4.5x, $250m, BB-)"
+                    className="flex-[1_1_180px]"
+                    onChange={(e) => updateCond({ limit: e.target.value })}
+                  />
+                  <Input
+                    aria-label={`Condition ${idx + 1} margin`}
+                    value={c.margin}
+                    maxLength={40}
+                    placeholder="Margin (optional)"
+                    className="flex-[0_1_165px]"
+                    onChange={(e) => updateCond({ margin: e.target.value })}
+                  />
+                </div>
+              )}
+
+              {c.type === "change" && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Input
+                    aria-label={`Condition ${idx + 1} change amount`}
+                    value={c.by}
+                    maxLength={40}
+                    placeholder="Amount (e.g. 5%, 0.25x, $10m)"
+                    className="flex-[1_1_160px]"
+                    onChange={(e) => updateCond({ by: e.target.value })}
+                  />
+                  <select
+                    aria-label={`Condition ${idx + 1} direction`}
+                    className="mon-select"
+                    value={c.direction}
+                    onChange={(e) => updateCond({ direction: e.target.value as "either" | "up" | "down" })}
+                  >
+                    <option value="either">Either direction</option>
+                    <option value="up">Rises only</option>
+                    <option value="down">Falls only</option>
+                  </select>
+                  <select
+                    aria-label={`Condition ${idx + 1} comparison base`}
+                    className="mon-select"
+                    value={c.since}
+                    onChange={(e) => updateCond({ since: e.target.value as "last" | "baseline" })}
+                  >
+                    <option value="last">Since last check</option>
+                    <option value="baseline">Since start</option>
+                  </select>
+                  <CheckItem
+                    checked={c.relative}
+                    onChange={(v) => updateCond({ relative: v })}
+                    label="% of value"
+                  />
+                </div>
+              )}
+
+              {c.type === "becomes" && (
+                <Input
+                  aria-label={`Condition ${idx + 1} target value`}
+                  value={c.value}
+                  maxLength={120}
+                  placeholder="Value (e.g. BB-, Negative, Default)"
+                  onChange={(e) => updateCond({ value: e.target.value })}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </FieldRow>
+  );
+}
+
+type MonitorScheduleFieldProps = {
+  form: FormState;
+  tzChoices: string[];
+  touch: (updater: Partial<FormState> | ((prev: FormState) => FormState)) => void;
+  docOnly: boolean;
+  estimatedMonthly: number;
+  toggleList: <T>(key: "onChanges" | "tellPeople", item: T) => void;
+};
+
+function MonitorScheduleField({
+  form,
+  tzChoices,
+  touch,
+  docOnly,
+  estimatedMonthly,
+  toggleList,
+}: MonitorScheduleFieldProps) {
+  return (
+    <FieldRow label="When to check">
+      {!docOnly && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            aria-label="Schedule frequency"
+            className="mon-select"
+            value={form.every}
+            onChange={(e) => {
+              const next = e.target.value as ScheduleEvery;
+              const day =
+                (next === "week" && form.day > 6) || (next === "month" && form.day < 1) ? 1 : form.day;
+              touch({ every: next, day });
+            }}
+          >
+            <option value="none">No timer</option>
+            <option value="hour">Every hour (weekdays 8:00–18:00)</option>
+            <option value="day">Every day</option>
+            <option value="weekday">Every weekday</option>
+            <option value="week">Every week</option>
+            <option value="month">Every month</option>
+          </select>
+
+          {form.every === "week" && (
+            <select
+              aria-label="Day of week"
+              className="mon-select"
+              value={Math.min(6, Math.max(0, form.day))}
+              onChange={(e) => touch({ day: Number(e.target.value) })}
+            >
+              {WEEKDAYS.map((d, i) => (
+                <option key={d} value={i}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {form.every === "month" && (
+            <select
+              aria-label="Day of month"
+              className="mon-select"
+              value={Math.max(1, Math.min(28, form.day))}
+              onChange={(e) => touch({ day: Number(e.target.value) })}
+            >
+              {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                <option key={d} value={d}>
+                  Day {d}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {form.every !== "none" && form.every !== "hour" && (
+            <Input
+              aria-label="Check time"
+              type="time"
+              value={form.time}
+              className="w-[132px]"
+              onChange={(e) => touch({ time: e.target.value || "08:00" })}
+            />
+          )}
+
+          {form.every !== "none" && (
+            <select
+              aria-label="Timezone"
+              className="mon-select"
+              value={form.timezone}
+              onChange={(e) => touch({ timezone: e.target.value })}
+            >
+              {tzChoices.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
+      <div className="mt-1.5 flex gap-3 flex-wrap">
+        {CHANGE_SOURCES.filter(([, , hideOnDocOnly]) => !docOnly || !hideOnDocOnly).map(([src, label]) => (
+          <CheckItem
+            key={src}
+            checked={form.onChanges.includes(src)}
+            onChange={() => toggleList("onChanges", src)}
+            label={label}
+          />
+        ))}
+      </div>
+
+      <div className="mt-1 flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-xs text-[var(--muted-text)]">
+          {formatChecksEstimate(estimatedMonthly, form.onChanges)}
+        </span>
+        <label className="flex items-center gap-2 text-xs text-[var(--muted-text)]">
+          <span>Max checks/day</span>
+          <Input
+            type="number"
+            min={1}
+            max={48}
+            value={form.dailyLimit}
+            onChange={(e) => touch({ dailyLimit: Number(e.target.value) })}
+            className="w-[70px] h-[30px]"
+          />
+        </label>
+      </div>
+    </FieldRow>
+  );
+}
+
+type MonitorRecipientsFieldProps = {
+  form: FormState;
+  touch: (updater: Partial<FormState> | ((prev: FormState) => FormState)) => void;
+  spacePeople: Person[];
+  toggleList: <T>(key: "onChanges" | "tellPeople", item: T) => void;
+};
+
+function MonitorRecipientsField({ form, touch, spacePeople, toggleList }: MonitorRecipientsFieldProps) {
+  return (
+    <FieldRow label="Who to tell">
+      <div className="flex gap-3 flex-wrap">
+        <CheckItem
+          type="radio"
+          name="mon-tell"
+          checked={form.tell === "people"}
+          onChange={() => touch({ tell: "people" })}
+          label="Selected people"
+        />
+        <CheckItem
+          type="radio"
+          name="mon-tell"
+          checked={form.tell === "everyone"}
+          onChange={() => touch({ tell: "everyone" })}
+          label="Everyone in this space"
+        />
+      </div>
+
+      {form.tell === "people" && spacePeople.length > 0 && (
+        <div className="mt-1 flex gap-3 flex-wrap">
+          {spacePeople.map((p) => (
+            <CheckItem
+              key={p.principal_id}
+              checked={form.tellPeople.includes(p.principal_id)}
+              onChange={() => toggleList("tellPeople", p.principal_id)}
+              label={p.display_name}
+            />
+          ))}
+        </div>
+      )}
+
+      <CheckItem
+        className="mt-1.5"
+        checked={form.postInRoom}
+        onChange={(v) => touch({ postInRoom: v })}
+        label="Also post alerts in the conversation"
+      />
+    </FieldRow>
+  );
+}
+
+type MonitorFormActionsProps = {
+  mode: "create" | "edit";
+  onClose: () => void;
+  form: FormState;
+  saving: boolean;
+  estimatedMonthly: number;
+};
+
+function MonitorFormActions({ mode, onClose, form, saving, estimatedMonthly }: MonitorFormActionsProps) {
+  return (
+    <div className="flex items-center justify-between gap-2.5 flex-wrap px-[18px] py-3 border-t border-[var(--line)] bg-[var(--panel)] shrink-0">
+      <span className="text-xs text-[var(--muted-text)]">
+        {mode === "edit"
+          ? "Existing history stays for unchanged names."
+          : formatChecksEstimate(estimatedMonthly, form.onChanges)}
+      </span>
+      <div className="flex items-center gap-2 flex-wrap">
+        <Button variant="ghost" onClick={onClose} disabled={saving}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="accent" disabled={saving}>
+          {saving && <Loader2 size={13} className="animate-spin" />}
+          {mode === "edit" ? "Save changes" : "Start watching"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function MonitorFormModal({
+  open,
+  mode,
+  me,
+  spaces = [],
+  fixedSpaceId,
+  initialSpaceId,
+  initialRequest = "",
+  sourceMessageId = null,
+  autoDraft = false,
+  existing = null,
+  onClose,
+  onSaved,
+}: MonitorFormModalProps) {
+  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
+  const resolveSpaceId = () =>
+    fixedSpaceId || existing?.space_id || initialSpaceId || pickDefaultSpace(memberSpaces);
+  const [form, setForm] = useState<FormState>(() => buildInitialForm(mode, existing, me));
+  const tzChoices = useMemo(
+    () => (TIMEZONES.includes(form.timezone) ? TIMEZONES : [form.timezone, ...TIMEZONES]),
+    [form.timezone],
+  );
+  const userTouchedRef = useRef(false);
+  const touch = (updater: Partial<FormState> | ((prev: FormState) => FormState)) => {
+    userTouchedRef.current = true;
+    setForm((prev) => (typeof updater === "function" ? updater(prev) : { ...prev, ...updater }));
+  };
+  const [spaceId, setSpaceId] = useState(resolveSpaceId);
+  const [requestText, setRequestText] = useState(initialRequest);
+  const [draft, setDraft] = useState<MonitorDraft | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftError, setDraftError] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    userTouchedRef.current = false;
+    setError("");
+    setDraft(null);
+    setDraftError("");
+    setDraftBusy(false);
+    setSpaceId(
+      mode === "edit" && existing
+        ? existing.space_id
+        : fixedSpaceId || initialSpaceId || pickDefaultSpace(memberSpaces),
+    );
+    if (mode !== "edit") setRequestText(initialRequest);
+    setForm(buildInitialForm(mode, existing, me));
+  }, [open, mode, existing?.monitor_id, fixedSpaceId, initialRequest, sourceMessageId]);
+  const { spacePeople, stopPolling, draftRunRef, applyProposal, runDraft } = useMonitorDraft({
+    open,
+    me,
+    setForm,
+    userTouchedRef,
+    spaceId,
+    setDraft,
+    setDraftBusy,
+    setDraftError,
+  });
+  useEffect(() => {
+    if (!open || mode !== "create" || !autoDraft) return;
+    const sid = fixedSpaceId || initialSpaceId || pickDefaultSpace(memberSpaces);
+    if (sid && (sourceMessageId || initialRequest.trim()))
+      void runDraft(sid, initialRequest, sourceMessageId);
+  }, [open, mode, autoDraft, sourceMessageId, initialRequest, fixedSpaceId]);
+  const changeSpace = (sid: string) => {
+    draftRunRef.current += 1;
+    stopPolling();
+    setDraft(null);
+    setDraftBusy(false);
+    setDraftError("");
+    setSpaceId(sid);
+  };
+  const renamingRef = useRef("");
+  const followRename = (field: "subject" | "figure", typed: string, otherNames: string[]) => {
+    const from = renamingRef.current;
+    const to = typed.trim();
+    if (!to) return;
+    renamingRef.current = to;
+    if (!from || from === to || otherNames.some((n) => n.trim() === from)) return;
+    setForm((prev) => ({
+      ...prev,
+      conditions: prev.conditions.map((c) => (c[field] === from ? { ...c, [field]: to } : c)),
+    }));
+  };
+  const [saving, setSaving] = useState(false);
+  if (!open) return null;
+  const cleanSubjects = form.subjects.map((s) => s.trim()).filter(Boolean);
+  const cleanFigures = form.figures
+    .map((f) => ({ name: f.name.trim(), note: f.note.trim() }))
+    .filter((f) => f.name);
+  const missingName = (c: ConditionDraftRow, field: "subject" | "figure") => {
+    if (field === "figure" && c.type === "new_document") return "";
+    const names = field === "subject" ? cleanSubjects : cleanFigures.map((f) => f.name);
+    return c[field] && !names.some((n) => n.toLowerCase() === c[field].toLowerCase()) ? c[field] : "";
+  };
+  const docOnly = cleanFigures.length === 0 && form.conditions.every((c) => c.type === "new_document");
+  const estimatedMonthly = docOnly ? 0 : CHECKS_PER_MONTH[form.every];
+  const toggleList = <T,>(key: "onChanges" | "tellPeople", item: T) =>
+    touch((prev) => {
+      const list = prev[key] as unknown as T[];
+      return { ...prev, [key]: list.includes(item) ? list.filter((x) => x !== item) : [...list, item] };
+    });
+  const handleSubmit = useMonitorSubmit({
+    mode,
+    me,
+    sourceMessageId,
+    existing,
+    onSaved,
+    form,
+    spaceId,
+    draft,
+    setError,
+    setSaving,
+    cleanSubjects,
+    cleanFigures,
+    missingName,
+    docOnly,
+  });
   return (
     <MonitorDialog
       open={open}
@@ -473,120 +1255,32 @@ export function MonitorFormModal({
       <form className="flex min-h-0 flex-1 flex-col overflow-hidden" onSubmit={(e) => void handleSubmit(e)}>
         <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] py-4">
           {mode === "create" && !sourceMessageId && (
-            <FieldRow
-              label="Describe what to watch (optional)"
-              htmlFor="mon-request-input"
-              hint="Or skip straight to the form below. Suggestions never start watching until you save."
-            >
-              <div className="flex items-center gap-2 flex-wrap">
-                <Input
-                  id="mon-request-input"
-                  value={requestText}
-                  onChange={(e) => setRequestText(e.target.value)}
-                  placeholder="Tell me if Northwind's headroom drops below 10%"
-                  className="flex-[1_1_240px]"
-                />
-                <Button
-                  variant="secondary"
-                  disabled={draftBusy || !requestText.trim() || !spaceId}
-                  onClick={() => {
-                    userTouchedRef.current = false;
-                    void runDraft(spaceId, requestText, null);
-                  }}
-                >
-                  {draftBusy ? <MatrixLoader size={13} active /> : <Sparkles size={13} />}
-                  Suggest setup
-                </Button>
-              </div>
-            </FieldRow>
+            <MonitorSourceField
+              userTouchedRef={userTouchedRef}
+              spaceId={spaceId}
+              requestText={requestText}
+              setRequestText={setRequestText}
+              draftBusy={draftBusy}
+              runDraft={runDraft}
+            />
           )}
 
           {draftBusy ? (
-            <ThinkingState
-              status="thinking"
-              title="Drafting monitor"
-              showTimer={false}
-              variant="panel"
-              collapsible={false}
-              steps={[
-                {
-                  id: "suggest",
-                  kind: "search",
-                  label:
-                    "Looking up current figures and suggesting conditions — you can already edit the form below",
-                  status: "active",
-                },
-              ]}
-            />
+            <DraftingNotice />
           ) : (
             (draft || draftError) && (
-              <div
-                className="rounded-[10px] border border-[var(--accent-line)] bg-[var(--accent-bg)] px-[13px] py-[11px] text-[12.5px] text-[var(--accent-ink)]"
-                role="status"
-              >
-                {draftError ? (
-                  <div>{draftError}</div>
-                ) : draft?.status === "ready" ? (
-                  <div>
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span>
-                        <strong>Suggested setup ready.</strong> Review the figures and conditions below before
-                        saving.
-                      </span>
-                      {draft.proposal && userTouchedRef.current && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => draft.proposal && applyProposal(draft.proposal)}
-                        >
-                          Apply suggestion
-                        </Button>
-                      )}
-                    </div>
-                    {draft.problem && <div className="mt-1">{draft.problem}</div>}
-                    {draft.readings.some((r) => r.status === "value") && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {draft.readings
-                          .filter((r) => r.status === "value")
-                          .map((r, i) => (
-                            <span
-                              key={`${r.subject}-${r.figure}-${i}`}
-                              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent-line)] bg-[var(--card)] px-2 py-0.5 text-xs text-[var(--text)]"
-                            >
-                              <span className="text-[var(--muted-text)]">
-                                {r.subject}: {r.figure}
-                              </span>
-                              <span className="font-semibold tabular-nums">{r.shown}</span>
-                              {r.evidence && <EvidenceLink evidence={r.evidence} context={{ spaceId }} />}
-                            </span>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-                ) : null}
-              </div>
+              <DraftResultNotice
+                userTouchedRef={userTouchedRef}
+                spaceId={spaceId}
+                draft={draft}
+                draftError={draftError}
+                applyProposal={applyProposal}
+              />
             )
           )}
 
           {mode === "create" && !fixedSpaceId && (
-            <FieldRow
-              label="Space"
-              htmlFor="mon-space"
-              hint="Checks only read sources this space is allowed to see."
-            >
-              <select
-                id="mon-space"
-                className="mon-select"
-                value={spaceId}
-                onChange={(e) => changeSpace(e.target.value)}
-              >
-                {memberSpaces.map((s) => (
-                  <option key={s.space_id} value={s.space_id}>
-                    {s.name} ({s.kind})
-                  </option>
-                ))}
-              </select>
-            </FieldRow>
+            <MonitorSpaceField memberSpaces={memberSpaces} spaceId={spaceId} changeSpace={changeSpace} />
           )}
 
           <FieldRow label="Monitor name" htmlFor="mon-name">
@@ -599,450 +1293,43 @@ export function MonitorFormModal({
             />
           </FieldRow>
 
-          <FieldRow
-            label="Subjects"
-            hint="Add several companies, funds, or issuers to turn this into a watchlist."
-            action={
-              form.subjects.length < 20 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => touch((p) => ({ ...p, subjects: [...p.subjects, ""] }))}
-                >
-                  <Plus size={12} /> Add subject
-                </Button>
-              )
-            }
-          >
-            <div className="flex flex-col gap-2">
-              {form.subjects.map((sub, idx) => (
-                <div key={idx} className="flex items-center gap-2 flex-wrap">
-                  <Input
-                    aria-label={`Subject ${idx + 1}`}
-                    value={sub}
-                    maxLength={120}
-                    placeholder={idx === 0 ? "Northwind Logistics" : "Harbor Utilities"}
-                    className="flex-[1_1_200px]"
-                    onFocus={() => {
-                      renamingRef.current = sub.trim();
-                    }}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      followRename(
-                        "subject",
-                        val,
-                        form.subjects.filter((_, i) => i !== idx),
-                      );
-                      touch((p) => ({ ...p, subjects: p.subjects.map((x, i) => (i === idx ? val : x)) }));
-                    }}
-                  />
-                  {form.subjects.length > 1 && (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Remove subject ${idx + 1}`}
-                      onClick={() =>
-                        touch((p) => ({ ...p, subjects: p.subjects.filter((_, i) => i !== idx) }))
-                      }
-                    >
-                      <Trash2 size={13} />
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </FieldRow>
+          <MonitorSubjectsField
+            form={form}
+            touch={touch}
+            renamingRef={renamingRef}
+            followRename={followRename}
+          />
 
-          <FieldRow
-            label="Figures or facts to track"
-            action={
-              form.figures.length < 8 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    touch((p) => ({ ...p, figures: [...p.figures, { key: nextKey(), name: "", note: "" }] }))
-                  }
-                >
-                  <Plus size={12} /> Add figure
-                </Button>
-              )
-            }
-          >
-            {form.figures.length === 0 ? (
-              <div className="text-xs text-[var(--muted-text)]">
-                No figures — this monitor will only watch for new documents mentioning your subjects.
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {form.figures.map((fig, idx) => (
-                  <div key={fig.key} className="flex items-center gap-2 flex-wrap">
-                    <Input
-                      aria-label={`Figure ${idx + 1} name`}
-                      value={fig.name}
-                      maxLength={120}
-                      placeholder="Covenant headroom"
-                      className="flex-[1_1_170px]"
-                      onFocus={() => {
-                        renamingRef.current = fig.name.trim();
-                      }}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        followRename(
-                          "figure",
-                          val,
-                          form.figures.filter((x) => x.key !== fig.key).map((x) => x.name),
-                        );
-                        touch((p) => ({
-                          ...p,
-                          figures: p.figures.map((x) => (x.key === fig.key ? { ...x, name: val } : x)),
-                        }));
-                      }}
-                    />
-                    <Input
-                      aria-label={`Figure ${idx + 1} note`}
-                      value={fig.note}
-                      maxLength={300}
-                      placeholder="Optional note (facility, test, period)"
-                      className="flex-[1_1_190px]"
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        touch((p) => ({
-                          ...p,
-                          figures: p.figures.map((x) => (x.key === fig.key ? { ...x, note: val } : x)),
-                        }));
-                      }}
-                    />
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Remove figure ${idx + 1}`}
-                      onClick={() =>
-                        touch((p) => ({ ...p, figures: p.figures.filter((x) => x.key !== fig.key) }))
-                      }
-                    >
-                      <Trash2 size={13} />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </FieldRow>
+          <MonitorFiguresField
+            form={form}
+            touch={touch}
+            renamingRef={renamingRef}
+            followRename={followRename}
+          />
 
-          <FieldRow
-            label="Alert when"
-            action={
-              form.conditions.length < 20 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => touch((p) => ({ ...p, conditions: [...p.conditions, makeCondition()] }))}
-                >
-                  <Plus size={12} /> Add condition
-                </Button>
-              )
-            }
-          >
-            <div className="flex flex-col gap-2">
-              {form.conditions.map((c, idx) => {
-                const updateCond = (patch: Partial<ConditionDraftRow>) =>
-                  touch((p) => ({
-                    ...p,
-                    conditions: p.conditions.map((x) => (x.key === c.key ? { ...x, ...patch } : x)),
-                  }));
-                const missSub = missingName(c, "subject");
-                const missFig = missingName(c, "figure");
-                return (
-                  <div
-                    key={c.key}
-                    className="flex flex-col gap-2 rounded-[9px] border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2.5"
-                  >
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <select
-                        aria-label={`Condition ${idx + 1} rule`}
-                        className="mon-select"
-                        value={c.type}
-                        onChange={(e) => updateCond({ type: e.target.value as ConditionType })}
-                      >
-                        {CONDITION_LABELS.map(([v, lbl]) => (
-                          <option key={v} value={v}>
-                            {lbl}
-                          </option>
-                        ))}
-                      </select>
+          <MonitorConditionsField
+            form={form}
+            touch={touch}
+            cleanSubjects={cleanSubjects}
+            cleanFigures={cleanFigures}
+            missingName={missingName}
+          />
 
-                      {(cleanSubjects.length > 1 || missSub) && (
-                        <select
-                          aria-label={`Condition ${idx + 1} subject`}
-                          className="mon-select"
-                          value={c.subject}
-                          onChange={(e) => updateCond({ subject: e.target.value })}
-                        >
-                          <option value="">All subjects</option>
-                          {missSub && <option value={c.subject}>{c.subject} (no longer listed)</option>}
-                          {cleanSubjects.map((s) => (
-                            <option key={s} value={s}>
-                              {s}
-                            </option>
-                          ))}
-                        </select>
-                      )}
+          <MonitorScheduleField
+            form={form}
+            tzChoices={tzChoices}
+            touch={touch}
+            docOnly={docOnly}
+            estimatedMonthly={estimatedMonthly}
+            toggleList={toggleList}
+          />
 
-                      {c.type !== "new_document" && (cleanFigures.length > 1 || missFig) && (
-                        <select
-                          aria-label={`Condition ${idx + 1} figure`}
-                          className="mon-select"
-                          value={c.figure}
-                          onChange={(e) => updateCond({ figure: e.target.value })}
-                        >
-                          <option value="">All figures</option>
-                          {missFig && <option value={c.figure}>{c.figure} (no longer listed)</option>}
-                          {cleanFigures.map((f) => (
-                            <option key={f.name} value={f.name}>
-                              {f.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-
-                      {form.conditions.length > 1 && (
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label={`Remove condition ${idx + 1}`}
-                          className="ml-auto"
-                          onClick={() =>
-                            touch((p) => ({ ...p, conditions: p.conditions.filter((x) => x.key !== c.key) }))
-                          }
-                        >
-                          <Trash2 size={13} />
-                        </Button>
-                      )}
-                    </div>
-
-                    {(c.type === "below" || c.type === "above" || c.type === "crosses") && (
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <Input
-                          aria-label={`Condition ${idx + 1} limit`}
-                          value={c.limit}
-                          maxLength={40}
-                          placeholder="Limit (e.g. 10%, 4.5x, $250m, BB-)"
-                          className="flex-[1_1_180px]"
-                          onChange={(e) => updateCond({ limit: e.target.value })}
-                        />
-                        <Input
-                          aria-label={`Condition ${idx + 1} margin`}
-                          value={c.margin}
-                          maxLength={40}
-                          placeholder="Margin (optional)"
-                          className="flex-[0_1_165px]"
-                          onChange={(e) => updateCond({ margin: e.target.value })}
-                        />
-                      </div>
-                    )}
-
-                    {c.type === "change" && (
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <Input
-                          aria-label={`Condition ${idx + 1} change amount`}
-                          value={c.by}
-                          maxLength={40}
-                          placeholder="Amount (e.g. 5%, 0.25x, $10m)"
-                          className="flex-[1_1_160px]"
-                          onChange={(e) => updateCond({ by: e.target.value })}
-                        />
-                        <select
-                          aria-label={`Condition ${idx + 1} direction`}
-                          className="mon-select"
-                          value={c.direction}
-                          onChange={(e) =>
-                            updateCond({ direction: e.target.value as "either" | "up" | "down" })
-                          }
-                        >
-                          <option value="either">Either direction</option>
-                          <option value="up">Rises only</option>
-                          <option value="down">Falls only</option>
-                        </select>
-                        <select
-                          aria-label={`Condition ${idx + 1} comparison base`}
-                          className="mon-select"
-                          value={c.since}
-                          onChange={(e) => updateCond({ since: e.target.value as "last" | "baseline" })}
-                        >
-                          <option value="last">Since last check</option>
-                          <option value="baseline">Since start</option>
-                        </select>
-                        <CheckItem
-                          checked={c.relative}
-                          onChange={(v) => updateCond({ relative: v })}
-                          label="% of value"
-                        />
-                      </div>
-                    )}
-
-                    {c.type === "becomes" && (
-                      <Input
-                        aria-label={`Condition ${idx + 1} target value`}
-                        value={c.value}
-                        maxLength={120}
-                        placeholder="Value (e.g. BB-, Negative, Default)"
-                        onChange={(e) => updateCond({ value: e.target.value })}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </FieldRow>
-
-          <FieldRow label="When to check">
-            {!docOnly && (
-              <div className="flex items-center gap-2 flex-wrap">
-                <select
-                  aria-label="Schedule frequency"
-                  className="mon-select"
-                  value={form.every}
-                  onChange={(e) => {
-                    const next = e.target.value as ScheduleEvery;
-                    const day =
-                      (next === "week" && form.day > 6) || (next === "month" && form.day < 1) ? 1 : form.day;
-                    touch({ every: next, day });
-                  }}
-                >
-                  <option value="none">No timer</option>
-                  <option value="hour">Every hour (weekdays 8:00–18:00)</option>
-                  <option value="day">Every day</option>
-                  <option value="weekday">Every weekday</option>
-                  <option value="week">Every week</option>
-                  <option value="month">Every month</option>
-                </select>
-
-                {form.every === "week" && (
-                  <select
-                    aria-label="Day of week"
-                    className="mon-select"
-                    value={Math.min(6, Math.max(0, form.day))}
-                    onChange={(e) => touch({ day: Number(e.target.value) })}
-                  >
-                    {WEEKDAYS.map((d, i) => (
-                      <option key={d} value={i}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {form.every === "month" && (
-                  <select
-                    aria-label="Day of month"
-                    className="mon-select"
-                    value={Math.max(1, Math.min(28, form.day))}
-                    onChange={(e) => touch({ day: Number(e.target.value) })}
-                  >
-                    {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-                      <option key={d} value={d}>
-                        Day {d}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {form.every !== "none" && form.every !== "hour" && (
-                  <Input
-                    aria-label="Check time"
-                    type="time"
-                    value={form.time}
-                    className="w-[132px]"
-                    onChange={(e) => touch({ time: e.target.value || "08:00" })}
-                  />
-                )}
-
-                {form.every !== "none" && (
-                  <select
-                    aria-label="Timezone"
-                    className="mon-select"
-                    value={form.timezone}
-                    onChange={(e) => touch({ timezone: e.target.value })}
-                  >
-                    {tzChoices.map((tz) => (
-                      <option key={tz} value={tz}>
-                        {tz}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-            )}
-
-            <div className="mt-1.5 flex gap-3 flex-wrap">
-              {CHANGE_SOURCES.filter(([, , hideOnDocOnly]) => !docOnly || !hideOnDocOnly).map(
-                ([src, label]) => (
-                  <CheckItem
-                    key={src}
-                    checked={form.onChanges.includes(src)}
-                    onChange={() => toggleList("onChanges", src)}
-                    label={label}
-                  />
-                ),
-              )}
-            </div>
-
-            <div className="mt-1 flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-xs text-[var(--muted-text)]">
-                {formatChecksEstimate(estimatedMonthly, form.onChanges)}
-              </span>
-              <label className="flex items-center gap-2 text-xs text-[var(--muted-text)]">
-                <span>Max checks/day</span>
-                <Input
-                  type="number"
-                  min={1}
-                  max={48}
-                  value={form.dailyLimit}
-                  onChange={(e) => touch({ dailyLimit: Number(e.target.value) })}
-                  className="w-[70px] h-[30px]"
-                />
-              </label>
-            </div>
-          </FieldRow>
-
-          <FieldRow label="Who to tell">
-            <div className="flex gap-3 flex-wrap">
-              <CheckItem
-                type="radio"
-                name="mon-tell"
-                checked={form.tell === "people"}
-                onChange={() => touch({ tell: "people" })}
-                label="Selected people"
-              />
-              <CheckItem
-                type="radio"
-                name="mon-tell"
-                checked={form.tell === "everyone"}
-                onChange={() => touch({ tell: "everyone" })}
-                label="Everyone in this space"
-              />
-            </div>
-
-            {form.tell === "people" && spacePeople.length > 0 && (
-              <div className="mt-1 flex gap-3 flex-wrap">
-                {spacePeople.map((p) => (
-                  <CheckItem
-                    key={p.principal_id}
-                    checked={form.tellPeople.includes(p.principal_id)}
-                    onChange={() => toggleList("tellPeople", p.principal_id)}
-                    label={p.display_name}
-                  />
-                ))}
-              </div>
-            )}
-
-            <CheckItem
-              className="mt-1.5"
-              checked={form.postInRoom}
-              onChange={(v) => touch({ postInRoom: v })}
-              label="Also post alerts in the conversation"
-            />
-          </FieldRow>
+          <MonitorRecipientsField
+            form={form}
+            touch={touch}
+            spacePeople={spacePeople}
+            toggleList={toggleList}
+          />
 
           {mode === "edit" && (
             <CheckItem
@@ -1059,22 +1346,13 @@ export function MonitorFormModal({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2.5 flex-wrap px-[18px] py-3 border-t border-[var(--line)] bg-[var(--panel)] shrink-0">
-          <span className="text-xs text-[var(--muted-text)]">
-            {mode === "edit"
-              ? "Existing history stays for unchanged names."
-              : formatChecksEstimate(estimatedMonthly, form.onChanges)}
-          </span>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button variant="ghost" onClick={onClose} disabled={saving}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="accent" disabled={saving}>
-              {saving && <Loader2 size={13} className="animate-spin" />}
-              {mode === "edit" ? "Save changes" : "Start watching"}
-            </Button>
-          </div>
-        </div>
+        <MonitorFormActions
+          mode={mode}
+          onClose={onClose}
+          form={form}
+          saving={saving}
+          estimatedMonthly={estimatedMonthly}
+        />
       </form>
     </MonitorDialog>
   );

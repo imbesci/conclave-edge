@@ -1,5 +1,5 @@
 import { Brain, ChevronDown, ExternalLink, Lock, Shield, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -122,6 +122,304 @@ function MemoryCard({
   );
 }
 
+type PreflightHeaderProps = {
+  onClose: () => void;
+  onManageMemories: (memoryId?: string) => void;
+  data: EligibleMemoriesResponse | null;
+};
+
+function PreflightHeader({ onClose, onManageMemories, data }: PreflightHeaderProps) {
+  return (
+    <div
+      style={{
+        flex: "none",
+        padding: "16px 18px 14px",
+        background: "var(--card)",
+        borderBottom: "1px solid var(--line)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <span
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 8,
+              background: "var(--accent-bg)",
+              border: "1px solid var(--accent-line)",
+              color: "var(--accent-ink)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <Brain size={15} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <h2
+              style={{
+                margin: 0,
+                fontSize: 15,
+                fontWeight: 600,
+                letterSpacing: "-0.01em",
+                color: "var(--text)",
+              }}
+            >
+              What this task can source
+            </h2>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+          <Button size="sm" variant="outline" onClick={() => onManageMemories()}>
+            Manage all <ExternalLink size={12} />
+          </Button>
+          <button
+            type="button"
+            className="head-icon-btn"
+            onClick={onClose}
+            aria-label="Close"
+            style={{ width: 28, height: 28 }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      </div>
+
+      <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45, color: "var(--muted-text)" }}>
+        Dry-run preview using the exact same eligibility rules the agent runtime uses. Nothing is read or
+        logged.
+      </p>
+
+      {data && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <Badge variant="outline">{data.total_eligible} eligible</Badge>
+          <Badge variant={data.always_active.length > 0 ? "success" : "outline"}>
+            {data.always_active.length} always active
+          </Badge>
+          <Badge variant="outline">{data.available_to_recall.length} searchable</Badge>
+          {(data.bridged || data.teams_bridged) && (
+            <Badge variant="warning">Bridged room · personal memories suppressed</Badge>
+          )}
+          {!data.autonomous_memory_enabled && <Badge variant="warning">Autonomous memory off</Badge>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type PreflightMemoriesProps = {
+  onManageMemories: (memoryId?: string) => void;
+  data: EligibleMemoriesResponse | null;
+  loading: boolean;
+  error: string | null;
+  exclusionsOpen: boolean;
+  setExclusionsOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function PreflightMemories({
+  onManageMemories,
+  data,
+  loading,
+  error,
+  exclusionsOpen,
+  setExclusionsOpen,
+}: PreflightMemoriesProps) {
+  return (
+    <div
+      style={{
+        flex: 1,
+        minHeight: 0,
+        overflowY: "auto",
+        padding: "16px 18px 24px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 18,
+      }}
+    >
+      {loading && (
+        <div
+          style={{
+            padding: "18px 14px",
+            borderRadius: 10,
+            border: "1px solid var(--line)",
+            background: "var(--card)",
+            fontSize: 13,
+            color: "var(--muted-text)",
+          }}
+        >
+          Checking eligible memories…
+        </div>
+      )}
+      {error && <div className="alert-box">{error}</div>}
+
+      {data && (
+        <>
+          <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                letterSpacing: "0.02em",
+                textTransform: "uppercase",
+                color: "var(--muted-text)",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <Shield size={13} /> Always active ({data.always_active.length})
+            </div>
+            {data.always_active.length === 0 ? (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: 10,
+                  border: "1px dashed var(--line)",
+                  background: "var(--surface-subtle)",
+                  fontSize: 12.5,
+                  color: "var(--muted-text)",
+                }}
+              >
+                No standing corrections, directives, or pinned notes in this room.
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {data.always_active.map((m) => (
+                  <MemoryCard key={m.memory_id} item={m} onEdit={onManageMemories} />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                letterSpacing: "0.02em",
+                textTransform: "uppercase",
+                color: "var(--muted-text)",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <Sparkles size={13} /> Available to recall ({data.available_to_recall.length})
+            </div>
+            {data.available_to_recall.length === 0 ? (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: 10,
+                  border: "1px dashed var(--line)",
+                  background: "var(--surface-subtle)",
+                  fontSize: 12.5,
+                  color: "var(--muted-text)",
+                }}
+              >
+                No additional searchable memories in scope.
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {data.available_to_recall.map((m) => (
+                  <MemoryCard key={m.memory_id} item={m} onEdit={onManageMemories} showRecallBadges />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {data.exclusions.length > 0 && (
+            <section
+              style={{
+                border: "1px solid var(--line)",
+                borderRadius: 10,
+                background: "var(--card)",
+                overflow: "hidden",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setExclusionsOpen((v) => !v)}
+                aria-expanded={exclusionsOpen}
+                style={{
+                  width: "100%",
+                  padding: "11px 14px",
+                  border: 0,
+                  background: "transparent",
+                  color: "var(--muted-text)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  cursor: "pointer",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  textAlign: "left",
+                }}
+              >
+                <span>Excluded memories of yours ({data.exclusions.length})</span>
+                <ChevronDown
+                  size={14}
+                  style={{
+                    transform: exclusionsOpen ? "rotate(180deg)" : "rotate(0deg)",
+                    transition: "transform 140ms ease",
+                  }}
+                />
+              </button>
+              {exclusionsOpen && (
+                <div style={{ borderTop: "1px solid var(--line)", display: "flex", flexDirection: "column" }}>
+                  {data.exclusions.map((ex, idx) => {
+                    const sc = memoryScopeMeta(ex.scope);
+                    return (
+                      <div
+                        key={ex.memory_id}
+                        style={{
+                          padding: "10px 14px",
+                          borderTop: idx > 0 ? "1px solid var(--line)" : undefined,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 4,
+                          background: "var(--surface-subtle)",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: 12.5,
+                              fontWeight: 550,
+                              color: "var(--text)",
+                              overflowWrap: "anywhere",
+                            }}
+                          >
+                            {ex.title}
+                          </span>
+                          <Badge variant={sc.variant}>{sc.label}</Badge>
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--muted-text)" }}>{ex.reason}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function MemoryPreflightDrawer({
   open = true,
   spaceId,
@@ -230,275 +528,16 @@ export function MemoryPreflightDrawer({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div
-          style={{
-            flex: "none",
-            padding: "16px 18px 14px",
-            background: "var(--card)",
-            borderBottom: "1px solid var(--line)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-              <span
-                style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: 8,
-                  background: "var(--accent-bg)",
-                  border: "1px solid var(--accent-line)",
-                  color: "var(--accent-ink)",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                }}
-              >
-                <Brain size={15} />
-              </span>
-              <div style={{ minWidth: 0 }}>
-                <h2
-                  style={{
-                    margin: 0,
-                    fontSize: 15,
-                    fontWeight: 600,
-                    letterSpacing: "-0.01em",
-                    color: "var(--text)",
-                  }}
-                >
-                  What this task can source
-                </h2>
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
-              <Button size="sm" variant="outline" onClick={() => onManageMemories()}>
-                Manage all <ExternalLink size={12} />
-              </Button>
-              <button
-                type="button"
-                className="head-icon-btn"
-                onClick={onClose}
-                aria-label="Close"
-                style={{ width: 28, height: 28 }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-          </div>
+        <PreflightHeader onClose={onClose} onManageMemories={onManageMemories} data={data} />
 
-          <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45, color: "var(--muted-text)" }}>
-            Dry-run preview using the exact same eligibility rules the agent runtime uses. Nothing is read or
-            logged.
-          </p>
-
-          {data && (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <Badge variant="outline">{data.total_eligible} eligible</Badge>
-              <Badge variant={data.always_active.length > 0 ? "success" : "outline"}>
-                {data.always_active.length} always active
-              </Badge>
-              <Badge variant="outline">{data.available_to_recall.length} searchable</Badge>
-              {(data.bridged || data.teams_bridged) && (
-                <Badge variant="warning">Bridged room · personal memories suppressed</Badge>
-              )}
-              {!data.autonomous_memory_enabled && <Badge variant="warning">Autonomous memory off</Badge>}
-            </div>
-          )}
-        </div>
-
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: "auto",
-            padding: "16px 18px 24px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 18,
-          }}
-        >
-          {loading && (
-            <div
-              style={{
-                padding: "18px 14px",
-                borderRadius: 10,
-                border: "1px solid var(--line)",
-                background: "var(--card)",
-                fontSize: 13,
-                color: "var(--muted-text)",
-              }}
-            >
-              Checking eligible memories…
-            </div>
-          )}
-          {error && <div className="alert-box">{error}</div>}
-
-          {data && (
-            <>
-              <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div
-                  style={{
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    letterSpacing: "0.02em",
-                    textTransform: "uppercase",
-                    color: "var(--muted-text)",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
-                  <Shield size={13} /> Always active ({data.always_active.length})
-                </div>
-                {data.always_active.length === 0 ? (
-                  <div
-                    style={{
-                      padding: "12px 14px",
-                      borderRadius: 10,
-                      border: "1px dashed var(--line)",
-                      background: "var(--surface-subtle)",
-                      fontSize: 12.5,
-                      color: "var(--muted-text)",
-                    }}
-                  >
-                    No standing corrections, directives, or pinned notes in this room.
-                  </div>
-                ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {data.always_active.map((m) => (
-                      <MemoryCard key={m.memory_id} item={m} onEdit={onManageMemories} />
-                    ))}
-                  </div>
-                )}
-              </section>
-
-              <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div
-                  style={{
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    letterSpacing: "0.02em",
-                    textTransform: "uppercase",
-                    color: "var(--muted-text)",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
-                  <Sparkles size={13} /> Available to recall ({data.available_to_recall.length})
-                </div>
-                {data.available_to_recall.length === 0 ? (
-                  <div
-                    style={{
-                      padding: "12px 14px",
-                      borderRadius: 10,
-                      border: "1px dashed var(--line)",
-                      background: "var(--surface-subtle)",
-                      fontSize: 12.5,
-                      color: "var(--muted-text)",
-                    }}
-                  >
-                    No additional searchable memories in scope.
-                  </div>
-                ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {data.available_to_recall.map((m) => (
-                      <MemoryCard key={m.memory_id} item={m} onEdit={onManageMemories} showRecallBadges />
-                    ))}
-                  </div>
-                )}
-              </section>
-
-              {data.exclusions.length > 0 && (
-                <section
-                  style={{
-                    border: "1px solid var(--line)",
-                    borderRadius: 10,
-                    background: "var(--card)",
-                    overflow: "hidden",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setExclusionsOpen((v) => !v)}
-                    aria-expanded={exclusionsOpen}
-                    style={{
-                      width: "100%",
-                      padding: "11px 14px",
-                      border: 0,
-                      background: "transparent",
-                      color: "var(--muted-text)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      cursor: "pointer",
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      textAlign: "left",
-                    }}
-                  >
-                    <span>Excluded memories of yours ({data.exclusions.length})</span>
-                    <ChevronDown
-                      size={14}
-                      style={{
-                        transform: exclusionsOpen ? "rotate(180deg)" : "rotate(0deg)",
-                        transition: "transform 140ms ease",
-                      }}
-                    />
-                  </button>
-                  {exclusionsOpen && (
-                    <div
-                      style={{ borderTop: "1px solid var(--line)", display: "flex", flexDirection: "column" }}
-                    >
-                      {data.exclusions.map((ex, idx) => {
-                        const sc = memoryScopeMeta(ex.scope);
-                        return (
-                          <div
-                            key={ex.memory_id}
-                            style={{
-                              padding: "10px 14px",
-                              borderTop: idx > 0 ? "1px solid var(--line)" : undefined,
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 4,
-                              background: "var(--surface-subtle)",
-                            }}
-                          >
-                            <div
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: 8,
-                              }}
-                            >
-                              <span
-                                style={{
-                                  fontSize: 12.5,
-                                  fontWeight: 550,
-                                  color: "var(--text)",
-                                  overflowWrap: "anywhere",
-                                }}
-                              >
-                                {ex.title}
-                              </span>
-                              <Badge variant={sc.variant}>{sc.label}</Badge>
-                            </div>
-                            <div style={{ fontSize: 12, color: "var(--muted-text)" }}>{ex.reason}</div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              )}
-            </>
-          )}
-        </div>
+        <PreflightMemories
+          onManageMemories={onManageMemories}
+          data={data}
+          loading={loading}
+          error={error}
+          exclusionsOpen={exclusionsOpen}
+          setExclusionsOpen={setExclusionsOpen}
+        />
       </div>
     </div>
   );

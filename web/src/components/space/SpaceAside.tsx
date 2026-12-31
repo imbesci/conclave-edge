@@ -10,7 +10,17 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type JSX,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { startVisibleInterval } from "@/lib/visibility-poll";
 
@@ -91,68 +101,23 @@ type SpaceAsideProps = {
   onApprovalsChanged: () => void;
 };
 
-export function SpaceAside({
-  space,
-  files,
+type UseAsideTabKeysOptions = {
+  memories: RoomMemory[];
+  focusNoteId: string | null | undefined;
+  setTab: (next: AsideTab) => void;
+  tabRefs: RefObject<Record<AsideTab, HTMLButtonElement | null>>;
+  asideScrollRef: RefObject<HTMLDivElement | null>;
+  setHighlightedNoteId: Dispatch<SetStateAction<string | null>>;
+};
+
+function useAsideTabKeys({
   memories,
   focusNoteId,
-  tasks,
-  approvals,
-  questions = [],
-  onShowMessage,
-  presence,
-  bindings,
-  mobileOpen = false,
-  tab: controlledTab,
-  onTabChange,
-  onCloseMobile,
-  onOpenArtifact,
-  onCompareFiles,
-  onAttachArtifactToSandbox,
-  onOpenTask,
-  onUploadFiles,
-  onOpenInvite,
-  onMemoriesChanged,
-  onDeleteMemory,
-  onRemoveScenario,
-  onBindingsChanged,
-  onApprovalsChanged,
-}: SpaceAsideProps) {
-  const closed = Boolean(space.closed_at);
-  const canDiff = true;
-  const canSandboxPython = useFeature("sandbox_python");
-  const canCalculators = useFeature("calculators");
-  const canPinnedMemory = useFeature("memory");
-  const canChatBridges = useFeature("microsoft_teams");
-  const canVerification = useFeature("verification");
-  const [asideWidth, setAsideWidth] = useState<number>(readAsideWidth);
-  const [resizing, setResizing] = useState(false);
-  const [internalTab, setInternalTab] = useState<AsideTab>("overview");
-  const tab = controlledTab ?? internalTab;
-  const setTab = useCallback(
-    (next: AsideTab) => {
-      if (onTabChange) onTabChange(next);
-      else setInternalTab(next);
-    },
-    [onTabChange],
-  );
-  const tabRefs = useRef<Record<AsideTab, HTMLButtonElement | null>>({
-    overview: null,
-    files: null,
-    runs: null,
-  });
-  const asideScrollRef = useRef<HTMLDivElement>(null);
-  const calcHeadingRef = useRef<HTMLSpanElement>(null);
-  const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!onTabChange) setInternalTab("overview");
-    setCompareMode(false);
-    setCompareLeft("");
-    setCompareRight("");
-    setPinFormOpen(false);
-  }, [space.space_id, onTabChange]);
-
+  setTab,
+  tabRefs,
+  asideScrollRef,
+  setHighlightedNoteId,
+}: UseAsideTabKeysOptions) {
   useEffect(() => {
     if (!focusNoteId || !memories.some((m) => m.memory_id === focusNoteId)) return;
     setTab("overview");
@@ -183,18 +148,28 @@ export function SpaceAside({
     setTab(nextTab);
     tabRefs.current[nextTab]?.focus();
   };
+  return handleTabKeyDown;
+}
 
-  const [pinFormOpen, setPinFormOpen] = useState(false);
-  const [pinTitle, setPinTitle] = useState("");
-  const [pinBody, setPinBody] = useState("");
-  const [pinning, setPinning] = useState(false);
+type UseAsideContentOptions = {
+  space: SpaceDetail;
+  files: Artifact[];
+  approvals: Approval[];
+  questions: Message[];
+  asideWidth: number;
+  setAsideWidth: Dispatch<SetStateAction<number>>;
+  setResizing: Dispatch<SetStateAction<boolean>>;
+};
 
-  const [compareMode, setCompareMode] = useState(false);
-  const [compareLeft, setCompareLeft] = useState("");
-  const [compareRight, setCompareRight] = useState("");
-  const [scenarioPickerOpen, setScenarioPickerOpen] = useState(false);
-  const [removingScenarioId, setRemovingScenarioId] = useState<string | null>(null);
-
+function useAsideContent({
+  space,
+  files,
+  approvals,
+  questions,
+  asideWidth,
+  setAsideWidth,
+  setResizing,
+}: UseAsideContentOptions) {
   const roomScenarios = useMemo(() => {
     const bySeries = new Map<string, Artifact>();
     for (const f of files) {
@@ -281,33 +256,50 @@ export function SpaceAside({
   ]
     .filter(Boolean)
     .join(", ");
-  const onlineIds = new Set(presence.map((p) => p.principal_id));
-  const activeTasks = tasks.filter(
-    (t) => !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status),
-  );
-  const allRecentTasks = tasks.slice(0, 30);
-
-  const createPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pinBody.trim() || pinning) return;
-    setPinning(true);
-    try {
-      await api.createMemory(space.space_id, {
-        title: pinTitle.trim() || "Pinned note",
-        body: pinBody.trim(),
-      });
-      setPinTitle("");
-      setPinBody("");
-      setPinFormOpen(false);
-      toast.success("Pinned to room context");
-      onMemoriesChanged();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not pin note");
-    } finally {
-      setPinning(false);
-    }
+  return {
+    roomScenarios,
+    nonScenarioFiles,
+    latestFiles,
+    fileTextStates,
+    startResize,
+    pendingApprovals,
+    waitingWords,
   };
+}
 
+type UseAsideActionsOptions = {
+  space: SpaceDetail;
+  onOpenArtifact: (artifactId: string) => void;
+  onAttachArtifactToSandbox: (artifact: Artifact) => void;
+  onMemoriesChanged: () => void;
+  onDeleteMemory: ((memoryId: string) => Promise<void>) | undefined;
+  onRemoveScenario: (artifact: Artifact) => Promise<void>;
+  onBindingsChanged: () => void;
+  closed: boolean;
+  canSandboxPython: boolean;
+  asideScrollRef: RefObject<HTMLDivElement | null>;
+  calcHeadingRef: RefObject<HTMLSpanElement | null>;
+  removingScenarioId: string | null;
+  setRemovingScenarioId: Dispatch<SetStateAction<string | null>>;
+  fileTextStates: Map<string, RoomFileItem>;
+};
+
+function useAsideActions({
+  space,
+  onOpenArtifact,
+  onAttachArtifactToSandbox,
+  onMemoriesChanged,
+  onDeleteMemory,
+  onRemoveScenario,
+  onBindingsChanged,
+  closed,
+  canSandboxPython,
+  asideScrollRef,
+  calcHeadingRef,
+  removingScenarioId,
+  setRemovingScenarioId,
+  fileTextStates,
+}: UseAsideActionsOptions) {
   const deletePin = async (memoryId: string) => {
     if (onDeleteMemory) {
       await onDeleteMemory(memoryId);
@@ -450,103 +442,823 @@ export function SpaceAside({
       </div>
     );
   };
+  return { deletePin, removeScenario, confirmLink, renderFileRow };
+}
+
+type FilesHeaderProps = {
+  onUploadFiles: (files: FileList) => void;
+  closed: boolean;
+  canDiff: true;
+  compareMode: boolean;
+  setCompareMode: Dispatch<SetStateAction<boolean>>;
+  compareLeft: string;
+  setCompareLeft: Dispatch<SetStateAction<string>>;
+  compareRight: string;
+  setCompareRight: Dispatch<SetStateAction<string>>;
+  nonScenarioFiles: Artifact[];
+  limit: number | undefined;
+};
+
+function FilesHeader({
+  onUploadFiles,
+  closed,
+  canDiff,
+  compareMode,
+  setCompareMode,
+  compareLeft,
+  setCompareLeft,
+  compareRight,
+  setCompareRight,
+  nonScenarioFiles,
+  limit,
+}: FilesHeaderProps) {
+  return (
+    <div className="sidecard-head">
+      <span className="sidecard-title">{limit ? "Active sources" : "Files"}</span>
+      <div className="sidecard-head-acts">
+        {canDiff && nonScenarioFiles.length >= 2 && (
+          <button
+            type="button"
+            className={cn("icon-tiny", compareMode && "is-on")}
+            title="Compare two files"
+            aria-label="Compare two files"
+            onClick={() => {
+              setCompareMode((m) => !m);
+              if (!compareLeft && nonScenarioFiles[0]) setCompareLeft(nonScenarioFiles[0].artifact_id);
+              if (!compareRight && nonScenarioFiles[1]) setCompareRight(nonScenarioFiles[1].artifact_id);
+            }}
+          >
+            <GitCompare size={13} />
+          </button>
+        )}
+        {!closed && (
+          <label className="icon-tiny" title="Upload files" aria-label="Upload files">
+            <Plus size={14} />
+            <input
+              type="file"
+              multiple
+              className="sr-only"
+              onChange={(e) => {
+                if (e.target.files?.length) onUploadFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type CompareFilesFormProps = {
+  onCompareFiles: (leftId: string, rightId: string) => void;
+  setCompareMode: Dispatch<SetStateAction<boolean>>;
+  compareLeft: string;
+  setCompareLeft: Dispatch<SetStateAction<string>>;
+  compareRight: string;
+  setCompareRight: Dispatch<SetStateAction<string>>;
+  nonScenarioFiles: Artifact[];
+};
+
+function CompareFilesForm({
+  onCompareFiles,
+  setCompareMode,
+  compareLeft,
+  setCompareLeft,
+  compareRight,
+  setCompareRight,
+  nonScenarioFiles,
+}: CompareFilesFormProps) {
+  return (
+    <div className="sidecard-form-card">
+      <select value={compareLeft} onChange={(e) => setCompareLeft(e.target.value)} className="version-select">
+        {nonScenarioFiles.map((f) => (
+          <option key={f.artifact_id} value={f.artifact_id}>
+            {f.title || f.name}
+            {f.version ? ` (v${f.version})` : ""}
+          </option>
+        ))}
+      </select>
+      <select
+        value={compareRight}
+        onChange={(e) => setCompareRight(e.target.value)}
+        className="version-select"
+      >
+        {nonScenarioFiles.map((f) => (
+          <option key={f.artifact_id} value={f.artifact_id}>
+            {f.title || f.name}
+            {f.version ? ` (v${f.version})` : ""}
+          </option>
+        ))}
+      </select>
+      <Button
+        size="sm"
+        variant="accent"
+        disabled={!compareLeft || !compareRight || compareLeft === compareRight}
+        onClick={() => {
+          onCompareFiles(compareLeft, compareRight);
+          setCompareMode(false);
+        }}
+      >
+        Compare selected
+      </Button>
+    </div>
+  );
+}
+
+type FilesListProps = {
+  setTab: (next: AsideTab) => void;
+  tabRefs: RefObject<Record<AsideTab, HTMLButtonElement | null>>;
+  latestFiles: Artifact[];
+  renderFileRow: (f: Artifact) => JSX.Element;
+  shownFiles: Artifact[];
+  moreCount: number;
+};
+
+function FilesList({ setTab, tabRefs, latestFiles, renderFileRow, shownFiles, moreCount }: FilesListProps) {
+  return (
+    <div className="sidecard-list">
+      {shownFiles.map(renderFileRow)}
+      {moreCount > 0 && (
+        <button
+          type="button"
+          className="sidecard-more-btn"
+          onClick={() => {
+            setTab("files");
+            window.requestAnimationFrame(() => tabRefs.current.files?.focus());
+          }}
+        >
+          View all {latestFiles.length} files →
+        </button>
+      )}
+    </div>
+  );
+}
+
+type AsideTabsProps = {
+  tasks: SpaceTaskSummary[];
+  tab: AsideTab;
+  setTab: (next: AsideTab) => void;
+  tabRefs: RefObject<Record<AsideTab, HTMLButtonElement | null>>;
+  handleTabKeyDown: (e: React.KeyboardEvent, current: AsideTab) => void;
+  latestFiles: Artifact[];
+  waitingWords: string;
+  activeTasks: SpaceTaskSummary[];
+};
+
+function AsideTabs({
+  tasks,
+  tab,
+  setTab,
+  tabRefs,
+  handleTabKeyDown,
+  latestFiles,
+  waitingWords,
+  activeTasks,
+}: AsideTabsProps) {
+  return (
+    <div className="aside-tabs" role="tablist" aria-label="Room context tabs">
+      <button
+        ref={(el) => {
+          tabRefs.current.overview = el;
+        }}
+        id="aside-tab-overview"
+        type="button"
+        role="tab"
+        tabIndex={tab === "overview" ? 0 : -1}
+        aria-selected={tab === "overview"}
+        aria-controls="aside-panel-overview"
+        className={cn("aside-tab", tab === "overview" && "is-on")}
+        onKeyDown={(e) => handleTabKeyDown(e, "overview")}
+        onClick={() => setTab("overview")}
+      >
+        {waitingWords && <span className="aside-tab-dot is-warn" aria-hidden="true" title={waitingWords} />}
+        <span>Overview</span>
+        {waitingWords && <span className="sr-only">{`, ${waitingWords}`}</span>}
+      </button>
+      <button
+        ref={(el) => {
+          tabRefs.current.files = el;
+        }}
+        id="aside-tab-files"
+        type="button"
+        role="tab"
+        tabIndex={tab === "files" ? 0 : -1}
+        aria-selected={tab === "files"}
+        aria-controls="aside-panel-files"
+        className={cn("aside-tab", tab === "files" && "is-on")}
+        onKeyDown={(e) => handleTabKeyDown(e, "files")}
+        onClick={() => setTab("files")}
+      >
+        <span>Files</span>
+        {latestFiles.length > 0 && <span className="aside-tab-ct">· {latestFiles.length}</span>}
+      </button>
+      <button
+        ref={(el) => {
+          tabRefs.current.runs = el;
+        }}
+        id="aside-tab-runs"
+        type="button"
+        role="tab"
+        tabIndex={tab === "runs" ? 0 : -1}
+        aria-selected={tab === "runs"}
+        aria-controls="aside-panel-runs"
+        className={cn("aside-tab", tab === "runs" && "is-on")}
+        onKeyDown={(e) => handleTabKeyDown(e, "runs")}
+        onClick={() => setTab("runs")}
+      >
+        {activeTasks.length > 0 && <span className="dot running aside-tab-dot" aria-hidden="true" />}
+        <span>Runs</span>
+        {tasks.length > 0 && <span className="aside-tab-ct">· {tasks.length}</span>}
+      </button>
+    </div>
+  );
+}
+
+type PendingApprovalsSectionProps = {
+  space: SpaceDetail;
+  onApprovalsChanged: () => void;
+  pendingApprovals: Approval[];
+};
+
+function PendingApprovalsSection({
+  space,
+  onApprovalsChanged,
+  pendingApprovals,
+}: PendingApprovalsSectionProps) {
+  return (
+    <section className="sidecard-sec" aria-label="Waiting for approval">
+      <div className="sidecard-head">
+        <span className="sidecard-title sidecard-title-warn">
+          Waiting for approval · {pendingApprovals.length}
+        </span>
+      </div>
+      <div className="sidecard-list">
+        {pendingApprovals.map((a) => (
+          <ApprovalCard
+            key={a.approval_id}
+            approval={{ ...a, space_id: a.space_id || space.space_id }}
+            compact
+            onDecided={() => onApprovalsChanged()}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+type WaitingQuestionsSectionProps = {
+  questions: Message[];
+  onShowMessage: ((messageId: string) => void) | undefined;
+};
+
+function WaitingQuestionsSection({ questions, onShowMessage }: WaitingQuestionsSectionProps) {
+  return (
+    <section className="sidecard-sec" aria-label="Waiting for an answer">
+      <div className="sidecard-head">
+        <span className="sidecard-title sidecard-title-warn">Waiting for an answer · {questions.length}</span>
+      </div>
+      <div className="sidecard-list">
+        {questions.map((q) => (
+          <div key={q.message_id} className="approval-card is-compact" style={{ fontSize: 13 }}>
+            <div style={{ overflowWrap: "anywhere" }}>{String(q.body.spec?.question ?? "")}</div>
+            <button type="button" className="link-btn" onClick={() => onShowMessage?.(q.message_id)}>
+              Show in chat
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+type CalculatorsSectionProps = {
+  closed: boolean;
+  calcHeadingRef: RefObject<HTMLSpanElement | null>;
+  setScenarioPickerOpen: Dispatch<SetStateAction<boolean>>;
+  removingScenarioId: string | null;
+  roomScenarios: Artifact[];
+  removeScenario: (sc: Artifact) => Promise<void>;
+};
+
+function CalculatorsSection({
+  closed,
+  calcHeadingRef,
+  setScenarioPickerOpen,
+  removingScenarioId,
+  roomScenarios,
+  removeScenario,
+}: CalculatorsSectionProps) {
+  return (
+    <section className="sidecard-sec" aria-label="Calculators">
+      <div className="sidecard-head">
+        <span ref={calcHeadingRef} tabIndex={-1} className="sidecard-title">
+          {roomScenarios.length === 1 ? "Linked calculator" : "Calculators"}
+        </span>
+        {!closed && (
+          <button
+            type="button"
+            className="icon-tiny"
+            title="New calculator"
+            aria-label="New calculator"
+            onClick={() => setScenarioPickerOpen(true)}
+          >
+            <Plus size={14} />
+          </button>
+        )}
+      </div>
+      {roomScenarios.length > 0 ? (
+        <div className="sidecard-list">
+          {roomScenarios.map((sc) => {
+            const title = sc.title || sc.name;
+            const hl = Array.isArray(sc.meta?.headline)
+              ? (sc.meta.headline as ScenarioHeadline[]).slice(0, 2)
+              : [];
+            return (
+              <div key={sc.artifact_id} className="sidecard-calc-card is-link">
+                <div className="sidecard-calc-top">
+                  <button
+                    type="button"
+                    className="link-cover sidecard-calc-title truncate"
+                    onClick={() => navigateToScenario(sc.artifact_id)}
+                  >
+                    {title}
+                  </button>
+                  <span className="sidecard-calc-open">
+                    {sc.version ? <span className="lbl">v{sc.version}</span> : null}
+                    <ArrowUpRight size={13} aria-hidden="true" />
+                    {!closed && sc.can_remove === true && (
+                      <button
+                        type="button"
+                        className="icon-tiny sidecard-row-act above"
+                        title="Remove calculator from this room"
+                        aria-label={`Remove ${title} from room`}
+                        disabled={removingScenarioId === sc.artifact_id}
+                        onClick={() => void removeScenario(sc)}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    )}
+                  </span>
+                </div>
+                {hl.length > 0 && (
+                  <div className="sidecard-calc-nums">
+                    {hl.map((h, i) => (
+                      <div key={i} className="sidecard-calc-stat">
+                        <span className="sidecard-calc-k">{h.label}</span>
+                        <strong className="sidecard-calc-v">{h.text}</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="sidecard-empty">
+          {closed ? "No calculators linked." : "Add a calculator model with +."}
+        </div>
+      )}
+    </section>
+  );
+}
+
+type PinnedMemoriesSectionProps = {
+  memories: RoomMemory[];
+  closed: boolean;
+  highlightedNoteId: string | null;
+  pinFormOpen: boolean;
+  setPinFormOpen: Dispatch<SetStateAction<boolean>>;
+  pinTitle: string;
+  setPinTitle: Dispatch<SetStateAction<string>>;
+  pinBody: string;
+  setPinBody: Dispatch<SetStateAction<string>>;
+  pinning: boolean;
+  createPin: (e: React.FormEvent) => Promise<void>;
+  deletePin: (memoryId: string) => Promise<void>;
+};
+
+function PinnedMemoriesSection({
+  memories,
+  closed,
+  highlightedNoteId,
+  pinFormOpen,
+  setPinFormOpen,
+  pinTitle,
+  setPinTitle,
+  pinBody,
+  setPinBody,
+  pinning,
+  createPin,
+  deletePin,
+}: PinnedMemoriesSectionProps) {
+  return (
+    <section className="sidecard-sec" aria-label="Pinned for agents">
+      <div className="sidecard-head">
+        <span className="sidecard-title">Pinned for agents</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <a href="/memories" className="link-btn" style={{ fontSize: 11.5 }}>
+            All memories
+          </a>
+          {!closed && (
+            <button
+              type="button"
+              className="icon-tiny"
+              title="Add a note the agents always keep in mind"
+              aria-label="Add a pinned note"
+              onClick={() => setPinFormOpen((o) => !o)}
+            >
+              <Plus size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {pinFormOpen && (
+        <form onSubmit={(e) => void createPin(e)} className="sidecard-form-card">
+          <input
+            value={pinTitle}
+            onChange={(e) => setPinTitle(e.target.value)}
+            placeholder="Note title"
+            className="sidecard-input"
+          />
+          <textarea
+            rows={3}
+            required
+            value={pinBody}
+            onChange={(e) => setPinBody(e.target.value)}
+            placeholder="Key assumption, thesis, or constraint for agents in this space…"
+            className="sidecard-textarea"
+          />
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+            <Button size="sm" variant="ghost" onClick={() => setPinFormOpen(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="accent" type="submit" disabled={pinning}>
+              Save
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {memories.length > 0 ? (
+        <div className="sidecard-list">
+          {memories.map((m) => (
+            <div
+              key={m.memory_id}
+              data-note-id={m.memory_id}
+              data-highlighted={highlightedNoteId === m.memory_id ? "true" : undefined}
+              className={cn("sidecard-pin-card", highlightedNoteId === m.memory_id && "is-search-focus")}
+            >
+              <div className="sidecard-pin-top">
+                <strong className="sidecard-pin-title">{m.title}</strong>
+                {!closed && (
+                  <button
+                    type="button"
+                    className="icon-tiny sidecard-row-act"
+                    title="Remove pinned note"
+                    aria-label="Remove pinned note"
+                    onClick={() => void deletePin(m.memory_id)}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                )}
+              </div>
+              <div className="sidecard-pin-body">
+                {m.body.slice(0, 200)}
+                {m.body.length > 200 ? "…" : ""}
+              </div>
+              {m.agent_visible === false && (
+                <div className="lbl" style={{ marginTop: 4, color: "var(--warn-ink)" }}>
+                  Pre-join epoch · hidden from agents
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : !pinFormOpen ? (
+        <div className="sidecard-empty">
+          {closed ? "No pinned notes." : "Pin key assumptions or rules for agents."}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+type PeopleSectionProps = {
+  space: SpaceDetail;
+  onOpenInvite: () => void;
+  closed: boolean;
+  onlineIds: Set<string>;
+};
+
+function PeopleSection({ space, onOpenInvite, closed, onlineIds }: PeopleSectionProps) {
+  return (
+    <section className="sidecard-sec" aria-label="People">
+      <div className="sidecard-head">
+        <span className="sidecard-title">People · {space.people.length}</span>
+        {space.kind === "private" && !closed && (
+          <button
+            type="button"
+            className="icon-tiny"
+            title="Invite people"
+            aria-label="Invite people"
+            onClick={onOpenInvite}
+          >
+            <UserPlus size={13} />
+          </button>
+        )}
+      </div>
+      <div className="sidecard-list">
+        {space.people.map((p) => (
+          <div key={p.principal_id} className="aside-person-row">
+            <Avatar pid={p.principal_id} name={p.display_name} />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
+                {p.display_name}
+              </div>
+            </div>
+            {onlineIds.has(p.principal_id) && (
+              <span className="dot done" title="Viewing now" aria-label="Online" />
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+type LinkedChannelsSectionProps = {
+  bindings: ChannelBinding[];
+  closed: boolean;
+  confirmLink: (bindingId: string, externalUserId: string) => Promise<void>;
+};
+
+function LinkedChannelsSection({ bindings, closed, confirmLink }: LinkedChannelsSectionProps) {
+  return (
+    <section className="sidecard-sec" aria-label="Linked channels">
+      <div className="sidecard-head">
+        <span className="sidecard-title">Linked channels</span>
+      </div>
+      <div className="sidecard-list">
+        {bindings.map((b) => (
+          <div key={b.binding_id} className="sidecard-bridge-card">
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+              <Badge variant="outline" className="shrink-0">
+                {b.provider}
+              </Badge>
+              <strong style={{ fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }}>
+                {b.external_channel_name || b.external_channel_id}
+              </strong>
+            </div>
+            {!closed &&
+              (b.my_pending_links ?? []).map((extId) => (
+                <div
+                  key={extId}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 6,
+                    marginTop: 6,
+                  }}
+                >
+                  <span className="lbl">Confirm link: {extId}</span>
+                  <Button size="sm" variant="accent" onClick={() => void confirmLink(b.binding_id, extId)}>
+                    <CheckCircle2 size={12} /> Confirm
+                  </Button>
+                </div>
+              ))}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+type RecentRunsSectionProps = {
+  onOpenTask: (taskId: string) => void;
+  activeTasks: SpaceTaskSummary[];
+  allRecentTasks: SpaceTaskSummary[];
+};
+
+function RecentRunsSection({ onOpenTask, activeTasks, allRecentTasks }: RecentRunsSectionProps) {
+  return (
+    <section className="sidecard-sec" aria-label="Runs">
+      <div className="sidecard-head">
+        <span className="sidecard-title">Recent runs</span>
+        {activeTasks.length > 0 && (
+          <span className="lbl" style={{ color: "var(--accent-ink)" }}>
+            {activeTasks.length} running
+          </span>
+        )}
+      </div>
+      {allRecentTasks.length > 0 ? (
+        <div className="sidecard-list">
+          {allRecentTasks.map((t) => {
+            const live = !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status);
+            return (
+              <button
+                key={t.task_id}
+                type="button"
+                className="sidecard-run-row"
+                title={t.prompt ?? undefined}
+                onClick={() => onOpenTask(t.task_id)}
+              >
+                <span className={cn("dot", live ? "running" : t.status === "failed" ? "failed" : "done")} />
+                <span className="truncate" style={{ flex: 1, textAlign: "left" }}>
+                  {runTitle(t)}
+                </span>
+                {(live || t.status === "failed") && (
+                  <span className="lbl">{live ? "running" : "failed"}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="sidecard-empty">No agent runs in this space yet.</div>
+      )}
+    </section>
+  );
+}
+
+export function SpaceAside({
+  space,
+  files,
+  memories,
+  focusNoteId,
+  tasks,
+  approvals,
+  questions = [],
+  onShowMessage,
+  presence,
+  bindings,
+  mobileOpen = false,
+  tab: controlledTab,
+  onTabChange,
+  onCloseMobile,
+  onOpenArtifact,
+  onCompareFiles,
+  onAttachArtifactToSandbox,
+  onOpenTask,
+  onUploadFiles,
+  onOpenInvite,
+  onMemoriesChanged,
+  onDeleteMemory,
+  onRemoveScenario,
+  onBindingsChanged,
+  onApprovalsChanged,
+}: SpaceAsideProps) {
+  const closed = Boolean(space.closed_at);
+  const canDiff = true;
+  const canSandboxPython = useFeature("sandbox_python");
+  const canCalculators = useFeature("calculators");
+  const canPinnedMemory = useFeature("memory");
+  const canChatBridges = useFeature("microsoft_teams");
+  const canVerification = useFeature("verification");
+  const [asideWidth, setAsideWidth] = useState<number>(readAsideWidth);
+  const [resizing, setResizing] = useState(false);
+  const [internalTab, setInternalTab] = useState<AsideTab>("overview");
+  const tab = controlledTab ?? internalTab;
+  const setTab = useCallback(
+    (next: AsideTab) => {
+      if (onTabChange) onTabChange(next);
+      else setInternalTab(next);
+    },
+    [onTabChange],
+  );
+  const tabRefs = useRef<Record<AsideTab, HTMLButtonElement | null>>({
+    overview: null,
+    files: null,
+    runs: null,
+  });
+  const asideScrollRef = useRef<HTMLDivElement>(null);
+  const calcHeadingRef = useRef<HTMLSpanElement>(null);
+  const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!onTabChange) setInternalTab("overview");
+    setCompareMode(false);
+    setCompareLeft("");
+    setCompareRight("");
+    setPinFormOpen(false);
+  }, [space.space_id, onTabChange]);
+
+  const handleTabKeyDown = useAsideTabKeys({
+    memories,
+    focusNoteId,
+    setTab,
+    tabRefs,
+    asideScrollRef,
+    setHighlightedNoteId,
+  });
+
+  const [pinFormOpen, setPinFormOpen] = useState(false);
+  const [pinTitle, setPinTitle] = useState("");
+  const [pinBody, setPinBody] = useState("");
+  const [pinning, setPinning] = useState(false);
+
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareLeft, setCompareLeft] = useState("");
+  const [compareRight, setCompareRight] = useState("");
+  const [scenarioPickerOpen, setScenarioPickerOpen] = useState(false);
+  const [removingScenarioId, setRemovingScenarioId] = useState<string | null>(null);
+
+  const {
+    roomScenarios,
+    nonScenarioFiles,
+    latestFiles,
+    fileTextStates,
+    startResize,
+    pendingApprovals,
+    waitingWords,
+  } = useAsideContent({ space, files, approvals, questions, asideWidth, setAsideWidth, setResizing });
+  const onlineIds = new Set(presence.map((p) => p.principal_id));
+  const activeTasks = tasks.filter(
+    (t) => !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status),
+  );
+  const allRecentTasks = tasks.slice(0, 30);
+
+  const createPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pinBody.trim() || pinning) return;
+    setPinning(true);
+    try {
+      await api.createMemory(space.space_id, {
+        title: pinTitle.trim() || "Pinned note",
+        body: pinBody.trim(),
+      });
+      setPinTitle("");
+      setPinBody("");
+      setPinFormOpen(false);
+      toast.success("Pinned to room context");
+      onMemoriesChanged();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not pin note");
+    } finally {
+      setPinning(false);
+    }
+  };
+
+  const { deletePin, removeScenario, confirmLink, renderFileRow } = useAsideActions({
+    space,
+    onOpenArtifact,
+    onAttachArtifactToSandbox,
+    onMemoriesChanged,
+    onDeleteMemory,
+    onRemoveScenario,
+    onBindingsChanged,
+    closed,
+    canSandboxPython,
+    asideScrollRef,
+    calcHeadingRef,
+    removingScenarioId,
+    setRemovingScenarioId,
+    fileTextStates,
+  });
 
   const renderFilesSection = (limit?: number) => {
     const shownFiles = limit ? latestFiles.slice(0, limit) : latestFiles;
     const moreCount = limit ? Math.max(0, latestFiles.length - limit) : 0;
     return (
       <section className="sidecard-sec" data-testid="conclave-aside-files" aria-label="Files">
-        <div className="sidecard-head">
-          <span className="sidecard-title">{limit ? "Active sources" : "Files"}</span>
-          <div className="sidecard-head-acts">
-            {canDiff && nonScenarioFiles.length >= 2 && (
-              <button
-                type="button"
-                className={cn("icon-tiny", compareMode && "is-on")}
-                title="Compare two files"
-                aria-label="Compare two files"
-                onClick={() => {
-                  setCompareMode((m) => !m);
-                  if (!compareLeft && nonScenarioFiles[0]) setCompareLeft(nonScenarioFiles[0].artifact_id);
-                  if (!compareRight && nonScenarioFiles[1]) setCompareRight(nonScenarioFiles[1].artifact_id);
-                }}
-              >
-                <GitCompare size={13} />
-              </button>
-            )}
-            {!closed && (
-              <label className="icon-tiny" title="Upload files" aria-label="Upload files">
-                <Plus size={14} />
-                <input
-                  type="file"
-                  multiple
-                  className="sr-only"
-                  onChange={(e) => {
-                    if (e.target.files?.length) onUploadFiles(e.target.files);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-            )}
-          </div>
-        </div>
+        <FilesHeader
+          onUploadFiles={onUploadFiles}
+          closed={closed}
+          canDiff={canDiff}
+          compareMode={compareMode}
+          setCompareMode={setCompareMode}
+          compareLeft={compareLeft}
+          setCompareLeft={setCompareLeft}
+          compareRight={compareRight}
+          setCompareRight={setCompareRight}
+          nonScenarioFiles={nonScenarioFiles}
+          limit={limit}
+        />
 
         {canDiff && compareMode && nonScenarioFiles.length >= 2 && (
-          <div className="sidecard-form-card">
-            <select
-              value={compareLeft}
-              onChange={(e) => setCompareLeft(e.target.value)}
-              className="version-select"
-            >
-              {nonScenarioFiles.map((f) => (
-                <option key={f.artifact_id} value={f.artifact_id}>
-                  {f.title || f.name}
-                  {f.version ? ` (v${f.version})` : ""}
-                </option>
-              ))}
-            </select>
-            <select
-              value={compareRight}
-              onChange={(e) => setCompareRight(e.target.value)}
-              className="version-select"
-            >
-              {nonScenarioFiles.map((f) => (
-                <option key={f.artifact_id} value={f.artifact_id}>
-                  {f.title || f.name}
-                  {f.version ? ` (v${f.version})` : ""}
-                </option>
-              ))}
-            </select>
-            <Button
-              size="sm"
-              variant="accent"
-              disabled={!compareLeft || !compareRight || compareLeft === compareRight}
-              onClick={() => {
-                onCompareFiles(compareLeft, compareRight);
-                setCompareMode(false);
-              }}
-            >
-              Compare selected
-            </Button>
-          </div>
+          <CompareFilesForm
+            onCompareFiles={onCompareFiles}
+            setCompareMode={setCompareMode}
+            compareLeft={compareLeft}
+            setCompareLeft={setCompareLeft}
+            compareRight={compareRight}
+            setCompareRight={setCompareRight}
+            nonScenarioFiles={nonScenarioFiles}
+          />
         )}
 
         {shownFiles.length > 0 ? (
-          <div className="sidecard-list">
-            {shownFiles.map(renderFileRow)}
-            {moreCount > 0 && (
-              <button
-                type="button"
-                className="sidecard-more-btn"
-                onClick={() => {
-                  setTab("files");
-                  window.requestAnimationFrame(() => tabRefs.current.files?.focus());
-                }}
-              >
-                View all {latestFiles.length} files →
-              </button>
-            )}
-          </div>
+          <FilesList
+            setTab={setTab}
+            tabRefs={tabRefs}
+            latestFiles={latestFiles}
+            renderFileRow={renderFileRow}
+            shownFiles={shownFiles}
+            moreCount={moreCount}
+          />
         ) : (
           <div className="sidecard-empty">
             {closed ? "No files in this room." : "Drop files here or tap + to add sources."}
@@ -581,63 +1293,16 @@ export function SpaceAside({
           </div>
         )}
 
-        <div className="aside-tabs" role="tablist" aria-label="Room context tabs">
-          <button
-            ref={(el) => {
-              tabRefs.current.overview = el;
-            }}
-            id="aside-tab-overview"
-            type="button"
-            role="tab"
-            tabIndex={tab === "overview" ? 0 : -1}
-            aria-selected={tab === "overview"}
-            aria-controls="aside-panel-overview"
-            className={cn("aside-tab", tab === "overview" && "is-on")}
-            onKeyDown={(e) => handleTabKeyDown(e, "overview")}
-            onClick={() => setTab("overview")}
-          >
-            {waitingWords && (
-              <span className="aside-tab-dot is-warn" aria-hidden="true" title={waitingWords} />
-            )}
-            <span>Overview</span>
-            {waitingWords && <span className="sr-only">{`, ${waitingWords}`}</span>}
-          </button>
-          <button
-            ref={(el) => {
-              tabRefs.current.files = el;
-            }}
-            id="aside-tab-files"
-            type="button"
-            role="tab"
-            tabIndex={tab === "files" ? 0 : -1}
-            aria-selected={tab === "files"}
-            aria-controls="aside-panel-files"
-            className={cn("aside-tab", tab === "files" && "is-on")}
-            onKeyDown={(e) => handleTabKeyDown(e, "files")}
-            onClick={() => setTab("files")}
-          >
-            <span>Files</span>
-            {latestFiles.length > 0 && <span className="aside-tab-ct">· {latestFiles.length}</span>}
-          </button>
-          <button
-            ref={(el) => {
-              tabRefs.current.runs = el;
-            }}
-            id="aside-tab-runs"
-            type="button"
-            role="tab"
-            tabIndex={tab === "runs" ? 0 : -1}
-            aria-selected={tab === "runs"}
-            aria-controls="aside-panel-runs"
-            className={cn("aside-tab", tab === "runs" && "is-on")}
-            onKeyDown={(e) => handleTabKeyDown(e, "runs")}
-            onClick={() => setTab("runs")}
-          >
-            {activeTasks.length > 0 && <span className="dot running aside-tab-dot" aria-hidden="true" />}
-            <span>Runs</span>
-            {tasks.length > 0 && <span className="aside-tab-ct">· {tasks.length}</span>}
-          </button>
-        </div>
+        <AsideTabs
+          tasks={tasks}
+          tab={tab}
+          setTab={setTab}
+          tabRefs={tabRefs}
+          handleTabKeyDown={handleTabKeyDown}
+          latestFiles={latestFiles}
+          waitingWords={waitingWords}
+          activeTasks={activeTasks}
+        />
 
         <div
           ref={asideScrollRef}
@@ -650,296 +1315,58 @@ export function SpaceAside({
           {tab === "overview" && (
             <>
               {pendingApprovals.length > 0 && (
-                <section className="sidecard-sec" aria-label="Waiting for approval">
-                  <div className="sidecard-head">
-                    <span className="sidecard-title sidecard-title-warn">
-                      Waiting for approval · {pendingApprovals.length}
-                    </span>
-                  </div>
-                  <div className="sidecard-list">
-                    {pendingApprovals.map((a) => (
-                      <ApprovalCard
-                        key={a.approval_id}
-                        approval={{ ...a, space_id: a.space_id || space.space_id }}
-                        compact
-                        onDecided={() => onApprovalsChanged()}
-                      />
-                    ))}
-                  </div>
-                </section>
+                <PendingApprovalsSection
+                  space={space}
+                  onApprovalsChanged={onApprovalsChanged}
+                  pendingApprovals={pendingApprovals}
+                />
               )}
 
               {questions.length > 0 && (
-                <section className="sidecard-sec" aria-label="Waiting for an answer">
-                  <div className="sidecard-head">
-                    <span className="sidecard-title sidecard-title-warn">
-                      Waiting for an answer · {questions.length}
-                    </span>
-                  </div>
-                  <div className="sidecard-list">
-                    {questions.map((q) => (
-                      <div key={q.message_id} className="approval-card is-compact" style={{ fontSize: 13 }}>
-                        <div style={{ overflowWrap: "anywhere" }}>{String(q.body.spec?.question ?? "")}</div>
-                        <button
-                          type="button"
-                          className="link-btn"
-                          onClick={() => onShowMessage?.(q.message_id)}
-                        >
-                          Show in chat
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </section>
+                <WaitingQuestionsSection questions={questions} onShowMessage={onShowMessage} />
               )}
 
               {renderFilesSection(5)}
 
               {canCalculators && (
-                <section className="sidecard-sec" aria-label="Calculators">
-                  <div className="sidecard-head">
-                    <span ref={calcHeadingRef} tabIndex={-1} className="sidecard-title">
-                      {roomScenarios.length === 1 ? "Linked calculator" : "Calculators"}
-                    </span>
-                    {!closed && (
-                      <button
-                        type="button"
-                        className="icon-tiny"
-                        title="New calculator"
-                        aria-label="New calculator"
-                        onClick={() => setScenarioPickerOpen(true)}
-                      >
-                        <Plus size={14} />
-                      </button>
-                    )}
-                  </div>
-                  {roomScenarios.length > 0 ? (
-                    <div className="sidecard-list">
-                      {roomScenarios.map((sc) => {
-                        const title = sc.title || sc.name;
-                        const hl = Array.isArray(sc.meta?.headline)
-                          ? (sc.meta.headline as ScenarioHeadline[]).slice(0, 2)
-                          : [];
-                        return (
-                          <div key={sc.artifact_id} className="sidecard-calc-card is-link">
-                            <div className="sidecard-calc-top">
-                              <button
-                                type="button"
-                                className="link-cover sidecard-calc-title truncate"
-                                onClick={() => navigateToScenario(sc.artifact_id)}
-                              >
-                                {title}
-                              </button>
-                              <span className="sidecard-calc-open">
-                                {sc.version ? <span className="lbl">v{sc.version}</span> : null}
-                                <ArrowUpRight size={13} aria-hidden="true" />
-                                {!closed && sc.can_remove === true && (
-                                  <button
-                                    type="button"
-                                    className="icon-tiny sidecard-row-act above"
-                                    title="Remove calculator from this room"
-                                    aria-label={`Remove ${title} from room`}
-                                    disabled={removingScenarioId === sc.artifact_id}
-                                    onClick={() => void removeScenario(sc)}
-                                  >
-                                    <Trash2 size={11} />
-                                  </button>
-                                )}
-                              </span>
-                            </div>
-                            {hl.length > 0 && (
-                              <div className="sidecard-calc-nums">
-                                {hl.map((h, i) => (
-                                  <div key={i} className="sidecard-calc-stat">
-                                    <span className="sidecard-calc-k">{h.label}</span>
-                                    <strong className="sidecard-calc-v">{h.text}</strong>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="sidecard-empty">
-                      {closed ? "No calculators linked." : "Add a calculator model with +."}
-                    </div>
-                  )}
-                </section>
+                <CalculatorsSection
+                  closed={closed}
+                  calcHeadingRef={calcHeadingRef}
+                  setScenarioPickerOpen={setScenarioPickerOpen}
+                  removingScenarioId={removingScenarioId}
+                  roomScenarios={roomScenarios}
+                  removeScenario={removeScenario}
+                />
               )}
 
               {canPinnedMemory && (
-                <section className="sidecard-sec" aria-label="Pinned for agents">
-                  <div className="sidecard-head">
-                    <span className="sidecard-title">Pinned for agents</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <a href="/memories" className="link-btn" style={{ fontSize: 11.5 }}>
-                        All memories
-                      </a>
-                      {!closed && (
-                        <button
-                          type="button"
-                          className="icon-tiny"
-                          title="Add a note the agents always keep in mind"
-                          aria-label="Add a pinned note"
-                          onClick={() => setPinFormOpen((o) => !o)}
-                        >
-                          <Plus size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {pinFormOpen && (
-                    <form onSubmit={(e) => void createPin(e)} className="sidecard-form-card">
-                      <input
-                        value={pinTitle}
-                        onChange={(e) => setPinTitle(e.target.value)}
-                        placeholder="Note title"
-                        className="sidecard-input"
-                      />
-                      <textarea
-                        rows={3}
-                        required
-                        value={pinBody}
-                        onChange={(e) => setPinBody(e.target.value)}
-                        placeholder="Key assumption, thesis, or constraint for agents in this space…"
-                        className="sidecard-textarea"
-                      />
-                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
-                        <Button size="sm" variant="ghost" onClick={() => setPinFormOpen(false)}>
-                          Cancel
-                        </Button>
-                        <Button size="sm" variant="accent" type="submit" disabled={pinning}>
-                          Save
-                        </Button>
-                      </div>
-                    </form>
-                  )}
-
-                  {memories.length > 0 ? (
-                    <div className="sidecard-list">
-                      {memories.map((m) => (
-                        <div
-                          key={m.memory_id}
-                          data-note-id={m.memory_id}
-                          data-highlighted={highlightedNoteId === m.memory_id ? "true" : undefined}
-                          className={cn(
-                            "sidecard-pin-card",
-                            highlightedNoteId === m.memory_id && "is-search-focus",
-                          )}
-                        >
-                          <div className="sidecard-pin-top">
-                            <strong className="sidecard-pin-title">{m.title}</strong>
-                            {!closed && (
-                              <button
-                                type="button"
-                                className="icon-tiny sidecard-row-act"
-                                title="Remove pinned note"
-                                aria-label="Remove pinned note"
-                                onClick={() => void deletePin(m.memory_id)}
-                              >
-                                <Trash2 size={11} />
-                              </button>
-                            )}
-                          </div>
-                          <div className="sidecard-pin-body">
-                            {m.body.slice(0, 200)}
-                            {m.body.length > 200 ? "…" : ""}
-                          </div>
-                          {m.agent_visible === false && (
-                            <div className="lbl" style={{ marginTop: 4, color: "var(--warn-ink)" }}>
-                              Pre-join epoch · hidden from agents
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  ) : !pinFormOpen ? (
-                    <div className="sidecard-empty">
-                      {closed ? "No pinned notes." : "Pin key assumptions or rules for agents."}
-                    </div>
-                  ) : null}
-                </section>
+                <PinnedMemoriesSection
+                  memories={memories}
+                  closed={closed}
+                  highlightedNoteId={highlightedNoteId}
+                  pinFormOpen={pinFormOpen}
+                  setPinFormOpen={setPinFormOpen}
+                  pinTitle={pinTitle}
+                  setPinTitle={setPinTitle}
+                  pinBody={pinBody}
+                  setPinBody={setPinBody}
+                  pinning={pinning}
+                  createPin={createPin}
+                  deletePin={deletePin}
+                />
               )}
 
               {space.kind !== "personal" && (
-                <section className="sidecard-sec" aria-label="People">
-                  <div className="sidecard-head">
-                    <span className="sidecard-title">People · {space.people.length}</span>
-                    {space.kind === "private" && !closed && (
-                      <button
-                        type="button"
-                        className="icon-tiny"
-                        title="Invite people"
-                        aria-label="Invite people"
-                        onClick={onOpenInvite}
-                      >
-                        <UserPlus size={13} />
-                      </button>
-                    )}
-                  </div>
-                  <div className="sidecard-list">
-                    {space.people.map((p) => (
-                      <div key={p.principal_id} className="aside-person-row">
-                        <Avatar pid={p.principal_id} name={p.display_name} />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
-                            {p.display_name}
-                          </div>
-                        </div>
-                        {onlineIds.has(p.principal_id) && (
-                          <span className="dot done" title="Viewing now" aria-label="Online" />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </section>
+                <PeopleSection
+                  space={space}
+                  onOpenInvite={onOpenInvite}
+                  closed={closed}
+                  onlineIds={onlineIds}
+                />
               )}
 
               {canChatBridges && bindings.length > 0 && (
-                <section className="sidecard-sec" aria-label="Linked channels">
-                  <div className="sidecard-head">
-                    <span className="sidecard-title">Linked channels</span>
-                  </div>
-                  <div className="sidecard-list">
-                    {bindings.map((b) => (
-                      <div key={b.binding_id} className="sidecard-bridge-card">
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                          <Badge variant="outline" className="shrink-0">
-                            {b.provider}
-                          </Badge>
-                          <strong style={{ fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }}>
-                            {b.external_channel_name || b.external_channel_id}
-                          </strong>
-                        </div>
-                        {!closed &&
-                          (b.my_pending_links ?? []).map((extId) => (
-                            <div
-                              key={extId}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: 6,
-                                marginTop: 6,
-                              }}
-                            >
-                              <span className="lbl">Confirm link: {extId}</span>
-                              <Button
-                                size="sm"
-                                variant="accent"
-                                onClick={() => void confirmLink(b.binding_id, extId)}
-                              >
-                                <CheckCircle2 size={12} /> Confirm
-                              </Button>
-                            </div>
-                          ))}
-                      </div>
-                    ))}
-                  </div>
-                </section>
+                <LinkedChannelsSection bindings={bindings} closed={closed} confirmLink={confirmLink} />
               )}
             </>
           )}
@@ -947,44 +1374,11 @@ export function SpaceAside({
           {tab === "files" && renderFilesSection()}
 
           {tab === "runs" && (
-            <section className="sidecard-sec" aria-label="Runs">
-              <div className="sidecard-head">
-                <span className="sidecard-title">Recent runs</span>
-                {activeTasks.length > 0 && (
-                  <span className="lbl" style={{ color: "var(--accent-ink)" }}>
-                    {activeTasks.length} running
-                  </span>
-                )}
-              </div>
-              {allRecentTasks.length > 0 ? (
-                <div className="sidecard-list">
-                  {allRecentTasks.map((t) => {
-                    const live = !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status);
-                    return (
-                      <button
-                        key={t.task_id}
-                        type="button"
-                        className="sidecard-run-row"
-                        title={t.prompt ?? undefined}
-                        onClick={() => onOpenTask(t.task_id)}
-                      >
-                        <span
-                          className={cn("dot", live ? "running" : t.status === "failed" ? "failed" : "done")}
-                        />
-                        <span className="truncate" style={{ flex: 1, textAlign: "left" }}>
-                          {runTitle(t)}
-                        </span>
-                        {(live || t.status === "failed") && (
-                          <span className="lbl">{live ? "running" : "failed"}</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="sidecard-empty">No agent runs in this space yet.</div>
-              )}
-            </section>
+            <RecentRunsSection
+              onOpenTask={onOpenTask}
+              activeTasks={activeTasks}
+              allRecentTasks={allRecentTasks}
+            />
           )}
         </div>
 

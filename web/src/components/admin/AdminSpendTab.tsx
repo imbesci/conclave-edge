@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { spendApi, type Spend, type SpendLine } from "@/lib/access";
@@ -27,6 +27,82 @@ const utc = (day: string, options: Intl.DateTimeFormatOptions) =>
 const monthName = (month: string) => utc(`${month}-01`, { month: "long", year: "numeric" });
 
 type By = "divisions" | "people" | "models";
+
+type SpendBreakdownSectionProps = {
+  month: string;
+  data: Spend;
+  load: () => Promise<void>;
+  by: By;
+  setBy: Dispatch<SetStateAction<By>>;
+  now: boolean;
+  lines: SpendLine[];
+  most: number;
+};
+
+function SpendBreakdownSection({
+  month,
+  data,
+  load,
+  by,
+  setBy,
+  now,
+  lines,
+  most,
+}: SpendBreakdownSectionProps) {
+  return (
+    <section className="page-sec">
+      <div className="page-sec-head">
+        <div className="seg" role="group" aria-label="Show spend by">
+          {(["divisions", "people", "models"] as const).map((b) => (
+            <button
+              key={b}
+              type="button"
+              className={cn(b === by && "on")}
+              aria-pressed={b === by}
+              onClick={() => setBy(b)}
+            >
+              {b[0]!.toUpperCase() + b.slice(1)}
+            </button>
+          ))}
+        </div>
+      </div>
+      {lines.length ? (
+        <div className="row-list">
+          {lines.map((l) => (
+            <div
+              key={l.id ?? ""}
+              className="list-row grid min-h-[44px] grid-cols-[minmax(120px,220px)_minmax(60px,1fr)_84px_84px] items-center gap-x-4 gap-y-1 !py-[9px] text-[13px] max-[760px]:grid-cols-[minmax(0,1fr)_auto_auto]"
+            >
+              <span className="truncate font-medium">{l.name}</span>
+              <span className="h-1.5 max-[760px]:hidden" aria-hidden>
+                <i
+                  className="block h-full rounded-r bg-[var(--brand-accent)]"
+                  style={{ width: `${most ? (l.usd / most) * 100 : 0}%` }}
+                />
+              </span>
+              <span className="lbl text-right tabular-nums">{runs(l.runs)}</span>
+              <span className="text-right font-medium tabular-nums">{usd(l.usd)}</span>
+              {by === "divisions" && l.id && (data.can_set_caps || data.caps[l.id] !== undefined) && (
+                <Cap
+                  small
+                  name={l.name}
+                  scope={l.id}
+                  cap={data.caps[l.id]}
+                  spent={l.usd}
+                  now={now}
+                  mayEdit={data.can_set_caps}
+                  onSaved={load}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="lbl">Nothing was spent in {monthName(month)}.</p>
+      )}
+    </section>
+  );
+}
 
 export function AdminSpendTab() {
   const asked = useRef("");
@@ -125,57 +201,73 @@ export function AdminSpendTab() {
         <Days month={data.month} days={data.days} />
       </section>
 
-      <section className="page-sec">
-        <div className="page-sec-head">
-          <div className="seg" role="group" aria-label="Show spend by">
-            {(["divisions", "people", "models"] as const).map((b) => (
-              <button
-                key={b}
-                type="button"
-                className={cn(b === by && "on")}
-                aria-pressed={b === by}
-                onClick={() => setBy(b)}
-              >
-                {b[0]!.toUpperCase() + b.slice(1)}
-              </button>
-            ))}
-          </div>
+      <SpendBreakdownSection
+        month={month}
+        data={data}
+        load={load}
+        by={by}
+        setBy={setBy}
+        now={now}
+        lines={lines}
+        most={most}
+      />
+    </div>
+  );
+}
+
+type SpendCapFormProps = {
+  name: string;
+  cap: number | undefined;
+  spent: number;
+  small: boolean;
+  mayEdit: boolean;
+  full: boolean;
+  near: boolean;
+  setValue: Dispatch<SetStateAction<string | null>>;
+  words: string;
+};
+
+function SpendCapForm({ name, cap, spent, small, mayEdit, full, near, setValue, words }: SpendCapFormProps) {
+  return (
+    <div
+      className={cn(
+        "col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-[var(--muted-text)]",
+        !small && "mt-3.5",
+      )}
+    >
+      {!small && cap !== undefined && (
+        <div
+          className="mb-1 h-1.5 flex-[1_0_100%] overflow-hidden rounded-full bg-[var(--seg)]"
+          role="meter"
+          aria-label={`Spent of the cap for ${name}`}
+          aria-valuemin={0}
+          aria-valuemax={cap}
+          aria-valuenow={Math.min(spent, cap)}
+        >
+          <i
+            className={cn(
+              "block h-full rounded-[inherit]",
+              full ? "bg-[var(--destructive)]" : near ? "bg-[#d97706]" : "bg-[var(--brand-accent)]",
+            )}
+            style={{ width: `${cap ? Math.min(spent / cap, 1) * 100 : 100}%` }}
+          />
         </div>
-        {lines.length ? (
-          <div className="row-list">
-            {lines.map((l) => (
-              <div
-                key={l.id ?? ""}
-                className="list-row grid min-h-[44px] grid-cols-[minmax(120px,220px)_minmax(60px,1fr)_84px_84px] items-center gap-x-4 gap-y-1 !py-[9px] text-[13px] max-[760px]:grid-cols-[minmax(0,1fr)_auto_auto]"
-              >
-                <span className="truncate font-medium">{l.name}</span>
-                <span className="h-1.5 max-[760px]:hidden" aria-hidden>
-                  <i
-                    className="block h-full rounded-r bg-[var(--brand-accent)]"
-                    style={{ width: `${most ? (l.usd / most) * 100 : 0}%` }}
-                  />
-                </span>
-                <span className="lbl text-right tabular-nums">{runs(l.runs)}</span>
-                <span className="text-right font-medium tabular-nums">{usd(l.usd)}</span>
-                {by === "divisions" && l.id && (data.can_set_caps || data.caps[l.id] !== undefined) && (
-                  <Cap
-                    small
-                    name={l.name}
-                    scope={l.id}
-                    cap={data.caps[l.id]}
-                    spent={l.usd}
-                    now={now}
-                    mayEdit={data.can_set_caps}
-                    onSaved={load}
-                  />
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="lbl">Nothing was spent in {monthName(month)}.</p>
-        )}
-      </section>
+      )}
+      <span className={cn((full || near) && "state !whitespace-normal", full ? "is-bad" : near && "is-warn")}>
+        {!small && cap ? `${Math.round((spent / cap) * 100)}% ` : ""}
+        {words}
+      </span>
+      {mayEdit && (
+        <button
+          type="button"
+          className="icon-tiny"
+          title="Change the cap"
+          aria-label={`Change the cap for ${name}`}
+          onClick={() => setValue(String(cap))}
+        >
+          <Pencil size={13} />
+        </button>
+      )}
     </div>
   );
 }
@@ -273,46 +365,17 @@ function Cap({
         ? `Cap of ${capUsd(cap)} reached. New runs can’t start.`
         : `${small ? "Cap" : "of a cap of"} ${capUsd(cap)} a month`;
   return (
-    <div
-      className={cn(
-        "col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-[var(--muted-text)]",
-        !small && "mt-3.5",
-      )}
-    >
-      {!small && cap !== undefined && (
-        <div
-          className="mb-1 h-1.5 flex-[1_0_100%] overflow-hidden rounded-full bg-[var(--seg)]"
-          role="meter"
-          aria-label={`Spent of the cap for ${name}`}
-          aria-valuemin={0}
-          aria-valuemax={cap}
-          aria-valuenow={Math.min(spent, cap)}
-        >
-          <i
-            className={cn(
-              "block h-full rounded-[inherit]",
-              full ? "bg-[var(--destructive)]" : near ? "bg-[#d97706]" : "bg-[var(--brand-accent)]",
-            )}
-            style={{ width: `${cap ? Math.min(spent / cap, 1) * 100 : 100}%` }}
-          />
-        </div>
-      )}
-      <span className={cn((full || near) && "state !whitespace-normal", full ? "is-bad" : near && "is-warn")}>
-        {!small && cap ? `${Math.round((spent / cap) * 100)}% ` : ""}
-        {words}
-      </span>
-      {mayEdit && (
-        <button
-          type="button"
-          className="icon-tiny"
-          title="Change the cap"
-          aria-label={`Change the cap for ${name}`}
-          onClick={() => setValue(String(cap))}
-        >
-          <Pencil size={13} />
-        </button>
-      )}
-    </div>
+    <SpendCapForm
+      name={name}
+      cap={cap}
+      spent={spent}
+      small={small}
+      mayEdit={mayEdit}
+      full={full}
+      near={near}
+      setValue={setValue}
+      words={words}
+    />
   );
 }
 
