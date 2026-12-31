@@ -1,3 +1,4 @@
+import type { ActiveArtifact } from "@/components/space/room/room-types";
 import {
   invalidateArtifactDetail,
   setCachedSpace,
@@ -6,7 +7,6 @@ import {
   type LiveUpdate,
   type RoomMemory,
 } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { RefObject } from "react";
 import { toast } from "sonner";
 import { useRoomState } from "../hooks/useRoomState";
@@ -39,16 +39,7 @@ type ApplyRoomUpdateOptions = {
     onClearFocusMessage: (() => void) | undefined;
     onConsumedPrompt: (() => void) | undefined;
   }>;
-  activeArtifactRef: RefObject<{
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null>;
+  activeArtifactRef: RefObject<ActiveArtifact | null>;
   closeArtifactRef: RefObject<() => void>;
   room: ReturnType<typeof useRoomState>;
   u: LiveUpdate;

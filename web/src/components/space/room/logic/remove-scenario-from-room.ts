@@ -1,7 +1,7 @@
+import type { ActiveArtifact } from "@/components/space/room/room-types";
 import { type Artifact, setCachedSpace, api, invalidateSpaceCache } from "@/lib/api";
 import { ApiError } from "@/lib/http/request";
 import { getCacheEpoch } from "@/lib/http/cache-epoch";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import { scenariosApi } from "@/lib/calculators/scenarios-api";
 import type { RefObject } from "react";
 import { toast } from "sonner";
@@ -12,16 +12,7 @@ type RemoveScenarioFromRoomOptions = {
   spaceId: string;
   room: ReturnType<typeof useRoomState>;
   lastSpaceIdRef: RefObject<string>;
-  activeArtifactRef: RefObject<{
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null>;
+  activeArtifactRef: RefObject<ActiveArtifact | null>;
   closeArtifactRef: RefObject<() => void>;
   artifact: Artifact;
 };

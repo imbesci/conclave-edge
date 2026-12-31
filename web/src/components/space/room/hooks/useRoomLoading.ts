@@ -1,5 +1,5 @@
+import type { ActiveArtifact } from "@/components/space/room/room-types";
 import type { Message } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import { searchApi } from "@/lib/search/search-api";
 import { useCallback, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { MessageFeedHandle } from "../../feed/feed-types";
@@ -27,16 +27,7 @@ export function useActiveArtifact({
   initialArtifactCommentId,
   initialArtifactReviewId,
 }: UseActiveArtifactOptions) {
-  const [activeArtifact, setActiveArtifact] = useState<{
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null>(() => {
+  const [activeArtifact, setActiveArtifact] = useState<ActiveArtifact | null>(() => {
     if (!initialArtifactId) return null;
     const urlParams = new URLSearchParams(window.location.search);
     return {

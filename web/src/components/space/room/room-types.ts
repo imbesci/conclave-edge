@@ -8,6 +8,23 @@ import type { CitationTarget } from "@/lib/citations/cite-locate";
 import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { DiffRequest } from "@/components/viewers/diff/diff-types";
 
+export type ActiveArtifact = {
+  id: string;
+  page?: number | null;
+  ord?: number | null;
+  highlight?: string | null;
+  anchor?: ReviewAnchor | null;
+  jump?: number;
+  commentId?: string | null;
+  reviewId?: string | null;
+};
+export type OpenArtifact = (
+  id: string,
+  page?: number | null,
+  highlight?: string | null,
+  ord?: number | null,
+  opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
+) => void;
 export type SpaceViewHandle = {
   reconnectLive: () => void;
   prefillPrompt: (prompt: string) => void;
@@ -60,24 +77,12 @@ export type PendingMessageRowProps = {
 export type RoomCitationDrawerProps = {
   citationTarget: CitationTarget;
   panels: ReturnType<typeof usePanelState>;
-  openArtifact: (
-    id: string,
-    page?: number | null,
-    highlight?: string | null,
-    ord?: number | null,
-    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
-  ) => void;
+  openArtifact: OpenArtifact;
   closeCitation: () => void;
 };
 export type RoomDiffDrawerProps = {
   diffReq: DiffRequest;
   setDiffReq: Dispatch<SetStateAction<DiffRequest | null>>;
-  openArtifact: (
-    id: string,
-    page?: number | null,
-    highlight?: string | null,
-    ord?: number | null,
-    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
-  ) => void;
+  openArtifact: OpenArtifact;
   openCitation: (target: CitationTarget, opts?: { fromThread?: Message | null }) => void;
 };

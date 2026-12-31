@@ -1,3 +1,4 @@
+import type { ActiveArtifact } from "@/components/space/room/room-types";
 import type {
   StreamDraft,
   SpaceTaskSummary,
@@ -7,7 +8,6 @@ import type {
   Skill,
   ThreadModelPref,
 } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import { type RefObject, useMemo, useEffect } from "react";
 import { removeScenarioFromRoom } from "../logic/remove-scenario-from-room";
 import { useRoomMessaging } from "./useRoomMessaging";
@@ -60,16 +60,7 @@ type UseRoomActionsOptions = {
   liveRef: RefObject<LiveHandle | null>;
   scrollToBottom: (force?: boolean) => void;
   roomLoading: ReturnType<typeof useRoomLoading>;
-  activeArtifactRef: RefObject<{
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null>;
+  activeArtifactRef: RefObject<ActiveArtifact | null>;
   closeArtifactRef: RefObject<() => void>;
   mainStreams: StreamDraft[];
   pinnedByMessageId: Map<string, RoomMemory>;

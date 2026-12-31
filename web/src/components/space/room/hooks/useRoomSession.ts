@@ -1,3 +1,4 @@
+import type { ActiveArtifact } from "@/components/space/room/room-types";
 import {
   api,
   getCacheEpoch,
@@ -7,7 +8,6 @@ import {
   type LiveUpdate,
   type StreamEvent,
 } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import { type RefObject, type Dispatch, type SetStateAction, useEffect } from "react";
 import { useUnreadMarks } from "./useUnreadMarks";
 import { useLoadingState } from "./useLoadingState";
@@ -53,16 +53,7 @@ export type UseRoomSessionOptions = {
   roomLoading: ReturnType<typeof useRoomLoading>;
   setLiveReviewTick: Dispatch<SetStateAction<number>>;
   setLiveMessageTick: Dispatch<SetStateAction<number>>;
-  activeArtifactRef: RefObject<{
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null>;
+  activeArtifactRef: RefObject<ActiveArtifact | null>;
   closeArtifactRef: RefObject<() => void>;
 };
 export function useRoomSession({

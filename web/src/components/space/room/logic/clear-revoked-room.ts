@@ -1,28 +1,17 @@
+import type { ActiveArtifact } from "@/components/space/room/room-types";
 import {
   type Message,
   invalidateSpaceCache,
   clearArtifactBytesCache,
   invalidateArtifactDetail,
 } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { Dispatch, SetStateAction } from "react";
 import { usePanelState } from "../hooks/usePanelState";
 import { useRoomState } from "../hooks/useRoomState";
 
 type ClearRevokedRoomOptions = {
   spaceId: string;
-  setActiveArtifact: Dispatch<
-    SetStateAction<{
-      id: string;
-      page?: number | null;
-      ord?: number | null;
-      highlight?: string | null;
-      anchor?: ReviewAnchor | null;
-      jump?: number;
-      commentId?: string | null;
-      reviewId?: string | null;
-    } | null>
-  >;
+  setActiveArtifact: Dispatch<SetStateAction<ActiveArtifact | null>>;
   setShareMessage: Dispatch<SetStateAction<Message | null>>;
   room: ReturnType<typeof useRoomState>;
   panels: ReturnType<typeof usePanelState>;

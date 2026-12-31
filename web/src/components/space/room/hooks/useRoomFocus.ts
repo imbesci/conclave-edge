@@ -1,5 +1,5 @@
+import type { ActiveArtifact } from "@/components/space/room/room-types";
 import type { Message } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import { searchApi } from "@/lib/search/search-api";
 import { type RefObject, type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import type { MessageFeedHandle } from "../../feed/feed-types";
@@ -23,18 +23,7 @@ type UseRoomFocusOptions = {
   flashHighlight: (messageId: string) => void;
   feedListRef: RefObject<MessageFeedHandle | null>;
   lastSpaceIdRef: RefObject<string>;
-  setActiveArtifact: Dispatch<
-    SetStateAction<{
-      id: string;
-      page?: number | null;
-      ord?: number | null;
-      highlight?: string | null;
-      anchor?: ReviewAnchor | null;
-      jump?: number;
-      commentId?: string | null;
-      reviewId?: string | null;
-    } | null>
-  >;
+  setActiveArtifact: Dispatch<SetStateAction<ActiveArtifact | null>>;
   panels: ReturnType<typeof usePanelState>;
   setShareMessage: Dispatch<SetStateAction<Message | null>>;
   handledFocusRef: RefObject<string | null>;

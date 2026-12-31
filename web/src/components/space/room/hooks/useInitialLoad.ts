@@ -1,6 +1,6 @@
+import type { ActiveArtifact } from "@/components/space/room/room-types";
 import { type Message, api, setCachedSpace } from "@/lib/api";
 import { getCacheEpoch } from "@/lib/http/cache-epoch";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import { searchApi } from "@/lib/search/search-api";
 import { type RefObject, type Dispatch, type SetStateAction, useState, useCallback } from "react";
 import type { MessageFeedHandle } from "../../feed/feed-types";
@@ -23,18 +23,7 @@ type UseInitialLoadOptions = {
   feedListRef: RefObject<MessageFeedHandle | null>;
   loading: ReturnType<typeof useLoadingState>;
   loadSecondaryData: (sid: string, ep: number, opts?: { skipTasks?: boolean }) => void;
-  setActiveArtifact: Dispatch<
-    SetStateAction<{
-      id: string;
-      page?: number | null;
-      ord?: number | null;
-      highlight?: string | null;
-      anchor?: ReviewAnchor | null;
-      jump?: number;
-      commentId?: string | null;
-      reviewId?: string | null;
-    } | null>
-  >;
+  setActiveArtifact: Dispatch<SetStateAction<ActiveArtifact | null>>;
   panels: ReturnType<typeof usePanelState>;
 };
 

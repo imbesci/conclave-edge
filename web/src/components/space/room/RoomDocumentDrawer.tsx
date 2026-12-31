@@ -1,5 +1,5 @@
+import type { ActiveArtifact, OpenArtifact } from "@/components/space/room/room-types";
 import { type ThreadModelPref, type Message, api } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import { lazy, Suspense, type RefObject } from "react";
 import { usePanelState } from "./hooks/usePanelState";
 import { useRoomState } from "./hooks/useRoomState";
@@ -15,26 +15,11 @@ type RoomDocumentDrawerProps = {
   citationTarget: null;
   panels: ReturnType<typeof usePanelState>;
   modelPref: ThreadModelPref;
-  activeArtifact: {
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  };
+  activeArtifact: ActiveArtifact;
   shareMessage: Message | null;
   refreshSpaceData: (sid: string) => Promise<void>;
   liveReviewTick: number;
-  openArtifact: (
-    id: string,
-    page?: number | null,
-    highlight?: string | null,
-    ord?: number | null,
-    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
-  ) => void;
+  openArtifact: OpenArtifact;
   returnToThread: () => void;
   closeArtifact: () => void;
   liveThreadRoot: Message | null;

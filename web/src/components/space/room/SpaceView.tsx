@@ -1,26 +1,13 @@
-import { Hash, Lock, Upload, User, X } from "lucide-react";
-import { forwardRef, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 
 import { useFeature } from "@/lib/account/feature-flags";
 import { SpaceContext } from "@/lib/rooms/space-context";
-import { getCachedSpace, type Message, type ModelsCatalog, type Skill, type Space } from "@/lib/api";
+import { getCachedSpace, type ModelsCatalog, type Skill, type Space } from "@/lib/api";
 import { type RoomUnread } from "@/lib/notifications/notification-types";
-import { type ReviewAnchor } from "@/lib/review/review-types";
-import { cn } from "@/lib/utils";
 import "../../search/search.css";
-import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
-
-const LineageModal = lazy(() =>
-  import("../../viewers/lineage/LineageModal").then((m) => ({ default: m.LineageModal })),
-);
 
 import { ClosedBar } from "./ClosedBar";
-import { SpaceInviteModal } from "../invite/SpaceInviteModal";
-import { SpaceShareDrawer } from "../sharing/SpaceShareDrawer";
 import { ProofActionsContext, ProofActiveContext } from "../../verification/proof/ProofContext";
-import { ProofDrawer } from "../../verification/proof/ProofDrawer";
-import { ifDiscardable } from "@/lib/interface/unsaved-guard";
-import { RoomDocumentDrawer } from "./RoomDocumentDrawer";
 import type { SpaceViewHandle } from "./room-types";
 import { STARTERS } from "./room-constants";
 import { useRoomActions } from "./hooks/useRoomActions";
@@ -31,9 +18,6 @@ import { useThreadReadMarks } from "./hooks/useThreadReadMarks";
 import { useOpenQuestions } from "./hooks/useOpenQuestions";
 import { useTaskStreams } from "./hooks/useTaskStreams";
 import { RoomHeader } from "./RoomHeader";
-import { RoomCitationDrawer } from "./RoomCitationDrawer";
-import { DivergeDialog } from "./DivergeDialog";
-import { RoomDiffDrawer } from "./RoomDiffDrawer";
 import { useRoomFocus } from "./hooks/useRoomFocus";
 import { RoomComposer } from "./RoomComposer";
 import { useRoomState } from "./hooks/useRoomState";
@@ -44,8 +28,12 @@ import { usePanelState } from "./hooks/usePanelState";
 import { useRoomWindowEvents } from "./hooks/useRoomWindowEvents";
 import { useRowActions } from "./hooks/useRowActions";
 import { RoomFeedStage } from "./RoomFeedStage";
-import { RoomThreadPanel } from "./RoomThreadPanel";
-import { RoomAside } from "./RoomAside";
+import { RoomSidePanel } from "./RoomSidePanel";
+import { RoomDialogs } from "./RoomDialogs";
+import { RoomDropZone } from "./RoomDropZone";
+import { RoomFocusNotice } from "./RoomFocusNotice";
+import { useOpenArtifact, type ArtifactRouteChange } from "./hooks/useOpenArtifact";
+import { usePendingSendRefreshes } from "./hooks/usePendingSendRefreshes";
 import { useRoomPanelClosing } from "./hooks/useRoomPanelClosing";
 
 type SpaceViewProps = {
@@ -75,12 +63,7 @@ type SpaceViewProps = {
   onRefreshSpaces: () => void;
   onApprovalsChanged?: () => void;
   onSelectSpace: (spaceId: string) => void;
-  onArtifactRouteChange?: (
-    artifactId: string | undefined,
-    page?: number | null,
-    highlight?: string | null,
-    opts?: { confirmed?: boolean },
-  ) => void;
+  onArtifactRouteChange?: ArtifactRouteChange;
   onClearFocusMessage?: () => void;
   onOpenTask: (taskId: string) => void;
   onLeftSpace: () => void;
@@ -160,17 +143,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
   const loading = useLoadingState(initialCache);
   const { sendFallbackTimersRef, lastSpaceIdRef, loadingSpace, loadError, spaceFetchSeqRef } = loading;
 
-  const cancelPendingSendRefresh = useCallback((taskId: string) => {
-    const t = sendFallbackTimersRef.current.get(taskId);
-    if (t !== undefined) {
-      window.clearTimeout(t);
-      sendFallbackTimersRef.current.delete(taskId);
-    }
-  }, []);
-  const clearAllPendingSendRefreshes = useCallback(() => {
-    for (const t of sendFallbackTimersRef.current.values()) window.clearTimeout(t);
-    sendFallbackTimersRef.current.clear();
-  }, []);
+  const { cancelPendingSendRefresh, clearAllPendingSendRefreshes } =
+    usePendingSendRefreshes(sendFallbackTimersRef);
 
   const panels = usePanelState();
   const {
@@ -179,21 +153,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     setThreadRoot,
     focusNotice,
     setFocusNotice,
-    setFocusThreadReplyId,
     citationTarget,
     setCitationTarget,
     proofTarget,
     setProofTarget,
-    lineageReq,
-    setLineageReq,
-    divergeMessage,
-    inviteOpen,
-    setInviteOpen,
-    diffReq,
-    setDiffReq,
     artifactFull,
-    returnThreadRef,
-    citationSeqRef,
   } = panels;
 
   useEffect(() => {
@@ -249,51 +213,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
   const [liveReviewTick, setLiveReviewTick] = useState(0);
   const [liveMessageTick, setLiveMessageTick] = useState(0);
 
-  const openArtifact = (
-    id: string,
-    page?: number | null,
-    highlight?: string | null,
-    ord?: number | null,
-    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
-  ) => {
-    const nextPage = page ?? null;
-    const nextHighlight = highlight ?? null;
-    const nextOrd = ord ?? null;
-    const sameTarget =
-      Boolean(activeArtifact) &&
-      activeArtifact!.id === id &&
-      (activeArtifact!.page ?? null) === nextPage &&
-      (activeArtifact!.highlight ?? null) === nextHighlight &&
-      (activeArtifact!.ord ?? null) === nextOrd &&
-      JSON.stringify(activeArtifact!.anchor ?? null) === JSON.stringify(opts?.anchor ?? null);
-    if (sameTarget && !nextHighlight && !opts?.anchor) {
-      if (!opts?.confirmed && !closeEvidencePanel()) return;
-      return;
-    }
-    const show = () => {
-      citationSeqRef.current++;
-      closeEvidencePanel({ force: true });
-      setCitationTarget(null);
-      setProofTarget(null);
-      setShareMessage(null);
-      setThreadRoot(null);
-      setFocusThreadReplyId(null);
-      setMobileAsideOpen(false);
-      returnThreadRef.current = opts?.fromThread ?? null;
-      setActiveArtifact((prev) => ({
-        id,
-        page: nextPage,
-        ord: nextOrd,
-        highlight: nextHighlight,
-        anchor: opts?.anchor ?? null,
-        jump: (prev?.jump ?? 0) + 1,
-      }));
-      onArtifactRouteChange?.(id, nextPage, nextHighlight, { confirmed: true });
-    };
-    if (opts?.confirmed) show();
-    else ifDiscardable(show);
-  };
-
   const roomPanelClosing = useRoomPanelClosing({
     spaceId,
     initialArtifactId,
@@ -319,15 +238,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     setLiveReviewTick,
     setLiveMessageTick,
   });
-  const {
-    returnToThread,
-    closeArtifact,
-    activeArtifactRef,
-    initialArtifactIdRef,
-    closeArtifactRef,
-    closeProof,
-    closeCitation,
-  } = roomPanelClosing;
+  const { closeArtifact, activeArtifactRef, initialArtifactIdRef, closeArtifactRef, closeProof } =
+    roomPanelClosing;
   const { openQuestions, firstUnreadMessageId } = useOpenQuestions({
     spaceId,
     me,
@@ -357,7 +269,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     handledFocusRef,
     markThreadSeen,
   });
-  const { mobileAsideOpen, setMobileAsideOpen, asideOpen } = roomFocus;
+  const { mobileAsideOpen, setMobileAsideOpen } = roomFocus;
+  const openArtifact = useOpenArtifact({ panels, roomLoading, setMobileAsideOpen, onArtifactRouteChange });
   const focusNoteMissing =
     Boolean(focusNoteId) && memoriesLoaded && !memories.some((m) => m.memory_id === focusNoteId);
   useEffect(() => {
@@ -403,8 +316,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     mainStreams,
     pinnedByMessageId,
   });
-  const { roomMessaging, handleCancelTask, openDiverge, submitDiverge, closed, roomContext, roomLifecycle } =
-    roomActions;
+  const { roomMessaging, openDiverge, submitDiverge, closed, roomContext, roomLifecycle } = roomActions;
   const { closing, reopenRoom } = roomLifecycle;
 
   const rowActions = useRowActions({
@@ -436,20 +348,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     () => (liveThreadRoot ? typing.filter((p) => p.thread_root_id === liveThreadRoot.message_id) : []),
     [typing, liveThreadRoot],
   );
-  const kindIcon =
-    space?.kind === "personal" ? (
-      <User size={15} className="text-muted-foreground" />
-    ) : space?.kind === "division" ? (
-      <Hash size={15} className="text-muted-foreground" />
-    ) : (
-      <Lock size={15} className="text-muted-foreground" />
-    );
   const starters = STARTERS[space?.kind ?? "personal"];
   const enabledSkills = skills.filter((s) => s.enabled).slice(0, 5);
   const hasCustomRightDrawer = Boolean(
     proofTarget || citationTarget || activeArtifact || shareMessage || threadRoot,
   );
-  const [dragOver, setDragOver] = useState(false);
   const feedRef = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
 
@@ -457,34 +360,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     <SpaceContext value={roomContext}>
       <ProofActionsContext value={proofActionsApi}>
         <ProofActiveContext value={liveProofTarget}>
-          <div
-            className={cn("space-shell", dragOver && "is-dragover")}
-            onDragOver={(e) => {
-              e.preventDefault();
-              if (!dragOver && !closed) setDragOver(true);
-            }}
-            onDragLeave={(e) => {
-              if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-              setDragOver(false);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOver(false);
-              if (e.dataTransfer.files?.length) {
-                composerRef.current?.stageFiles(e.dataTransfer.files);
-              }
-            }}
-          >
-            {dragOver && (
-              <div className="drop-scrim">
-                <div className="drop-scrim-card">
-                  <Upload size={24} className="text-blue-500" />
-                  <strong>Drop files to attach &amp; index in this space</strong>
-                  <span className="lbl">PDF, DOCX, XLSX, PPTX, CSV, Markdown, images</span>
-                </div>
-              </div>
-            )}
-
+          <RoomDropZone closed={closed} onFiles={(files) => composerRef.current?.stageFiles(files)}>
             <main className="space-main drop-host" inert={artifactFull || undefined}>
               <RoomHeader
                 spaceId={spaceId}
@@ -508,23 +384,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
                 roomFocus={roomFocus}
                 mainStreams={mainStreams}
                 roomActions={roomActions}
-                kindIcon={kindIcon}
                 hasCustomRightDrawer={hasCustomRightDrawer}
               />
 
-              {focusNotice && (
-                <div className="feed-notice-bar" role="status" data-testid="conclave-focus-notice">
-                  <span>{focusNotice}</span>
-                  <button
-                    type="button"
-                    className="icon-tiny"
-                    aria-label="Dismiss notice"
-                    onClick={() => setFocusNotice(null)}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              )}
+              {focusNotice && <RoomFocusNotice notice={focusNotice} onDismiss={() => setFocusNotice(null)} />}
 
               <RoomFeedStage
                 spaceId={spaceId}
@@ -583,130 +446,45 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
               />
             )}
 
-            {liveProofTarget ? (
-              <ProofDrawer
-                target={liveProofTarget}
-                onClose={closeProof}
-                onSelectClaim={proofActionsApi.selectProofClaim}
-                onOpenArtifact={(id, opts) =>
-                  openArtifact(id, opts?.page ?? null, opts?.highlight ?? null, opts?.ord ?? null)
-                }
-              />
-            ) : citationTarget ? (
-              <RoomCitationDrawer
-                citationTarget={citationTarget}
-                panels={panels}
-                openArtifact={openArtifact}
-                closeCitation={closeCitation}
-              />
-            ) : activeArtifact ? (
-              <RoomDocumentDrawer
-                spaceId={spaceId}
-                onRefreshSpaces={onRefreshSpaces}
-                room={room}
-                lastSpaceIdRef={lastSpaceIdRef}
-                citationTarget={citationTarget}
-                panels={panels}
-                modelPref={modelPref}
-                activeArtifact={activeArtifact}
-                shareMessage={shareMessage}
-                refreshSpaceData={refreshSpaceData}
-                liveReviewTick={liveReviewTick}
-                openArtifact={openArtifact}
-                returnToThread={returnToThread}
-                closeArtifact={closeArtifact}
-                liveThreadRoot={liveThreadRoot}
-              />
-            ) : shareMessage ? (
-              <SpaceShareDrawer
-                message={shareMessage}
-                currentSpaceId={spaceId}
-                allSpaces={allSpaces}
-                onClose={() => setShareMessage(null)}
-                onShared={() => {
-                  onRefreshSpaces();
-                }}
-              />
-            ) : liveThreadRoot ? (
-              <RoomThreadPanel
-                spaceId={spaceId}
-                me={me}
-                modelsCatalog={modelsCatalog}
-                onOpenTask={onOpenTask}
-                room={room}
-                panels={panels}
-                modelPref={modelPref}
-                liveRef={liveRef}
-                refreshSpaceData={refreshSpaceData}
-                markThreadSeen={markThreadSeen}
-                liveMessageTick={liveMessageTick}
-                openArtifact={openArtifact}
-                taskStreams={taskStreams}
-                liveThreadRoot={liveThreadRoot}
-                handleCancelTask={handleCancelTask}
-                closed={closed}
-                rowActions={rowActions}
-                threadTyping={threadTyping}
-              />
-            ) : space && (asideOpen || mobileAsideOpen) ? (
-              <RoomAside
-                spaceId={spaceId}
-                focusNoteId={focusNoteId}
-                onRefreshSpaces={onRefreshSpaces}
-                onApprovalsChanged={onApprovalsChanged}
-                onOpenTask={onOpenTask}
-                room={room}
-                space={space}
-                lastSpaceIdRef={lastSpaceIdRef}
-                panels={panels}
-                modelPreference={modelPreference}
-                openArtifact={openArtifact}
-                openQuestions={openQuestions}
-                mobileAsideOpen={mobileAsideOpen}
-                setMobileAsideOpen={setMobileAsideOpen}
-                roomActions={roomActions}
-              />
-            ) : null}
+            <RoomSidePanel
+              spaceId={spaceId}
+              me={me}
+              allSpaces={allSpaces}
+              modelsCatalog={modelsCatalog}
+              focusNoteId={focusNoteId}
+              onRefreshSpaces={onRefreshSpaces}
+              onApprovalsChanged={onApprovalsChanged}
+              onOpenTask={onOpenTask}
+              room={room}
+              panels={panels}
+              modelPreference={modelPreference}
+              roomLoading={roomLoading}
+              roomPanelClosing={roomPanelClosing}
+              roomFocus={roomFocus}
+              roomActions={roomActions}
+              rowActions={rowActions}
+              taskStreams={taskStreams}
+              lastSpaceIdRef={lastSpaceIdRef}
+              openArtifact={openArtifact}
+              markThreadSeen={markThreadSeen}
+              openQuestions={openQuestions}
+              threadTyping={threadTyping}
+              liveReviewTick={liveReviewTick}
+              liveMessageTick={liveMessageTick}
+            />
 
-            {divergeMessage && (
-              <DivergeDialog
-                space={space}
-                divergeMessage={divergeMessage}
-                panels={panels}
-                submitDiverge={submitDiverge}
-              />
-            )}
-            {inviteOpen && space && (
-              <SpaceInviteModal
-                space={space}
-                onClose={() => setInviteOpen(false)}
-                onInvited={() => {
-                  void refreshSpaceData(spaceId);
-                  onRefreshSpaces();
-                }}
-              />
-            )}
-
-            {diffReq && (
-              <RoomDiffDrawer
-                diffReq={diffReq}
-                setDiffReq={setDiffReq}
-                openArtifact={openArtifact}
-                openCitation={openCitation}
-              />
-            )}
-
-            {lineageReq && (
-              <Suspense fallback={null}>
-                <LineageModal
-                  messageId={lineageReq.messageId}
-                  artifactId={lineageReq.artifactId}
-                  taskId={lineageReq.taskId}
-                  onClose={() => setLineageReq(null)}
-                />
-              </Suspense>
-            )}
-          </div>
+            <RoomDialogs
+              space={space}
+              panels={panels}
+              submitDiverge={submitDiverge}
+              onInvited={() => {
+                void refreshSpaceData(spaceId);
+                onRefreshSpaces();
+              }}
+              openArtifact={openArtifact}
+              openCitation={openCitation}
+            />
+          </RoomDropZone>
         </ProofActiveContext>
       </ProofActionsContext>
     </SpaceContext>

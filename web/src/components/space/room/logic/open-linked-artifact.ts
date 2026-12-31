@@ -1,5 +1,5 @@
+import type { ActiveArtifact } from "@/components/space/room/room-types";
 import type { Message } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { Dispatch, SetStateAction } from "react";
 import { usePanelState } from "../hooks/usePanelState";
 
@@ -9,18 +9,7 @@ type OpenLinkedArtifactOptions = {
   initialArtifactHighlight: string | undefined;
   initialArtifactCommentId: string | undefined;
   initialArtifactReviewId: string | undefined;
-  setActiveArtifact: Dispatch<
-    SetStateAction<{
-      id: string;
-      page?: number | null;
-      ord?: number | null;
-      highlight?: string | null;
-      anchor?: ReviewAnchor | null;
-      jump?: number;
-      commentId?: string | null;
-      reviewId?: string | null;
-    } | null>
-  >;
+  setActiveArtifact: Dispatch<SetStateAction<ActiveArtifact | null>>;
   setShareMessage: Dispatch<SetStateAction<Message | null>>;
   panels: ReturnType<typeof usePanelState>;
 };

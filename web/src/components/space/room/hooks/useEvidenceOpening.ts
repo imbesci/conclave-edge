@@ -1,9 +1,9 @@
+import type { ActiveArtifact, OpenArtifact } from "@/components/space/room/room-types";
 import { type ProofTarget, computeOutdatedSources } from "@/components/verification/proof/ProofContext";
 import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
 import { type Message, type Artifact, api } from "@/lib/api";
 import { indexCitations } from "@/lib/citations/citation-index";
 import { type CitationTarget, type Located, locateCitation } from "@/lib/citations/cite-locate";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import { ifDiscardable } from "@/lib/interface/unsaved-guard";
 import {
   type Dispatch,
@@ -68,36 +68,12 @@ type UseEvidenceOpeningOptions = {
   onOpenTask: (taskId: string) => void;
   lastSpaceIdRef: RefObject<string>;
   panels: ReturnType<typeof usePanelState>;
-  activeArtifact: {
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null;
+  activeArtifact: ActiveArtifact | null;
   setShareMessage: Dispatch<SetStateAction<Message | null>>;
   markThreadSeen: (rootId: string, stamp?: string | null) => void;
-  openArtifact: (
-    id: string,
-    page?: number | null,
-    highlight?: string | null,
-    ord?: number | null,
-    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
-  ) => void;
+  openArtifact: OpenArtifact;
   closeArtifact: () => void;
-  activeArtifactRef: RefObject<{
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null>;
+  activeArtifactRef: RefObject<ActiveArtifact | null>;
   initialArtifactIdRef: RefObject<string | undefined>;
   closeArtifactRef: RefObject<() => void>;
   closeProof: () => void;

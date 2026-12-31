@@ -1,6 +1,6 @@
+import type { OpenArtifact } from "@/components/space/room/room-types";
 import { type SpaceDetail, type Message, api, setCachedSpace } from "@/lib/api";
 import { getCacheEpoch } from "@/lib/http/cache-epoch";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { SpaceAside } from "../aside/SpaceAside";
 import { useModelPreference } from "./hooks/useModelPreference";
@@ -19,13 +19,7 @@ type RoomAsideProps = {
   lastSpaceIdRef: RefObject<string>;
   panels: ReturnType<typeof usePanelState>;
   modelPreference: ReturnType<typeof useModelPreference>;
-  openArtifact: (
-    id: string,
-    page?: number | null,
-    highlight?: string | null,
-    ord?: number | null,
-    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
-  ) => void;
+  openArtifact: OpenArtifact;
   openQuestions: Message[];
   mobileAsideOpen: boolean;
   setMobileAsideOpen: Dispatch<SetStateAction<boolean>>;

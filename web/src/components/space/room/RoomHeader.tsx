@@ -1,10 +1,10 @@
+import type { ActiveArtifact } from "@/components/space/room/room-types";
 import { Button } from "@/components/ui/Button";
 import type { Message, StreamDraft } from "@/lib/api";
 import { formatBadgeCount } from "@/lib/notifications/notifications-api";
 import { type RoomUnread } from "@/lib/notifications/notification-types";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import { PanelRight, Bell, UserPlus } from "lucide-react";
-import type { Dispatch, JSX, RefObject, SetStateAction } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import { usePanelState } from "./hooks/usePanelState";
 import { useRoomState } from "./hooks/useRoomState";
 import { useRoomFocus } from "./hooks/useRoomFocus";
@@ -41,16 +41,7 @@ export function MobileInboxButton({
   );
 }
 type AsideToggleButtonProps = {
-  activeArtifact: {
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null;
+  activeArtifact: ActiveArtifact | null;
   panels: ReturnType<typeof usePanelState>;
   setShareMessage: Dispatch<SetStateAction<Message | null>>;
   roomFocus: ReturnType<typeof useRoomFocus>;
@@ -115,16 +106,7 @@ type RoomHeaderProps = {
   room: ReturnType<typeof useRoomState>;
   loadingSpace: boolean;
   panels: ReturnType<typeof usePanelState>;
-  activeArtifact: {
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null;
+  activeArtifact: ActiveArtifact | null;
   setShareMessage: Dispatch<SetStateAction<Message | null>>;
   closeArtifact: () => void;
   roomFocus: {
@@ -135,7 +117,6 @@ type RoomHeaderProps = {
   };
   mainStreams: StreamDraft[];
   roomActions: ReturnType<typeof useRoomActions>;
-  kindIcon: JSX.Element;
   hasCustomRightDrawer: boolean;
 };
 export function RoomHeader({
@@ -160,7 +141,6 @@ export function RoomHeader({
   roomFocus,
   mainStreams,
   roomActions,
-  kindIcon,
   hasCustomRightDrawer,
 }: RoomHeaderProps) {
   const { handleCancelTask, closed, roomLifecycle } = roomActions;
@@ -179,7 +159,6 @@ export function RoomHeader({
         renaming={renaming}
         setRenaming={setRenaming}
         roomLifecycle={roomLifecycle}
-        kindIcon={kindIcon}
       />
 
       <div className="space-head-acts">

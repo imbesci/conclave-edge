@@ -2,7 +2,7 @@ import type { ArtifactComment } from "@/lib/api";
 import { findQuote } from "@/lib/citations/quote";
 import type { ReviewAnchor, DocumentBlock } from "@/lib/review/review-types";
 import { type RefObject, type Dispatch, type SetStateAction, useEffect } from "react";
-import { sheetQualifiedRef } from "../office-viewer-helpers";
+import { sheetQualifiedRef } from "../logic/sheet-names";
 import type { OfficeKind, MountedHandle } from "../office-viewer-types";
 
 type UseCanvasMouseUpOptions = {

@@ -1,6 +1,6 @@
+import type { ActiveArtifact, OpenArtifact } from "@/components/space/room/room-types";
 import { type Message, api } from "@/lib/api";
 import type { CitationTarget } from "@/lib/citations/cite-locate";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import { type RefObject, type Dispatch, type SetStateAction, useCallback } from "react";
 import { useEvidenceOpening } from "./useEvidenceOpening";
 import { usePanelState } from "./usePanelState";
@@ -16,36 +16,12 @@ type UseRowActionsOptions = {
   room: ReturnType<typeof useRoomState>;
   lastSpaceIdRef: RefObject<string>;
   panels: ReturnType<typeof usePanelState>;
-  activeArtifact: {
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null;
+  activeArtifact: ActiveArtifact | null;
   setShareMessage: Dispatch<SetStateAction<Message | null>>;
   markThreadSeen: (rootId: string, stamp?: string | null) => void;
-  openArtifact: (
-    id: string,
-    page?: number | null,
-    highlight?: string | null,
-    ord?: number | null,
-    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
-  ) => void;
+  openArtifact: OpenArtifact;
   closeArtifact: () => void;
-  activeArtifactRef: RefObject<{
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null>;
+  activeArtifactRef: RefObject<ActiveArtifact | null>;
   initialArtifactIdRef: RefObject<string | undefined>;
   closeArtifactRef: RefObject<() => void>;
   closeProof: () => void;

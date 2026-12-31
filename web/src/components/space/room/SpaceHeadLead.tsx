@@ -1,9 +1,10 @@
+import { RoomKindIcon } from "./RoomKindIcon";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { SpaceDetail } from "@/lib/api";
 import type { RoomUnread } from "@/lib/notifications/notification-types";
 import { BellOff, Check, Menu as MenuIcon, ShieldCheck } from "lucide-react";
-import type { Dispatch, SetStateAction, JSX } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { useRoomLifecycle } from "./hooks/useRoomLifecycle";
 
 type SpaceHeadLeadProps = {
@@ -15,7 +16,6 @@ type SpaceHeadLeadProps = {
   renaming: boolean;
   setRenaming: Dispatch<SetStateAction<boolean>>;
   roomLifecycle: ReturnType<typeof useRoomLifecycle>;
-  kindIcon: JSX.Element;
 };
 export function SpaceHeadLead({
   roomUnread,
@@ -26,7 +26,6 @@ export function SpaceHeadLead({
   renaming,
   setRenaming,
   roomLifecycle,
-  kindIcon,
 }: SpaceHeadLeadProps) {
   const { renameDraft, setRenameDraft, savePersonalRename } = roomLifecycle;
 
@@ -49,7 +48,11 @@ export function SpaceHeadLead({
           )}
         </Button>
       )}
-      {space?.kind !== "personal" && <span className="space-kind-ico">{kindIcon}</span>}
+      {space?.kind !== "personal" && (
+        <span className="space-kind-ico">
+          <RoomKindIcon kind={space?.kind} />
+        </span>
+      )}
       {renaming && space ? (
         <form
           onSubmit={(e) => void savePersonalRename(e)}

@@ -9,6 +9,8 @@ export type OfficeKind = "docx" | "xlsx" | "pptx";
 export type OfficeViewerHandle = {
   hasUnsavedChanges: () => boolean;
 };
+export type SaveConflict = { reason: string; artifactId?: string; version?: number };
+export type SheetTabs = { list: { index: number; name: string }[]; active: number };
 export type MountedHandle = {
   kind: OfficeKind;
   destroy: () => void;
@@ -39,7 +41,7 @@ export type ReviewSelectBarProps = {
 };
 export type SaveConflictNoticeProps = {
   onOpenVersion: ((artifactId: string) => void) | undefined;
-  saveConflict: { reason: string; artifactId?: string; version?: number };
+  saveConflict: SaveConflict;
   saving: boolean;
   saveNewVersion: (onlyIfLatest?: boolean) => Promise<void>;
 };

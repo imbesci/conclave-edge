@@ -1,10 +1,10 @@
+import type { OpenArtifact } from "@/components/space/room/room-types";
 import {
   ProofActionsContext,
   ProofActiveContext,
   ProofInspectorContext,
 } from "@/components/verification/proof/ProofContext";
 import type { ModelsCatalog, ThreadModelPref, LiveHandle, Message, PresenceViewer } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { RefObject } from "react";
 import { SpaceThreadDrawer } from "../thread/SpaceThreadDrawer";
 import { usePanelState } from "./hooks/usePanelState";
@@ -24,13 +24,7 @@ type RoomThreadPanelProps = {
   refreshSpaceData: (sid: string) => Promise<void>;
   markThreadSeen: (rootId: string, stamp?: string | null) => void;
   liveMessageTick: number;
-  openArtifact: (
-    id: string,
-    page?: number | null,
-    highlight?: string | null,
-    ord?: number | null,
-    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
-  ) => void;
+  openArtifact: OpenArtifact;
   taskStreams: ReturnType<typeof useTaskStreams>;
   liveThreadRoot: Message;
   handleCancelTask: (taskId: string) => Promise<void>;
