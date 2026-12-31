@@ -7,8 +7,9 @@ import json
 import zipfile
 
 import pytest
-from helpers import as_user as u
-from helpers import create_room
+
+from .helpers import as_user as u
+from .helpers import create_room
 
 RAW = {
     "kind": "pick_one",

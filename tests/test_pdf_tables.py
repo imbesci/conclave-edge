@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 from edge_api.uploads import csv_text, extracting, pdf_tables, pdf_text, sections, xlsx_text
-from helpers import minimal_pdf
+
+from .helpers import minimal_pdf
 
 WIDE = {
     **dict.fromkeys("0123456789", 556),

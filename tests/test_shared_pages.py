@@ -13,8 +13,9 @@ from urllib.parse import quote
 
 import psycopg
 import pytest
-from browser_driver import ChromeSession, require_chrome
-from conftest import BASE, DB, Served
+
+from .browser_driver import ChromeSession, require_chrome
+from .conftest import BASE, DB, Served
 
 HTML = "<!doctype html><html lang='en'><head><title>Loan book</title></head><body><h1>Loan book</h1></body></html>"
 

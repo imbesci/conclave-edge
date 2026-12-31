@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import uuid
 
-from browser_driver import ChromeSession
-from conftest import Served
-from helpers import as_user, create_room
+from .browser_driver import ChromeSession
+from .conftest import Served
+from .helpers import as_user, create_room
 
 HEADROOM = {
     "name": "Northwind headroom",

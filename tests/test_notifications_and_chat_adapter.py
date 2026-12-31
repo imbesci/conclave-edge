@@ -13,12 +13,13 @@ import httpx
 import jwt
 import pytest
 from chat_adapter.app import create_app as create_chat_app
-from conftest import Served
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from edge_api.auth.current import reset_auth
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+
+from .conftest import Served
 
 
 def as_(who: str) -> dict[str, str]:

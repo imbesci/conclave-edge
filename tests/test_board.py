@@ -7,8 +7,9 @@ import time
 from pathlib import Path
 
 import pytest
-from browser_driver import ChromeSession, require_chrome
-from conftest import Served
+
+from .browser_driver import ChromeSession, require_chrome
+from .conftest import Served
 
 SECTORS = [
     ("Energy", 82.5, 100),

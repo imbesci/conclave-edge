@@ -10,13 +10,14 @@ from contextlib import contextmanager
 import httpx
 import jwt
 import pytest
-from browser_driver import ChromeSession, require_chrome
-from conftest import Served
 from cryptography.hazmat.primitives.asymmetric import rsa
 from edge_api.auth.current import reset_auth
 from fastapi import FastAPI, Header, HTTPException
-from helpers import as_user
 from starlette.websockets import WebSocketDisconnect
+
+from .browser_driver import ChromeSession, require_chrome
+from .conftest import Served
+from .helpers import as_user
 
 
 def _make_rsa_keypair(kid: str = "entra-key-1"):

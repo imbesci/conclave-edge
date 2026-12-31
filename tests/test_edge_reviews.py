@@ -12,10 +12,11 @@ from pathlib import Path
 import docx
 import httpx
 import openpyxl
-from browser_driver import ChromeSession, require_chrome
-from conftest import TOKEN, Served
 from edge_api.office.docx_review import changes
-from helpers import as_user, create_room
+
+from .browser_driver import ChromeSession, require_chrome
+from .conftest import TOKEN, Served
+from .helpers import as_user, create_room
 
 FIXTURES = Path(__file__).parent / "fixtures" / "office"
 CORE_HEADERS = {"Authorization": f"Bearer {TOKEN}", "X-Conclave-Service": "agents"}

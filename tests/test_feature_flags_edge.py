@@ -8,9 +8,10 @@ import time
 
 import psycopg
 import pytest
-from browser_driver import ChromeSession
-from conftest import Served
-from helpers import as_user, create_room
+
+from .browser_driver import ChromeSession
+from .conftest import Served
+from .helpers import as_user, create_room
 
 _DEFAULT_POLICY_SQL = """update feature_flag
        set default_enabled = true, kill_switched = false, kill_reason = '', killed_by = null, killed_at = null,

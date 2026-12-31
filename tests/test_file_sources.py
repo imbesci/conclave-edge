@@ -8,9 +8,10 @@ import os
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from conftest import Served
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+
+from .conftest import Served
 
 CLIENT = "00000000-1111-2222-3333-444444444444"
 SITE = "firm.sharepoint.com,11111111-1111-1111-1111-111111111111,22222222-2222-2222-2222-222222222222"

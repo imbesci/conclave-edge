@@ -12,12 +12,13 @@ from contextlib import contextmanager
 import jwt
 import psycopg
 import pytest
-from conftest import Served
 from cryptography.hazmat.primitives.asymmetric import rsa
 from edge_api.auth.current import auth, reset_auth
 from edge_api.auth.service import Auth
 from fastapi import FastAPI, Header, HTTPException, Response
 from starlette.websockets import WebSocketDisconnect
+
+from .conftest import Served
 
 
 def _sql(q, *args):

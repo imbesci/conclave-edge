@@ -9,7 +9,7 @@ import json
 import time
 import zipfile
 
-from test_scanned_pages import TERMS, scan
+from .test_scanned_pages import TERMS, scan
 
 
 def u(who: str) -> dict:

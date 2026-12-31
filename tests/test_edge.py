@@ -17,8 +17,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from helpers import as_user, create_room, minimal_docx, minimal_pdf, minimal_pptx, minimal_xlsx
 from starlette.websockets import WebSocketDisconnect
+
+from .helpers import as_user, create_room, minimal_docx, minimal_pdf, minimal_pptx, minimal_xlsx
 
 _SS_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _DOCX_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -1236,7 +1237,8 @@ def test_office_uploads_artifact_detail_inline_content_saveback_comments_and_dif
 
 def test_a_run_of_a_skill_an_agent_wrote_counts_as_having_read_its_sources(client, stack):
     import psycopg
-    from conftest import BASE, DB
+
+    from .conftest import BASE, DB
 
     lid = _intern_label(stack, all_of=["deal-falcon"])
     body = {
