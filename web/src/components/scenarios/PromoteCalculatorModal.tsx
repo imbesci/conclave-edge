@@ -220,24 +220,13 @@ function PromotionScopeField({
 type PromotionFiguresProps = {
   agentsEnabled: boolean;
   isEnableDiscovery: boolean;
-  whenToUse: string;
-  setWhenToUse: Dispatch<SetStateAction<string>>;
-  desiredDiscoverable: boolean;
-  setDesiredDiscoverable: Dispatch<SetStateAction<boolean>>;
-  figures: string;
-  setFigures: Dispatch<SetStateAction<string>>;
+  promotionRequest: ReturnType<typeof usePromotionRequest>;
 };
 
-function PromotionFigures({
-  agentsEnabled,
-  isEnableDiscovery,
-  whenToUse,
-  setWhenToUse,
-  desiredDiscoverable,
-  setDesiredDiscoverable,
-  figures,
-  setFigures,
-}: PromotionFiguresProps) {
+function PromotionFigures({ agentsEnabled, isEnableDiscovery, promotionRequest }: PromotionFiguresProps) {
+  const { whenToUse, setWhenToUse, desiredDiscoverable, setDesiredDiscoverable, figures, setFigures } =
+    promotionRequest;
+
   return (
     <div className="border border-[var(--line)] rounded-lg px-3 py-2.5 flex flex-col gap-2 bg-[var(--card)]">
       <label
@@ -334,18 +323,7 @@ export function PromoteCalculatorModal({
   const [targetGroupId, setTargetGroupId] = useState(calculator.group_id || groups[0]?.group_id || "");
   const [targetSpaceId, setTargetSpaceId] = useState(calculator.space_id || sharedSpaces[0]?.space_id || "");
   const [targetSlug, setTargetSlug] = useState(calculator.slug);
-  const {
-    canSubmit,
-    whenToUse,
-    setWhenToUse,
-    desiredDiscoverable,
-    setDesiredDiscoverable,
-    figures,
-    setFigures,
-    rationale,
-    setRationale,
-    handleSubmit,
-  } = usePromotionRequest({
+  const promotionRequest = usePromotionRequest({
     calculator,
     requestKind,
     onClose,
@@ -360,6 +338,7 @@ export function PromoteCalculatorModal({
     targetSpaceId,
     targetSlug,
   });
+  const { canSubmit, rationale, setRationale, handleSubmit } = promotionRequest;
   return (
     <ScDialog
       open
@@ -405,12 +384,7 @@ export function PromoteCalculatorModal({
         <PromotionFigures
           agentsEnabled={agentsEnabled}
           isEnableDiscovery={isEnableDiscovery}
-          whenToUse={whenToUse}
-          setWhenToUse={setWhenToUse}
-          desiredDiscoverable={desiredDiscoverable}
-          setDesiredDiscoverable={setDesiredDiscoverable}
-          figures={figures}
-          setFigures={setFigures}
+          promotionRequest={promotionRequest}
         />
 
         <ScField label="Rationale for reviewers" htmlFor="promo-rationale">

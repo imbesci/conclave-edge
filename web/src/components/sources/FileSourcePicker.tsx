@@ -266,10 +266,7 @@ type FolderItemsProps = {
   bringing: { done: number; all: number } | null;
   q: string;
   items: SourceItem[];
-  more: string | null;
-  state: "ready" | "loading" | "more";
-  problem: string;
-  load: (next?: string) => Promise<void>;
+  folderListing: ReturnType<typeof useFolderListing>;
   picked: Map<string, SourceItem>;
   failed: Map<string, string>;
   goTo: (next: { at: string; name: string }[]) => void;
@@ -281,15 +278,14 @@ function FolderItems({
   bringing,
   q,
   items,
-  more,
-  state,
-  problem,
-  load,
+  folderListing,
   picked,
   failed,
   goTo,
   pick,
 }: FolderItemsProps) {
+  const { more, state, problem, load } = folderListing;
+
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-1.5" aria-busy={state !== "ready"}>
       {problem && (
@@ -464,10 +460,7 @@ type SourceFolderBrowserProps = {
   items: SourceItem[];
   q: string;
   setQ: Dispatch<SetStateAction<string>>;
-  more: string | null;
-  state: "ready" | "loading" | "more";
-  problem: string;
-  load: (next?: string) => Promise<void>;
+  folderListing: ReturnType<typeof useFolderListing>;
   failed: Map<string, string>;
   picked: Map<string, SourceItem>;
   signOut: () => Promise<void>;
@@ -486,10 +479,7 @@ function SourceFolderBrowser({
   items,
   q,
   setQ,
-  more,
-  state,
-  problem,
-  load,
+  folderListing,
   failed,
   picked,
   signOut,
@@ -508,10 +498,7 @@ function SourceFolderBrowser({
         bringing={bringing}
         q={q}
         items={items}
-        more={more}
-        state={state}
-        problem={problem}
-        load={load}
+        folderListing={folderListing}
         picked={picked}
         failed={failed}
         goTo={goTo}
@@ -553,13 +540,14 @@ export function FileSourcePicker({
   });
   const [items, setItems] = useState<SourceItem[]>([]);
   const [q, setQ] = useState("");
-  const { more, state, problem, load, open, signingIn, setSigningIn } = useFolderListing({
+  const folderListing = useFolderListing({
     onSourcesChanged,
     source,
     at,
     q,
     setItems,
   });
+  const { open, signingIn, setSigningIn } = folderListing;
   const [failed, setFailed] = useState<Map<string, string>>(new Map());
   const [picked, setPicked] = useState<Map<string, SourceItem>>(new Map());
   if (!source) return null;
@@ -651,10 +639,7 @@ export function FileSourcePicker({
                 items={items}
                 q={q}
                 setQ={setQ}
-                more={more}
-                state={state}
-                problem={problem}
-                load={load}
+                folderListing={folderListing}
                 failed={failed}
                 picked={picked}
                 signOut={signOut}

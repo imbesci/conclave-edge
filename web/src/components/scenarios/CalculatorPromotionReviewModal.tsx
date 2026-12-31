@@ -467,26 +467,13 @@ function PromotionEvidence({ detail, snap }: PromotionEvidenceProps) {
 type PromotionDecisionFormProps = {
   onClose: () => void;
   detail: CalculatorPromotionDetail;
-  reviewedConfirmed: boolean;
-  setReviewedConfirmed: Dispatch<SetStateAction<boolean>>;
-  reason: string;
-  setReason: Dispatch<SetStateAction<string>>;
-  busy: boolean;
-  decide: (allow: boolean) => Promise<undefined>;
-  snap: ScenarioDocument | null;
+  promotionDecision: ReturnType<typeof usePromotionDecision>;
 };
 
-function PromotionDecisionForm({
-  onClose,
-  detail,
-  reviewedConfirmed,
-  setReviewedConfirmed,
-  reason,
-  setReason,
-  busy,
-  decide,
-  snap,
-}: PromotionDecisionFormProps) {
+function PromotionDecisionForm({ onClose, detail, promotionDecision }: PromotionDecisionFormProps) {
+  const { reviewedConfirmed, setReviewedConfirmed, reason, setReason, busy, decide, snap } =
+    promotionDecision;
+
   return (
     <div className="border-t border-[var(--line)] pt-3 flex flex-col gap-2.5">
       <label className="flex items-center gap-2 text-[12.5px] cursor-pointer">
@@ -537,18 +524,15 @@ export function CalculatorPromotionReviewModal({
 }) {
   const [detail, setDetail] = useState<CalculatorPromotionDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const {
-    error,
-    reviewedConfirmed,
-    setReviewedConfirmed,
-    reason,
-    setReason,
-    busy,
-    decide,
-    snap,
-    diff,
-    hasAnyDiff,
-  } = usePromotionDecision({ requestId, onClose, onDecided, detail, setDetail, setLoading });
+  const promotionDecision = usePromotionDecision({
+    requestId,
+    onClose,
+    onDecided,
+    detail,
+    setDetail,
+    setLoading,
+  });
+  const { error, snap, diff, hasAnyDiff } = promotionDecision;
   return (
     <ScDialog
       open
@@ -637,17 +621,7 @@ export function CalculatorPromotionReviewModal({
           )}
 
           {detail.status === "pending" && detail.can_decide ? (
-            <PromotionDecisionForm
-              onClose={onClose}
-              detail={detail}
-              reviewedConfirmed={reviewedConfirmed}
-              setReviewedConfirmed={setReviewedConfirmed}
-              reason={reason}
-              setReason={setReason}
-              busy={busy}
-              decide={decide}
-              snap={snap}
-            />
+            <PromotionDecisionForm onClose={onClose} detail={detail} promotionDecision={promotionDecision} />
           ) : (
             <div className="flex justify-between items-center gap-2">
               {detail.why_not && (

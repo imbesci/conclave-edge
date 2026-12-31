@@ -385,10 +385,7 @@ function useSearchResults({
 type UseSearchNavigationOptions = {
   navigate: (route: AppRoute, replace?: boolean) => void;
   setFilters: Dispatch<SetStateAction<SearchFilters>>;
-  inputRef: RefObject<HTMLInputElement | null>;
-  activeFilter: ActiveFilterToken | null;
-  setSuggestOpen: Dispatch<SetStateAction<boolean>>;
-  suggestions: FilterSuggestion[];
+  searchSuggestions: ReturnType<typeof useSearchSuggestions>;
   suggestIdx: number;
   setSuggestIdx: Dispatch<SetStateAction<number>>;
 };
@@ -396,13 +393,12 @@ type UseSearchNavigationOptions = {
 function useSearchNavigation({
   navigate,
   setFilters,
-  inputRef,
-  activeFilter,
-  setSuggestOpen,
-  suggestions,
+  searchSuggestions,
   suggestIdx,
   setSuggestIdx,
 }: UseSearchNavigationOptions) {
+  const { inputRef, activeFilter, setSuggestOpen, suggestions } = searchSuggestions;
+
   const openHit = (e: React.MouseEvent, hit: SearchHit) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
     e.preventDefault();
@@ -443,10 +439,7 @@ type SearchBoxProps = {
   setFilter: <K extends keyof SearchFilters>(key: K, value: SearchFilters[K]) => void;
   query: string;
   groups: SearchGroup[];
-  inputRef: RefObject<HTMLInputElement | null>;
-  activeFilter: ActiveFilterToken | null;
-  setSuggestOpen: Dispatch<SetStateAction<boolean>>;
-  suggestions: FilterSuggestion[];
+  searchSuggestions: ReturnType<typeof useSearchSuggestions>;
   suggestIdx: number;
   loading: boolean;
   setRetryTick: Dispatch<SetStateAction<number>>;
@@ -458,16 +451,15 @@ function SearchBox({
   setFilter,
   query,
   groups,
-  inputRef,
-  activeFilter,
-  setSuggestOpen,
-  suggestions,
+  searchSuggestions,
   suggestIdx,
   loading,
   setRetryTick,
   pickSuggestion,
   handleInputKeyDown,
 }: SearchBoxProps) {
+  const { inputRef, activeFilter, setSuggestOpen, suggestions } = searchSuggestions;
+
   return (
     <div className="relative">
       <form
@@ -560,9 +552,7 @@ type SearchFilterBarProps = {
   sort: "best" | "newest";
   peopleOptions: SearchPersonSuggestion[];
   memberSpaces: Space[];
-  appliedFilters: SearchFilterApplied[];
-  clearAllFilters: () => void;
-  hasActiveFilters: boolean;
+  searchController: ReturnType<typeof useSearchController>;
 };
 
 function SearchFilterBar({
@@ -576,10 +566,10 @@ function SearchFilterBar({
   sort,
   peopleOptions,
   memberSpaces,
-  appliedFilters,
-  clearAllFilters,
-  hasActiveFilters,
+  searchController,
 }: SearchFilterBarProps) {
+  const { appliedFilters, clearAllFilters, hasActiveFilters } = searchController;
+
   return (
     <div className="flex flex-col gap-2.5">
       <div
@@ -712,20 +702,12 @@ function SearchFilterBar({
 type SearchErrorNoticeProps = {
   setFilter: <K extends keyof SearchFilters>(key: K, value: SearchFilters[K]) => void;
   error: string;
-  setError: Dispatch<SetStateAction<string | null>>;
-  permissionLost: "space" | "denied" | "auth" | null;
-  setPermissionLost: Dispatch<SetStateAction<"space" | "denied" | "auth" | null>>;
-  setRetryTick: Dispatch<SetStateAction<number>>;
+  searchController: ReturnType<typeof useSearchController>;
 };
 
-function SearchErrorNotice({
-  setFilter,
-  error,
-  setError,
-  permissionLost,
-  setPermissionLost,
-  setRetryTick,
-}: SearchErrorNoticeProps) {
+function SearchErrorNotice({ setFilter, error, searchController }: SearchErrorNoticeProps) {
+  const { setError, permissionLost, setPermissionLost, setRetryTick } = searchController;
+
   return (
     <div className="alert-box flex flex-wrap items-center justify-between gap-2.5" role="alert">
       <span className="inline-flex items-center gap-[7px]">
@@ -850,9 +832,7 @@ type SearchResultGroupsProps = {
   selectedKind: string;
   sort: "best" | "newest";
   groups: SearchGroup[];
-  loading: boolean;
-  loadingMoreKind: string | null;
-  loadMore: (group: SearchGroup) => Promise<void>;
+  searchController: ReturnType<typeof useSearchController>;
   openHit: (e: React.MouseEvent, hit: SearchHit) => void;
 };
 
@@ -861,11 +841,11 @@ function SearchResultGroups({
   selectedKind,
   sort,
   groups,
-  loading,
-  loadingMoreKind,
-  loadMore,
+  searchController,
   openHit,
 }: SearchResultGroupsProps) {
+  const { loading, loadingMoreKind, loadMore } = searchController;
+
   return (
     <div className={cn("flex flex-col gap-5 transition-opacity duration-150", loading && "opacity-65")}>
       {groups.map((group) => (
@@ -1153,28 +1133,13 @@ export function SearchView({
   useEffect(() => {
     lastSearch = { key: openedAs, owner: me.principal_id, ...filters, groups };
   }, [openedAs, me.principal_id, filters, groups]);
-  const { inputRef, peopleOptions, memberSpaces, activeFilter, setSuggestOpen, suggestions } =
-    useSearchSuggestions(spaces, query);
+  const searchSuggestions = useSearchSuggestions(spaces, query);
+  const { inputRef, peopleOptions, memberSpaces, activeFilter, suggestions } = searchSuggestions;
   const [suggestIdx, setSuggestIdx] = useState(0);
   useEffect(() => setSuggestIdx(0), [suggestions.length, activeFilter?.op, activeFilter?.prefix]);
   const trimmed = query.trim();
   const hasAnyCriteria = Boolean(trimmed || selectedKind || spaceId || personId || afterDate || beforeDate);
-  const {
-    problems,
-    appliedFilters,
-    incomplete,
-    loading,
-    loadingMoreKind,
-    error,
-    setError,
-    permissionLost,
-    setPermissionLost,
-    hasSearched,
-    setRetryTick,
-    loadMore,
-    clearAllFilters,
-    hasActiveFilters,
-  } = useSearchController({
+  const searchController = useSearchController({
     onAuthExpired,
     setFilters,
     selectedKind,
@@ -1187,13 +1152,20 @@ export function SearchView({
     trimmed,
     hasAnyCriteria,
   });
+  const {
+    problems,
+    incomplete,
+    loading,
+    error,
+    hasSearched,
+    setRetryTick,
+    clearAllFilters,
+    hasActiveFilters,
+  } = searchController;
   const { openHit, pickSuggestion, handleInputKeyDown } = useSearchNavigation({
     navigate,
     setFilters,
-    inputRef,
-    activeFilter,
-    setSuggestOpen,
-    suggestions,
+    searchSuggestions,
     suggestIdx,
     setSuggestIdx,
   });
@@ -1224,10 +1196,7 @@ export function SearchView({
         setFilter={setFilter}
         query={query}
         groups={groups}
-        inputRef={inputRef}
-        activeFilter={activeFilter}
-        setSuggestOpen={setSuggestOpen}
-        suggestions={suggestions}
+        searchSuggestions={searchSuggestions}
         suggestIdx={suggestIdx}
         loading={loading}
         setRetryTick={setRetryTick}
@@ -1246,21 +1215,10 @@ export function SearchView({
         sort={sort}
         peopleOptions={peopleOptions}
         memberSpaces={memberSpaces}
-        appliedFilters={appliedFilters}
-        clearAllFilters={clearAllFilters}
-        hasActiveFilters={hasActiveFilters}
+        searchController={searchController}
       />
 
-      {error && (
-        <SearchErrorNotice
-          setFilter={setFilter}
-          error={error}
-          setError={setError}
-          permissionLost={permissionLost}
-          setPermissionLost={setPermissionLost}
-          setRetryTick={setRetryTick}
-        />
-      )}
+      {error && <SearchErrorNotice setFilter={setFilter} error={error} searchController={searchController} />}
 
       {!error && problems.length > 0 && (
         <div className={WARN_BANNER_CLS} role="status">
@@ -1295,9 +1253,7 @@ export function SearchView({
         selectedKind={selectedKind}
         sort={sort}
         groups={groups}
-        loading={loading}
-        loadingMoreKind={loadingMoreKind}
-        loadMore={loadMore}
+        searchController={searchController}
         openHit={openHit}
       />
     </Page>

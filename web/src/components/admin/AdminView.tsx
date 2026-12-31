@@ -242,19 +242,13 @@ function AdminLoadProblem({ loadErrors, loadAll }: AdminLoadProblemProps) {
 
 type FrozenActionsBannerProps = {
   canViewPlatform: boolean;
-  tab: AdminTab;
-  setTab: (next: AdminTab) => void;
-  data: Omit<AdminCacheEntry, "fetchedAt">;
+  adminData: ReturnType<typeof useAdminData>;
   activeSafeguards: string[];
 };
 
-function FrozenActionsBanner({
-  canViewPlatform,
-  tab,
-  setTab,
-  data,
-  activeSafeguards,
-}: FrozenActionsBannerProps) {
+function FrozenActionsBanner({ canViewPlatform, adminData, activeSafeguards }: FrozenActionsBannerProps) {
+  const { tab, setTab, data } = adminData;
+
   return (
     <AdminAlertBanner
       tone={data.platform?.actions_frozen ? "danger" : "warn"}
@@ -278,12 +272,12 @@ function FrozenActionsBanner({
 type DivisionsPanelProps = {
   me: Person;
   onSpacesChanged: () => void;
-  tab: AdminTab;
-  data: Omit<AdminCacheEntry, "fetchedAt">;
-  loadAll: () => Promise<void>;
+  adminData: ReturnType<typeof useAdminData>;
 };
 
-function DivisionsPanel({ me, onSpacesChanged, tab, data, loadAll }: DivisionsPanelProps) {
+function DivisionsPanel({ me, onSpacesChanged, adminData }: DivisionsPanelProps) {
+  const { tab, data, loadAll } = adminData;
+
   return (
     <div hidden={tab !== "divisions"}>
       <AdminDivisionsTab
@@ -305,13 +299,12 @@ function DivisionsPanel({ me, onSpacesChanged, tab, data, loadAll }: DivisionsPa
 
 type PlatformPanelProps = {
   me: Person;
-  mayManageKeys: boolean;
-  tab: AdminTab;
-  data: Omit<AdminCacheEntry, "fetchedAt">;
-  loadAll: () => Promise<void>;
+  adminData: ReturnType<typeof useAdminData>;
 };
 
-function PlatformPanel({ me, mayManageKeys, tab, data, loadAll }: PlatformPanelProps) {
+function PlatformPanel({ me, adminData }: PlatformPanelProps) {
+  const { mayManageKeys, tab, data, loadAll } = adminData;
+
   return (
     <div hidden={tab !== "platform"}>
       <AdminPlatformTab
@@ -341,8 +334,8 @@ export function AdminView({
   onOpenTask,
 }: AdminViewProps) {
   const canViewPlatform = seesPlatform(me);
-  const { mayManageKeys, groups, group, tab, opens, setTab, refreshing, loadErrors, data, loadAll } =
-    useAdminData(me, initialTab, onTabChange, canViewPlatform);
+  const adminData = useAdminData(me, initialTab, onTabChange, canViewPlatform);
+  const { groups, group, tab, opens, setTab, refreshing, loadErrors, data, loadAll } = adminData;
   const { activeSafeguards, allSpacesForSelectors } = useAdminSelectors(spaces, data);
   const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
   const [citation, setCitation] = useState<CitationTarget | null>(null);
@@ -377,9 +370,7 @@ export function AdminView({
       {activeSafeguards.length > 0 && (
         <FrozenActionsBanner
           canViewPlatform={canViewPlatform}
-          tab={tab}
-          setTab={setTab}
-          data={data}
+          adminData={adminData}
           activeSafeguards={activeSafeguards}
         />
       )}
@@ -456,11 +447,9 @@ export function AdminView({
         </div>
       )}
       {opens("divisions") && (
-        <DivisionsPanel me={me} onSpacesChanged={onSpacesChanged} tab={tab} data={data} loadAll={loadAll} />
+        <DivisionsPanel me={me} onSpacesChanged={onSpacesChanged} adminData={adminData} />
       )}
-      {canViewPlatform && (
-        <PlatformPanel me={me} mayManageKeys={mayManageKeys} tab={tab} data={data} loadAll={loadAll} />
-      )}
+      {canViewPlatform && <PlatformPanel me={me} adminData={adminData} />}
       {tab === "features" && (
         <AdminFeaturesTab
           divisions={data.divisions}

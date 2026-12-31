@@ -684,9 +684,7 @@ type LatestReviewCardProps = {
   onCompareVersions: ((pair: { leftId: string; rightId: string }) => void) | undefined;
   closed: boolean | undefined;
   latestReview: ArtifactReview;
-  cancellingId: string | null;
-  cancelReview: (reviewId: string) => Promise<void>;
-  reapplyReview: (reviewId: string) => Promise<void>;
+  applyCommentsState: ReturnType<typeof useApplyComments>;
   latestRunning: boolean;
 };
 
@@ -697,11 +695,11 @@ function LatestReviewCard({
   onCompareVersions,
   closed,
   latestReview,
-  cancellingId,
-  cancelReview,
-  reapplyReview,
+  applyCommentsState,
   latestRunning,
 }: LatestReviewCardProps) {
+  const { cancellingId, cancelReview, reapplyReview } = applyCommentsState;
+
   return (
     <div
       className={cn(
@@ -887,39 +885,25 @@ function CommentFilters({
 
 type ApplyCommentsBoxProps = {
   mode: string;
-  sourceDocs: SourceDocumentCandidate[];
-  selectedSourceId: string;
-  setSelectedSourceId: Dispatch<SetStateAction<string>>;
-  canApplyToSource: boolean;
+  applyTarget: ReturnType<typeof useApplyTarget>;
   applyIds: string[];
   applyCount: number;
   setApplyOpen: Dispatch<SetStateAction<boolean>>;
-  applyInstruction: string;
-  setApplyInstruction: Dispatch<SetStateAction<string>>;
-  applyRole: ReviewRole;
-  setApplyRole: Dispatch<SetStateAction<ReviewRole>>;
-  applying: boolean;
-  applyError: string | null;
-  startApply: () => Promise<void>;
+  applyCommentsState: ReturnType<typeof useApplyComments>;
 };
 
 function ApplyCommentsBox({
   mode,
-  sourceDocs,
-  selectedSourceId,
-  setSelectedSourceId,
-  canApplyToSource,
+  applyTarget,
   applyIds,
   applyCount,
   setApplyOpen,
-  applyInstruction,
-  setApplyInstruction,
-  applyRole,
-  setApplyRole,
-  applying,
-  applyError,
-  startApply,
+  applyCommentsState,
 }: ApplyCommentsBoxProps) {
+  const { sourceDocs, selectedSourceId, setSelectedSourceId, canApplyToSource } = applyTarget;
+  const { applyInstruction, setApplyInstruction, applyRole, setApplyRole, applying, applyError, startApply } =
+    applyCommentsState;
+
   return (
     <div
       className="flex flex-col gap-2 rounded-[10px] border border-[var(--line-strong)] bg-[var(--accent-bg)] px-3 py-2.5"
@@ -985,11 +969,7 @@ type CommentHeaderProps = {
   closed: boolean | undefined;
   checkedIds: Set<string>;
   canApply: boolean;
-  setEditingId: Dispatch<SetStateAction<string | null>>;
-  setEditDraft: Dispatch<SetStateAction<string>>;
-  toggleStatus: (c: ArtifactComment) => Promise<void>;
-  deleteComment: (c: ArtifactComment) => Promise<void>;
-  toggleChecked: (id: string) => void;
+  commentActions: ReturnType<typeof useCommentActions>;
   c: ArtifactComment;
   matchState: "exact" | "matched" | "earlier";
   label: string;
@@ -1002,16 +982,14 @@ function CommentHeader({
   closed,
   checkedIds,
   canApply,
-  setEditingId,
-  setEditDraft,
-  toggleStatus,
-  deleteComment,
-  toggleChecked,
+  commentActions,
   c,
   matchState,
   label,
   isDeleted,
 }: CommentHeaderProps) {
+  const { setEditingId, setEditDraft, toggleStatus, deleteComment, toggleChecked } = commentActions;
+
   return (
     <div className="flex items-start justify-between gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -1092,29 +1070,14 @@ type CommentRepliesProps = {
   me: string;
   closed: boolean | undefined;
   otherPeople: Person[];
-  editingId: string | null;
-  setEditingId: Dispatch<SetStateAction<string | null>>;
-  editDraft: string;
-  setEditDraft: Dispatch<SetStateAction<string>>;
-  savingEdit: boolean;
-  submitEdit: (commentId: string) => Promise<void>;
-  deleteComment: (c: ArtifactComment) => Promise<void>;
+  commentActions: ReturnType<typeof useCommentActions>;
   replies: ArtifactComment[];
 };
 
-function CommentReplies({
-  me,
-  closed,
-  otherPeople,
-  editingId,
-  setEditingId,
-  editDraft,
-  setEditDraft,
-  savingEdit,
-  submitEdit,
-  deleteComment,
-  replies,
-}: CommentRepliesProps) {
+function CommentReplies({ me, closed, otherPeople, commentActions, replies }: CommentRepliesProps) {
+  const { editingId, setEditingId, editDraft, setEditDraft, savingEdit, submitEdit, deleteComment } =
+    commentActions;
+
   return (
     <div className="mt-1 flex flex-col gap-2 border-l-2 border-l-[var(--line)] pl-3">
       {replies.map((r) => (
@@ -1279,15 +1242,16 @@ export function CommentsPanel({
     filter === "open" ? openComments : filter === "resolved" ? resolvedComments : comments;
   const versionById = useMemo(() => new Map(versions.map((v) => [v.artifact_id, v])), [versions]);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
-  const {
-    sourceDocs,
-    selectedSourceId,
-    setSelectedSourceId,
-    latestReview,
-    activeReview,
-    canApplyToSource,
-    canApply,
-  } = useApplyTarget({ spaceId, artifact, mode, reviews, selectedCommentId, openComments, setCheckedIds });
+  const applyTarget = useApplyTarget({
+    spaceId,
+    artifact,
+    mode,
+    reviews,
+    selectedCommentId,
+    openComments,
+    setCheckedIds,
+  });
+  const { sourceDocs, selectedSourceId, latestReview, activeReview, canApply } = applyTarget;
   const [posting, setPosting] = useState(false);
   const [draftBody, setDraftBody] = useState("");
   const [manualAnchorRef, setManualAnchorRef] = useState("");
@@ -1312,18 +1276,7 @@ export function CommentsPanel({
   const [postingReply, setPostingReply] = useState(false);
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
-  const {
-    submitReply,
-    editingId,
-    setEditingId,
-    editDraft,
-    setEditDraft,
-    savingEdit,
-    submitEdit,
-    toggleStatus,
-    deleteComment,
-    toggleChecked,
-  } = useCommentActions({
+  const commentActions = useCommentActions({
     spaceId,
     artifact,
     onCommentsChanged,
@@ -1334,6 +1287,8 @@ export function CommentsPanel({
     postingReply,
     setPostingReply,
   });
+  const { submitReply, editingId, setEditingId, editDraft, setEditDraft, savingEdit, submitEdit } =
+    commentActions;
   const toggleAllOpen = () =>
     setCheckedIds(
       checkedIds.size === openComments.length ? new Set() : new Set(openComments.map((c) => c.comment_id)),
@@ -1342,18 +1297,7 @@ export function CommentsPanel({
   const applyCount = Math.min(applyIds.length, MAX_APPLY);
   const canModelPicker = useFeature("model_picker");
   const [applyOpen, setApplyOpen] = useState(false);
-  const {
-    applyInstruction,
-    setApplyInstruction,
-    applyRole,
-    setApplyRole,
-    applying,
-    applyError,
-    startApply,
-    cancellingId,
-    cancelReview,
-    reapplyReview,
-  } = useApplyComments({
+  const applyCommentsState = useApplyComments({
     spaceId,
     artifact,
     mode,
@@ -1368,6 +1312,7 @@ export function CommentsPanel({
     canModelPicker,
     setApplyOpen,
   });
+
   const anchorLabel = formatAnchorLabel(pendingAnchor);
   const latestRunning = Boolean(
     latestReview && ["running", "ready", "applying"].includes(latestReview.status),
@@ -1398,9 +1343,7 @@ export function CommentsPanel({
           onCompareVersions={onCompareVersions}
           closed={closed}
           latestReview={latestReview}
-          cancellingId={cancellingId}
-          cancelReview={cancelReview}
-          reapplyReview={reapplyReview}
+          applyCommentsState={applyCommentsState}
           latestRunning={latestRunning}
         />
       )}
@@ -1430,20 +1373,11 @@ export function CommentsPanel({
       {applyOpen && !closed && openComments.length > 0 && (
         <ApplyCommentsBox
           mode={mode}
-          sourceDocs={sourceDocs}
-          selectedSourceId={selectedSourceId}
-          setSelectedSourceId={setSelectedSourceId}
-          canApplyToSource={canApplyToSource}
+          applyTarget={applyTarget}
           applyIds={applyIds}
           applyCount={applyCount}
           setApplyOpen={setApplyOpen}
-          applyInstruction={applyInstruction}
-          setApplyInstruction={setApplyInstruction}
-          applyRole={applyRole}
-          setApplyRole={setApplyRole}
-          applying={applying}
-          applyError={applyError}
-          startApply={startApply}
+          applyCommentsState={applyCommentsState}
         />
       )}
 
@@ -1490,11 +1424,7 @@ export function CommentsPanel({
                 closed={closed}
                 checkedIds={checkedIds}
                 canApply={canApply}
-                setEditingId={setEditingId}
-                setEditDraft={setEditDraft}
-                toggleStatus={toggleStatus}
-                deleteComment={deleteComment}
-                toggleChecked={toggleChecked}
+                commentActions={commentActions}
                 c={c}
                 matchState={matchState}
                 label={label}
@@ -1545,13 +1475,7 @@ export function CommentsPanel({
                   me={me}
                   closed={closed}
                   otherPeople={otherPeople}
-                  editingId={editingId}
-                  setEditingId={setEditingId}
-                  editDraft={editDraft}
-                  setEditDraft={setEditDraft}
-                  savingEdit={savingEdit}
-                  submitEdit={submitEdit}
-                  deleteComment={deleteComment}
+                  commentActions={commentActions}
                   replies={replies}
                 />
               )}

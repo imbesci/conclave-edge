@@ -830,12 +830,7 @@ type PinnedMemoriesSectionProps = {
   highlightedNoteId: string | null;
   pinFormOpen: boolean;
   setPinFormOpen: Dispatch<SetStateAction<boolean>>;
-  pinTitle: string;
-  setPinTitle: Dispatch<SetStateAction<string>>;
-  pinBody: string;
-  setPinBody: Dispatch<SetStateAction<string>>;
-  pinning: boolean;
-  createPin: (e: React.FormEvent) => Promise<void>;
+  newPin: ReturnType<typeof useNewPin>;
   deletePin: (memoryId: string) => Promise<void>;
 };
 
@@ -845,14 +840,11 @@ function PinnedMemoriesSection({
   highlightedNoteId,
   pinFormOpen,
   setPinFormOpen,
-  pinTitle,
-  setPinTitle,
-  pinBody,
-  setPinBody,
-  pinning,
-  createPin,
+  newPin,
   deletePin,
 }: PinnedMemoriesSectionProps) {
+  const { pinTitle, setPinTitle, pinBody, setPinBody, pinning, createPin } = newPin;
+
   return (
     <section className="sidecard-sec" aria-label="Pinned for agents">
       <div className="sidecard-head">
@@ -1284,11 +1276,8 @@ export function SpaceAside({
   );
   const allRecentTasks = tasks.slice(0, 30);
   const [pinFormOpen, setPinFormOpen] = useState(false);
-  const { pinTitle, setPinTitle, pinBody, setPinBody, pinning, createPin } = useNewPin(
-    space,
-    onMemoriesChanged,
-    setPinFormOpen,
-  );
+  const newPin = useNewPin(space, onMemoriesChanged, setPinFormOpen);
+
   const calcHeadingRef = useRef<HTMLSpanElement>(null);
   const [removingScenarioId, setRemovingScenarioId] = useState<string | null>(null);
   const { deletePin, removeScenario, confirmLink, renderFileRow } = useAsideActions({
@@ -1415,12 +1404,7 @@ export function SpaceAside({
                   highlightedNoteId={highlightedNoteId}
                   pinFormOpen={pinFormOpen}
                   setPinFormOpen={setPinFormOpen}
-                  pinTitle={pinTitle}
-                  setPinTitle={setPinTitle}
-                  pinBody={pinBody}
-                  setPinBody={setPinBody}
-                  pinning={pinning}
-                  createPin={createPin}
+                  newPin={newPin}
                   deletePin={deletePin}
                 />
               )}

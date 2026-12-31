@@ -215,21 +215,13 @@ type SkillCardsProps = {
   gridRef: RefObject<HTMLDivElement | null>;
   highlightedSkillId: string | null;
   filtered: Skill[];
-  openEdit: (sk: Skill) => void;
-  deleteSkill: (sk: Skill) => Promise<void>;
-  spacesFor: (sk: Skill) => Space[];
+  skillEditor: ReturnType<typeof useSkillEditor>;
   openUse: (sk: Skill) => void;
 };
 
-function SkillCards({
-  gridRef,
-  highlightedSkillId,
-  filtered,
-  openEdit,
-  deleteSkill,
-  spacesFor,
-  openUse,
-}: SkillCardsProps) {
+function SkillCards({ gridRef, highlightedSkillId, filtered, skillEditor, openUse }: SkillCardsProps) {
+  const { openEdit, deleteSkill, spacesFor } = skillEditor;
+
   return (
     <div ref={gridRef} className="cards-grid">
       {filtered.map((sk) => (
@@ -300,11 +292,7 @@ type SkillEditorPanelProps = {
   adminDivisions: string[];
   divisions: Division[];
   editModal: { editing?: Skill };
-  setEditModal: Dispatch<SetStateAction<{ editing?: Skill } | null>>;
-  form: typeof EMPTY_FORM;
-  setForm: Dispatch<SetStateAction<typeof EMPTY_FORM>>;
-  saving: boolean;
-  saveSkill: (e: React.FormEvent) => Promise<void>;
+  skillEditor: ReturnType<typeof useSkillEditor>;
   addParam: () => void;
 };
 
@@ -473,13 +461,11 @@ function SkillEditorPanel({
   adminDivisions,
   divisions,
   editModal,
-  setEditModal,
-  form,
-  setForm,
-  saving,
-  saveSkill,
+  skillEditor,
   addParam,
 }: SkillEditorPanelProps) {
+  const { setEditModal, form, setForm, saving, saveSkill } = skillEditor;
+
   return (
     <div
       className="overlay"
@@ -689,18 +675,8 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
       );
     });
   }, [skills, search, scopeFilter, kindFilter]);
-  const {
-    editModal,
-    setEditModal,
-    form,
-    setForm,
-    openCreate,
-    openEdit,
-    saving,
-    saveSkill,
-    deleteSkill,
-    spacesFor,
-  } = useSkillEditor(adminDivisions, memberSpaces, divisions, load);
+  const skillEditor = useSkillEditor(adminDivisions, memberSpaces, divisions, load);
+  const { editModal, setForm, openCreate, spacesFor } = skillEditor;
   const [useModal, setUseModal] = useState<Skill | null>(null);
   const [useSpaceId, setUseSpaceId] = useState("");
   const openUse = (sk: Skill) => {
@@ -752,9 +728,7 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
         gridRef={gridRef}
         highlightedSkillId={highlightedSkillId}
         filtered={filtered}
-        openEdit={openEdit}
-        deleteSkill={deleteSkill}
-        spacesFor={spacesFor}
+        skillEditor={skillEditor}
         openUse={openUse}
       />
 
@@ -764,11 +738,7 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
           adminDivisions={adminDivisions}
           divisions={divisions}
           editModal={editModal}
-          setEditModal={setEditModal}
-          form={form}
-          setForm={setForm}
-          saving={saving}
-          saveSkill={saveSkill}
+          skillEditor={skillEditor}
           addParam={addParam}
         />
       )}

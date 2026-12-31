@@ -267,12 +267,8 @@ type CsvTableProps = {
   highlight: string | null;
   onClickCommentMark: (commentId: string) => void;
   setSelectionAnchor: Dispatch<SetStateAction<CellAnchor | TextAnchor | null>>;
-  csvSortCol: number | null;
-  setCsvSortCol: Dispatch<SetStateAction<number | null>>;
-  setCsvSortDir: Dispatch<SetStateAction<"desc" | "asc">>;
+  textComments: ReturnType<typeof useTextComments>;
   csvData: { header: { rowNo: number; cells: string[] }; body: { rowNo: number; cells: string[] }[] };
-  csvRowsShown: number;
-  csvCommentByCell: Map<string, ArtifactComment>;
 };
 
 function CsvTable({
@@ -280,13 +276,11 @@ function CsvTable({
   highlight,
   onClickCommentMark,
   setSelectionAnchor,
-  csvSortCol,
-  setCsvSortCol,
-  setCsvSortDir,
+  textComments,
   csvData,
-  csvRowsShown,
-  csvCommentByCell,
 }: CsvTableProps) {
+  const { csvSortCol, setCsvSortCol, setCsvSortDir, csvRowsShown, csvCommentByCell } = textComments;
+
   return (
     <table className="md-table data-table">
       <thead>
@@ -384,18 +378,7 @@ export function TextReviewViewer({
     [comments],
   );
   const [selectionAnchor, setSelectionAnchor] = useState<TextAnchor | CellAnchor | null>(null);
-  const {
-    markdownMarks,
-    containerRef,
-    handleTextSelection,
-    markedPlainSegments,
-    csvSortCol,
-    setCsvSortCol,
-    setCsvSortDir,
-    csvData,
-    csvRowsShown,
-    csvCommentByCell,
-  } = useTextComments({
+  const textComments = useTextComments({
     mode,
     content,
     selectedCommentId,
@@ -405,6 +388,8 @@ export function TextReviewViewer({
     openComments,
     setSelectionAnchor,
   });
+  const { markdownMarks, containerRef, handleTextSelection, markedPlainSegments, csvData, csvRowsShown } =
+    textComments;
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       {onRequestComment && selectionAnchor && (
@@ -486,12 +471,8 @@ export function TextReviewViewer({
               highlight={highlight}
               onClickCommentMark={onClickCommentMark}
               setSelectionAnchor={setSelectionAnchor}
-              csvSortCol={csvSortCol}
-              setCsvSortCol={setCsvSortCol}
-              setCsvSortDir={setCsvSortDir}
+              textComments={textComments}
               csvData={csvData}
-              csvRowsShown={csvRowsShown}
-              csvCommentByCell={csvCommentByCell}
             />
             {csvData.body.length > csvRowsShown && (
               <div className="lbl" style={{ marginTop: 8 }}>

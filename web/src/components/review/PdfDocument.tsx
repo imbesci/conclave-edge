@@ -314,9 +314,7 @@ type UsePdfSearchOptions = {
   textsRef: RefObject<Map<number, string[]>>;
   setFound: Dispatch<SetStateAction<{ quote: PdfQuote; page: number }[]>>;
   setHits: Dispatch<SetStateAction<{ page: number; nth: number }[] | null>>;
-  placeRef: RefObject<{ page: number; share: number } | null>;
-  view: { from: number; to: number };
-  goToPage: (p: number) => void;
+  pdfPages: ReturnType<typeof usePdfPages>;
 };
 
 function usePdfSearch({
@@ -329,10 +327,10 @@ function usePdfSearch({
   textsRef,
   setFound,
   setHits,
-  placeRef,
-  view,
-  goToPage,
+  pdfPages,
 }: UsePdfSearchOptions) {
+  const { placeRef, view, goToPage } = pdfPages;
+
   const textOf = useCallback(async (from: Opened, p: number): Promise<string[]> => {
     const known = textsRef.current.get(p);
     if (known) return known;
@@ -428,9 +426,7 @@ type UsePdfInteractionOptions = {
   scrollRef: RefObject<HTMLDivElement | null>;
   topsRef: RefObject<number[]>;
   goToPage: (p: number) => void;
-  goalRef: RefObject<{ page: number; quote: string | null } | null>;
-  setFinding: Dispatch<SetStateAction<boolean>>;
-  setQuery: Dispatch<SetStateAction<string>>;
+  pdfSearch: ReturnType<typeof usePdfSearch>;
 };
 
 function usePdfInteraction({
@@ -443,10 +439,10 @@ function usePdfInteraction({
   scrollRef,
   topsRef,
   goToPage,
-  goalRef,
-  setFinding,
-  setQuery,
+  pdfSearch,
 }: UsePdfInteractionOptions) {
+  const { goalRef, setFinding, setQuery } = pdfSearch;
+
   const findRef = useRef<HTMLInputElement>(null);
   const openFind = useCallback((words?: string) => {
     setFinding(true);
@@ -606,28 +602,14 @@ function PdfPageControls({
 type PdfFindBarProps = {
   tools: ReactNode;
   hits: { page: number; nth: number }[] | null;
-  finding: boolean;
-  query: string;
-  setQuery: Dispatch<SetStateAction<string>>;
-  hit: number;
-  showHit: (all: { page: number; nth: number }[], i: number) => void;
-  findRef: RefObject<HTMLInputElement | null>;
-  openFind: (words?: string) => void;
-  stopFinding: () => void;
+  pdfSearch: ReturnType<typeof usePdfSearch>;
+  pdfInteraction: ReturnType<typeof usePdfInteraction>;
 };
 
-function PdfFindBar({
-  tools,
-  hits,
-  finding,
-  query,
-  setQuery,
-  hit,
-  showHit,
-  findRef,
-  openFind,
-  stopFinding,
-}: PdfFindBarProps) {
+function PdfFindBar({ tools, hits, pdfSearch, pdfInteraction }: PdfFindBarProps) {
+  const { finding, query, setQuery, hit, showHit } = pdfSearch;
+  const { findRef, openFind, stopFinding } = pdfInteraction;
+
   return (
     <div className="flex flex-wrap items-center gap-2.5 max-sm:gap-1">
       {finding ? (
@@ -703,14 +685,8 @@ type PdfToolbarProps = {
   setZoom: Dispatch<SetStateAction<number | null>>;
   scale: number;
   goToPage: (p: number) => void;
-  finding: boolean;
-  query: string;
-  setQuery: Dispatch<SetStateAction<string>>;
-  showHit: (all: { page: number; nth: number }[], i: number) => void;
-  hit: number;
-  findRef: RefObject<HTMLInputElement | null>;
-  openFind: (words?: string) => void;
-  stopFinding: () => void;
+  pdfSearch: ReturnType<typeof usePdfSearch>;
+  pdfInteraction: ReturnType<typeof usePdfInteraction>;
   zoomBy: (dir: 1 | -1) => void;
   pageInput: string | null;
   setPageInput: Dispatch<SetStateAction<string | null>>;
@@ -725,14 +701,8 @@ function PdfToolbar({
   setZoom,
   scale,
   goToPage,
-  finding,
-  query,
-  setQuery,
-  showHit,
-  hit,
-  findRef,
-  openFind,
-  stopFinding,
+  pdfSearch,
+  pdfInteraction,
   zoomBy,
   pageInput,
   setPageInput,
@@ -750,18 +720,7 @@ function PdfToolbar({
         pageInput={pageInput}
         setPageInput={setPageInput}
       />
-      <PdfFindBar
-        tools={tools}
-        hits={hits}
-        finding={finding}
-        query={query}
-        setQuery={setQuery}
-        hit={hit}
-        showHit={showHit}
-        findRef={findRef}
-        openFind={openFind}
-        stopFinding={stopFinding}
-      />
+      <PdfFindBar tools={tools} hits={hits} pdfSearch={pdfSearch} pdfInteraction={pdfInteraction} />
     </div>
   );
 }
@@ -781,13 +740,8 @@ type PdfPagesProps = {
   scale: number;
   tops: number[];
   onScroll: () => void;
-  finding: boolean;
-  query: string;
-  hit: number;
-  onMarked: (p: number, kind: "quote" | "hit", top: number, height: number) => void;
-  onSize: (p: number, size: Size) => void;
-  readSelection: () => void;
-  endSelection: () => void;
+  pdfSearch: ReturnType<typeof usePdfSearch>;
+  pdfInteraction: ReturnType<typeof usePdfInteraction>;
   shown: number[];
   widest: number;
 };
@@ -807,16 +761,14 @@ function PdfPages({
   scale,
   tops,
   onScroll,
-  finding,
-  query,
-  hit,
-  onMarked,
-  onSize,
-  readSelection,
-  endSelection,
+  pdfSearch,
+  pdfInteraction,
   shown,
   widest,
 }: PdfPagesProps) {
+  const { finding, query, hit } = pdfSearch;
+  const { onMarked, onSize, readSelection, endSelection } = pdfInteraction;
+
   return (
     <div
       ref={scrollRef}
@@ -917,7 +869,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   const fit = first && room > 40 ? Math.min(2.2, (room - 2 * GAP) / first.width) : 0;
   const [zoom, setZoom] = useState<number | null>(null);
   const scale = zoom ?? fit;
-  const { tops, topsRef, placeRef, view, onScroll, goToPage } = usePdfPages({
+  const pdfPages = usePdfPages({
     callbacks,
     sizes,
     current,
@@ -928,7 +880,8 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     first,
     scale,
   });
-  const { goalRef, finding, setFinding, query, setQuery, showHit, hit } = usePdfSearch({
+  const { tops, topsRef, view, onScroll, goToPage } = pdfPages;
+  const pdfSearch = usePdfSearch({
     url,
     page,
     target,
@@ -938,26 +891,22 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     textsRef,
     setFound,
     setHits,
-    placeRef,
-    view,
-    goToPage,
+    pdfPages,
   });
-  const { findRef, openFind, stopFinding, onMarked, onSize, readSelection, endSelection } = usePdfInteraction(
-    {
-      selectionAction,
-      ref,
-      setSizes,
-      setHits,
-      selection,
-      setSelection,
-      scrollRef,
-      topsRef,
-      goToPage,
-      goalRef,
-      setFinding,
-      setQuery,
-    },
-  );
+
+  const pdfInteraction = usePdfInteraction({
+    selectionAction,
+    ref,
+    setSizes,
+    setHits,
+    selection,
+    setSelection,
+    scrollRef,
+    topsRef,
+    goToPage,
+    pdfSearch,
+  });
+
   const zoomBy = (dir: 1 | -1) => {
     const next =
       dir > 0 ? ZOOMS.find((z) => z > scale + 0.01) : [...ZOOMS].reverse().find((z) => z < scale - 0.01);
@@ -978,14 +927,8 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
         setZoom={setZoom}
         scale={scale}
         goToPage={goToPage}
-        finding={finding}
-        query={query}
-        setQuery={setQuery}
-        showHit={showHit}
-        hit={hit}
-        findRef={findRef}
-        openFind={openFind}
-        stopFinding={stopFinding}
+        pdfSearch={pdfSearch}
+        pdfInteraction={pdfInteraction}
         zoomBy={zoomBy}
         pageInput={pageInput}
         setPageInput={setPageInput}
@@ -1006,13 +949,8 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
         scale={scale}
         tops={tops}
         onScroll={onScroll}
-        finding={finding}
-        query={query}
-        hit={hit}
-        onMarked={onMarked}
-        onSize={onSize}
-        readSelection={readSelection}
-        endSelection={endSelection}
+        pdfSearch={pdfSearch}
+        pdfInteraction={pdfInteraction}
         shown={shown}
         widest={widest}
       />

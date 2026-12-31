@@ -763,21 +763,14 @@ function useGridTable({
 
 type UseGridActionsOptions = {
   gridId: string;
-  grid: GridDetail | null;
-  setGrid: Dispatch<SetStateAction<GridDetail | null>>;
-  refreshChanges: () => Promise<void>;
+  gridData: ReturnType<typeof useGridData>;
   setRenaming: Dispatch<SetStateAction<boolean>>;
   renameVal: string;
 };
 
-function useGridActions({
-  gridId,
-  grid,
-  setGrid,
-  refreshChanges,
-  setRenaming,
-  renameVal,
-}: UseGridActionsOptions) {
+function useGridActions({ gridId, gridData, setRenaming, renameVal }: UseGridActionsOptions) {
+  const { grid, setGrid, refreshChanges } = gridData;
+
   const renameDoneRef = useRef(false);
   const handleRename = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1299,19 +1292,10 @@ type GridOptionsMenuProps = {
   setAddColOpen: Dispatch<SetStateAction<boolean>>;
   setSaveSetOpen: Dispatch<SetStateAction<boolean>>;
   grid: GridDetail;
-  handleAskAgain: (opts: {
-    row_ids?: string[];
-    column_ids?: string[];
-    only?: "all" | "failed" | "flagged" | "not_stated";
-    replace_corrections?: boolean;
-  }) => Promise<void>;
-  exporting: boolean;
-  handleExport: () => Promise<void>;
+  gridActions: ReturnType<typeof useGridActions>;
   setPickedArtifacts: Dispatch<SetStateAction<string[]>>;
   setNewColDraft: Dispatch<SetStateAction<GridQuestion>>;
-  setSaveSetName: Dispatch<SetStateAction<string>>;
-  setSaveSetDesc: Dispatch<SetStateAction<string>>;
-  setSaveSetShare: Dispatch<SetStateAction<boolean>>;
+  gridRemovals: ReturnType<typeof useGridRemovals>;
   setQuestionSets: Dispatch<SetStateAction<QuestionSet[]>>;
   canSaveExport: boolean;
 };
@@ -1322,17 +1306,16 @@ function GridOptionsMenu({
   setAddColOpen,
   setSaveSetOpen,
   grid,
-  handleAskAgain,
-  exporting,
-  handleExport,
+  gridActions,
   setPickedArtifacts,
   setNewColDraft,
-  setSaveSetName,
-  setSaveSetDesc,
-  setSaveSetShare,
+  gridRemovals,
   setQuestionSets,
   canSaveExport,
 }: GridOptionsMenuProps) {
+  const { handleAskAgain, exporting, handleExport } = gridActions;
+  const { setSaveSetName, setSaveSetDesc, setSaveSetShare } = gridRemovals;
+
   return (
     <Menu
       label="More for this data room"
@@ -1610,11 +1593,7 @@ type GridTableProps = {
   columns: GridColumn[];
   sort: SortState;
   filteredRows: GridRow[];
-  virtualRows: VirtualItem<Key>[];
-  virtualCols: VirtualItem<Key>[];
-  totalHeight: number;
-  totalWidth: number;
-  toggleSort: (key: "file" | string) => void;
+  gridTable: ReturnType<typeof useGridTable>;
   handleAskAgain: (opts: {
     row_ids?: string[];
     column_ids?: string[];
@@ -1744,15 +1723,13 @@ function GridTable({
   columns,
   sort,
   filteredRows,
-  virtualRows,
-  virtualCols,
-  totalHeight,
-  totalWidth,
-  toggleSort,
+  gridTable,
   handleAskAgain,
   handleRemoveRow,
   openDoc,
 }: GridTableProps) {
+  const { virtualRows, virtualCols, totalHeight, totalWidth, toggleSort } = gridTable;
+
   return (
     <div className="relative" style={{ width: totalWidth, height: totalHeight }}>
       <div
@@ -2045,24 +2022,13 @@ function AddFilesDialog({
 type AddQuestionDialogProps = {
   addColOpen: boolean;
   setAddColOpen: Dispatch<SetStateAction<boolean>>;
-  newColDraft: GridQuestion;
-  setNewColDraft: Dispatch<SetStateAction<GridQuestion>>;
-  addingCol: boolean;
-  handleAddSingleCol: () => Promise<void>;
-  handleAddSetCols: (s: QuestionSet) => Promise<undefined>;
+  gridEdits: ReturnType<typeof useGridEdits>;
   questionSets: QuestionSet[];
 };
 
-function AddQuestionDialog({
-  addColOpen,
-  setAddColOpen,
-  newColDraft,
-  setNewColDraft,
-  addingCol,
-  handleAddSingleCol,
-  handleAddSetCols,
-  questionSets,
-}: AddQuestionDialogProps) {
+function AddQuestionDialog({ addColOpen, setAddColOpen, gridEdits, questionSets }: AddQuestionDialogProps) {
+  const { newColDraft, setNewColDraft, addingCol, handleAddSingleCol, handleAddSetCols } = gridEdits;
+
   return (
     <GridDialog
       open={addColOpen}
@@ -2144,14 +2110,7 @@ type SaveQuestionSetDialogProps = {
   setSaveSetOpen: Dispatch<SetStateAction<boolean>>;
   grid: GridDetail;
   columns: GridColumn[];
-  saveSetName: string;
-  setSaveSetName: Dispatch<SetStateAction<string>>;
-  saveSetDesc: string;
-  setSaveSetDesc: Dispatch<SetStateAction<string>>;
-  saveSetShare: boolean;
-  setSaveSetShare: Dispatch<SetStateAction<boolean>>;
-  savingSet: boolean;
-  handleSaveQuestionsAsSet: (e: React.FormEvent) => Promise<void>;
+  gridRemovals: ReturnType<typeof useGridRemovals>;
 };
 
 function SaveQuestionSetDialog({
@@ -2159,15 +2118,19 @@ function SaveQuestionSetDialog({
   setSaveSetOpen,
   grid,
   columns,
-  saveSetName,
-  setSaveSetName,
-  saveSetDesc,
-  setSaveSetDesc,
-  saveSetShare,
-  setSaveSetShare,
-  savingSet,
-  handleSaveQuestionsAsSet,
+  gridRemovals,
 }: SaveQuestionSetDialogProps) {
+  const {
+    saveSetName,
+    setSaveSetName,
+    saveSetDesc,
+    setSaveSetDesc,
+    saveSetShare,
+    setSaveSetShare,
+    savingSet,
+    handleSaveQuestionsAsSet,
+  } = gridRemovals;
+
   return (
     <GridDialog
       open={saveSetOpen}
@@ -2230,20 +2193,10 @@ type GridHeaderActionsProps = {
   rows: GridRow[];
   progress: GridProgress;
   columns: GridColumn[];
-  handleAskAgain: (opts: {
-    row_ids?: string[];
-    column_ids?: string[];
-    only?: "all" | "failed" | "flagged" | "not_stated";
-    replace_corrections?: boolean;
-  }) => Promise<void>;
-  handleStop: () => Promise<void>;
-  exporting: boolean;
-  handleExport: () => Promise<void>;
+  gridActions: ReturnType<typeof useGridActions>;
   setPickedArtifacts: Dispatch<SetStateAction<string[]>>;
   setNewColDraft: Dispatch<SetStateAction<GridQuestion>>;
-  setSaveSetName: Dispatch<SetStateAction<string>>;
-  setSaveSetDesc: Dispatch<SetStateAction<string>>;
-  setSaveSetShare: Dispatch<SetStateAction<boolean>>;
+  gridRemovals: ReturnType<typeof useGridRemovals>;
   setQuestionSets: Dispatch<SetStateAction<QuestionSet[]>>;
   exportSaveReason: string;
   canSaveExport: boolean;
@@ -2260,19 +2213,16 @@ function GridHeaderActions({
   rows,
   progress,
   columns,
-  handleAskAgain,
-  handleStop,
-  exporting,
-  handleExport,
+  gridActions,
   setPickedArtifacts,
   setNewColDraft,
-  setSaveSetName,
-  setSaveSetDesc,
-  setSaveSetShare,
+  gridRemovals,
   setQuestionSets,
   exportSaveReason,
   canSaveExport,
 }: GridHeaderActionsProps) {
+  const { handleStop, exporting, handleExport } = gridActions;
+
   return (
     <div className="flex items-center gap-1.5 flex-wrap max-[680px]:flex-nowrap max-[680px]:shrink-0">
       {progress.open > 0 && (
@@ -2312,14 +2262,10 @@ function GridHeaderActions({
         setAddColOpen={setAddColOpen}
         setSaveSetOpen={setSaveSetOpen}
         grid={grid}
-        handleAskAgain={handleAskAgain}
-        exporting={exporting}
-        handleExport={handleExport}
+        gridActions={gridActions}
         setPickedArtifacts={setPickedArtifacts}
         setNewColDraft={setNewColDraft}
-        setSaveSetName={setSaveSetName}
-        setSaveSetDesc={setSaveSetDesc}
-        setSaveSetShare={setSaveSetShare}
+        gridRemovals={gridRemovals}
         setQuestionSets={setQuestionSets}
         canSaveExport={canSaveExport}
       />
@@ -2424,15 +2370,7 @@ type GridScrollAreaProps = {
   columns: GridColumn[];
   sort: SortState;
   filteredRows: GridRow[];
-  phoneRowIdx: number;
-  setPhoneRowIdx: Dispatch<SetStateAction<number>>;
-  setViewportEl: Dispatch<SetStateAction<HTMLDivElement | null>>;
-  virtualRows: VirtualItem<Key>[];
-  virtualCols: VirtualItem<Key>[];
-  totalHeight: number;
-  totalWidth: number;
-  handleGridKeyDown: (e: React.KeyboardEvent) => void;
-  toggleSort: (key: "file" | string) => void;
+  gridTable: ReturnType<typeof useGridTable>;
   handleAskAgain: (opts: {
     row_ids?: string[];
     column_ids?: string[];
@@ -2452,19 +2390,13 @@ function GridScrollArea({
   columns,
   sort,
   filteredRows,
-  phoneRowIdx,
-  setPhoneRowIdx,
-  setViewportEl,
-  virtualRows,
-  virtualCols,
-  totalHeight,
-  totalWidth,
-  handleGridKeyDown,
-  toggleSort,
+  gridTable,
   handleAskAgain,
   handleRemoveRow,
   openDoc,
 }: GridScrollAreaProps) {
+  const { phoneRowIdx, setPhoneRowIdx, setViewportEl, handleGridKeyDown } = gridTable;
+
   return (
     <>
       <div
@@ -2486,11 +2418,7 @@ function GridScrollArea({
           columns={columns}
           sort={sort}
           filteredRows={filteredRows}
-          virtualRows={virtualRows}
-          virtualCols={virtualCols}
-          totalHeight={totalHeight}
-          totalWidth={totalWidth}
-          toggleSort={toggleSort}
+          gridTable={gridTable}
           handleAskAgain={handleAskAgain}
           handleRemoveRow={handleRemoveRow}
           openDoc={openDoc}
@@ -2541,8 +2469,8 @@ export function GridView({
   useEffect(() => {
     if (selected || addFilesOpen || addColOpen || editCol || saveSetOpen) closeEvidencePanel();
   }, [selected?.rowId, selected?.columnId, addFilesOpen, addColOpen, editCol, saveSetOpen]);
-  const { grid, setGrid, rows, setRows, progress, loading, error, accessLost, loadFull, refreshChanges } =
-    useGridData(gridId, signInCount, onAuthExpiredRef, setSelected);
+  const gridData = useGridData(gridId, signInCount, onAuthExpiredRef, setSelected);
+  const { grid, rows, setRows, progress, loading, error, accessLost, loadFull, refreshChanges } = gridData;
   const { colMenu, setColMenu } = useColumnMenu();
   const columns = grid?.columns ?? [];
   const [filterColId, setFilterColId] = useState("");
@@ -2556,36 +2484,23 @@ export function GridView({
   const [fileQuery, setFileQuery] = useState("");
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const filteredRows = useFilteredRows({ rows, columns, filterCol, valueTest, fileQuery, quickFilter, sort });
-  const {
-    reviewRows,
-    phoneRowIdx,
-    setPhoneRowIdx,
-    setViewportEl,
-    virtualRows,
-    virtualCols,
-    totalHeight,
-    totalWidth,
-    handleGridKeyDown,
-    toggleSort,
-  } = useGridTable({ reviewing, review, selected, setSelected, rows, columns, setSort, filteredRows });
+  const gridTable = useGridTable({
+    reviewing,
+    review,
+    selected,
+    setSelected,
+    rows,
+    columns,
+    setSort,
+    filteredRows,
+  });
+  const { reviewRows } = gridTable;
   const [renameVal, setRenameVal] = useState("");
   const [renaming, setRenaming] = useState(false);
-  const { renameDoneRef, handleRename, handleAskAgain, handleStop, exporting, handleExport } = useGridActions(
-    { gridId, grid, setGrid, refreshChanges, setRenaming, renameVal },
-  );
+  const gridActions = useGridActions({ gridId, gridData, setRenaming, renameVal });
+  const { renameDoneRef, handleRename, handleAskAgain } = gridActions;
   const [pickedArtifacts, setPickedArtifacts] = useState<string[]>([]);
-  const {
-    addingFiles,
-    handleConfirmAddFiles,
-    newColDraft,
-    setNewColDraft,
-    addingCol,
-    handleAddSingleCol,
-    handleAddSetCols,
-    savingCol,
-    handleSaveEditCol,
-    handleMoveCol,
-  } = useGridEdits({
+  const gridEdits = useGridEdits({
     gridId,
     setAddFilesOpen,
     setAddColOpen,
@@ -2597,18 +2512,18 @@ export function GridView({
     handleAskAgain,
     pickedArtifacts,
   });
-  const {
-    handleRemoveCol,
-    handleRemoveRow,
-    saveSetName,
-    setSaveSetName,
-    saveSetDesc,
-    setSaveSetDesc,
-    saveSetShare,
-    setSaveSetShare,
-    savingSet,
-    handleSaveQuestionsAsSet,
-  } = useGridRemovals({ gridId, selected, setSelected, setSaveSetOpen, grid, loadFull, columns });
+  const { addingFiles, handleConfirmAddFiles, setNewColDraft, savingCol, handleSaveEditCol, handleMoveCol } =
+    gridEdits;
+  const gridRemovals = useGridRemovals({
+    gridId,
+    selected,
+    setSelected,
+    setSaveSetOpen,
+    grid,
+    loadFull,
+    columns,
+  });
+  const { handleRemoveCol, handleRemoveRow } = gridRemovals;
   const [questionSets, setQuestionSets] = useState<QuestionSet[]>([]);
   const [filesReload, setFilesReload] = useState(0);
   if (accessLost) {
@@ -2671,15 +2586,10 @@ export function GridView({
           rows={rows}
           progress={progress}
           columns={columns}
-          handleAskAgain={handleAskAgain}
-          handleStop={handleStop}
-          exporting={exporting}
-          handleExport={handleExport}
+          gridActions={gridActions}
           setPickedArtifacts={setPickedArtifacts}
           setNewColDraft={setNewColDraft}
-          setSaveSetName={setSaveSetName}
-          setSaveSetDesc={setSaveSetDesc}
-          setSaveSetShare={setSaveSetShare}
+          gridRemovals={gridRemovals}
           setQuestionSets={setQuestionSets}
           exportSaveReason={exportSaveReason}
           canSaveExport={canSaveExport}
@@ -2738,15 +2648,7 @@ export function GridView({
             columns={columns}
             sort={sort}
             filteredRows={filteredRows}
-            phoneRowIdx={phoneRowIdx}
-            setPhoneRowIdx={setPhoneRowIdx}
-            setViewportEl={setViewportEl}
-            virtualRows={virtualRows}
-            virtualCols={virtualCols}
-            totalHeight={totalHeight}
-            totalWidth={totalWidth}
-            handleGridKeyDown={handleGridKeyDown}
-            toggleSort={toggleSort}
+            gridTable={gridTable}
             handleAskAgain={handleAskAgain}
             handleRemoveRow={handleRemoveRow}
             openDoc={openDoc}
@@ -2815,11 +2717,7 @@ export function GridView({
       <AddQuestionDialog
         addColOpen={addColOpen}
         setAddColOpen={setAddColOpen}
-        newColDraft={newColDraft}
-        setNewColDraft={setNewColDraft}
-        addingCol={addingCol}
-        handleAddSingleCol={handleAddSingleCol}
-        handleAddSetCols={handleAddSetCols}
+        gridEdits={gridEdits}
         questionSets={questionSets}
       />
 
@@ -2835,14 +2733,7 @@ export function GridView({
         setSaveSetOpen={setSaveSetOpen}
         grid={grid}
         columns={columns}
-        saveSetName={saveSetName}
-        setSaveSetName={setSaveSetName}
-        saveSetDesc={saveSetDesc}
-        setSaveSetDesc={setSaveSetDesc}
-        saveSetShare={saveSetShare}
-        setSaveSetShare={setSaveSetShare}
-        savingSet={savingSet}
-        handleSaveQuestionsAsSet={handleSaveQuestionsAsSet}
+        gridRemovals={gridRemovals}
       />
     </div>
   );

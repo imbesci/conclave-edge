@@ -680,12 +680,7 @@ type UseScenarioSaveOptions = {
   activeCaseName: string;
   setActiveCaseName: Dispatch<SetStateAction<string>>;
   setSaveModalMode: Dispatch<SetStateAction<"base" | "closed" | "case">>;
-  versionConflict: { conflict: ScenarioVersionConflict; pending: PendingSave } | null;
-  setVersionConflict: Dispatch<
-    SetStateAction<{ conflict: ScenarioVersionConflict; pending: PendingSave } | null>
-  >;
-  shownIdRef: RefObject<string | null>;
-  loadScenario: (id: string) => Promise<void>;
+  scenarioLoader: ReturnType<typeof useScenarioLoader>;
   resetToBase: () => void;
 };
 
@@ -699,12 +694,11 @@ function useScenarioSave({
   activeCaseName,
   setActiveCaseName,
   setSaveModalMode,
-  versionConflict,
-  setVersionConflict,
-  shownIdRef,
-  loadScenario,
+  scenarioLoader,
   resetToBase,
 }: UseScenarioSaveOptions) {
+  const { versionConflict, setVersionConflict, shownIdRef, loadScenario } = scenarioLoader;
+
   const [saving, setSaving] = useState(false);
   const executeSave = async (pending: PendingSave, overwriteNewer = false) => {
     setSaving(true);
@@ -1178,9 +1172,7 @@ type ScenarioOptionsMenuProps = {
   hasChanges: boolean;
   resetToBase: () => void;
   saving: boolean;
-  removing: boolean;
-  handleRemoveFromRoom: () => Promise<void>;
-  handleCopyLink: () => Promise<void>;
+  caseActions: ReturnType<typeof useCaseActions>;
   canEdit: boolean;
   canRemove: boolean;
 };
@@ -1194,12 +1186,12 @@ function ScenarioOptionsMenu({
   hasChanges,
   resetToBase,
   saving,
-  removing,
-  handleRemoveFromRoom,
-  handleCopyLink,
+  caseActions,
   canEdit,
   canRemove,
 }: ScenarioOptionsMenuProps) {
+  const { removing, handleRemoveFromRoom, handleCopyLink } = caseActions;
+
   return (
     <Menu
       label="More for this calculator"
@@ -1358,9 +1350,7 @@ type ScenarioInputsPanelProps = {
   values: Values;
   setValues: Dispatch<SetStateAction<Values>>;
   setActiveCaseName: Dispatch<SetStateAction<string>>;
-  changedInputs: Set<string>;
-  hasChanges: boolean;
-  groupedInputs: { name: string; items: ScenarioInputDoc[] }[];
+  scenarioInputs: ReturnType<typeof useScenarioInputs>;
   resetToBase: () => void;
   doc: ScenarioDocument;
   periodLabels: string[];
@@ -1371,13 +1361,13 @@ function ScenarioInputsPanel({
   values,
   setValues,
   setActiveCaseName,
-  changedInputs,
-  hasChanges,
-  groupedInputs,
+  scenarioInputs,
   resetToBase,
   doc,
   periodLabels,
 }: ScenarioInputsPanelProps) {
+  const { changedInputs, hasChanges, groupedInputs } = scenarioInputs;
+
   return (
     <section className={SC_PANEL} aria-label="Adjustable inputs">
       <div className={SC_PANEL_HEAD}>
@@ -1521,15 +1511,7 @@ type SavedCasesPanelProps = {
   applyCase: (name: string, overrides: Values) => void;
   resetToBase: () => void;
   openSaveModal: (mode: "case" | "base") => void;
-  handleDeleteCase: (nameToDelete: string) => Promise<void>;
-  comparisonColumns: {
-    key: string;
-    label: string;
-    sub?: string;
-    values: Values;
-    results: ReturnType<Engine["results"]>;
-  }[];
-  variedComparisonInputs: ScenarioInputDoc[];
+  caseActions: ReturnType<typeof useCaseActions>;
   compareOpen: boolean;
   setCompareOpen: Dispatch<SetStateAction<boolean>>;
   doc: ScenarioDocument;
@@ -1548,15 +1530,15 @@ function SavedCasesPanel({
   applyCase,
   resetToBase,
   openSaveModal,
-  handleDeleteCase,
-  comparisonColumns,
-  variedComparisonInputs,
+  caseActions,
   compareOpen,
   setCompareOpen,
   doc,
   canEdit,
   toneCellCls,
 }: SavedCasesPanelProps) {
+  const { handleDeleteCase, comparisonColumns, variedComparisonInputs } = caseActions;
+
   return (
     <section className={SC_PANEL} aria-label="Saved cases">
       <div className={SC_PANEL_HEAD}>
@@ -2032,20 +2014,18 @@ type VersionConflictDialogProps = {
   setVersionConflict: Dispatch<
     SetStateAction<{ conflict: ScenarioVersionConflict; pending: PendingSave } | null>
   >;
-  saving: boolean;
+  scenarioSave: ReturnType<typeof useScenarioSave>;
   executeSave: (pending: PendingSave, overwriteNewer?: boolean) => Promise<void>;
-  openingConflictVersion: boolean;
-  handleOpenConflictVersion: () => Promise<void>;
 };
 
 function VersionConflictDialog({
   versionConflict,
   setVersionConflict,
-  saving,
+  scenarioSave,
   executeSave,
-  openingConflictVersion,
-  handleOpenConflictVersion,
 }: VersionConflictDialogProps) {
+  const { saving, openingConflictVersion, handleOpenConflictVersion } = scenarioSave;
+
   return (
     <ScDialog
       open={Boolean(versionConflict)}
@@ -2108,11 +2088,7 @@ type ScenarioHeaderProps = {
   resetToBase: () => void;
   openSaveModal: (mode: "case" | "base") => void;
   saving: boolean;
-  removing: boolean;
-  handleRemoveFromRoom: () => Promise<void>;
-  handleCopyLink: () => Promise<void>;
-  exporting: boolean;
-  handleExportExcel: () => Promise<void>;
+  caseActions: ReturnType<typeof useCaseActions>;
   canEdit: boolean;
   canRemove: boolean;
   exportSaveReason: string;
@@ -2129,16 +2105,14 @@ function ScenarioHeader({
   resetToBase,
   openSaveModal,
   saving,
-  removing,
-  handleRemoveFromRoom,
-  handleCopyLink,
-  exporting,
-  handleExportExcel,
+  caseActions,
   canEdit,
   canRemove,
   exportSaveReason,
   canSaveExport,
 }: ScenarioHeaderProps) {
+  const { handleCopyLink, exporting, handleExportExcel } = caseActions;
+
   return (
     <header className="flex items-start justify-between gap-4 flex-wrap pb-3.5 border-b border-[var(--line)]">
       <ScenarioTitle navigate={navigate} detail={detail} />
@@ -2183,9 +2157,7 @@ function ScenarioHeader({
           hasChanges={hasChanges}
           resetToBase={resetToBase}
           saving={saving}
-          removing={removing}
-          handleRemoveFromRoom={handleRemoveFromRoom}
-          handleCopyLink={handleCopyLink}
+          caseActions={caseActions}
           canEdit={canEdit}
           canRemove={canRemove}
         />
@@ -2215,17 +2187,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
   const [values, setValues] = useState<Values>({});
   const [activeCaseName, setActiveCaseName] = useState("Base case");
   const [detailTab, setDetailTab] = useState<"working" | "sources" | "periods">("working");
-  const {
-    versionConflict,
-    setVersionConflict,
-    copiedLink,
-    setCopiedLink,
-    templateModalOpen,
-    setTemplateModalOpen,
-    shownIdRef,
-    loadScenario,
-    engine,
-  } = useScenarioLoader({
+  const scenarioLoader = useScenarioLoader({
     scenarioId,
     refreshRoomList,
     detail,
@@ -2239,18 +2201,24 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     saveModalMode,
     setSaveModalMode,
   });
+  const {
+    versionConflict,
+    setVersionConflict,
+    copiedLink,
+    setCopiedLink,
+    templateModalOpen,
+    setTemplateModalOpen,
+    loadScenario,
+    engine,
+  } = scenarioLoader;
   const liveRun = useMemo(() => (engine ? engine.run(values) : null), [engine, values]);
   const liveResults = useMemo(() => (engine && liveRun ? engine.results(liveRun) : []), [engine, liveRun]);
   const liveGrid = useMemo(
     () => (engine && liveRun && detail?.document.sensitivity ? engine.grid(liveRun) : null),
     [engine, liveRun, detail],
   );
-  const { changedInputs, hasChanges, groupedInputs, applyCase } = useScenarioInputs(
-    detail,
-    values,
-    setValues,
-    setActiveCaseName,
-  );
+  const scenarioInputs = useScenarioInputs(detail, values, setValues, setActiveCaseName);
+  const { changedInputs, hasChanges, applyCase } = scenarioInputs;
   const resetToBase = () => applyCase("Base case", {});
   const [postToRoom, setPostToRoom] = useState(false);
   const [caseName, setCaseName] = useState("");
@@ -2262,7 +2230,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     setSaveNote("");
     setPostToRoom(false);
   };
-  const { saving, executeSave, openingConflictVersion, handleOpenConflictVersion } = useScenarioSave({
+  const scenarioSave = useScenarioSave({
     navigate,
     refreshRoomList,
     detail,
@@ -2272,12 +2240,10 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     activeCaseName,
     setActiveCaseName,
     setSaveModalMode,
-    versionConflict,
-    setVersionConflict,
-    shownIdRef,
-    loadScenario,
+    scenarioLoader,
     resetToBase,
   });
+  const { saving, executeSave } = scenarioSave;
   const handleSaveVersion = useSaveVersion({
     detail,
     values,
@@ -2288,16 +2254,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     saving,
     executeSave,
   });
-  const {
-    handleDeleteCase,
-    removing,
-    handleRemoveFromRoom,
-    handleCopyLink,
-    exporting,
-    handleExportExcel,
-    comparisonColumns,
-    variedComparisonInputs,
-  } = useCaseActions({
+  const caseActions = useCaseActions({
     navigate,
     detail,
     setDetail,
@@ -2311,6 +2268,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     saving,
     executeSave,
   });
+
   const [compareOpen, setCompareOpen] = useState(true);
   if (loading) {
     return (
@@ -2369,11 +2327,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
           resetToBase={resetToBase}
           openSaveModal={openSaveModal}
           saving={saving}
-          removing={removing}
-          handleRemoveFromRoom={handleRemoveFromRoom}
-          handleCopyLink={handleCopyLink}
-          exporting={exporting}
-          handleExportExcel={handleExportExcel}
+          caseActions={caseActions}
           canEdit={canEdit}
           canRemove={canRemove}
           exportSaveReason={exportSaveReason}
@@ -2406,9 +2360,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
             values={values}
             setValues={setValues}
             setActiveCaseName={setActiveCaseName}
-            changedInputs={changedInputs}
-            hasChanges={hasChanges}
-            groupedInputs={groupedInputs}
+            scenarioInputs={scenarioInputs}
             resetToBase={resetToBase}
             doc={doc}
             periodLabels={periodLabels}
@@ -2423,9 +2375,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
               applyCase={applyCase}
               resetToBase={resetToBase}
               openSaveModal={openSaveModal}
-              handleDeleteCase={handleDeleteCase}
-              comparisonColumns={comparisonColumns}
-              variedComparisonInputs={variedComparisonInputs}
+              caseActions={caseActions}
               compareOpen={compareOpen}
               setCompareOpen={setCompareOpen}
               doc={doc}
@@ -2484,10 +2434,8 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       <VersionConflictDialog
         versionConflict={versionConflict}
         setVersionConflict={setVersionConflict}
-        saving={saving}
+        scenarioSave={scenarioSave}
         executeSave={executeSave}
-        openingConflictVersion={openingConflictVersion}
-        handleOpenConflictVersion={handleOpenConflictVersion}
       />
 
       {templateModalOpen && (

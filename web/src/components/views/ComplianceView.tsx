@@ -292,9 +292,7 @@ type ComplianceTabsProps = {
   canRedactedReleases: boolean;
   managesWalls: boolean;
   seesAudit: boolean;
-  tab: ComplianceTab;
-  setTab: Dispatch<SetStateAction<ComplianceTab>>;
-  loaded: { crossings: boolean; releases: boolean; exports: boolean; walls: boolean };
+  complianceData: ReturnType<typeof useComplianceData>;
   pendingCrossings: number;
   pendingReleases: number;
 };
@@ -304,12 +302,12 @@ function ComplianceTabs({
   canRedactedReleases,
   managesWalls,
   seesAudit,
-  tab,
-  setTab,
-  loaded,
+  complianceData,
   pendingCrossings,
   pendingReleases,
 }: ComplianceTabsProps) {
+  const { tab, setTab, loaded } = complianceData;
+
   return (
     <Tabs
       label="Compliance sections"
@@ -567,19 +565,12 @@ function ReleaseCard({
 
 type AuditExportsPanelProps = {
   exportsList: AuditExport[];
-  busyAudit: boolean;
-  exportNow: () => Promise<void>;
-  verifyResult: { valid: boolean; checked: number; head_hash?: string; error?: string } | null;
-  verifyChain: () => Promise<void>;
+  complianceActions: ReturnType<typeof useComplianceActions>;
 };
 
-function AuditExportsPanel({
-  exportsList,
-  busyAudit,
-  exportNow,
-  verifyResult,
-  verifyChain,
-}: AuditExportsPanelProps) {
+function AuditExportsPanel({ exportsList, complianceActions }: AuditExportsPanelProps) {
+  const { busyAudit, exportNow, verifyResult, verifyChain } = complianceActions;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -874,23 +865,17 @@ function MintsExplorer({
 
 type EntitlementsExplorerProps = {
   explorerBusy: boolean;
-  entitlements: EntitlementEventRow[];
-  entPrincipal: string;
-  setEntPrincipal: Dispatch<SetStateAction<string>>;
-  entGroup: string;
-  setEntGroup: Dispatch<SetStateAction<string>>;
+  entitlementExplorer: ReturnType<typeof useEntitlementExplorer>;
   loadExplorer: (sub?: ExplorerSubTab) => Promise<void>;
 };
 
 function EntitlementsExplorer({
   explorerBusy,
-  entitlements,
-  entPrincipal,
-  setEntPrincipal,
-  entGroup,
-  setEntGroup,
+  entitlementExplorer,
   loadExplorer,
 }: EntitlementsExplorerProps) {
+  const { entitlements, entPrincipal, setEntPrincipal, entGroup, setEntGroup } = entitlementExplorer;
+
   return (
     <>
       <form
@@ -944,29 +929,13 @@ function EntitlementsExplorer({
 
 type WallsPanelProps = {
   walls: BarrierConflict[];
-  wallA: string;
-  setWallA: Dispatch<SetStateAction<string>>;
-  wallB: string;
-  setWallB: Dispatch<SetStateAction<string>>;
-  wallDesc: string;
-  setWallDesc: Dispatch<SetStateAction<string>>;
-  savingWall: boolean;
-  addWall: (e: React.FormEvent) => Promise<void>;
+  newWallForm: ReturnType<typeof useNewWallForm>;
   removeWall: (w: BarrierConflict) => Promise<void>;
 };
 
-function WallsPanel({
-  walls,
-  wallA,
-  setWallA,
-  wallB,
-  setWallB,
-  wallDesc,
-  setWallDesc,
-  savingWall,
-  addWall,
-  removeWall,
-}: WallsPanelProps) {
+function WallsPanel({ walls, newWallForm, removeWall }: WallsPanelProps) {
+  const { wallA, setWallA, wallB, setWallB, wallDesc, setWallDesc, savingWall, addWall } = newWallForm;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <form
@@ -1106,11 +1075,7 @@ type AccessExplorerPanelProps = {
   mintSummary: { allowed: number; denied: number };
   mintDecision: string;
   setMintDecision: Dispatch<SetStateAction<string>>;
-  entitlements: EntitlementEventRow[];
-  entPrincipal: string;
-  setEntPrincipal: Dispatch<SetStateAction<string>>;
-  entGroup: string;
-  setEntGroup: Dispatch<SetStateAction<string>>;
+  entitlementExplorer: ReturnType<typeof useEntitlementExplorer>;
   loadExplorer: (sub?: ExplorerSubTab) => Promise<void>;
 };
 
@@ -1132,11 +1097,7 @@ function AccessExplorerPanel({
   mintSummary,
   mintDecision,
   setMintDecision,
-  entitlements,
-  entPrincipal,
-  setEntPrincipal,
-  entGroup,
-  setEntGroup,
+  entitlementExplorer,
   loadExplorer,
 }: AccessExplorerPanelProps) {
   return (
@@ -1179,11 +1140,7 @@ function AccessExplorerPanel({
       {explorerSub === "entitlements" && (
         <EntitlementsExplorer
           explorerBusy={explorerBusy}
-          entitlements={entitlements}
-          entPrincipal={entPrincipal}
-          setEntPrincipal={setEntPrincipal}
-          entGroup={entGroup}
-          setEntGroup={setEntGroup}
+          entitlementExplorer={entitlementExplorer}
           loadExplorer={loadExplorer}
         />
       )}
@@ -1197,12 +1154,8 @@ export function ComplianceView({ me }: { me: Person }) {
   const managesWalls = can(me, "barriers.manage");
   const decidesReleases = can(me, "approvals.compliance");
   const seesAudit = can(me, "audit.view");
-  const { tab, setTab, crossings, releases, exportsList, walls, loaded, failed, load } = useComplianceData(
-    canRedactedReleases,
-    cached,
-    managesWalls,
-    seesAudit,
-  );
+  const complianceData = useComplianceData(canRedactedReleases, cached, managesWalls, seesAudit);
+  const { tab, crossings, releases, exportsList, walls, loaded, failed, load } = complianceData;
   const [mintTool, setMintTool] = useState("");
   const [explorerSub, setExplorerSub] = useState<ExplorerSubTab>("events");
   const [explorerBusy, setExplorerBusy] = useState(false);
@@ -1217,35 +1170,27 @@ export function ComplianceView({ me }: { me: Person }) {
     denied: 0,
   });
   const [mintDecision, setMintDecision] = useState("");
-  const { entitlements, entPrincipal, setEntPrincipal, entGroup, setEntGroup, loadExplorer } =
-    useEntitlementExplorer({
-      seesAudit,
-      tab,
-      load,
-      explorerSub,
-      setExplorerBusy,
-      setAuditEvents,
-      setAuditStreams,
-      evStream,
-      evOp,
-      evQuery,
-      setMints,
-      setMintSummary,
-      mintDecision,
-      mintTool,
-    });
-  const { wallA, setWallA, wallB, setWallB, wallDesc, setWallDesc, savingWall, addWall } =
-    useNewWallForm(load);
-  const {
-    removeWall,
-    decideCrossing,
-    revokeCrossing,
-    decideRelease,
-    busyAudit,
-    exportNow,
-    verifyResult,
-    verifyChain,
-  } = useComplianceActions(load);
+  const entitlementExplorer = useEntitlementExplorer({
+    seesAudit,
+    tab,
+    load,
+    explorerSub,
+    setExplorerBusy,
+    setAuditEvents,
+    setAuditStreams,
+    evStream,
+    evOp,
+    evQuery,
+    setMints,
+    setMintSummary,
+    mintDecision,
+    mintTool,
+  });
+  const { loadExplorer } = entitlementExplorer;
+  const newWallForm = useNewWallForm(load);
+
+  const complianceActions = useComplianceActions(load);
+  const { removeWall, decideCrossing, revokeCrossing, decideRelease } = complianceActions;
   const pendingCrossings = crossings.filter((c) => c.status === "pending").length;
   const pendingReleases = releases.filter((r) => r.status === "pending").length;
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -1264,9 +1209,7 @@ export function ComplianceView({ me }: { me: Person }) {
           canRedactedReleases={canRedactedReleases}
           managesWalls={managesWalls}
           seesAudit={seesAudit}
-          tab={tab}
-          setTab={setTab}
-          loaded={loaded}
+          complianceData={complianceData}
           pendingCrossings={pendingCrossings}
           pendingReleases={pendingReleases}
         />
@@ -1303,13 +1246,7 @@ export function ComplianceView({ me }: { me: Person }) {
       )}
 
       {tab === "audit" && seesAudit && (
-        <AuditExportsPanel
-          exportsList={exportsList}
-          busyAudit={busyAudit}
-          exportNow={exportNow}
-          verifyResult={verifyResult}
-          verifyChain={verifyChain}
-        />
+        <AuditExportsPanel exportsList={exportsList} complianceActions={complianceActions} />
       )}
 
       {tab === "explorer" && seesAudit && (
@@ -1331,28 +1268,13 @@ export function ComplianceView({ me }: { me: Person }) {
           mintSummary={mintSummary}
           mintDecision={mintDecision}
           setMintDecision={setMintDecision}
-          entitlements={entitlements}
-          entPrincipal={entPrincipal}
-          setEntPrincipal={setEntPrincipal}
-          entGroup={entGroup}
-          setEntGroup={setEntGroup}
+          entitlementExplorer={entitlementExplorer}
           loadExplorer={loadExplorer}
         />
       )}
 
       {tab === "walls" && managesWalls && (
-        <WallsPanel
-          walls={walls}
-          wallA={wallA}
-          setWallA={setWallA}
-          wallB={wallB}
-          setWallB={setWallB}
-          wallDesc={wallDesc}
-          setWallDesc={setWallDesc}
-          savingWall={savingWall}
-          addWall={addWall}
-          removeWall={removeWall}
-        />
+        <WallsPanel walls={walls} newWallForm={newWallForm} removeWall={removeWall} />
       )}
 
       {tab === "closed" && <ClosedRooms />}

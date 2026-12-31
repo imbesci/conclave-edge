@@ -249,9 +249,7 @@ type UseGridLibraryActionsOptions = {
   setWizardOpen: Dispatch<SetStateAction<boolean>>;
   chosenSpaceId: string;
   selectedFileIds: string[];
-  gridTitle: string;
-  wizardQuestions: GridQuestion[];
-  wizardSetIds: string[];
+  gridWizard: ReturnType<typeof useGridWizard>;
 };
 
 function useGridLibraryActions({
@@ -261,10 +259,10 @@ function useGridLibraryActions({
   setWizardOpen,
   chosenSpaceId,
   selectedFileIds,
-  gridTitle,
-  wizardQuestions,
-  wizardSetIds,
+  gridWizard,
 }: UseGridLibraryActionsOptions) {
+  const { gridTitle, wizardQuestions, wizardSetIds } = gridWizard;
+
   const [creatingGrid, setCreatingGrid] = useState(false);
   const handleCreateGrid = async () => {
     if (!chosenSpaceId || !gridTitle.trim() || !wizardQuestions.length || creatingGrid) return;
@@ -616,10 +614,7 @@ type WizardFooterProps = {
   wizardStep: 2 | 1 | 3;
   setWizardStep: Dispatch<SetStateAction<2 | 1 | 3>>;
   selectedFileIds: string[];
-  gridTitle: string;
-  wizardQuestions: GridQuestion[];
-  creatingRoom: boolean;
-  handleWizardStep1Next: () => Promise<undefined>;
+  gridWizard: ReturnType<typeof useGridWizard>;
   creatingGrid: boolean;
   handleCreateGrid: () => Promise<void>;
 };
@@ -628,13 +623,12 @@ function WizardFooter({
   wizardStep,
   setWizardStep,
   selectedFileIds,
-  gridTitle,
-  wizardQuestions,
-  creatingRoom,
-  handleWizardStep1Next,
+  gridWizard,
   creatingGrid,
   handleCreateGrid,
 }: WizardFooterProps) {
+  const { gridTitle, wizardQuestions, creatingRoom, handleWizardStep1Next } = gridWizard;
+
   return (
     <>
       <div className="lbl">
@@ -827,21 +821,13 @@ function WizardUploader({
 
 type WizardQuestionsStepProps = {
   sets: QuestionSet[];
-  gridTitle: string;
-  setGridTitle: Dispatch<SetStateAction<string>>;
-  wizardQuestions: GridQuestion[];
-  setWizardQuestions: Dispatch<SetStateAction<GridQuestion[]>>;
-  applyQuestionSetToWizard: (s: QuestionSet) => void;
+  gridWizard: ReturnType<typeof useGridWizard>;
 };
 
-function WizardQuestionsStep({
-  sets,
-  gridTitle,
-  setGridTitle,
-  wizardQuestions,
-  setWizardQuestions,
-  applyQuestionSetToWizard,
-}: WizardQuestionsStepProps) {
+function WizardQuestionsStep({ sets, gridWizard }: WizardQuestionsStepProps) {
+  const { gridTitle, setGridTitle, wizardQuestions, setWizardQuestions, applyQuestionSetToWizard } =
+    gridWizard;
+
   return (
     <>
       <div>
@@ -874,19 +860,12 @@ function WizardQuestionsStep({
 
 type EditQuestionSetDialogProps = {
   activeSpaces: Space[];
-  editingSet: EditingSet | null;
-  setEditingSet: Dispatch<SetStateAction<EditingSet | null>>;
-  savingSet: boolean;
-  handleSaveSet: () => Promise<void>;
+  gridLibraryActions: ReturnType<typeof useGridLibraryActions>;
 };
 
-function EditQuestionSetDialog({
-  activeSpaces,
-  editingSet,
-  setEditingSet,
-  savingSet,
-  handleSaveSet,
-}: EditQuestionSetDialogProps) {
+function EditQuestionSetDialog({ activeSpaces, gridLibraryActions }: EditQuestionSetDialogProps) {
+  const { editingSet, setEditingSet, savingSet, handleSaveSet } = gridLibraryActions;
+
   return (
     <GridDialog
       open={Boolean(editingSet)}
@@ -993,17 +972,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   const [chosenSpaceId, setChosenSpaceId] = useState("");
   const [newRoomName, setNewRoomName] = useState("");
   const [newRoomMembers, setNewRoomMembers] = useState<string[]>([]);
-  const {
-    gridTitle,
-    setGridTitle,
-    wizardQuestions,
-    setWizardQuestions,
-    wizardSetIds,
-    openWizard,
-    creatingRoom,
-    handleWizardStep1Next,
-    applyQuestionSetToWizard,
-  } = useGridWizard({
+  const gridWizard = useGridWizard({
     activeSpaces,
     setWizardOpen,
     roomMode,
@@ -1017,26 +986,18 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     setNewRoomMembers,
     setSelectedFileIds,
   });
-  const {
-    creatingGrid,
-    handleCreateGrid,
-    handleDeleteGrid,
-    editingSet,
-    setEditingSet,
-    savingSet,
-    handleSaveSet,
-    handleDeleteSet,
-  } = useGridLibraryActions({
+  const { openWizard } = gridWizard;
+  const gridLibraryActions = useGridLibraryActions({
     navigate,
     setGrids,
     setSets,
     setWizardOpen,
     chosenSpaceId,
     selectedFileIds,
-    gridTitle,
-    wizardQuestions,
-    wizardSetIds,
+    gridWizard,
   });
+  const { creatingGrid, handleCreateGrid, handleDeleteGrid, setEditingSet, handleDeleteSet } =
+    gridLibraryActions;
   const [spaceFilter, setSpaceFilter] = useState("");
   const [query, setQuery] = useState("");
   const filteredGrids = useMemo(() => {
@@ -1123,10 +1084,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
             wizardStep={wizardStep}
             setWizardStep={setWizardStep}
             selectedFileIds={selectedFileIds}
-            gridTitle={gridTitle}
-            wizardQuestions={wizardQuestions}
-            creatingRoom={creatingRoom}
-            handleWizardStep1Next={handleWizardStep1Next}
+            gridWizard={gridWizard}
             creatingGrid={creatingGrid}
             handleCreateGrid={handleCreateGrid}
           />
@@ -1159,25 +1117,10 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
           />
         )}
 
-        {wizardStep === 3 && (
-          <WizardQuestionsStep
-            sets={sets}
-            gridTitle={gridTitle}
-            setGridTitle={setGridTitle}
-            wizardQuestions={wizardQuestions}
-            setWizardQuestions={setWizardQuestions}
-            applyQuestionSetToWizard={applyQuestionSetToWizard}
-          />
-        )}
+        {wizardStep === 3 && <WizardQuestionsStep sets={sets} gridWizard={gridWizard} />}
       </GridDialog>
 
-      <EditQuestionSetDialog
-        activeSpaces={activeSpaces}
-        editingSet={editingSet}
-        setEditingSet={setEditingSet}
-        savingSet={savingSet}
-        handleSaveSet={handleSaveSet}
-      />
+      <EditQuestionSetDialog activeSpaces={activeSpaces} gridLibraryActions={gridLibraryActions} />
     </Page>
   );
 }

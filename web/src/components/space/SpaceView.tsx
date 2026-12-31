@@ -80,6 +80,7 @@ import {
   type StreamSubagent,
   type ThreadModelPref,
   type Person,
+  type SpaceCacheEntry,
 } from "@/lib/api";
 import { formatBadgeCount, type RoomUnread } from "@/lib/notifications";
 import { useUserPreferences } from "@/lib/preferences";
@@ -883,34 +884,25 @@ function useModelPreference({
 }
 
 type UseSecondaryDataOptions = {
-  setFiles: Dispatch<SetStateAction<Artifact[]>>;
-  filesRef: RefObject<Artifact[]>;
-  setMemories: Dispatch<SetStateAction<RoomMemory[]>>;
-  memoriesRef: RefObject<RoomMemory[]>;
-  setApprovals: Dispatch<SetStateAction<Approval[]>>;
-  approvalsRef: RefObject<Approval[]>;
-  setTasks: Dispatch<SetStateAction<SpaceTaskSummary[]>>;
+  room: ReturnType<typeof useRoomState>;
   lastSpaceIdRef: RefObject<string>;
-  setMemoriesLoaded: Dispatch<SetStateAction<boolean>>;
-  setBindings: Dispatch<SetStateAction<ChannelBinding[]>>;
-  setSkills: Dispatch<SetStateAction<Skill[]>>;
-  setFreshTasksOf: Dispatch<SetStateAction<string | undefined>>;
 };
 
-function useSecondaryData({
-  setFiles,
-  filesRef,
-  setMemories,
-  memoriesRef,
-  setApprovals,
-  approvalsRef,
-  setTasks,
-  lastSpaceIdRef,
-  setMemoriesLoaded,
-  setBindings,
-  setSkills,
-  setFreshTasksOf,
-}: UseSecondaryDataOptions) {
+function useSecondaryData({ room, lastSpaceIdRef }: UseSecondaryDataOptions) {
+  const {
+    setFiles,
+    filesRef,
+    setMemories,
+    memoriesRef,
+    setApprovals,
+    approvalsRef,
+    setTasks,
+    setMemoriesLoaded,
+    setBindings,
+    setSkills,
+    setFreshTasksOf,
+  } = room;
+
   const loadSecondaryData = useCallback((sid: string, ep: number, opts?: { skipTasks?: boolean }) => {
     const calls: Promise<unknown>[] = [
       api.artifacts(sid).then((f) => {
@@ -1016,37 +1008,25 @@ type UseSpaceRefreshOptions = {
     onClearFocusMessage: (() => void) | undefined;
     onConsumedPrompt: (() => void) | undefined;
   }>;
-  messagesRef: RefObject<Message[]>;
-  setMessages: Dispatch<SetStateAction<Message[]>>;
-  olderCursorRef: RefObject<string | null>;
-  setOlderCursor: Dispatch<SetStateAction<string | null>>;
-  newerCursorRef: RefObject<string | null>;
-  sendFallbackTimersRef: RefObject<Map<string, number>>;
+  room: ReturnType<typeof useRoomState>;
+  paging: ReturnType<typeof usePagingState>;
+  loading: ReturnType<typeof useLoadingState>;
   cancelPendingSendRefresh: (taskId: string) => void;
-  setSpace: Dispatch<SetStateAction<SpaceDetail | undefined>>;
-  lastSpaceIdRef: RefObject<string>;
   loadSecondaryData: (sid: string, ep: number, opts?: { skipTasks?: boolean }) => void;
-  setLoadingSpace: Dispatch<SetStateAction<boolean>>;
-  setLoadError: Dispatch<SetStateAction<string | undefined>>;
-  spaceFetchSeqRef: RefObject<number>;
 };
 
 function useSpaceRefresh({
   callbacksRef,
-  messagesRef,
-  setMessages,
-  olderCursorRef,
-  setOlderCursor,
-  newerCursorRef,
-  sendFallbackTimersRef,
+  room,
+  paging,
+  loading,
   cancelPendingSendRefresh,
-  setSpace,
-  lastSpaceIdRef,
   loadSecondaryData,
-  setLoadingSpace,
-  setLoadError,
-  spaceFetchSeqRef,
 }: UseSpaceRefreshOptions) {
+  const { messagesRef, setMessages, setSpace } = room;
+  const { olderCursorRef, setOlderCursor, newerCursorRef } = paging;
+  const { sendFallbackTimersRef, lastSpaceIdRef, setLoadingSpace, setLoadError, spaceFetchSeqRef } = loading;
+
   const refreshSpaceData = useCallback(
     async (sid: string) => {
       const ep = getCacheEpoch();
@@ -1135,28 +1115,21 @@ type UseOlderMessagesOptions = {
     onConsumedPrompt: (() => void) | undefined;
   }>;
   setMessages: Dispatch<SetStateAction<Message[]>>;
-  olderCursorRef: RefObject<string | null>;
-  setOlderCursor: Dispatch<SetStateAction<string | null>>;
-  loadingOlderRef: RefObject<boolean>;
-  setLoadingOlder: Dispatch<SetStateAction<boolean>>;
+  paging: ReturnType<typeof usePagingState>;
   feedListRef: RefObject<MessageFeedHandle | null>;
   lastSpaceIdRef: RefObject<string>;
-  pageSeqRef: RefObject<number>;
-  setPagingError: Dispatch<SetStateAction<string | null>>;
 };
 
 function useOlderMessages({
   callbacksRef,
   setMessages,
-  olderCursorRef,
-  setOlderCursor,
-  loadingOlderRef,
-  setLoadingOlder,
+  paging,
   feedListRef,
   lastSpaceIdRef,
-  pageSeqRef,
-  setPagingError,
 }: UseOlderMessagesOptions) {
+  const { olderCursorRef, setOlderCursor, loadingOlderRef, setLoadingOlder, pageSeqRef, setPagingError } =
+    paging;
+
   const loadOlder = useCallback(async () => {
     const cursor = olderCursorRef.current;
     if (!cursor || loadingOlderRef.current) return;
@@ -1197,36 +1170,32 @@ type UseNewerMessagesOptions = {
     onConsumedPrompt: (() => void) | undefined;
   }>;
   setMessages: Dispatch<SetStateAction<Message[]>>;
-  setOlderCursor: Dispatch<SetStateAction<string | null>>;
-  newerCursorRef: RefObject<string | null>;
-  setNewerCursor: Dispatch<SetStateAction<string | null>>;
-  loadingNewerRef: RefObject<boolean>;
-  setLoadingNewer: Dispatch<SetStateAction<boolean>>;
+  paging: ReturnType<typeof usePagingState>;
   feedListRef: RefObject<MessageFeedHandle | null>;
   lastSpaceIdRef: RefObject<string>;
-  pageSeqRef: RefObject<number>;
-  setLoadingPage: Dispatch<SetStateAction<boolean>>;
-  setPagingError: Dispatch<SetStateAction<string | null>>;
   setFocusNotice: Dispatch<SetStateAction<string | null>>;
-  setPendingLiveCount: Dispatch<SetStateAction<number>>;
 };
 
 function useNewerMessages({
   callbacksRef,
   setMessages,
-  setOlderCursor,
-  newerCursorRef,
-  setNewerCursor,
-  loadingNewerRef,
-  setLoadingNewer,
+  paging,
   feedListRef,
   lastSpaceIdRef,
-  pageSeqRef,
-  setLoadingPage,
-  setPagingError,
   setFocusNotice,
-  setPendingLiveCount,
 }: UseNewerMessagesOptions) {
+  const {
+    setOlderCursor,
+    newerCursorRef,
+    setNewerCursor,
+    loadingNewerRef,
+    setLoadingNewer,
+    pageSeqRef,
+    setLoadingPage,
+    setPagingError,
+    setPendingLiveCount,
+  } = paging;
+
   const loadNewer = useCallback(async () => {
     const cursor = newerCursorRef.current;
     if (!cursor || loadingNewerRef.current) return;
@@ -1496,11 +1465,7 @@ type UseOpenQuestionsOptions = {
   olderCursor: string | null;
   newerCursor: string | null;
   space: SpaceDetail | undefined;
-  manualUnreadRef: RefObject<boolean>;
-  lastMarkedMsgRef: RefObject<string>;
-  capturedUnreadSpaceRef: RefObject<string>;
-  newSinceAt: string | null;
-  setNewSinceAt: Dispatch<SetStateAction<string | null>>;
+  marks: ReturnType<typeof useUnreadMarks>;
 };
 
 function useOpenQuestions({
@@ -1513,12 +1478,10 @@ function useOpenQuestions({
   olderCursor,
   newerCursor,
   space,
-  manualUnreadRef,
-  lastMarkedMsgRef,
-  capturedUnreadSpaceRef,
-  newSinceAt,
-  setNewSinceAt,
+  marks,
 }: UseOpenQuestionsOptions) {
+  const { manualUnreadRef, lastMarkedMsgRef, capturedUnreadSpaceRef, newSinceAt, setNewSinceAt } = marks;
+
   useEffect(() => {
     if (
       capturedUnreadSpaceRef.current !== spaceId &&
@@ -1572,14 +1535,13 @@ function useOpenQuestions({
 }
 
 type UseTaskStreamsOptions = {
-  messages: Message[];
-  memories: RoomMemory[];
-  streams: Record<string, StreamDraft>;
-  tasks: SpaceTaskSummary[];
+  room: ReturnType<typeof useRoomState>;
   threadRoot: Message | null;
 };
 
-function useTaskStreams({ messages, memories, streams, tasks, threadRoot }: UseTaskStreamsOptions) {
+function useTaskStreams({ room, threadRoot }: UseTaskStreamsOptions) {
+  const { messages, memories, streams, tasks } = room;
+
   const taskStatusMap = useMemo(() => {
     const map: Record<string, string> = {};
     for (const t of tasks) map[t.task_id] = t.status;
@@ -1752,12 +1714,8 @@ type UseSendMessageOptions = {
     onClearFocusMessage: (() => void) | undefined;
     onConsumedPrompt: (() => void) | undefined;
   }>;
-  messagesRef: RefObject<Message[]>;
-  messages: Message[];
+  room: ReturnType<typeof useRoomState>;
   newerCursorRef: RefObject<string | null>;
-  files: Artifact[];
-  tasks: SpaceTaskSummary[];
-  space: SpaceDetail | undefined;
   scrollToBottom: (force?: boolean) => void;
   jumpToLatest: () => Promise<void>;
   runOptimisticSend: (entry: PendingRoomSend) => Promise<void>;
@@ -1768,16 +1726,14 @@ function useSendMessage({
   pendingPrompt,
   me,
   callbacksRef,
-  messagesRef,
-  messages,
+  room,
   newerCursorRef,
-  files,
-  tasks,
-  space,
   scrollToBottom,
   jumpToLatest,
   runOptimisticSend,
 }: UseSendMessageOptions) {
+  const { messagesRef, messages, files, tasks, space } = room;
+
   useEffect(() => {
     pruneRoomPendingSends(me, spaceId, (o) => {
       if (o.status !== "sent") return false;
@@ -1931,11 +1887,8 @@ function useSkillRun({
 type UseSteeringOptions = {
   spaceId: string;
   me: string;
-  messagesRef: RefObject<Message[]>;
+  room: ReturnType<typeof useRoomState>;
   newerCursorRef: RefObject<string | null>;
-  setStreams: Dispatch<SetStateAction<Record<string, StreamDraft>>>;
-  streamsRef: RefObject<Record<string, StreamDraft>>;
-  setTasks: Dispatch<SetStateAction<SpaceTaskSummary[]>>;
   scrollToBottom: (force?: boolean) => void;
   lastSpaceIdRef: RefObject<string>;
   refreshTasks: (sid: string) => void;
@@ -2099,11 +2052,8 @@ function dropFailedSteer(
 function useSteering({
   spaceId,
   me,
-  messagesRef,
+  room,
   newerCursorRef,
-  setStreams,
-  streamsRef,
-  setTasks,
   scrollToBottom,
   lastSpaceIdRef,
   refreshTasks,
@@ -2112,6 +2062,8 @@ function useSteering({
   dispatchSteerRef,
   runOptimisticSend,
 }: UseSteeringOptions) {
+  const { messagesRef, setStreams, streamsRef, setTasks } = room;
+
   const dispatchSteer = useCallback(
     async (
       targetSpaceId: string,
@@ -2242,10 +2194,7 @@ type UseMessageActionsOptions = {
   spaceId: string;
   onRefreshSpaces: () => void;
   onSelectSpace: (spaceId: string) => void;
-  messages: Message[];
-  memories: RoomMemory[];
-  setMemories: Dispatch<SetStateAction<RoomMemory[]>>;
-  tasks: SpaceTaskSummary[];
+  room: ReturnType<typeof useRoomState>;
   modelPref: ThreadModelPref;
   scrollToBottom: (force?: boolean) => void;
   lastSpaceIdRef: RefObject<string>;
@@ -2258,10 +2207,7 @@ function useMessageActions({
   spaceId,
   onRefreshSpaces,
   onSelectSpace,
-  messages,
-  memories,
-  setMemories,
-  tasks,
+  room,
   modelPref,
   scrollToBottom,
   lastSpaceIdRef,
@@ -2269,6 +2215,8 @@ function useMessageActions({
   pinnedByMessageId,
   setSending,
 }: UseMessageActionsOptions) {
+  const { messages, memories, setMemories, tasks } = room;
+
   const handleRerun = async (m: Message) => {
     const originSpaceId =
       typeof m.body?.origin_space_id === "string" && m.body.origin_space_id
@@ -2393,14 +2341,7 @@ type UseDivergeOptions = {
   onSelectSpace: (spaceId: string) => void;
   modelPref: ThreadModelPref;
   refreshSpaceData: (sid: string) => Promise<void>;
-  divergeMessage: Message | null;
-  setDivergeMessage: Dispatch<SetStateAction<Message | null>>;
-  divergePrompt: string;
-  setDivergePrompt: Dispatch<SetStateAction<string>>;
-  divergeName: string;
-  setDivergeName: Dispatch<SetStateAction<string>>;
-  diverging: boolean;
-  setDiverging: Dispatch<SetStateAction<boolean>>;
+  panels: ReturnType<typeof usePanelState>;
 };
 
 function useDiverge({
@@ -2409,15 +2350,19 @@ function useDiverge({
   onSelectSpace,
   modelPref,
   refreshSpaceData,
-  divergeMessage,
-  setDivergeMessage,
-  divergePrompt,
-  setDivergePrompt,
-  divergeName,
-  setDivergeName,
-  diverging,
-  setDiverging,
+  panels,
 }: UseDivergeOptions) {
+  const {
+    divergeMessage,
+    setDivergeMessage,
+    divergePrompt,
+    setDivergePrompt,
+    divergeName,
+    setDivergeName,
+    diverging,
+    setDiverging,
+  } = panels;
+
   const openDiverge = (m: Message) => {
     setDivergeMessage(m);
     setDivergePrompt("");
@@ -2650,9 +2595,7 @@ type SpaceHeadLeadProps = {
   loadingSpace: boolean;
   renaming: boolean;
   setRenaming: Dispatch<SetStateAction<boolean>>;
-  renameDraft: string;
-  setRenameDraft: Dispatch<SetStateAction<string>>;
-  savePersonalRename: (e: React.FormEvent) => Promise<void>;
+  roomLifecycle: ReturnType<typeof useRoomLifecycle>;
   kindIcon: JSX.Element;
 };
 
@@ -2664,11 +2607,11 @@ function SpaceHeadLead({
   loadingSpace,
   renaming,
   setRenaming,
-  renameDraft,
-  setRenameDraft,
-  savePersonalRename,
+  roomLifecycle,
   kindIcon,
 }: SpaceHeadLeadProps) {
+  const { renameDraft, setRenameDraft, savePersonalRename } = roomLifecycle;
+
   return (
     <div className="space-head-lead">
       {onOpenMobileNav && (
@@ -2779,12 +2722,7 @@ type RoomOptionsMenuProps = {
   manualUnreadRef: RefObject<boolean>;
   setRenaming: Dispatch<SetStateAction<boolean>>;
   closed: boolean;
-  closeRoom: () => Promise<void>;
-  exporting: boolean;
-  exportRecord: () => Promise<void>;
-  handleLeaveSpace: () => Promise<void>;
-  setRenameDraft: Dispatch<SetStateAction<string>>;
-  renameOriginRef: RefObject<string>;
+  roomLifecycle: ReturnType<typeof useRoomLifecycle>;
 };
 
 function RoomOptionsMenu({
@@ -2795,13 +2733,11 @@ function RoomOptionsMenu({
   manualUnreadRef,
   setRenaming,
   closed,
-  closeRoom,
-  exporting,
-  exportRecord,
-  handleLeaveSpace,
-  setRenameDraft,
-  renameOriginRef,
+  roomLifecycle,
 }: RoomOptionsMenuProps) {
+  const { closeRoom, exporting, exportRecord, handleLeaveSpace, setRenameDraft, renameOriginRef } =
+    roomLifecycle;
+
   return (
     <Menu label="Room options" align="end" triggerClassName="head-icon-btn">
       {onToggleRoomMute && (
@@ -2864,31 +2800,25 @@ type AsideToggleButtonProps = {
     commentId?: string | null;
     reviewId?: string | null;
   } | null;
-  setCitationTarget: Dispatch<SetStateAction<CitationTarget | null>>;
-  setProofTarget: Dispatch<SetStateAction<ProofTarget | null>>;
+  panels: ReturnType<typeof usePanelState>;
   setShareMessage: Dispatch<SetStateAction<Message | null>>;
-  setThreadRoot: Dispatch<SetStateAction<Message | null>>;
-  asideOpen: boolean;
-  setAsideOpen: Dispatch<SetStateAction<boolean>>;
-  setMobileAsideOpen: Dispatch<SetStateAction<boolean>>;
+  roomFocus: ReturnType<typeof useRoomFocus>;
   closeArtifact: () => void;
   hasCustomRightDrawer: boolean;
-  artifactDrawerRef: RefObject<ArtifactDrawerHandle | null>;
 };
 
 function AsideToggleButton({
   activeArtifact,
-  setCitationTarget,
-  setProofTarget,
+  panels,
   setShareMessage,
-  setThreadRoot,
-  asideOpen,
-  setAsideOpen,
-  setMobileAsideOpen,
+  roomFocus,
   closeArtifact,
   hasCustomRightDrawer,
-  artifactDrawerRef,
 }: AsideToggleButtonProps) {
+  const { asideOpen, setAsideOpen, setMobileAsideOpen } = roomFocus;
+
+  const { setCitationTarget, setProofTarget, setThreadRoot, artifactDrawerRef } = panels;
+
   return (
     <Button
       size="icon"
@@ -3125,10 +3055,7 @@ function FeedJumpBar({
 
 type RoomCitationDrawerProps = {
   citationTarget: CitationTarget;
-  setCitationTarget: Dispatch<SetStateAction<CitationTarget | null>>;
-  setLineageReq: Dispatch<
-    SetStateAction<{ messageId?: string; artifactId?: string; taskId?: string } | null>
-  >;
+  panels: ReturnType<typeof usePanelState>;
   openArtifact: (
     id: string,
     page?: number | null,
@@ -3136,18 +3063,17 @@ type RoomCitationDrawerProps = {
     ord?: number | null,
     opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
   ) => void;
-  returnThreadRef: RefObject<Message | null>;
   closeCitation: () => void;
 };
 
 function RoomCitationDrawer({
   citationTarget,
-  setCitationTarget,
-  setLineageReq,
+  panels,
   openArtifact,
-  returnThreadRef,
   closeCitation,
 }: RoomCitationDrawerProps) {
+  const { setCitationTarget, setLineageReq, returnThreadRef } = panels;
+
   return (
     <CitationDrawer
       target={citationTarget}
@@ -3170,26 +3096,14 @@ function RoomCitationDrawer({
 type DivergeDialogProps = {
   space: SpaceDetail | undefined;
   divergeMessage: Message;
-  setDivergeMessage: Dispatch<SetStateAction<Message | null>>;
-  divergePrompt: string;
-  setDivergePrompt: Dispatch<SetStateAction<string>>;
-  divergeName: string;
-  setDivergeName: Dispatch<SetStateAction<string>>;
-  diverging: boolean;
+  panels: ReturnType<typeof usePanelState>;
   submitDiverge: (e: React.FormEvent) => Promise<void>;
 };
 
-function DivergeDialog({
-  space,
-  divergeMessage,
-  setDivergeMessage,
-  divergePrompt,
-  setDivergePrompt,
-  divergeName,
-  setDivergeName,
-  diverging,
-  submitDiverge,
-}: DivergeDialogProps) {
+function DivergeDialog({ space, divergeMessage, panels, submitDiverge }: DivergeDialogProps) {
+  const { setDivergeMessage, divergePrompt, setDivergePrompt, divergeName, setDivergeName, diverging } =
+    panels;
+
   return (
     <div
       className="overlay"
@@ -3357,15 +3271,11 @@ type UseInitialLoadOptions = {
     onClearFocusMessage: (() => void) | undefined;
     onConsumedPrompt: (() => void) | undefined;
   }>;
-  setMessages: Dispatch<SetStateAction<Message[]>>;
-  setOlderCursor: Dispatch<SetStateAction<string | null>>;
-  setNewerCursor: Dispatch<SetStateAction<string | null>>;
-  setTasks: Dispatch<SetStateAction<SpaceTaskSummary[]>>;
-  setSpace: Dispatch<SetStateAction<SpaceDetail | undefined>>;
+  room: ReturnType<typeof useRoomState>;
+  paging: ReturnType<typeof usePagingState>;
   flashHighlight: (messageId: string) => void;
   feedListRef: RefObject<MessageFeedHandle | null>;
-  setFreshTasksOf: Dispatch<SetStateAction<string | undefined>>;
-  lastSpaceIdRef: RefObject<string>;
+  loading: ReturnType<typeof useLoadingState>;
   loadSecondaryData: (sid: string, ep: number, opts?: { skipTasks?: boolean }) => void;
   setActiveArtifact: Dispatch<
     SetStateAction<{
@@ -3379,46 +3289,26 @@ type UseInitialLoadOptions = {
       reviewId?: string | null;
     } | null>
   >;
-  setThreadRoot: Dispatch<SetStateAction<Message | null>>;
-  pageSeqRef: RefObject<number>;
-  setLoadingPage: Dispatch<SetStateAction<boolean>>;
-  setPagingError: Dispatch<SetStateAction<string | null>>;
-  setFocusNotice: Dispatch<SetStateAction<string | null>>;
-  setFocusThreadReplyId: Dispatch<SetStateAction<string | null>>;
-  setPendingLiveCount: Dispatch<SetStateAction<number>>;
-  setLoadingSpace: Dispatch<SetStateAction<boolean>>;
-  setLoadError: Dispatch<SetStateAction<string | undefined>>;
-  spaceFetchSeqRef: RefObject<number>;
-  setCitationTarget: Dispatch<SetStateAction<CitationTarget | null>>;
-  setProofTarget: Dispatch<SetStateAction<ProofTarget | null>>;
+  panels: ReturnType<typeof usePanelState>;
 };
 
 function useInitialLoad({
   callbacksRef,
-  setMessages,
-  setOlderCursor,
-  setNewerCursor,
-  setTasks,
-  setSpace,
+  room,
+  paging,
   flashHighlight,
   feedListRef,
-  setFreshTasksOf,
-  lastSpaceIdRef,
+  loading,
   loadSecondaryData,
   setActiveArtifact,
-  setThreadRoot,
-  pageSeqRef,
-  setLoadingPage,
-  setPagingError,
-  setFocusNotice,
-  setFocusThreadReplyId,
-  setPendingLiveCount,
-  setLoadingSpace,
-  setLoadError,
-  spaceFetchSeqRef,
-  setCitationTarget,
-  setProofTarget,
+  panels,
 }: UseInitialLoadOptions) {
+  const { setMessages, setTasks, setSpace, setFreshTasksOf } = room;
+  const { setOlderCursor, setNewerCursor, pageSeqRef, setLoadingPage, setPagingError, setPendingLiveCount } =
+    paging;
+  const { lastSpaceIdRef, setLoadingSpace, setLoadError, spaceFetchSeqRef } = loading;
+  const { setThreadRoot, setFocusNotice, setFocusThreadReplyId, setCitationTarget, setProofTarget } = panels;
+
   const [shareMessage, setShareMessage] = useState<Message | null>(null);
   const loadSpaceInitial = useCallback(
     async (sid: string, aroundId?: string | null) => {
@@ -3565,8 +3455,7 @@ type UseRoomFocusOptions = {
   }>;
   setMessages: Dispatch<SetStateAction<Message[]>>;
   messagesRef: RefObject<Message[]>;
-  setOlderCursor: Dispatch<SetStateAction<string | null>>;
-  setNewerCursor: Dispatch<SetStateAction<string | null>>;
+  paging: ReturnType<typeof usePagingState>;
   flashHighlight: (messageId: string) => void;
   feedListRef: RefObject<MessageFeedHandle | null>;
   lastSpaceIdRef: RefObject<string>;
@@ -3582,15 +3471,7 @@ type UseRoomFocusOptions = {
       reviewId?: string | null;
     } | null>
   >;
-  setThreadRoot: Dispatch<SetStateAction<Message | null>>;
-  pageSeqRef: RefObject<number>;
-  setLoadingPage: Dispatch<SetStateAction<boolean>>;
-  setPagingError: Dispatch<SetStateAction<string | null>>;
-  setFocusNotice: Dispatch<SetStateAction<string | null>>;
-  setFocusThreadReplyId: Dispatch<SetStateAction<string | null>>;
-  setPendingLiveCount: Dispatch<SetStateAction<number>>;
-  setCitationTarget: Dispatch<SetStateAction<CitationTarget | null>>;
-  setProofTarget: Dispatch<SetStateAction<ProofTarget | null>>;
+  panels: ReturnType<typeof usePanelState>;
   setShareMessage: Dispatch<SetStateAction<Message | null>>;
   handledFocusRef: RefObject<string | null>;
   markThreadSeen: (rootId: string, stamp?: string | null) => void;
@@ -3603,25 +3484,20 @@ function useRoomFocus({
   callbacksRef,
   setMessages,
   messagesRef,
-  setOlderCursor,
-  setNewerCursor,
+  paging,
   flashHighlight,
   feedListRef,
   lastSpaceIdRef,
   setActiveArtifact,
-  setThreadRoot,
-  pageSeqRef,
-  setLoadingPage,
-  setPagingError,
-  setFocusNotice,
-  setFocusThreadReplyId,
-  setPendingLiveCount,
-  setCitationTarget,
-  setProofTarget,
+  panels,
   setShareMessage,
   handledFocusRef,
   markThreadSeen,
 }: UseRoomFocusOptions) {
+  const { setOlderCursor, setNewerCursor, pageSeqRef, setLoadingPage, setPagingError, setPendingLiveCount } =
+    paging;
+  const { setThreadRoot, setFocusNotice, setFocusThreadReplyId, setCitationTarget, setProofTarget } = panels;
+
   useEffect(() => {
     if (!focusMessageId) {
       handledFocusRef.current = null;
@@ -3718,10 +3594,8 @@ type UseOptimisticSendOptions = {
   canModelPicker: boolean;
   canSandboxPython: boolean;
   canVerification: boolean;
-  setMessages: Dispatch<SetStateAction<Message[]>>;
+  room: ReturnType<typeof useRoomState>;
   newerCursorRef: RefObject<string | null>;
-  setStreams: Dispatch<SetStateAction<Record<string, StreamDraft>>>;
-  tasksRef: RefObject<SpaceTaskSummary[]>;
   modelPref: ThreadModelPref;
   liveRef: RefObject<LiveHandle | null>;
   scrollToBottom: (force?: boolean) => void;
@@ -3736,10 +3610,8 @@ function useOptimisticSend({
   canModelPicker,
   canSandboxPython,
   canVerification,
-  setMessages,
+  room,
   newerCursorRef,
-  setStreams,
-  tasksRef,
   modelPref,
   liveRef,
   scrollToBottom,
@@ -3748,6 +3620,8 @@ function useOptimisticSend({
   scheduleSendFallbackRefresh,
   jumpToLatest,
 }: UseOptimisticSendOptions) {
+  const { setMessages, setStreams, tasksRef } = room;
+
   const dispatchSteerRef = useRef<
     (
       targetSpaceId: string,
@@ -3901,40 +3775,11 @@ type RoomComposerProps = {
   spaceId: string;
   me: string;
   modelsCatalog: ModelsCatalog | undefined;
-  files: Artifact[];
-  setFiles: Dispatch<SetStateAction<Artifact[]>>;
-  space: SpaceDetail | undefined;
-  modelPref: ThreadModelPref;
-  handleModelPrefChange: (next: ThreadModelPref) => void;
-  composerRef: RefObject<SpaceComposerHandle | null>;
-  liveRef: RefObject<LiveHandle | null>;
+  room: ReturnType<typeof useRoomState>;
+  modelPreference: ReturnType<typeof useModelPreference>;
   lastSpaceIdRef: RefObject<string>;
-  skills: Skill[];
   activeTaskId: string | null;
-  handleSend: (payload: {
-    text: string;
-    to: AudienceMode;
-    asAgent: boolean;
-    role: AgentRole;
-    files: File[];
-    stagedArtifacts: Artifact[];
-    existingArtifactIds: string[];
-    checkAnswer?: boolean;
-  }) => Promise<boolean>;
-  sending: boolean;
-  handleRunSkill: (payload: {
-    skill: Skill;
-    values: Record<string, string>;
-    extraNote: string;
-    files: File[];
-    existingArtifactIds: string[];
-  }) => Promise<boolean>;
-  handleSteer: (
-    text: string,
-    mode: "steer" | "follow_up" | undefined,
-    fallback: SteerFallbackPayload,
-  ) => Promise<boolean | "ended">;
-  handleCancelTask: (taskId: string) => Promise<void>;
+  roomMessaging: ReturnType<typeof useRoomMessaging>;
   uploading: boolean;
 };
 
@@ -3942,23 +3787,19 @@ function RoomComposer({
   spaceId,
   me,
   modelsCatalog,
-  files,
-  setFiles,
-  space,
-  modelPref,
-  handleModelPrefChange,
-  composerRef,
-  liveRef,
+  room,
+  modelPreference,
   lastSpaceIdRef,
-  skills,
   activeTaskId,
-  handleSend,
-  sending,
-  handleRunSkill,
-  handleSteer,
-  handleCancelTask,
+  roomMessaging,
   uploading,
 }: RoomComposerProps) {
+  const { handleSend, sending, handleRunSkill, handleSteer, handleCancelTask } = roomMessaging;
+
+  const { modelPref, handleModelPrefChange, composerRef, liveRef } = modelPreference;
+
+  const { files, setFiles, space, skills } = room;
+
   return (
     <SpaceComposer
       ref={composerRef}
@@ -3988,61 +3829,71 @@ function RoomComposer({
   );
 }
 
-export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function SpaceView(
-  {
-    spaceId,
-    initialArtifactId,
-    initialArtifactPage,
-    initialArtifactHighlight,
-    initialArtifactCommentId,
-    initialArtifactReviewId,
-    focusMessageId,
-    focusNoteId,
-    pendingPrompt,
-    onConsumedPrompt,
-    me,
-    allSpaces,
-    modelsCatalog,
-    roomUnread,
-    hasUnreadOtherRooms = false,
-    notificationCount = 0,
-    unreadCap = 100,
-    onOpenMobileNav,
-    onOpenNotifications,
-    onMarkRoomRead,
-    onMarkRoomUnread,
-    onToggleRoomMute,
-    onMarkThreadRead,
-    onRefreshSpaces,
-    onApprovalsChanged,
-    onSelectSpace,
-    onArtifactRouteChange,
-    onClearFocusMessage,
-    onOpenTask,
-    onLeftSpace,
-    onAuthExpired,
-    onSpaceMissing,
-  },
-  ref,
-) {
-  const canModelPicker = useFeature("model_picker");
-  const canSandboxPython = useFeature("sandbox_python");
-  const canVerification = useFeature("verification");
-  const focusMessageIdRef = useRef<string | undefined>(focusMessageId);
-  focusMessageIdRef.current = focusMessageId;
-  const roomUnreadRef = useRef<RoomUnread | undefined>(roomUnread);
-  roomUnreadRef.current = roomUnread;
-  const { tabVisible, callbacksRef } = useTabVisible({
-    onConsumedPrompt,
-    onRefreshSpaces,
-    onClearFocusMessage,
-    onAuthExpired,
-    onSpaceMissing,
-  });
-  const initialCache = focusMessageId ? undefined : getCachedSpace(spaceId);
+function useRoomState(initialCache: SpaceCacheEntry | undefined) {
   const [messages, setMessages] = useState<Message[]>(initialCache?.messages ?? []);
   const messagesRef = useRef<Message[]>([]);
   messagesRef.current = messages;
+  const [files, setFiles] = useState<Artifact[]>(initialCache?.files ?? []);
+  const filesRef = useRef<Artifact[]>(files);
+  filesRef.current = files;
+  const [memories, setMemories] = useState<RoomMemory[]>(initialCache?.memories ?? []);
+  const memoriesRef = useRef<RoomMemory[]>(memories);
+  memoriesRef.current = memories;
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const approvalsRef = useRef<Approval[]>(approvals);
+  approvalsRef.current = approvals;
+  const [streams, setStreams] = useState<Record<string, StreamDraft>>({});
+  const streamsRef = useRef<Record<string, StreamDraft>>(streams);
+  streamsRef.current = streams;
+  const [tasks, setTasks] = useState<SpaceTaskSummary[]>(initialCache?.tasks ?? []);
+  const tasksRef = useRef<SpaceTaskSummary[]>(tasks);
+  tasksRef.current = tasks;
+  const [space, setSpace] = useState<SpaceDetail | undefined>(initialCache?.space);
+  const spaceEpochRef = useRef<number | null>(null);
+  const [freshTasksOf, setFreshTasksOf] = useState<string>();
+  const [memoriesLoaded, setMemoriesLoaded] = useState(Boolean(initialCache?.memories));
+  const [bindings, setBindings] = useState<ChannelBinding[]>(initialCache?.bindings ?? []);
+  const [skills, setSkills] = useState<Skill[]>(initialCache?.skills ?? []);
+  const [presence, setPresence] = useState<PresenceViewer[]>(initialCache?.presence ?? []);
+  const [typing, setTyping] = useState<PresenceViewer[]>([]);
+  return {
+    messages,
+    setMessages,
+    messagesRef,
+    files,
+    setFiles,
+    filesRef,
+    memories,
+    setMemories,
+    memoriesRef,
+    approvals,
+    setApprovals,
+    approvalsRef,
+    streams,
+    setStreams,
+    streamsRef,
+    tasks,
+    setTasks,
+    tasksRef,
+    space,
+    setSpace,
+    spaceEpochRef,
+    freshTasksOf,
+    setFreshTasksOf,
+    memoriesLoaded,
+    setMemoriesLoaded,
+    bindings,
+    setBindings,
+    skills,
+    setSkills,
+    presence,
+    setPresence,
+    typing,
+    setTyping,
+  };
+}
+
+function usePagingState(initialCache: SpaceCacheEntry | undefined) {
   const [olderCursor, setOlderCursor] = useState<string | null>(initialCache?.olderCursor ?? null);
   const olderCursorRef = useRef<string | null>(null);
   olderCursorRef.current = olderCursor;
@@ -4055,182 +3906,270 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
   const [loadingNewer, setLoadingNewer] = useState(false);
   const loadingNewerRef = useRef(false);
   loadingNewerRef.current = loadingNewer;
-  const [files, setFiles] = useState<Artifact[]>(initialCache?.files ?? []);
-  const filesRef = useRef<Artifact[]>(files);
-  filesRef.current = files;
-  const [memories, setMemories] = useState<RoomMemory[]>(initialCache?.memories ?? []);
-  const memoriesRef = useRef<RoomMemory[]>(memories);
-  memoriesRef.current = memories;
-  const [approvals, setApprovals] = useState<Approval[]>([]);
-  const approvalsRef = useRef<Approval[]>(approvals);
-  approvalsRef.current = approvals;
+  const pageSeqRef = useRef(0);
+  const [loadingPage, setLoadingPage] = useState(!initialCache?.messages);
+  const [pagingError, setPagingError] = useState<string | null>(null);
+  const [pendingLiveCount, setPendingLiveCount] = useState(0);
+  return {
+    olderCursor,
+    setOlderCursor,
+    olderCursorRef,
+    newerCursor,
+    setNewerCursor,
+    newerCursorRef,
+    loadingOlder,
+    setLoadingOlder,
+    loadingOlderRef,
+    loadingNewer,
+    setLoadingNewer,
+    loadingNewerRef,
+    pageSeqRef,
+    loadingPage,
+    setLoadingPage,
+    pagingError,
+    setPagingError,
+    pendingLiveCount,
+    setPendingLiveCount,
+  };
+}
+
+function useLoadingState(initialCache: SpaceCacheEntry | undefined) {
   const sendFallbackTimersRef = useRef<Map<string, number>>(new Map());
-  const cancelPendingSendRefresh = useCallback((taskId: string) => {
-    const t = sendFallbackTimersRef.current.get(taskId);
-    if (t !== undefined) {
-      window.clearTimeout(t);
-      sendFallbackTimersRef.current.delete(taskId);
-    }
-  }, []);
-  const clearAllPendingSendRefreshes = useCallback(() => {
-    for (const t of sendFallbackTimersRef.current.values()) window.clearTimeout(t);
-    sendFallbackTimersRef.current.clear();
-  }, []);
-  const [streams, setStreams] = useState<Record<string, StreamDraft>>({});
-  const streamsRef = useRef<Record<string, StreamDraft>>(streams);
-  streamsRef.current = streams;
-  const [tasks, setTasks] = useState<SpaceTaskSummary[]>(initialCache?.tasks ?? []);
-  const tasksRef = useRef<SpaceTaskSummary[]>(tasks);
-  tasksRef.current = tasks;
-  const [asideTab, setAsideTab] = useState<AsideTab>("overview");
-  useEffect(() => {
-    setAsideTab("overview");
-  }, [spaceId]);
-  const [space, setSpace] = useState<SpaceDetail | undefined>(initialCache?.space);
-  const spaceEpochRef = useRef<number | null>(null);
-  useEffect(() => {
-    spaceEpochRef.current = space?.current_epoch ?? null;
-  }, [space?.current_epoch]);
-  const {
-    modelPref,
-    handleModelPrefChange,
-    composerRef,
-    liveRef,
-    highlightedMessageId,
-    setHighlightedMessageId,
-    flashHighlight,
-    feedListRef,
-    scrollToBottom,
-  } = useModelPreference({ spaceId, pendingPrompt, me, modelsCatalog, ref, callbacksRef });
-  const [freshTasksOf, setFreshTasksOf] = useState<string>();
   const lastSpaceIdRef = useRef<string>("");
-  const [memoriesLoaded, setMemoriesLoaded] = useState(Boolean(initialCache?.memories));
-  const [bindings, setBindings] = useState<ChannelBinding[]>(initialCache?.bindings ?? []);
-  const [skills, setSkills] = useState<Skill[]>(initialCache?.skills ?? []);
-  const { loadSecondaryData, refreshTasks } = useSecondaryData({
+  const [loadingSpace, setLoadingSpace] = useState(!initialCache?.space);
+  const [loadError, setLoadError] = useState<string | undefined>(undefined);
+  const spaceFetchSeqRef = useRef(0);
+  const probeTimesRef = useRef<number[]>([]);
+  return {
+    sendFallbackTimersRef,
+    lastSpaceIdRef,
+    loadingSpace,
+    setLoadingSpace,
+    loadError,
+    setLoadError,
+    spaceFetchSeqRef,
+    probeTimesRef,
+  };
+}
+
+function useUnreadMarks(roomUnread: RoomUnread | undefined) {
+  const roomUnreadRef = useRef<RoomUnread | undefined>(roomUnread);
+  roomUnreadRef.current = roomUnread;
+  const manualUnreadRef = useRef<boolean>(false);
+  const lastMarkedMsgRef = useRef<string>("");
+  const capturedUnreadSpaceRef = useRef<string>("");
+  const [newSinceAt, setNewSinceAt] = useState<string | null>(null);
+  return {
+    roomUnreadRef,
+    manualUnreadRef,
+    lastMarkedMsgRef,
+    capturedUnreadSpaceRef,
+    newSinceAt,
+    setNewSinceAt,
+  };
+}
+
+function usePanelState() {
+  const [asideTab, setAsideTab] = useState<AsideTab>("overview");
+  const [threadRoot, setThreadRoot] = useState<Message | null>(null);
+  const [focusNotice, setFocusNotice] = useState<string | null>(null);
+  const [focusThreadReplyId, setFocusThreadReplyId] = useState<string | null>(null);
+  const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
+  const [proofTarget, setProofTarget] = useState<ProofTarget | null>(null);
+  const [lineageReq, setLineageReq] = useState<{
+    messageId?: string;
+    artifactId?: string;
+    taskId?: string;
+  } | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [divergeMessage, setDivergeMessage] = useState<Message | null>(null);
+  const [divergePrompt, setDivergePrompt] = useState("");
+  const [divergeName, setDivergeName] = useState("");
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
+  const [diverging, setDiverging] = useState(false);
+  const [artifactFull, setArtifactFull] = useState(false);
+  const returnThreadRef = useRef<Message | null>(null);
+  const proofReturnFocusRef = useRef<HTMLElement | null>(null);
+  const citationSeqRef = useRef(0);
+  const artifactDrawerRef = useRef<ArtifactDrawerHandle>(null);
+  return {
+    asideTab,
+    setAsideTab,
+    threadRoot,
+    setThreadRoot,
+    focusNotice,
+    setFocusNotice,
+    focusThreadReplyId,
+    setFocusThreadReplyId,
+    citationTarget,
+    setCitationTarget,
+    proofTarget,
+    setProofTarget,
+    lineageReq,
+    setLineageReq,
+    renaming,
+    setRenaming,
+    divergeMessage,
+    setDivergeMessage,
+    divergePrompt,
+    setDivergePrompt,
+    divergeName,
+    setDivergeName,
+    inviteOpen,
+    setInviteOpen,
+    diffReq,
+    setDiffReq,
+    diverging,
+    setDiverging,
+    artifactFull,
+    setArtifactFull,
+    returnThreadRef,
+    proofReturnFocusRef,
+    citationSeqRef,
+    artifactDrawerRef,
+  };
+}
+
+type UseRoomSessionOptions = {
+  spaceId: string;
+  initialArtifactId: string | undefined;
+  initialArtifactPage: number | undefined;
+  initialArtifactHighlight: string | undefined;
+  initialArtifactCommentId: string | undefined;
+  initialArtifactReviewId: string | undefined;
+  me: string;
+  focusMessageIdRef: RefObject<string | undefined>;
+  marks: ReturnType<typeof useUnreadMarks>;
+  callbacksRef: RefObject<{
+    onRefreshSpaces: () => void;
+    onAuthExpired: () => void;
+    onSpaceMissing: (() => void) | undefined;
+    onClearFocusMessage: (() => void) | undefined;
+    onConsumedPrompt: (() => void) | undefined;
+  }>;
+  room: ReturnType<typeof useRoomState>;
+  paging: ReturnType<typeof usePagingState>;
+  loading: ReturnType<typeof useLoadingState>;
+  cancelPendingSendRefresh: (taskId: string) => void;
+  clearAllPendingSendRefreshes: () => void;
+  panels: ReturnType<typeof usePanelState>;
+  liveRef: RefObject<LiveHandle | null>;
+  setHighlightedMessageId: Dispatch<SetStateAction<string | null>>;
+  scrollToBottom: (force?: boolean) => void;
+  refreshTasks: (sid: string) => void;
+  setActiveArtifact: Dispatch<
+    SetStateAction<{
+      id: string;
+      page?: number | null;
+      ord?: number | null;
+      highlight?: string | null;
+      anchor?: ReviewAnchor | null;
+      jump?: number;
+      commentId?: string | null;
+      reviewId?: string | null;
+    } | null>
+  >;
+  setShareMessage: Dispatch<SetStateAction<Message | null>>;
+  loadSpaceInitial: (sid: string, aroundId?: string | null) => Promise<void>;
+  refreshSpaceData: (sid: string) => Promise<void>;
+  handledFocusRef: RefObject<string | null>;
+  setLiveReviewTick: Dispatch<SetStateAction<number>>;
+  setLiveMessageTick: Dispatch<SetStateAction<number>>;
+  activeArtifactRef: RefObject<{
+    id: string;
+    page?: number | null;
+    ord?: number | null;
+    highlight?: string | null;
+    anchor?: ReviewAnchor | null;
+    jump?: number;
+    commentId?: string | null;
+    reviewId?: string | null;
+  } | null>;
+  closeArtifactRef: RefObject<() => void>;
+};
+
+function useRoomSession({
+  spaceId,
+  initialArtifactId,
+  initialArtifactPage,
+  initialArtifactHighlight,
+  initialArtifactCommentId,
+  initialArtifactReviewId,
+  me,
+  focusMessageIdRef,
+  marks,
+  callbacksRef,
+  room,
+  paging,
+  loading,
+  cancelPendingSendRefresh,
+  clearAllPendingSendRefreshes,
+  panels,
+  liveRef,
+  setHighlightedMessageId,
+  scrollToBottom,
+  refreshTasks,
+  setActiveArtifact,
+  setShareMessage,
+  loadSpaceInitial,
+  refreshSpaceData,
+  handledFocusRef,
+  setLiveReviewTick,
+  setLiveMessageTick,
+  activeArtifactRef,
+  closeArtifactRef,
+}: UseRoomSessionOptions) {
+  const { roomUnreadRef, manualUnreadRef, lastMarkedMsgRef, capturedUnreadSpaceRef, setNewSinceAt } = marks;
+  const {
+    setMessages,
+    messagesRef,
     setFiles,
     filesRef,
     setMemories,
     memoriesRef,
     setApprovals,
     approvalsRef,
+    setStreams,
     setTasks,
-    lastSpaceIdRef,
+    setSpace,
+    spaceEpochRef,
+    setFreshTasksOf,
     setMemoriesLoaded,
     setBindings,
     setSkills,
-    setFreshTasksOf,
-  });
-  const { activeArtifact, setActiveArtifact } = useActiveArtifact({
-    initialArtifactId,
-    initialArtifactPage,
-    initialArtifactHighlight,
-    initialArtifactCommentId,
-    initialArtifactReviewId,
-  });
-  const [threadRoot, setThreadRoot] = useState<Message | null>(null);
-  const pageSeqRef = useRef(0);
-  const [loadingPage, setLoadingPage] = useState(!initialCache?.messages);
-  const [pagingError, setPagingError] = useState<string | null>(null);
-  const [focusNotice, setFocusNotice] = useState<string | null>(null);
-  const [focusThreadReplyId, setFocusThreadReplyId] = useState<string | null>(null);
-  const [pendingLiveCount, setPendingLiveCount] = useState(0);
-  const [loadingSpace, setLoadingSpace] = useState(!initialCache?.space);
-  const [loadError, setLoadError] = useState<string | undefined>(undefined);
-  const spaceFetchSeqRef = useRef(0);
-  const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
-  const [proofTarget, setProofTarget] = useState<ProofTarget | null>(null);
-  const { shareMessage, setShareMessage, loadSpaceInitial } = useInitialLoad({
-    callbacksRef,
-    setMessages,
+    setPresence,
+    setTyping,
+  } = room;
+  const {
     setOlderCursor,
+    olderCursorRef,
     setNewerCursor,
-    setTasks,
-    setSpace,
-    flashHighlight,
-    feedListRef,
-    setFreshTasksOf,
-    lastSpaceIdRef,
-    loadSecondaryData,
-    setActiveArtifact,
-    setThreadRoot,
-    pageSeqRef,
+    newerCursorRef,
+    setLoadingOlder,
+    setLoadingNewer,
     setLoadingPage,
     setPagingError,
+    setPendingLiveCount,
+  } = paging;
+  const { lastSpaceIdRef, setLoadingSpace, setLoadError, spaceFetchSeqRef, probeTimesRef } = loading;
+  const {
+    setThreadRoot,
     setFocusNotice,
     setFocusThreadReplyId,
-    setPendingLiveCount,
-    setLoadingSpace,
-    setLoadError,
-    spaceFetchSeqRef,
     setCitationTarget,
     setProofTarget,
-  });
-  const { refreshSpaceData, scheduleSendFallbackRefresh } = useSpaceRefresh({
-    callbacksRef,
-    messagesRef,
-    setMessages,
-    olderCursorRef,
-    setOlderCursor,
-    newerCursorRef,
-    sendFallbackTimersRef,
-    cancelPendingSendRefresh,
-    setSpace,
-    lastSpaceIdRef,
-    loadSecondaryData,
-    setLoadingSpace,
-    setLoadError,
-    spaceFetchSeqRef,
-  });
-  const loadOlder = useOlderMessages({
-    callbacksRef,
-    setMessages,
-    olderCursorRef,
-    setOlderCursor,
-    loadingOlderRef,
-    setLoadingOlder,
-    feedListRef,
-    lastSpaceIdRef,
-    pageSeqRef,
-    setPagingError,
-  });
-  const { loadNewer, handledFocusRef, jumpToLatest } = useNewerMessages({
-    callbacksRef,
-    setMessages,
-    setOlderCursor,
-    newerCursorRef,
-    setNewerCursor,
-    loadingNewerRef,
-    setLoadingNewer,
-    feedListRef,
-    lastSpaceIdRef,
-    pageSeqRef,
-    setLoadingPage,
-    setPagingError,
-    setFocusNotice,
-    setPendingLiveCount,
-  });
-  const { markThreadSeen, isThreadUnread } = useThreadReadMarks(spaceId, me, onMarkThreadRead, threadRoot);
-  const [lineageReq, setLineageReq] = useState<{
-    messageId?: string;
-    artifactId?: string;
-    taskId?: string;
-  } | null>(null);
-  const probeTimesRef = useRef<number[]>([]);
-  const manualUnreadRef = useRef<boolean>(false);
-  const lastMarkedMsgRef = useRef<string>("");
-  const capturedUnreadSpaceRef = useRef<string>("");
-  const [newSinceAt, setNewSinceAt] = useState<string | null>(null);
-  const [presence, setPresence] = useState<PresenceViewer[]>(initialCache?.presence ?? []);
-  const [typing, setTyping] = useState<PresenceViewer[]>([]);
-  const [renaming, setRenaming] = useState(false);
-  const [liveReviewTick, setLiveReviewTick] = useState(0);
-  const [liveMessageTick, setLiveMessageTick] = useState(0);
-  const [divergeMessage, setDivergeMessage] = useState<Message | null>(null);
-  const [divergePrompt, setDivergePrompt] = useState("");
-  const [divergeName, setDivergeName] = useState("");
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
+    setLineageReq,
+    setRenaming,
+    setDivergeMessage,
+    setDivergePrompt,
+    setDivergeName,
+    setInviteOpen,
+    setDiffReq,
+    returnThreadRef,
+    citationSeqRef,
+  } = panels;
+
   useEffect(() => {
     lastSpaceIdRef.current = spaceId;
     returnThreadRef.current = null;
@@ -4565,53 +4504,77 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       if (liveRef.current === handle) liveRef.current = null;
     };
   }, [spaceId, me, loadSpaceInitial, refreshSpaceData, scrollToBottom]);
-  const { openQuestions, firstUnreadMessageId } = useOpenQuestions({
-    spaceId,
-    me,
-    roomUnread,
-    onMarkRoomRead,
-    tabVisible,
-    messages,
-    olderCursor,
-    newerCursor,
-    space,
-    manualUnreadRef,
-    lastMarkedMsgRef,
-    capturedUnreadSpaceRef,
-    newSinceAt,
-    setNewSinceAt,
-  });
-  const { mobileAsideOpen, setMobileAsideOpen, asideOpen, setAsideOpen } = useRoomFocus({
-    spaceId,
-    focusMessageId,
-    focusNoteId,
-    callbacksRef,
-    setMessages,
-    messagesRef,
-    setOlderCursor,
-    setNewerCursor,
-    flashHighlight,
-    feedListRef,
-    lastSpaceIdRef,
-    setActiveArtifact,
+}
+
+type UseRoomWindowEventsOptions = {
+  initialArtifactId: string | undefined;
+  initialArtifactPage: number | undefined;
+  initialArtifactHighlight: string | undefined;
+  initialArtifactCommentId: string | undefined;
+  initialArtifactReviewId: string | undefined;
+  panels: ReturnType<typeof usePanelState>;
+  composerRef: RefObject<SpaceComposerHandle | null>;
+  setActiveArtifact: Dispatch<
+    SetStateAction<{
+      id: string;
+      page?: number | null;
+      ord?: number | null;
+      highlight?: string | null;
+      anchor?: ReviewAnchor | null;
+      jump?: number;
+      commentId?: string | null;
+      reviewId?: string | null;
+    } | null>
+  >;
+  shareMessage: Message | null;
+  setShareMessage: Dispatch<SetStateAction<Message | null>>;
+  activeArtifactRef: RefObject<{
+    id: string;
+    page?: number | null;
+    ord?: number | null;
+    highlight?: string | null;
+    anchor?: ReviewAnchor | null;
+    jump?: number;
+    commentId?: string | null;
+    reviewId?: string | null;
+  } | null>;
+  closeProof: () => void;
+  closeCitation: () => void;
+  mobileAsideOpen: boolean;
+  setMobileAsideOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function useRoomWindowEvents({
+  initialArtifactId,
+  initialArtifactPage,
+  initialArtifactHighlight,
+  initialArtifactCommentId,
+  initialArtifactReviewId,
+  panels,
+  composerRef,
+  setActiveArtifact,
+  shareMessage,
+  setShareMessage,
+  activeArtifactRef,
+  closeProof,
+  closeCitation,
+  mobileAsideOpen,
+  setMobileAsideOpen,
+}: UseRoomWindowEventsOptions) {
+  const {
+    threadRoot,
     setThreadRoot,
-    pageSeqRef,
-    setLoadingPage,
-    setPagingError,
-    setFocusNotice,
-    setFocusThreadReplyId,
-    setPendingLiveCount,
-    setCitationTarget,
-    setProofTarget,
-    setShareMessage,
-    handledFocusRef,
-    markThreadSeen,
-  });
-  const focusNoteMissing =
-    Boolean(focusNoteId) && memoriesLoaded && !memories.some((m) => m.memory_id === focusNoteId);
-  useEffect(() => {
-    if (focusNoteMissing) setFocusNotice("That pinned note is not available.");
-  }, [spaceId, focusNoteId, focusNoteMissing]);
+    citationTarget,
+    proofTarget,
+    lineageReq,
+    divergeMessage,
+    setDivergeMessage,
+    inviteOpen,
+    diffReq,
+    diverging,
+    returnThreadRef,
+  } = panels;
+
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const commentId = initialArtifactCommentId ?? urlParams.get("comment");
@@ -4656,7 +4619,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-  const [diverging, setDiverging] = useState(false);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -4714,20 +4677,61 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     threadRoot,
     mobileAsideOpen,
   ]);
-  const {
-    taskStatusMap,
-    taskDurations,
-    startOf,
-    mainStreams,
-    threadStreams,
-    liveThreadRoot,
-    pinnedByMessageId,
-  } = useTaskStreams({ messages, memories, streams, tasks, threadRoot });
-  const activeTaskId = useMemo(() => activeRoomRun(mainStreams, tasks, me), [mainStreams, tasks, me]);
-  const [artifactFull, setArtifactFull] = useState(false);
-  useEffect(() => {
-    if (!activeArtifact) setArtifactFull(false);
-  }, [activeArtifact]);
+}
+
+type UseRoomMessagingOptions = {
+  spaceId: string;
+  pendingPrompt: { id: number; text: string; skill?: Skill; send?: boolean } | null | undefined;
+  me: string;
+  onRefreshSpaces: () => void;
+  onSelectSpace: (spaceId: string) => void;
+  canModelPicker: boolean;
+  canSandboxPython: boolean;
+  canVerification: boolean;
+  callbacksRef: RefObject<{
+    onRefreshSpaces: () => void;
+    onAuthExpired: () => void;
+    onSpaceMissing: (() => void) | undefined;
+    onClearFocusMessage: (() => void) | undefined;
+    onConsumedPrompt: (() => void) | undefined;
+  }>;
+  room: ReturnType<typeof useRoomState>;
+  newerCursorRef: RefObject<string | null>;
+  lastSpaceIdRef: RefObject<string>;
+  modelPref: ThreadModelPref;
+  liveRef: RefObject<LiveHandle | null>;
+  scrollToBottom: (force?: boolean) => void;
+  refreshTasks: (sid: string) => void;
+  refreshSpaceData: (sid: string) => Promise<void>;
+  scheduleSendFallbackRefresh: (sid: string, taskId: string) => void;
+  jumpToLatest: () => Promise<void>;
+  pinnedByMessageId: Map<string, RoomMemory>;
+  activeTaskId: string | null;
+};
+
+function useRoomMessaging({
+  spaceId,
+  pendingPrompt,
+  me,
+  onRefreshSpaces,
+  onSelectSpace,
+  canModelPicker,
+  canSandboxPython,
+  canVerification,
+  callbacksRef,
+  room,
+  newerCursorRef,
+  lastSpaceIdRef,
+  modelPref,
+  liveRef,
+  scrollToBottom,
+  refreshTasks,
+  refreshSpaceData,
+  scheduleSendFallbackRefresh,
+  jumpToLatest,
+  pinnedByMessageId,
+  activeTaskId,
+}: UseRoomMessagingOptions) {
   const optimisticSends = useRoomPendingSends(me, spaceId);
   useEffect(() => mountRoomOwner(me, spaceId), [me, spaceId]);
   const { dispatchSteerRef, runOptimisticSend } = useOptimisticSend({
@@ -4735,10 +4739,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     canModelPicker,
     canSandboxPython,
     canVerification,
-    setMessages,
+    room,
     newerCursorRef,
-    setStreams,
-    tasksRef,
     modelPref,
     liveRef,
     scrollToBottom,
@@ -4752,12 +4754,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     pendingPrompt,
     me,
     callbacksRef,
-    messagesRef,
-    messages,
+    room,
     newerCursorRef,
-    files,
-    tasks,
-    space,
     scrollToBottom,
     jumpToLatest,
     runOptimisticSend,
@@ -4777,11 +4775,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
   const handleSteer = useSteering({
     spaceId,
     me,
-    messagesRef,
+    room,
     newerCursorRef,
-    setStreams,
-    streamsRef,
-    setTasks,
     scrollToBottom,
     lastSpaceIdRef,
     refreshTasks,
@@ -4794,10 +4789,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     spaceId,
     onRefreshSpaces,
     onSelectSpace,
-    messages,
-    memories,
-    setMemories,
-    tasks,
+    room,
     modelPref,
     scrollToBottom,
     lastSpaceIdRef,
@@ -4805,167 +4797,190 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     pinnedByMessageId,
     setSending,
   });
-  const handleRemoveScenario = async (artifact: Artifact) => {
-    const targetSpaceId = spaceId;
-    const ep = getCacheEpoch();
-    const seriesKey = artifact.series_id || artifact.artifact_id;
-    const removedById = new Map<string, Partial<Artifact>>();
-    for (const x of filesRef.current) {
-      if ((x.series_id || x.artifact_id) === seriesKey) {
-        removedById.set(x.artifact_id, x);
-      }
+  return {
+    optimisticSends,
+    runOptimisticSend,
+    handleSend,
+    sending,
+    handleRunSkill,
+    handleSteer,
+    handleRerun,
+    handleCancelTask,
+    handlePinMessage,
+    handleUnpinMemory,
+  };
+}
+
+type RemoveScenarioFromRoomOptions = {
+  spaceId: string;
+  room: ReturnType<typeof useRoomState>;
+  lastSpaceIdRef: RefObject<string>;
+  activeArtifactRef: RefObject<{
+    id: string;
+    page?: number | null;
+    ord?: number | null;
+    highlight?: string | null;
+    anchor?: ReviewAnchor | null;
+    jump?: number;
+    commentId?: string | null;
+    reviewId?: string | null;
+  } | null>;
+  closeArtifactRef: RefObject<() => void>;
+  artifact: Artifact;
+};
+
+async function removeScenarioFromRoom({
+  spaceId,
+  room,
+  lastSpaceIdRef,
+  activeArtifactRef,
+  closeArtifactRef,
+  artifact,
+}: RemoveScenarioFromRoomOptions): Promise<boolean> {
+  const { setMessages, setFiles, filesRef } = room;
+
+  const targetSpaceId = spaceId;
+  const ep = getCacheEpoch();
+  const seriesKey = artifact.series_id || artifact.artifact_id;
+  const removedById = new Map<string, Partial<Artifact>>();
+  for (const x of filesRef.current) {
+    if ((x.series_id || x.artifact_id) === seriesKey) {
+      removedById.set(x.artifact_id, x);
     }
-    if (!removedById.has(artifact.artifact_id)) {
-      removedById.set(artifact.artifact_id, artifact);
+  }
+  if (!removedById.has(artifact.artifact_id)) {
+    removedById.set(artifact.artifact_id, artifact);
+  }
+  setFiles((prev) => {
+    const optimistic = prev.filter((x) => (x.series_id || x.artifact_id) !== seriesKey);
+    setCachedSpace(targetSpaceId, { files: optimistic }, ep);
+    return optimistic;
+  });
+  const finalizeRemoval = (showToast = true) => {
+    if (lastSpaceIdRef.current !== targetSpaceId) return;
+    if (activeArtifactRef.current && removedById.has(activeArtifactRef.current.id)) {
+      closeArtifactRef.current();
     }
-    setFiles((prev) => {
-      const optimistic = prev.filter((x) => (x.series_id || x.artifact_id) !== seriesKey);
-      setCachedSpace(targetSpaceId, { files: optimistic }, ep);
-      return optimistic;
+    setMessages((prev) => {
+      const updated = markRemovedArtifactsInMessages(prev, removedById);
+      if (updated !== prev) setCachedSpace(targetSpaceId, { messages: updated }, ep);
+      return updated;
     });
-    const finalizeRemoval = (showToast = true) => {
-      if (lastSpaceIdRef.current !== targetSpaceId) return;
-      if (activeArtifactRef.current && removedById.has(activeArtifactRef.current.id)) {
-        closeArtifactRef.current();
-      }
-      setMessages((prev) => {
-        const updated = markRemovedArtifactsInMessages(prev, removedById);
-        if (updated !== prev) setCachedSpace(targetSpaceId, { messages: updated }, ep);
-        return updated;
-      });
-      if (showToast) {
-        toast.success(`Removed “${artifact.title || artifact.name}” from this room`);
-      }
-    };
-    try {
-      await scenariosApi.remove(artifact.artifact_id);
-      finalizeRemoval();
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        finalizeRemoval();
-        return;
-      }
-      void api
-        .artifacts(targetSpaceId)
-        .then((fresh) => {
-          setCachedSpace(targetSpaceId, { files: fresh }, ep);
-          if (lastSpaceIdRef.current === targetSpaceId) {
-            setFiles(fresh);
-            const stillThere = fresh.some((f) => (f.series_id || f.artifact_id) === seriesKey);
-            if (!stillThere) finalizeRemoval(false);
-          }
-        })
-        .catch(() => invalidateSpaceCache(targetSpaceId));
-      toast.error((err as Error).message || "Could not remove calculator");
+    if (showToast) {
+      toast.success(`Removed “${artifact.title || artifact.name}” from this room`);
     }
   };
-  const { openDiverge, submitDiverge, uploading, handleUploadFromAside } = useDiverge({
-    spaceId,
-    onRefreshSpaces,
-    onSelectSpace,
-    modelPref,
-    refreshSpaceData,
-    divergeMessage,
-    setDivergeMessage,
-    divergePrompt,
-    setDivergePrompt,
-    divergeName,
-    setDivergeName,
-    diverging,
-    setDiverging,
-  });
-  const closed = Boolean(space?.closed_at);
-  const roomContext = useMemo(() => ({ spaceId, me, closed }), [spaceId, me, closed]);
-  const {
-    closing,
-    closeRoom,
-    reopenRoom,
-    exporting,
-    exportRecord,
-    handleLeaveSpace,
-    renameDraft,
-    setRenameDraft,
-    renameOriginRef,
-    savePersonalRename,
-  } = useRoomLifecycle({
-    spaceId,
-    onRefreshSpaces,
-    onLeftSpace,
-    space,
-    setSpace,
-    spaceFetchSeqRef,
-    refreshSpaceData,
-    setRenaming,
-  });
-  const openArtifact = (
+  try {
+    await scenariosApi.remove(artifact.artifact_id);
+    finalizeRemoval();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      finalizeRemoval();
+      return true;
+    }
+    void api
+      .artifacts(targetSpaceId)
+      .then((fresh) => {
+        setCachedSpace(targetSpaceId, { files: fresh }, ep);
+        if (lastSpaceIdRef.current === targetSpaceId) {
+          setFiles(fresh);
+          const stillThere = fresh.some((f) => (f.series_id || f.artifact_id) === seriesKey);
+          if (!stillThere) finalizeRemoval(false);
+        }
+      })
+      .catch(() => invalidateSpaceCache(targetSpaceId));
+    toast.error((err as Error).message || "Could not remove calculator");
+  }
+  return false;
+}
+
+type UseRowActionsOptions = {
+  spaceId: string;
+  initialArtifactId: string | undefined;
+  onRefreshSpaces: () => void;
+  onApprovalsChanged: (() => void) | undefined;
+  onOpenTask: (taskId: string) => void;
+  room: ReturnType<typeof useRoomState>;
+  lastSpaceIdRef: RefObject<string>;
+  panels: ReturnType<typeof usePanelState>;
+  activeArtifact: {
+    id: string;
+    page?: number | null;
+    ord?: number | null;
+    highlight?: string | null;
+    anchor?: ReviewAnchor | null;
+    jump?: number;
+    commentId?: string | null;
+    reviewId?: string | null;
+  } | null;
+  setShareMessage: Dispatch<SetStateAction<Message | null>>;
+  markThreadSeen: (rootId: string, stamp?: string | null) => void;
+  openArtifact: (
     id: string,
     page?: number | null,
     highlight?: string | null,
     ord?: number | null,
     opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
-  ) => {
-    const nextPage = page ?? null;
-    const nextHighlight = highlight ?? null;
-    const nextOrd = ord ?? null;
-    const sameTarget =
-      Boolean(activeArtifact) &&
-      activeArtifact!.id === id &&
-      (activeArtifact!.page ?? null) === nextPage &&
-      (activeArtifact!.highlight ?? null) === nextHighlight &&
-      (activeArtifact!.ord ?? null) === nextOrd &&
-      JSON.stringify(activeArtifact!.anchor ?? null) === JSON.stringify(opts?.anchor ?? null);
-    if (sameTarget && !nextHighlight && !opts?.anchor) {
-      if (!opts?.confirmed && !closeEvidencePanel()) return;
-      return;
-    }
-    const show = () => {
-      citationSeqRef.current++;
-      closeEvidencePanel({ force: true });
-      setCitationTarget(null);
-      setProofTarget(null);
-      setShareMessage(null);
-      setThreadRoot(null);
-      setFocusThreadReplyId(null);
-      setMobileAsideOpen(false);
-      returnThreadRef.current = opts?.fromThread ?? null;
-      setActiveArtifact((prev) => ({
-        id,
-        page: nextPage,
-        ord: nextOrd,
-        highlight: nextHighlight,
-        anchor: opts?.anchor ?? null,
-        jump: (prev?.jump ?? 0) + 1,
-      }));
-      onArtifactRouteChange?.(id, nextPage, nextHighlight, { confirmed: true });
-    };
-    if (opts?.confirmed) show();
-    else ifDiscardable(show);
-  };
-  const returnThreadRef = useRef<Message | null>(null);
-  const returnToThread = useCallback(() => {
-    const thread = returnThreadRef.current;
-    returnThreadRef.current = null;
-    if (thread) setThreadRoot(thread);
-  }, []);
-  const closeArtifact = () => {
-    setActiveArtifact(null);
-    onArtifactRouteChange?.(undefined, undefined, undefined, { confirmed: true });
-  };
-  const activeArtifactRef = useRef(activeArtifact);
-  activeArtifactRef.current = activeArtifact;
-  const initialArtifactIdRef = useRef(initialArtifactId);
-  initialArtifactIdRef.current = initialArtifactId;
-  const closeArtifactRef = useRef(closeArtifact);
-  closeArtifactRef.current = closeArtifact;
-  const proofReturnFocusRef = useRef<HTMLElement | null>(null);
-  const closeProof = useCallback(() => {
-    setProofTarget(null);
-    const prev = proofReturnFocusRef.current;
-    proofReturnFocusRef.current = null;
-    if (prev && prev.isConnected) {
-      window.requestAnimationFrame(() => prev.focus({ preventScroll: true }));
-    }
-  }, []);
+  ) => void;
+  closeArtifact: () => void;
+  activeArtifactRef: RefObject<{
+    id: string;
+    page?: number | null;
+    ord?: number | null;
+    highlight?: string | null;
+    anchor?: ReviewAnchor | null;
+    jump?: number;
+    commentId?: string | null;
+    reviewId?: string | null;
+  } | null>;
+  initialArtifactIdRef: RefObject<string | undefined>;
+  closeArtifactRef: RefObject<() => void>;
+  closeProof: () => void;
+  setMobileAsideOpen: Dispatch<SetStateAction<boolean>>;
+  roomMessaging: ReturnType<typeof useRoomMessaging>;
+  openDiverge: (m: Message) => void;
+};
+
+function useRowActions({
+  spaceId,
+  initialArtifactId,
+  onRefreshSpaces,
+  onApprovalsChanged,
+  onOpenTask,
+  room,
+  lastSpaceIdRef,
+  panels,
+  activeArtifact,
+  setShareMessage,
+  markThreadSeen,
+  openArtifact,
+  closeArtifact,
+  activeArtifactRef,
+  initialArtifactIdRef,
+  closeArtifactRef,
+  closeProof,
+  setMobileAsideOpen,
+  roomMessaging,
+  openDiverge,
+}: UseRowActionsOptions) {
+  const { messages, files, setFiles, filesRef, setApprovals } = room;
+  const {
+    setThreadRoot,
+    setFocusThreadReplyId,
+    setCitationTarget,
+    proofTarget,
+    setProofTarget,
+    lineageReq,
+    setLineageReq,
+    divergeMessage,
+    inviteOpen,
+    diffReq,
+    returnThreadRef,
+    proofReturnFocusRef,
+    citationSeqRef,
+  } = panels;
+  const { handleRerun, handleCancelTask, handlePinMessage, handleUnpinMemory } = roomMessaging;
+
   const openProof = useCallback((next: ProofTarget) => {
     ifDiscardable(() => {
       const cur = document.activeElement;
@@ -4992,10 +5007,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     closeProof,
     openProof,
   });
-  const closeCitation = useCallback(() => {
-    setCitationTarget(null);
-    returnToThread();
-  }, [returnToThread]);
   const showCitationPanel = (target: CitationTarget, fromThread: Message | null) => {
     ifDiscardable(() => {
       closeEvidencePanel({ force: true });
@@ -5009,7 +5020,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       setCitationTarget(target);
     });
   };
-  const citationSeqRef = useRef(0);
+
   const openCitation = (target: CitationTarget, opts?: { fromThread?: Message | null }) => {
     const seq = ++citationSeqRef.current;
     const fromThread = opts?.fromThread ?? null;
@@ -5125,6 +5136,1207 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     (rowActionRef.current.onApprovalsChanged ?? rowActionRef.current.onRefreshSpaces)();
   }, []);
   const stableRerun = useCallback((m: Message) => void rowActionRef.current.handleRerun(m), []);
+  return {
+    proofActionsApi,
+    liveProofTarget,
+    openCitation,
+    stableInspectCitation,
+    stableOpenArtifact,
+    stableOpenThread,
+    stableOpenTask,
+    stableCancelTask,
+    stablePin,
+    stableUnpin,
+    stableShare,
+    stableDiverge,
+    stableLineage,
+    stableApprovalDecided,
+    stableQuestionAnswered,
+    stableRerun,
+  };
+}
+
+type RoomHeaderProps = {
+  spaceId: string;
+  me: string;
+  roomUnread: RoomUnread | undefined;
+  hasUnreadOtherRooms: boolean;
+  notificationCount: number;
+  unreadCap: number;
+  onOpenMobileNav: (() => void) | undefined;
+  onOpenNotifications: (() => void) | undefined;
+  onMarkRoomUnread: ((spaceId: string, messageId?: string) => void) | undefined;
+  onToggleRoomMute: ((spaceId: string, muted: boolean) => void) | undefined;
+  onOpenTask: (taskId: string) => void;
+  manualUnreadRef: RefObject<boolean>;
+  room: ReturnType<typeof useRoomState>;
+  loadingSpace: boolean;
+  panels: ReturnType<typeof usePanelState>;
+  activeArtifact: {
+    id: string;
+    page?: number | null;
+    ord?: number | null;
+    highlight?: string | null;
+    anchor?: ReviewAnchor | null;
+    jump?: number;
+    commentId?: string | null;
+    reviewId?: string | null;
+  } | null;
+  setShareMessage: Dispatch<SetStateAction<Message | null>>;
+  closeArtifact: () => void;
+  roomFocus: {
+    mobileAsideOpen: boolean;
+    setMobileAsideOpen: Dispatch<SetStateAction<boolean>>;
+    asideOpen: boolean;
+    setAsideOpen: Dispatch<SetStateAction<boolean>>;
+  };
+  mainStreams: StreamDraft[];
+  handleCancelTask: (taskId: string) => Promise<void>;
+  closed: boolean;
+  roomLifecycle: ReturnType<typeof useRoomLifecycle>;
+  kindIcon: JSX.Element;
+  hasCustomRightDrawer: boolean;
+};
+
+function RoomHeader({
+  spaceId,
+  me,
+  roomUnread,
+  hasUnreadOtherRooms,
+  notificationCount,
+  unreadCap,
+  onOpenMobileNav,
+  onOpenNotifications,
+  onMarkRoomUnread,
+  onToggleRoomMute,
+  onOpenTask,
+  manualUnreadRef,
+  room,
+  loadingSpace,
+  panels,
+  activeArtifact,
+  setShareMessage,
+  closeArtifact,
+  roomFocus,
+  mainStreams,
+  handleCancelTask,
+  closed,
+  roomLifecycle,
+  kindIcon,
+  hasCustomRightDrawer,
+}: RoomHeaderProps) {
+  const { messages, files, approvals, tasks, space, freshTasksOf } = room;
+  const { setLineageReq, renaming, setRenaming, setInviteOpen } = panels;
+
+  return (
+    <header className="space-head head">
+      <SpaceHeadLead
+        roomUnread={roomUnread}
+        hasUnreadOtherRooms={hasUnreadOtherRooms}
+        onOpenMobileNav={onOpenMobileNav}
+        space={space}
+        loadingSpace={loadingSpace}
+        renaming={renaming}
+        setRenaming={setRenaming}
+        roomLifecycle={roomLifecycle}
+        kindIcon={kindIcon}
+      />
+
+      <div className="space-head-acts">
+        {onOpenNotifications && (
+          <MobileInboxButton
+            notificationCount={notificationCount}
+            unreadCap={unreadCap}
+            onOpenNotifications={onOpenNotifications}
+          />
+        )}
+        {space?.kind === "private" && !closed && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="space-invite-btn max-[640px]:w-[30px] max-[640px]:h-[30px] max-[640px]:px-0"
+            aria-label="Invite"
+            title="Invite people"
+            onClick={() => setInviteOpen(true)}
+          >
+            <UserPlus size={13} />
+            <span className="max-[640px]:hidden">Invite</span>
+          </Button>
+        )}
+        <ChatRunSwimlane
+          key={spaceId}
+          me={me}
+          tasks={tasks}
+          tasksFresh={freshTasksOf === spaceId}
+          messages={messages}
+          streams={mainStreams}
+          approvals={approvals}
+          files={files}
+          onOpenTask={onOpenTask}
+          onCancelTask={(tid) => void handleCancelTask(tid)}
+          onLineage={(tid) => setLineageReq({ taskId: tid })}
+        />
+        {space && (
+          <RoomOptionsMenu
+            roomUnread={roomUnread}
+            onMarkRoomUnread={onMarkRoomUnread}
+            onToggleRoomMute={onToggleRoomMute}
+            space={space}
+            manualUnreadRef={manualUnreadRef}
+            setRenaming={setRenaming}
+            closed={closed}
+            roomLifecycle={roomLifecycle}
+          />
+        )}
+        <AsideToggleButton
+          activeArtifact={activeArtifact}
+          panels={panels}
+          setShareMessage={setShareMessage}
+          roomFocus={roomFocus}
+          closeArtifact={closeArtifact}
+          hasCustomRightDrawer={hasCustomRightDrawer}
+        />
+      </div>
+    </header>
+  );
+}
+
+type RoomFeedStageProps = {
+  spaceId: string;
+  me: string;
+  modelsCatalog: ModelsCatalog | undefined;
+  onOpenTask: (taskId: string) => void;
+  room: ReturnType<typeof useRoomState>;
+  paging: ReturnType<typeof usePagingState>;
+  loadingSpace: boolean;
+  loadError: string | undefined;
+  modelPreference: ReturnType<typeof useModelPreference>;
+  scrollToBottom: (force?: boolean) => void;
+  loadOlder: () => Promise<void>;
+  loadNewer: () => Promise<void>;
+  jumpToLatest: () => Promise<void>;
+  isThreadUnread: (m: Message) => boolean;
+  firstUnreadMessageId: string | null;
+  taskStreams: ReturnType<typeof useTaskStreams>;
+  roomMessaging: ReturnType<typeof useRoomMessaging>;
+  closed: boolean;
+  rowActions: ReturnType<typeof useRowActions>;
+  stablePeople: Person[];
+  mainTyping: PresenceViewer[];
+  starters: { title: string; subtitle: string; role: AgentRole; prompt: string }[];
+  enabledSkills: Skill[];
+  feedRef: RefObject<HTMLDivElement | null>;
+  following: boolean;
+  setFollowing: Dispatch<SetStateAction<boolean>>;
+};
+
+function RoomFeedStage({
+  spaceId,
+  me,
+  modelsCatalog,
+  onOpenTask,
+  room,
+  paging,
+  loadingSpace,
+  loadError,
+  modelPreference,
+  scrollToBottom,
+  loadOlder,
+  loadNewer,
+  jumpToLatest,
+  isThreadUnread,
+  firstUnreadMessageId,
+  taskStreams,
+  roomMessaging,
+  closed,
+  rowActions,
+  stablePeople,
+  mainTyping,
+  starters,
+  enabledSkills,
+  feedRef,
+  following,
+  setFollowing,
+}: RoomFeedStageProps) {
+  const { messages, files, approvals, streams, space } = room;
+  const {
+    olderCursor,
+    olderCursorRef,
+    newerCursor,
+    newerCursorRef,
+    loadingOlder,
+    loadingNewer,
+    loadingPage,
+    pagingError,
+    pendingLiveCount,
+  } = paging;
+  const { composerRef, highlightedMessageId, flashHighlight, feedListRef } = modelPreference;
+  const { taskStatusMap, taskDurations, startOf, mainStreams, pinnedByMessageId } = taskStreams;
+  const { optimisticSends, runOptimisticSend, handleCancelTask } = roomMessaging;
+  const {
+    stableInspectCitation,
+    stableOpenArtifact,
+    stableOpenThread,
+    stableOpenTask,
+    stableCancelTask,
+    stablePin,
+    stableUnpin,
+    stableShare,
+    stableDiverge,
+    stableLineage,
+    stableApprovalDecided,
+    stableQuestionAnswered,
+    stableRerun,
+  } = rowActions;
+
+  return (
+    <div className="feed-stage">
+      <section ref={feedRef} className="feed" aria-label="Space conversation">
+        {loadError && (
+          <div className="alert-box" style={{ margin: "16px auto", maxWidth: 640 }}>
+            {loadError}
+          </div>
+        )}
+
+        {!loadingSpace &&
+          !loadingPage &&
+          !loadError &&
+          messages.length === 0 &&
+          mainStreams.length === 0 &&
+          !optimisticSends.some((o) => o.spaceId === spaceId) &&
+          space &&
+          !closed && (
+            <EmptyRoomLaunchpad
+              space={space}
+              composerRef={composerRef}
+              starters={starters}
+              enabledSkills={enabledSkills}
+            />
+          )}
+
+        <div className="feed-inner">
+          {loadingPage && messages.length === 0 && !loadError && (
+            <div className="feed-page-edge">
+              <Loader2 size={14} className="animate-spin" />
+              <span>Loading conversation…</span>
+            </div>
+          )}
+
+          {!loadingPage && messages.length > 0 && olderCursor === null && (
+            <div className="feed-beginning" data-testid="conclave-feed-beginning">
+              Beginning of the conversation
+            </div>
+          )}
+
+          {olderCursor !== null && (
+            <div className="feed-page-edge" data-testid="conclave-load-older">
+              {loadingOlder ? (
+                <>
+                  <Loader2 size={13} className="animate-spin" />
+                  <span>Loading older messages…</span>
+                </>
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => void loadOlder()}>
+                  Load older messages
+                </Button>
+              )}
+            </div>
+          )}
+
+          {pagingError && (
+            <PagingErrorNotice
+              olderCursorRef={olderCursorRef}
+              newerCursorRef={newerCursorRef}
+              pagingError={pagingError}
+              loadOlder={loadOlder}
+              loadNewer={loadNewer}
+              jumpToLatest={jumpToLatest}
+            />
+          )}
+
+          <MessageFeedList
+            ref={feedListRef}
+            spaceId={spaceId}
+            feedRef={feedRef}
+            messages={messages}
+            highlightedMessageId={highlightedMessageId}
+            firstUnreadMessageId={firstUnreadMessageId}
+            isThreadUnread={isThreadUnread}
+            me={me}
+            people={stablePeople}
+            files={files}
+            approvals={approvals}
+            taskStatuses={taskStatusMap}
+            taskDurations={taskDurations}
+            drafts={streams}
+            modelsCatalog={modelsCatalog}
+            pinnedByMessageId={pinnedByMessageId}
+            onNearTop={() => void loadOlder()}
+            onNearBottom={() => void loadNewer()}
+            onFollowChange={setFollowing}
+            onInspectCitation={stableInspectCitation}
+            onOpenArtifact={stableOpenArtifact}
+            onOpenThread={stableOpenThread}
+            onOpenTask={stableOpenTask}
+            onCancelTask={stableCancelTask}
+            onPin={closed ? undefined : stablePin}
+            onUnpin={closed ? undefined : stableUnpin}
+            onShare={stableShare}
+            onDiverge={stableDiverge}
+            onLineage={stableLineage}
+            onApprovalDecided={stableApprovalDecided}
+            onQuestionAnswered={stableQuestionAnswered}
+            onRerun={closed ? undefined : stableRerun}
+          />
+
+          {newerCursor !== null && (
+            <div className="feed-page-edge" data-testid="conclave-load-newer">
+              {loadingNewer ? (
+                <>
+                  <Loader2 size={13} className="animate-spin" />
+                  <span>Loading newer messages…</span>
+                </>
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => void loadNewer()}>
+                  Load newer messages
+                </Button>
+              )}
+            </div>
+          )}
+
+          {newerCursor === null &&
+            optimisticSends
+              .filter((o) => !hasMatchingCanonicalMessage(o, messages))
+              .map((opt) => (
+                <PendingMessageRow
+                  key={opt.clientId}
+                  me={me}
+                  streams={streams}
+                  composerRef={composerRef}
+                  runOptimisticSend={runOptimisticSend}
+                  stablePeople={stablePeople}
+                  opt={opt}
+                />
+              ))}
+
+          {newerCursor === null &&
+            mainStreams.map((draft) => (
+              <LiveStreamCard
+                key={draft.task_id}
+                draft={draft}
+                files={files}
+                startedAt={startOf(draft.task_id)}
+                showSteps={!messages.some((m) => m.kind === "task" && m.task_id === draft.task_id)}
+                onOpenTask={onOpenTask}
+                onCancel={(tid) => void handleCancelTask(tid)}
+              />
+            ))}
+
+          {newerCursor === null && mainTyping.length > 0 && (
+            <div className="lbl" style={{ padding: "4px 6px" }}>
+              {mainTyping.map((p) => p.display_name).join(", ")} {mainTyping.length === 1 ? "is" : "are"}{" "}
+              typing…
+            </div>
+          )}
+
+          {(newerCursor !== null || (!following && messages.length > 0)) && (
+            <FeedJumpBar
+              newerCursor={newerCursor}
+              scrollToBottom={scrollToBottom}
+              pendingLiveCount={pendingLiveCount}
+              jumpToLatest={jumpToLatest}
+              mainStreams={mainStreams}
+            />
+          )}
+        </div>
+      </section>
+      <ChatTurnRail
+        messages={messages}
+        drafts={streams}
+        people={stablePeople}
+        feedRef={feedRef}
+        feedListRef={feedListRef}
+        onSelectTurn={(mid) => {
+          feedListRef.current?.scrollToMessage(mid, { align: "top" });
+          flashHighlight(mid);
+        }}
+      />
+    </div>
+  );
+}
+
+type RoomDocumentDrawerProps = {
+  spaceId: string;
+  onRefreshSpaces: () => void;
+  room: ReturnType<typeof useRoomState>;
+  lastSpaceIdRef: RefObject<string>;
+  citationTarget: null;
+  panels: ReturnType<typeof usePanelState>;
+  modelPref: ThreadModelPref;
+  activeArtifact: {
+    id: string;
+    page?: number | null;
+    ord?: number | null;
+    highlight?: string | null;
+    anchor?: ReviewAnchor | null;
+    jump?: number;
+    commentId?: string | null;
+    reviewId?: string | null;
+  };
+  shareMessage: Message | null;
+  refreshSpaceData: (sid: string) => Promise<void>;
+  liveReviewTick: number;
+  openArtifact: (
+    id: string,
+    page?: number | null,
+    highlight?: string | null,
+    ord?: number | null,
+    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
+  ) => void;
+  returnToThread: () => void;
+  closeArtifact: () => void;
+  liveThreadRoot: Message | null;
+};
+
+function RoomDocumentDrawer({
+  spaceId,
+  onRefreshSpaces,
+  room,
+  lastSpaceIdRef,
+  citationTarget,
+  panels,
+  modelPref,
+  activeArtifact,
+  shareMessage,
+  refreshSpaceData,
+  liveReviewTick,
+  openArtifact,
+  returnToThread,
+  closeArtifact,
+  liveThreadRoot,
+}: RoomDocumentDrawerProps) {
+  const { setFiles, filesRef, space } = room;
+  const {
+    proofTarget,
+    lineageReq,
+    setLineageReq,
+    divergeMessage,
+    inviteOpen,
+    diffReq,
+    setDiffReq,
+    setArtifactFull,
+    returnThreadRef,
+    artifactDrawerRef,
+  } = panels;
+
+  return (
+    <Suspense fallback={null}>
+      <ArtifactDrawer
+        ref={artifactDrawerRef}
+        spaceId={spaceId}
+        artifactId={activeArtifact.id}
+        initialPage={activeArtifact.page}
+        initialOrd={activeArtifact.ord}
+        highlight={activeArtifact.highlight}
+        initialFocusAnchor={activeArtifact.anchor}
+        jump={activeArtifact.jump}
+        initialCommentId={activeArtifact.commentId}
+        initialReviewId={activeArtifact.reviewId}
+        people={space?.people ?? []}
+        modelPref={modelPref}
+        liveRefreshTick={liveReviewTick}
+        escapeDisabled={Boolean(
+          diffReq ||
+          lineageReq ||
+          inviteOpen ||
+          divergeMessage ||
+          proofTarget ||
+          citationTarget ||
+          shareMessage ||
+          liveThreadRoot,
+        )}
+        onClose={() => {
+          closeArtifact();
+          returnToThread();
+        }}
+        onSelectArtifact={(id) =>
+          openArtifact(id, undefined, undefined, undefined, {
+            confirmed: true,
+            fromThread: returnThreadRef.current,
+          })
+        }
+        onCompareVersions={({ leftId, rightId }) =>
+          setDiffReq({ kind: "artifacts", spaceId, leftId, rightId })
+        }
+        onShowDiffResult={(result) => setDiffReq({ kind: "inline", result })}
+        onRevised={() => {
+          void refreshSpaceData(spaceId);
+          onRefreshSpaces();
+        }}
+        onVersionSaved={() => {
+          const sid = spaceId;
+          void api.artifacts(sid).then((arts) => {
+            if (lastSpaceIdRef.current === sid) {
+              filesRef.current = arts;
+              setFiles(arts);
+            }
+          });
+        }}
+        onLineage={(id) => setLineageReq({ artifactId: id })}
+        onFullChange={setArtifactFull}
+      />
+    </Suspense>
+  );
+}
+
+type RoomThreadPanelProps = {
+  spaceId: string;
+  me: string;
+  modelsCatalog: ModelsCatalog | undefined;
+  onOpenTask: (taskId: string) => void;
+  room: ReturnType<typeof useRoomState>;
+  panels: ReturnType<typeof usePanelState>;
+  modelPref: ThreadModelPref;
+  liveRef: RefObject<LiveHandle | null>;
+  refreshSpaceData: (sid: string) => Promise<void>;
+  markThreadSeen: (rootId: string, stamp?: string | null) => void;
+  liveMessageTick: number;
+  openArtifact: (
+    id: string,
+    page?: number | null,
+    highlight?: string | null,
+    ord?: number | null,
+    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
+  ) => void;
+  taskStreams: ReturnType<typeof useTaskStreams>;
+  liveThreadRoot: Message;
+  handleCancelTask: (taskId: string) => Promise<void>;
+  closed: boolean;
+  rowActions: ReturnType<typeof useRowActions>;
+  threadTyping: PresenceViewer[];
+};
+
+function RoomThreadPanel({
+  spaceId,
+  me,
+  modelsCatalog,
+  onOpenTask,
+  room,
+  panels,
+  modelPref,
+  liveRef,
+  refreshSpaceData,
+  markThreadSeen,
+  liveMessageTick,
+  openArtifact,
+  taskStreams,
+  liveThreadRoot,
+  handleCancelTask,
+  closed,
+  rowActions,
+  threadTyping,
+}: RoomThreadPanelProps) {
+  const { files, approvals, space } = room;
+  const { setThreadRoot, focusThreadReplyId, setFocusThreadReplyId, setLineageReq } = panels;
+  const { taskStatusMap, startOf, threadStreams, pinnedByMessageId } = taskStreams;
+  const {
+    openCitation,
+    stablePin,
+    stableUnpin,
+    stableShare,
+    stableLineage,
+    stableApprovalDecided,
+    stableQuestionAnswered,
+  } = rowActions;
+
+  return (
+    <ProofActionsContext value={null}>
+      <ProofActiveContext value={null}>
+        <ProofInspectorContext value={null}>
+          <SpaceThreadDrawer
+            readOnly={closed}
+            key={liveThreadRoot.message_id}
+            spaceId={spaceId}
+            me={me}
+            spaceKind={space?.kind}
+            spaceEpoch={space?.current_epoch}
+            rootMessage={liveThreadRoot}
+            focusMessageId={focusThreadReplyId}
+            replyCountHint={liveThreadRoot.reply_count ?? 0}
+            liveMessageTick={liveMessageTick}
+            people={space?.people ?? []}
+            files={files}
+            approvals={approvals}
+            taskStatuses={taskStatusMap}
+            modelsCatalog={modelsCatalog}
+            pinnedByMessageId={pinnedByMessageId}
+            typingInThread={threadTyping}
+            modelPref={modelPref}
+            streams={threadStreams}
+            startOf={startOf}
+            onTypingChange={(t) => liveRef.current?.sendTyping(t, liveThreadRoot.message_id)}
+            onClose={() => {
+              setThreadRoot(null);
+              setFocusThreadReplyId(null);
+            }}
+            onReplied={() => void refreshSpaceData(spaceId)}
+            onThreadSeen={markThreadSeen}
+            onOpenArtifact={(id) => openArtifact(id)}
+            onInspectCitation={(t) => openCitation(t, { fromThread: liveThreadRoot })}
+            onOpenTask={onOpenTask}
+            onCancelTask={(tid) => void handleCancelTask(tid)}
+            onPin={closed ? undefined : stablePin}
+            onUnpin={closed ? undefined : stableUnpin}
+            onShare={stableShare}
+            onLineage={stableLineage}
+            onTaskLineage={(tid) => setLineageReq({ taskId: tid })}
+            onApprovalDecided={stableApprovalDecided}
+            onQuestionAnswered={stableQuestionAnswered}
+          />
+        </ProofInspectorContext>
+      </ProofActiveContext>
+    </ProofActionsContext>
+  );
+}
+
+type RoomAsideProps = {
+  spaceId: string;
+  focusNoteId: string | undefined;
+  onRefreshSpaces: () => void;
+  onApprovalsChanged: (() => void) | undefined;
+  onOpenTask: (taskId: string) => void;
+  room: ReturnType<typeof useRoomState>;
+  space: SpaceDetail;
+  lastSpaceIdRef: RefObject<string>;
+  panels: ReturnType<typeof usePanelState>;
+  modelPreference: ReturnType<typeof useModelPreference>;
+  openArtifact: (
+    id: string,
+    page?: number | null,
+    highlight?: string | null,
+    ord?: number | null,
+    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
+  ) => void;
+  openQuestions: Message[];
+  mobileAsideOpen: boolean;
+  setMobileAsideOpen: Dispatch<SetStateAction<boolean>>;
+  handleUnpinMemory: (memoryId: string) => Promise<void>;
+  handleRemoveScenario: (artifact: Artifact) => Promise<void>;
+  handleUploadFromAside: (list: FileList) => Promise<void>;
+};
+
+function RoomAside({
+  spaceId,
+  focusNoteId,
+  onRefreshSpaces,
+  onApprovalsChanged,
+  onOpenTask,
+  room,
+  space,
+  lastSpaceIdRef,
+  panels,
+  modelPreference,
+  openArtifact,
+  openQuestions,
+  mobileAsideOpen,
+  setMobileAsideOpen,
+  handleUnpinMemory,
+  handleRemoveScenario,
+  handleUploadFromAside,
+}: RoomAsideProps) {
+  const { files, memories, setMemories, approvals, setApprovals, tasks, bindings, setBindings, presence } =
+    room;
+  const { asideTab, setAsideTab, setInviteOpen, setDiffReq } = panels;
+  const { composerRef, flashHighlight, feedListRef } = modelPreference;
+
+  return (
+    <SpaceAside
+      space={space}
+      files={files}
+      memories={memories}
+      focusNoteId={focusNoteId}
+      tasks={tasks}
+      approvals={approvals}
+      questions={openQuestions}
+      onShowMessage={(id) => {
+        setMobileAsideOpen(false);
+        flashHighlight(id);
+        feedListRef.current?.scrollToMessage(id);
+      }}
+      presence={presence}
+      bindings={bindings}
+      mobileOpen={mobileAsideOpen}
+      tab={asideTab}
+      onTabChange={setAsideTab}
+      onCloseMobile={() => setMobileAsideOpen(false)}
+      onOpenArtifact={(id) => openArtifact(id)}
+      onCompareFiles={(leftId, rightId) => setDiffReq({ kind: "files", spaceId, leftId, rightId })}
+      onAttachArtifactToSandbox={(a) => composerRef.current?.stageArtifactForSandbox(a)}
+      onOpenTask={onOpenTask}
+      onUploadFiles={(fl) => void handleUploadFromAside(fl)}
+      onOpenInvite={() => setInviteOpen(true)}
+      onMemoriesChanged={() => {
+        const sid = spaceId;
+        const ep = getCacheEpoch();
+        void api.memories(sid).then((m) => {
+          if (lastSpaceIdRef.current !== sid) return;
+          setMemories(m);
+          setCachedSpace(sid, { memories: m }, ep);
+        });
+      }}
+      onDeleteMemory={handleUnpinMemory}
+      onRemoveScenario={handleRemoveScenario}
+      onBindingsChanged={() => {
+        const sid = spaceId;
+        void api.channelBindings(sid).then((b) => {
+          if (lastSpaceIdRef.current === sid) setBindings(b);
+        });
+      }}
+      onApprovalsChanged={() => {
+        const sid = spaceId;
+        void api.approvals().then((a) => {
+          if (lastSpaceIdRef.current !== sid) return;
+          setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
+        });
+        (onApprovalsChanged ?? onRefreshSpaces)();
+      }}
+    />
+  );
+}
+
+export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function SpaceView(
+  {
+    spaceId,
+    initialArtifactId,
+    initialArtifactPage,
+    initialArtifactHighlight,
+    initialArtifactCommentId,
+    initialArtifactReviewId,
+    focusMessageId,
+    focusNoteId,
+    pendingPrompt,
+    onConsumedPrompt,
+    me,
+    allSpaces,
+    modelsCatalog,
+    roomUnread,
+    hasUnreadOtherRooms = false,
+    notificationCount = 0,
+    unreadCap = 100,
+    onOpenMobileNav,
+    onOpenNotifications,
+    onMarkRoomRead,
+    onMarkRoomUnread,
+    onToggleRoomMute,
+    onMarkThreadRead,
+    onRefreshSpaces,
+    onApprovalsChanged,
+    onSelectSpace,
+    onArtifactRouteChange,
+    onClearFocusMessage,
+    onOpenTask,
+    onLeftSpace,
+    onAuthExpired,
+    onSpaceMissing,
+  },
+  ref,
+) {
+  const canModelPicker = useFeature("model_picker");
+  const canSandboxPython = useFeature("sandbox_python");
+  const canVerification = useFeature("verification");
+  const focusMessageIdRef = useRef<string | undefined>(focusMessageId);
+  focusMessageIdRef.current = focusMessageId;
+  const marks = useUnreadMarks(roomUnread);
+  const { manualUnreadRef } = marks;
+
+  const { tabVisible, callbacksRef } = useTabVisible({
+    onConsumedPrompt,
+    onRefreshSpaces,
+    onClearFocusMessage,
+    onAuthExpired,
+    onSpaceMissing,
+  });
+  const initialCache = focusMessageId ? undefined : getCachedSpace(spaceId);
+  const room = useRoomState(initialCache);
+  const {
+    messages,
+    setMessages,
+    messagesRef,
+    memories,
+    tasks,
+    space,
+    setSpace,
+    spaceEpochRef,
+    memoriesLoaded,
+    skills,
+    typing,
+  } = room;
+
+  const paging = usePagingState(initialCache);
+  const { olderCursor, newerCursor, newerCursorRef } = paging;
+
+  const loading = useLoadingState(initialCache);
+  const { sendFallbackTimersRef, lastSpaceIdRef, loadingSpace, loadError, spaceFetchSeqRef } = loading;
+
+  const cancelPendingSendRefresh = useCallback((taskId: string) => {
+    const t = sendFallbackTimersRef.current.get(taskId);
+    if (t !== undefined) {
+      window.clearTimeout(t);
+      sendFallbackTimersRef.current.delete(taskId);
+    }
+  }, []);
+  const clearAllPendingSendRefreshes = useCallback(() => {
+    for (const t of sendFallbackTimersRef.current.values()) window.clearTimeout(t);
+    sendFallbackTimersRef.current.clear();
+  }, []);
+
+  const panels = usePanelState();
+  const {
+    setAsideTab,
+    threadRoot,
+    setThreadRoot,
+    focusNotice,
+    setFocusNotice,
+    setFocusThreadReplyId,
+    citationTarget,
+    setCitationTarget,
+    proofTarget,
+    setProofTarget,
+    lineageReq,
+    setLineageReq,
+    setRenaming,
+    divergeMessage,
+    inviteOpen,
+    setInviteOpen,
+    diffReq,
+    setDiffReq,
+    artifactFull,
+    setArtifactFull,
+    returnThreadRef,
+    proofReturnFocusRef,
+    citationSeqRef,
+  } = panels;
+
+  useEffect(() => {
+    setAsideTab("overview");
+  }, [spaceId]);
+
+  useEffect(() => {
+    spaceEpochRef.current = space?.current_epoch ?? null;
+  }, [space?.current_epoch]);
+  const modelPreference = useModelPreference({
+    spaceId,
+    pendingPrompt,
+    me,
+    modelsCatalog,
+    ref,
+    callbacksRef,
+  });
+  const {
+    modelPref,
+    composerRef,
+    liveRef,
+    setHighlightedMessageId,
+    flashHighlight,
+    feedListRef,
+    scrollToBottom,
+  } = modelPreference;
+
+  const { loadSecondaryData, refreshTasks } = useSecondaryData({
+    room,
+    lastSpaceIdRef,
+  });
+  const { activeArtifact, setActiveArtifact } = useActiveArtifact({
+    initialArtifactId,
+    initialArtifactPage,
+    initialArtifactHighlight,
+    initialArtifactCommentId,
+    initialArtifactReviewId,
+  });
+
+  const { shareMessage, setShareMessage, loadSpaceInitial } = useInitialLoad({
+    callbacksRef,
+    room,
+    paging,
+    flashHighlight,
+    feedListRef,
+    loading,
+    loadSecondaryData,
+    setActiveArtifact,
+    panels,
+  });
+  const { refreshSpaceData, scheduleSendFallbackRefresh } = useSpaceRefresh({
+    callbacksRef,
+    room,
+    paging,
+    loading,
+    cancelPendingSendRefresh,
+    loadSecondaryData,
+  });
+  const loadOlder = useOlderMessages({
+    callbacksRef,
+    setMessages,
+    paging,
+    feedListRef,
+    lastSpaceIdRef,
+  });
+  const { loadNewer, handledFocusRef, jumpToLatest } = useNewerMessages({
+    callbacksRef,
+    setMessages,
+    paging,
+    feedListRef,
+    lastSpaceIdRef,
+    setFocusNotice,
+  });
+  const { markThreadSeen, isThreadUnread } = useThreadReadMarks(spaceId, me, onMarkThreadRead, threadRoot);
+
+  const [liveReviewTick, setLiveReviewTick] = useState(0);
+  const [liveMessageTick, setLiveMessageTick] = useState(0);
+
+  const openArtifact = (
+    id: string,
+    page?: number | null,
+    highlight?: string | null,
+    ord?: number | null,
+    opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
+  ) => {
+    const nextPage = page ?? null;
+    const nextHighlight = highlight ?? null;
+    const nextOrd = ord ?? null;
+    const sameTarget =
+      Boolean(activeArtifact) &&
+      activeArtifact!.id === id &&
+      (activeArtifact!.page ?? null) === nextPage &&
+      (activeArtifact!.highlight ?? null) === nextHighlight &&
+      (activeArtifact!.ord ?? null) === nextOrd &&
+      JSON.stringify(activeArtifact!.anchor ?? null) === JSON.stringify(opts?.anchor ?? null);
+    if (sameTarget && !nextHighlight && !opts?.anchor) {
+      if (!opts?.confirmed && !closeEvidencePanel()) return;
+      return;
+    }
+    const show = () => {
+      citationSeqRef.current++;
+      closeEvidencePanel({ force: true });
+      setCitationTarget(null);
+      setProofTarget(null);
+      setShareMessage(null);
+      setThreadRoot(null);
+      setFocusThreadReplyId(null);
+      setMobileAsideOpen(false);
+      returnThreadRef.current = opts?.fromThread ?? null;
+      setActiveArtifact((prev) => ({
+        id,
+        page: nextPage,
+        ord: nextOrd,
+        highlight: nextHighlight,
+        anchor: opts?.anchor ?? null,
+        jump: (prev?.jump ?? 0) + 1,
+      }));
+      onArtifactRouteChange?.(id, nextPage, nextHighlight, { confirmed: true });
+    };
+    if (opts?.confirmed) show();
+    else ifDiscardable(show);
+  };
+
+  const returnToThread = useCallback(() => {
+    const thread = returnThreadRef.current;
+    returnThreadRef.current = null;
+    if (thread) setThreadRoot(thread);
+  }, []);
+  const closeArtifact = () => {
+    setActiveArtifact(null);
+    onArtifactRouteChange?.(undefined, undefined, undefined, { confirmed: true });
+  };
+  const activeArtifactRef = useRef(activeArtifact);
+  activeArtifactRef.current = activeArtifact;
+  const initialArtifactIdRef = useRef(initialArtifactId);
+  initialArtifactIdRef.current = initialArtifactId;
+  const closeArtifactRef = useRef(closeArtifact);
+  closeArtifactRef.current = closeArtifact;
+  const closeProof = useCallback(() => {
+    setProofTarget(null);
+    const prev = proofReturnFocusRef.current;
+    proofReturnFocusRef.current = null;
+    if (prev && prev.isConnected) {
+      window.requestAnimationFrame(() => prev.focus({ preventScroll: true }));
+    }
+  }, []);
+  const closeCitation = useCallback(() => {
+    setCitationTarget(null);
+    returnToThread();
+  }, [returnToThread]);
+  useRoomSession({
+    spaceId,
+    initialArtifactId,
+    initialArtifactPage,
+    initialArtifactHighlight,
+    initialArtifactCommentId,
+    initialArtifactReviewId,
+    me,
+    focusMessageIdRef,
+    marks,
+    callbacksRef,
+    room,
+    paging,
+    loading,
+    cancelPendingSendRefresh,
+    clearAllPendingSendRefreshes,
+    panels,
+    liveRef,
+    setHighlightedMessageId,
+    scrollToBottom,
+    refreshTasks,
+    setActiveArtifact,
+    setShareMessage,
+    loadSpaceInitial,
+    refreshSpaceData,
+    handledFocusRef,
+    setLiveReviewTick,
+    setLiveMessageTick,
+    activeArtifactRef,
+    closeArtifactRef,
+  });
+  const { openQuestions, firstUnreadMessageId } = useOpenQuestions({
+    spaceId,
+    me,
+    roomUnread,
+    onMarkRoomRead,
+    tabVisible,
+    messages,
+    olderCursor,
+    newerCursor,
+    space,
+    marks,
+  });
+  const roomFocus = useRoomFocus({
+    spaceId,
+    focusMessageId,
+    focusNoteId,
+    callbacksRef,
+    setMessages,
+    messagesRef,
+    paging,
+    flashHighlight,
+    feedListRef,
+    lastSpaceIdRef,
+    setActiveArtifact,
+    panels,
+    setShareMessage,
+    handledFocusRef,
+    markThreadSeen,
+  });
+  const { mobileAsideOpen, setMobileAsideOpen, asideOpen } = roomFocus;
+  const focusNoteMissing =
+    Boolean(focusNoteId) && memoriesLoaded && !memories.some((m) => m.memory_id === focusNoteId);
+  useEffect(() => {
+    if (focusNoteMissing) setFocusNotice("That pinned note is not available.");
+  }, [spaceId, focusNoteId, focusNoteMissing]);
+  useRoomWindowEvents({
+    initialArtifactId,
+    initialArtifactPage,
+    initialArtifactHighlight,
+    initialArtifactCommentId,
+    initialArtifactReviewId,
+    panels,
+    composerRef,
+    setActiveArtifact,
+    shareMessage,
+    setShareMessage,
+    activeArtifactRef,
+    closeProof,
+    closeCitation,
+    mobileAsideOpen,
+    setMobileAsideOpen,
+  });
+  const taskStreams = useTaskStreams({ room, threadRoot });
+  const { mainStreams, liveThreadRoot, pinnedByMessageId } = taskStreams;
+  const activeTaskId = useMemo(() => activeRoomRun(mainStreams, tasks, me), [mainStreams, tasks, me]);
+
+  useEffect(() => {
+    if (!activeArtifact) setArtifactFull(false);
+  }, [activeArtifact]);
+  const roomMessaging = useRoomMessaging({
+    spaceId,
+    pendingPrompt,
+    me,
+    onRefreshSpaces,
+    onSelectSpace,
+    canModelPicker,
+    canSandboxPython,
+    canVerification,
+    callbacksRef,
+    room,
+    newerCursorRef,
+    lastSpaceIdRef,
+    modelPref,
+    liveRef,
+    scrollToBottom,
+    refreshTasks,
+    refreshSpaceData,
+    scheduleSendFallbackRefresh,
+    jumpToLatest,
+    pinnedByMessageId,
+    activeTaskId,
+  });
+  const { handleCancelTask, handleUnpinMemory } = roomMessaging;
+  const handleRemoveScenario = async (artifact: Artifact) => {
+    if (
+      await removeScenarioFromRoom({
+        spaceId,
+        room,
+        lastSpaceIdRef,
+        activeArtifactRef,
+        closeArtifactRef,
+        artifact,
+      })
+    )
+      return;
+  };
+  const { openDiverge, submitDiverge, uploading, handleUploadFromAside } = useDiverge({
+    spaceId,
+    onRefreshSpaces,
+    onSelectSpace,
+    modelPref,
+    refreshSpaceData,
+    panels,
+  });
+  const closed = Boolean(space?.closed_at);
+  const roomContext = useMemo(() => ({ spaceId, me, closed }), [spaceId, me, closed]);
+  const roomLifecycle = useRoomLifecycle({
+    spaceId,
+    onRefreshSpaces,
+    onLeftSpace,
+    space,
+    setSpace,
+    spaceFetchSeqRef,
+    refreshSpaceData,
+    setRenaming,
+  });
+  const { closing, reopenRoom } = roomLifecycle;
+
+  const rowActions = useRowActions({
+    spaceId,
+    initialArtifactId,
+    onRefreshSpaces,
+    onApprovalsChanged,
+    onOpenTask,
+    room,
+    lastSpaceIdRef,
+    panels,
+    activeArtifact,
+    setShareMessage,
+    markThreadSeen,
+    openArtifact,
+    closeArtifact,
+    activeArtifactRef,
+    initialArtifactIdRef,
+    closeArtifactRef,
+    closeProof,
+    setMobileAsideOpen,
+    roomMessaging,
+    openDiverge,
+  });
+  const { proofActionsApi, liveProofTarget, openCitation } = rowActions;
   const stablePeople = useMemo(() => space?.people ?? [], [space?.people]);
   const mainTyping = useMemo(() => typing.filter((p) => !p.thread_root_id), [typing]);
   const threadTyping = useMemo(
@@ -5147,7 +6359,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
   const [dragOver, setDragOver] = useState(false);
   const feedRef = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
-  const artifactDrawerRef = useRef<ArtifactDrawerHandle>(null);
+
   return (
     <SpaceContext value={roomContext}>
       <ProofActionsContext value={proofActionsApi}>
@@ -5181,87 +6393,33 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
             )}
 
             <main className="space-main drop-host" inert={artifactFull || undefined}>
-              <header className="space-head head">
-                <SpaceHeadLead
-                  roomUnread={roomUnread}
-                  hasUnreadOtherRooms={hasUnreadOtherRooms}
-                  onOpenMobileNav={onOpenMobileNav}
-                  space={space}
-                  loadingSpace={loadingSpace}
-                  renaming={renaming}
-                  setRenaming={setRenaming}
-                  renameDraft={renameDraft}
-                  setRenameDraft={setRenameDraft}
-                  savePersonalRename={savePersonalRename}
-                  kindIcon={kindIcon}
-                />
-
-                <div className="space-head-acts">
-                  {onOpenNotifications && (
-                    <MobileInboxButton
-                      notificationCount={notificationCount}
-                      unreadCap={unreadCap}
-                      onOpenNotifications={onOpenNotifications}
-                    />
-                  )}
-                  {space?.kind === "private" && !closed && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="space-invite-btn max-[640px]:w-[30px] max-[640px]:h-[30px] max-[640px]:px-0"
-                      aria-label="Invite"
-                      title="Invite people"
-                      onClick={() => setInviteOpen(true)}
-                    >
-                      <UserPlus size={13} />
-                      <span className="max-[640px]:hidden">Invite</span>
-                    </Button>
-                  )}
-                  <ChatRunSwimlane
-                    key={spaceId}
-                    me={me}
-                    tasks={tasks}
-                    tasksFresh={freshTasksOf === spaceId}
-                    messages={messages}
-                    streams={mainStreams}
-                    approvals={approvals}
-                    files={files}
-                    onOpenTask={onOpenTask}
-                    onCancelTask={(tid) => void handleCancelTask(tid)}
-                    onLineage={(tid) => setLineageReq({ taskId: tid })}
-                  />
-                  {space && (
-                    <RoomOptionsMenu
-                      roomUnread={roomUnread}
-                      onMarkRoomUnread={onMarkRoomUnread}
-                      onToggleRoomMute={onToggleRoomMute}
-                      space={space}
-                      manualUnreadRef={manualUnreadRef}
-                      setRenaming={setRenaming}
-                      closed={closed}
-                      closeRoom={closeRoom}
-                      exporting={exporting}
-                      exportRecord={exportRecord}
-                      handleLeaveSpace={handleLeaveSpace}
-                      setRenameDraft={setRenameDraft}
-                      renameOriginRef={renameOriginRef}
-                    />
-                  )}
-                  <AsideToggleButton
-                    activeArtifact={activeArtifact}
-                    setCitationTarget={setCitationTarget}
-                    setProofTarget={setProofTarget}
-                    setShareMessage={setShareMessage}
-                    setThreadRoot={setThreadRoot}
-                    asideOpen={asideOpen}
-                    setAsideOpen={setAsideOpen}
-                    setMobileAsideOpen={setMobileAsideOpen}
-                    closeArtifact={closeArtifact}
-                    hasCustomRightDrawer={hasCustomRightDrawer}
-                    artifactDrawerRef={artifactDrawerRef}
-                  />
-                </div>
-              </header>
+              <RoomHeader
+                spaceId={spaceId}
+                me={me}
+                roomUnread={roomUnread}
+                hasUnreadOtherRooms={hasUnreadOtherRooms}
+                notificationCount={notificationCount}
+                unreadCap={unreadCap}
+                onOpenMobileNav={onOpenMobileNav}
+                onOpenNotifications={onOpenNotifications}
+                onMarkRoomUnread={onMarkRoomUnread}
+                onToggleRoomMute={onToggleRoomMute}
+                onOpenTask={onOpenTask}
+                manualUnreadRef={manualUnreadRef}
+                room={room}
+                loadingSpace={loadingSpace}
+                panels={panels}
+                activeArtifact={activeArtifact}
+                setShareMessage={setShareMessage}
+                closeArtifact={closeArtifact}
+                roomFocus={roomFocus}
+                mainStreams={mainStreams}
+                handleCancelTask={handleCancelTask}
+                closed={closed}
+                roomLifecycle={roomLifecycle}
+                kindIcon={kindIcon}
+                hasCustomRightDrawer={hasCustomRightDrawer}
+              />
 
               {focusNotice && (
                 <div className="feed-notice-bar" role="status" data-testid="conclave-focus-notice">
@@ -5277,178 +6435,34 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
                 </div>
               )}
 
-              <div className="feed-stage">
-                <section ref={feedRef} className="feed" aria-label="Space conversation">
-                  {loadError && (
-                    <div className="alert-box" style={{ margin: "16px auto", maxWidth: 640 }}>
-                      {loadError}
-                    </div>
-                  )}
-
-                  {!loadingSpace &&
-                    !loadingPage &&
-                    !loadError &&
-                    messages.length === 0 &&
-                    mainStreams.length === 0 &&
-                    !optimisticSends.some((o) => o.spaceId === spaceId) &&
-                    space &&
-                    !closed && (
-                      <EmptyRoomLaunchpad
-                        space={space}
-                        composerRef={composerRef}
-                        starters={starters}
-                        enabledSkills={enabledSkills}
-                      />
-                    )}
-
-                  <div className="feed-inner">
-                    {loadingPage && messages.length === 0 && !loadError && (
-                      <div className="feed-page-edge">
-                        <Loader2 size={14} className="animate-spin" />
-                        <span>Loading conversation…</span>
-                      </div>
-                    )}
-
-                    {!loadingPage && messages.length > 0 && olderCursor === null && (
-                      <div className="feed-beginning" data-testid="conclave-feed-beginning">
-                        Beginning of the conversation
-                      </div>
-                    )}
-
-                    {olderCursor !== null && (
-                      <div className="feed-page-edge" data-testid="conclave-load-older">
-                        {loadingOlder ? (
-                          <>
-                            <Loader2 size={13} className="animate-spin" />
-                            <span>Loading older messages…</span>
-                          </>
-                        ) : (
-                          <Button size="sm" variant="ghost" onClick={() => void loadOlder()}>
-                            Load older messages
-                          </Button>
-                        )}
-                      </div>
-                    )}
-
-                    {pagingError && (
-                      <PagingErrorNotice
-                        olderCursorRef={olderCursorRef}
-                        newerCursorRef={newerCursorRef}
-                        pagingError={pagingError}
-                        loadOlder={loadOlder}
-                        loadNewer={loadNewer}
-                        jumpToLatest={jumpToLatest}
-                      />
-                    )}
-
-                    <MessageFeedList
-                      ref={feedListRef}
-                      spaceId={spaceId}
-                      feedRef={feedRef}
-                      messages={messages}
-                      highlightedMessageId={highlightedMessageId}
-                      firstUnreadMessageId={firstUnreadMessageId}
-                      isThreadUnread={isThreadUnread}
-                      me={me}
-                      people={stablePeople}
-                      files={files}
-                      approvals={approvals}
-                      taskStatuses={taskStatusMap}
-                      taskDurations={taskDurations}
-                      drafts={streams}
-                      modelsCatalog={modelsCatalog}
-                      pinnedByMessageId={pinnedByMessageId}
-                      onNearTop={() => void loadOlder()}
-                      onNearBottom={() => void loadNewer()}
-                      onFollowChange={setFollowing}
-                      onInspectCitation={stableInspectCitation}
-                      onOpenArtifact={stableOpenArtifact}
-                      onOpenThread={stableOpenThread}
-                      onOpenTask={stableOpenTask}
-                      onCancelTask={stableCancelTask}
-                      onPin={closed ? undefined : stablePin}
-                      onUnpin={closed ? undefined : stableUnpin}
-                      onShare={stableShare}
-                      onDiverge={stableDiverge}
-                      onLineage={stableLineage}
-                      onApprovalDecided={stableApprovalDecided}
-                      onQuestionAnswered={stableQuestionAnswered}
-                      onRerun={closed ? undefined : stableRerun}
-                    />
-
-                    {newerCursor !== null && (
-                      <div className="feed-page-edge" data-testid="conclave-load-newer">
-                        {loadingNewer ? (
-                          <>
-                            <Loader2 size={13} className="animate-spin" />
-                            <span>Loading newer messages…</span>
-                          </>
-                        ) : (
-                          <Button size="sm" variant="ghost" onClick={() => void loadNewer()}>
-                            Load newer messages
-                          </Button>
-                        )}
-                      </div>
-                    )}
-
-                    {newerCursor === null &&
-                      optimisticSends
-                        .filter((o) => !hasMatchingCanonicalMessage(o, messages))
-                        .map((opt) => (
-                          <PendingMessageRow
-                            key={opt.clientId}
-                            me={me}
-                            streams={streams}
-                            composerRef={composerRef}
-                            runOptimisticSend={runOptimisticSend}
-                            stablePeople={stablePeople}
-                            opt={opt}
-                          />
-                        ))}
-
-                    {newerCursor === null &&
-                      mainStreams.map((draft) => (
-                        <LiveStreamCard
-                          key={draft.task_id}
-                          draft={draft}
-                          files={files}
-                          startedAt={startOf(draft.task_id)}
-                          showSteps={!messages.some((m) => m.kind === "task" && m.task_id === draft.task_id)}
-                          onOpenTask={onOpenTask}
-                          onCancel={(tid) => void handleCancelTask(tid)}
-                        />
-                      ))}
-
-                    {newerCursor === null && mainTyping.length > 0 && (
-                      <div className="lbl" style={{ padding: "4px 6px" }}>
-                        {mainTyping.map((p) => p.display_name).join(", ")}{" "}
-                        {mainTyping.length === 1 ? "is" : "are"} typing…
-                      </div>
-                    )}
-
-                    {(newerCursor !== null || (!following && messages.length > 0)) && (
-                      <FeedJumpBar
-                        newerCursor={newerCursor}
-                        scrollToBottom={scrollToBottom}
-                        pendingLiveCount={pendingLiveCount}
-                        jumpToLatest={jumpToLatest}
-                        mainStreams={mainStreams}
-                      />
-                    )}
-                  </div>
-                </section>
-                <ChatTurnRail
-                  messages={messages}
-                  drafts={streams}
-                  people={stablePeople}
-                  feedRef={feedRef}
-                  feedListRef={feedListRef}
-                  onSelectTurn={(mid) => {
-                    feedListRef.current?.scrollToMessage(mid, { align: "top" });
-                    flashHighlight(mid);
-                  }}
-                />
-              </div>
+              <RoomFeedStage
+                spaceId={spaceId}
+                me={me}
+                modelsCatalog={modelsCatalog}
+                onOpenTask={onOpenTask}
+                room={room}
+                paging={paging}
+                loadingSpace={loadingSpace}
+                loadError={loadError}
+                modelPreference={modelPreference}
+                scrollToBottom={scrollToBottom}
+                loadOlder={loadOlder}
+                loadNewer={loadNewer}
+                jumpToLatest={jumpToLatest}
+                isThreadUnread={isThreadUnread}
+                firstUnreadMessageId={firstUnreadMessageId}
+                taskStreams={taskStreams}
+                roomMessaging={roomMessaging}
+                closed={closed}
+                rowActions={rowActions}
+                stablePeople={stablePeople}
+                mainTyping={mainTyping}
+                starters={starters}
+                enabledSkills={enabledSkills}
+                feedRef={feedRef}
+                following={following}
+                setFollowing={setFollowing}
+              />
 
               {space && closed ? (
                 <ClosedBar space={space} busy={closing} onReopen={() => void reopenRoom()} />
@@ -5457,21 +6471,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
                   spaceId={spaceId}
                   me={me}
                   modelsCatalog={modelsCatalog}
-                  files={files}
-                  setFiles={setFiles}
-                  space={space}
-                  modelPref={modelPref}
-                  handleModelPrefChange={handleModelPrefChange}
-                  composerRef={composerRef}
-                  liveRef={liveRef}
+                  room={room}
+                  modelPreference={modelPreference}
                   lastSpaceIdRef={lastSpaceIdRef}
-                  skills={skills}
                   activeTaskId={activeTaskId}
-                  handleSend={handleSend}
-                  sending={sending}
-                  handleRunSkill={handleRunSkill}
-                  handleSteer={handleSteer}
-                  handleCancelTask={handleCancelTask}
+                  roomMessaging={roomMessaging}
                   uploading={uploading}
                 />
               )}
@@ -5504,69 +6508,28 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
             ) : citationTarget ? (
               <RoomCitationDrawer
                 citationTarget={citationTarget}
-                setCitationTarget={setCitationTarget}
-                setLineageReq={setLineageReq}
+                panels={panels}
                 openArtifact={openArtifact}
-                returnThreadRef={returnThreadRef}
                 closeCitation={closeCitation}
               />
             ) : activeArtifact ? (
-              <Suspense fallback={null}>
-                <ArtifactDrawer
-                  ref={artifactDrawerRef}
-                  spaceId={spaceId}
-                  artifactId={activeArtifact.id}
-                  initialPage={activeArtifact.page}
-                  initialOrd={activeArtifact.ord}
-                  highlight={activeArtifact.highlight}
-                  initialFocusAnchor={activeArtifact.anchor}
-                  jump={activeArtifact.jump}
-                  initialCommentId={activeArtifact.commentId}
-                  initialReviewId={activeArtifact.reviewId}
-                  people={space?.people ?? []}
-                  modelPref={modelPref}
-                  liveRefreshTick={liveReviewTick}
-                  escapeDisabled={Boolean(
-                    diffReq ||
-                    lineageReq ||
-                    inviteOpen ||
-                    divergeMessage ||
-                    proofTarget ||
-                    citationTarget ||
-                    shareMessage ||
-                    liveThreadRoot,
-                  )}
-                  onClose={() => {
-                    closeArtifact();
-                    returnToThread();
-                  }}
-                  onSelectArtifact={(id) =>
-                    openArtifact(id, undefined, undefined, undefined, {
-                      confirmed: true,
-                      fromThread: returnThreadRef.current,
-                    })
-                  }
-                  onCompareVersions={({ leftId, rightId }) =>
-                    setDiffReq({ kind: "artifacts", spaceId, leftId, rightId })
-                  }
-                  onShowDiffResult={(result) => setDiffReq({ kind: "inline", result })}
-                  onRevised={() => {
-                    void refreshSpaceData(spaceId);
-                    onRefreshSpaces();
-                  }}
-                  onVersionSaved={() => {
-                    const sid = spaceId;
-                    void api.artifacts(sid).then((arts) => {
-                      if (lastSpaceIdRef.current === sid) {
-                        filesRef.current = arts;
-                        setFiles(arts);
-                      }
-                    });
-                  }}
-                  onLineage={(id) => setLineageReq({ artifactId: id })}
-                  onFullChange={setArtifactFull}
-                />
-              </Suspense>
+              <RoomDocumentDrawer
+                spaceId={spaceId}
+                onRefreshSpaces={onRefreshSpaces}
+                room={room}
+                lastSpaceIdRef={lastSpaceIdRef}
+                citationTarget={citationTarget}
+                panels={panels}
+                modelPref={modelPref}
+                activeArtifact={activeArtifact}
+                shareMessage={shareMessage}
+                refreshSpaceData={refreshSpaceData}
+                liveReviewTick={liveReviewTick}
+                openArtifact={openArtifact}
+                returnToThread={returnToThread}
+                closeArtifact={closeArtifact}
+                liveThreadRoot={liveThreadRoot}
+              />
             ) : shareMessage ? (
               <SpaceShareDrawer
                 message={shareMessage}
@@ -5578,103 +6541,45 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
                 }}
               />
             ) : liveThreadRoot ? (
-              <ProofActionsContext value={null}>
-                <ProofActiveContext value={null}>
-                  <ProofInspectorContext value={null}>
-                    <SpaceThreadDrawer
-                      readOnly={closed}
-                      key={liveThreadRoot.message_id}
-                      spaceId={spaceId}
-                      me={me}
-                      spaceKind={space?.kind}
-                      spaceEpoch={space?.current_epoch}
-                      rootMessage={liveThreadRoot}
-                      focusMessageId={focusThreadReplyId}
-                      replyCountHint={liveThreadRoot.reply_count ?? 0}
-                      liveMessageTick={liveMessageTick}
-                      people={space?.people ?? []}
-                      files={files}
-                      approvals={approvals}
-                      taskStatuses={taskStatusMap}
-                      modelsCatalog={modelsCatalog}
-                      pinnedByMessageId={pinnedByMessageId}
-                      typingInThread={threadTyping}
-                      modelPref={modelPref}
-                      streams={threadStreams}
-                      startOf={startOf}
-                      onTypingChange={(t) => liveRef.current?.sendTyping(t, liveThreadRoot.message_id)}
-                      onClose={() => {
-                        setThreadRoot(null);
-                        setFocusThreadReplyId(null);
-                      }}
-                      onReplied={() => void refreshSpaceData(spaceId)}
-                      onThreadSeen={markThreadSeen}
-                      onOpenArtifact={(id) => openArtifact(id)}
-                      onInspectCitation={(t) => openCitation(t, { fromThread: liveThreadRoot })}
-                      onOpenTask={onOpenTask}
-                      onCancelTask={(tid) => void handleCancelTask(tid)}
-                      onPin={closed ? undefined : stablePin}
-                      onUnpin={closed ? undefined : stableUnpin}
-                      onShare={stableShare}
-                      onLineage={stableLineage}
-                      onTaskLineage={(tid) => setLineageReq({ taskId: tid })}
-                      onApprovalDecided={stableApprovalDecided}
-                      onQuestionAnswered={stableQuestionAnswered}
-                    />
-                  </ProofInspectorContext>
-                </ProofActiveContext>
-              </ProofActionsContext>
-            ) : space && (asideOpen || mobileAsideOpen) ? (
-              <SpaceAside
-                space={space}
-                files={files}
-                memories={memories}
-                focusNoteId={focusNoteId}
-                tasks={tasks}
-                approvals={approvals}
-                questions={openQuestions}
-                onShowMessage={(id) => {
-                  setMobileAsideOpen(false);
-                  flashHighlight(id);
-                  feedListRef.current?.scrollToMessage(id);
-                }}
-                presence={presence}
-                bindings={bindings}
-                mobileOpen={mobileAsideOpen}
-                tab={asideTab}
-                onTabChange={setAsideTab}
-                onCloseMobile={() => setMobileAsideOpen(false)}
-                onOpenArtifact={(id) => openArtifact(id)}
-                onCompareFiles={(leftId, rightId) => setDiffReq({ kind: "files", spaceId, leftId, rightId })}
-                onAttachArtifactToSandbox={(a) => composerRef.current?.stageArtifactForSandbox(a)}
+              <RoomThreadPanel
+                spaceId={spaceId}
+                me={me}
+                modelsCatalog={modelsCatalog}
                 onOpenTask={onOpenTask}
-                onUploadFiles={(fl) => void handleUploadFromAside(fl)}
-                onOpenInvite={() => setInviteOpen(true)}
-                onMemoriesChanged={() => {
-                  const sid = spaceId;
-                  const ep = getCacheEpoch();
-                  void api.memories(sid).then((m) => {
-                    if (lastSpaceIdRef.current !== sid) return;
-                    setMemories(m);
-                    setCachedSpace(sid, { memories: m }, ep);
-                  });
-                }}
-                onDeleteMemory={handleUnpinMemory}
-                onRemoveScenario={handleRemoveScenario}
-                onBindingsChanged={() => {
-                  const sid = spaceId;
-                  void api.channelBindings(sid).then((b) => {
-                    if (lastSpaceIdRef.current === sid) setBindings(b);
-                  });
-                }}
-                onApprovalsChanged={() => {
-                  const sid = spaceId;
-                  void api.approvals().then((a) => {
-                    if (lastSpaceIdRef.current !== sid) return;
-                    setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
-                  });
-                  (onApprovalsChanged ?? onRefreshSpaces)();
-                }}
+                room={room}
+                panels={panels}
+                modelPref={modelPref}
+                liveRef={liveRef}
+                refreshSpaceData={refreshSpaceData}
+                markThreadSeen={markThreadSeen}
+                liveMessageTick={liveMessageTick}
+                openArtifact={openArtifact}
+                taskStreams={taskStreams}
+                liveThreadRoot={liveThreadRoot}
+                handleCancelTask={handleCancelTask}
+                closed={closed}
+                rowActions={rowActions}
+                threadTyping={threadTyping}
+              />
+            ) : space && (asideOpen || mobileAsideOpen) ? (
+              <RoomAside
+                spaceId={spaceId}
+                focusNoteId={focusNoteId}
+                onRefreshSpaces={onRefreshSpaces}
+                onApprovalsChanged={onApprovalsChanged}
+                onOpenTask={onOpenTask}
+                room={room}
+                space={space}
+                lastSpaceIdRef={lastSpaceIdRef}
+                panels={panels}
+                modelPreference={modelPreference}
+                openArtifact={openArtifact}
+                openQuestions={openQuestions}
+                mobileAsideOpen={mobileAsideOpen}
+                setMobileAsideOpen={setMobileAsideOpen}
+                handleUnpinMemory={handleUnpinMemory}
+                handleRemoveScenario={handleRemoveScenario}
+                handleUploadFromAside={handleUploadFromAside}
               />
             ) : null}
 
@@ -5682,12 +6587,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
               <DivergeDialog
                 space={space}
                 divergeMessage={divergeMessage}
-                setDivergeMessage={setDivergeMessage}
-                divergePrompt={divergePrompt}
-                setDivergePrompt={setDivergePrompt}
-                divergeName={divergeName}
-                setDivergeName={setDivergeName}
-                diverging={diverging}
+                panels={panels}
                 submitDiverge={submitDiverge}
               />
             )}

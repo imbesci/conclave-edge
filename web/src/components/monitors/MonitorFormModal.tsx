@@ -510,18 +510,12 @@ function DraftingNotice() {
 type DraftResultNoticeProps = {
   userTouchedRef: RefObject<boolean>;
   spaceId: string;
-  draft: MonitorDraft | null;
-  draftError: string;
-  applyProposal: (p: MonitorDraftProposal) => void;
+  monitorDrafting: ReturnType<typeof useMonitorDrafting>;
 };
 
-function DraftResultNotice({
-  userTouchedRef,
-  spaceId,
-  draft,
-  draftError,
-  applyProposal,
-}: DraftResultNoticeProps) {
+function DraftResultNotice({ userTouchedRef, spaceId, monitorDrafting }: DraftResultNoticeProps) {
+  const { draft, draftError, applyProposal } = monitorDrafting;
+
   return (
     <div
       className="rounded-[10px] border border-[var(--accent-line)] bg-[var(--accent-bg)] px-[13px] py-[11px] text-[12.5px] text-[var(--accent-ink)]"
@@ -1298,17 +1292,7 @@ export function MonitorFormModal({
   const [error, setError] = useState("");
   const [spaceId, setSpaceId] = useState(resolveSpaceId);
   const [requestText, setRequestText] = useState(initialRequest);
-  const {
-    draft,
-    draftBusy,
-    draftError,
-    spacePeople,
-    applyProposal,
-    runDraft,
-    changeSpace,
-    renamingRef,
-    followRename,
-  } = useMonitorDrafting({
+  const monitorDrafting = useMonitorDrafting({
     open,
     mode,
     me,
@@ -1326,6 +1310,8 @@ export function MonitorFormModal({
     setSpaceId,
     setRequestText,
   });
+  const { draft, draftBusy, draftError, spacePeople, runDraft, changeSpace, renamingRef, followRename } =
+    monitorDrafting;
   const [saving, setSaving] = useState(false);
   if (!open) return null;
   const cleanSubjects = form.subjects.map((s) => s.trim()).filter(Boolean);
@@ -1386,9 +1372,7 @@ export function MonitorFormModal({
               <DraftResultNotice
                 userTouchedRef={userTouchedRef}
                 spaceId={spaceId}
-                draft={draft}
-                draftError={draftError}
-                applyProposal={applyProposal}
+                monitorDrafting={monitorDrafting}
               />
             )
           )}

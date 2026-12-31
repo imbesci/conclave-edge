@@ -501,10 +501,7 @@ type UseReplyDispatchOptions = {
   showingOlderRef: RefObject<boolean>;
   mountedRef: RefObject<boolean>;
   scrollToBottom: () => void;
-  replies: Message[];
-  setReplies: Dispatch<SetStateAction<Message[]>>;
-  setPendingTaskIds: Dispatch<SetStateAction<string[]>>;
-  showNewest: () => Promise<void>;
+  threadMessages: ReturnType<typeof useThreadMessages>;
 };
 
 function useReplyDispatch({
@@ -515,11 +512,10 @@ function useReplyDispatch({
   showingOlderRef,
   mountedRef,
   scrollToBottom,
-  replies,
-  setReplies,
-  setPendingTaskIds,
-  showNewest,
+  threadMessages,
 }: UseReplyDispatchOptions) {
+  const { replies, setReplies, setPendingTaskIds, showNewest } = threadMessages;
+
   useEffect(() => mountThreadOwner(me, rootMessage.message_id), [me, rootMessage.message_id]);
   useEffect(() => {
     pruneThreadPendingReplies(me, rootMessage.message_id, (p) => {
@@ -1011,13 +1007,7 @@ type ThreadReplyInputProps = {
   signalTyping: (active: boolean) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   threadNotice: string;
-  willAskAgent: boolean;
-  mention: { start: number; query: string } | null;
-  setMention: Dispatch<SetStateAction<{ start: number; query: string } | null>>;
-  mentionCandidates: { key: string; label: string; detail: string }[];
-  mentionIdx: number;
-  setMentionIdx: Dispatch<SetStateAction<number>>;
-  detectMention: (val: string, cursor: number) => void;
+  threadMentions: ReturnType<typeof useThreadMentions>;
   applyMention: (item: { label: string }) => void;
   sendReply: () => Promise<void>;
 };
@@ -1028,16 +1018,13 @@ function ThreadReplyInput({
   signalTyping,
   inputRef,
   threadNotice,
-  willAskAgent,
-  mention,
-  setMention,
-  mentionCandidates,
-  mentionIdx,
-  setMentionIdx,
-  detectMention,
+  threadMentions,
   applyMention,
   sendReply,
 }: ThreadReplyInputProps) {
+  const { willAskAgent, mention, setMention, mentionCandidates, mentionIdx, setMentionIdx, detectMention } =
+    threadMentions;
+
   return (
     <textarea
       ref={inputRef}
@@ -1156,11 +1143,7 @@ type UseThreadMessagesOptions = {
   isPersonal: boolean;
   effectiveFocusId: string | null;
   setShowingOlder: Dispatch<SetStateAction<boolean>>;
-  audience: AudienceMode;
-  setAudience: Dispatch<SetStateAction<AudienceMode>>;
-  chooseAudience: (next: AudienceMode) => void;
-  scrollRef: RefObject<HTMLDivElement | null>;
-  scrollToBottom: () => void;
+  threadAudience: ReturnType<typeof useThreadAudience>;
   setThreadNotice: Dispatch<SetStateAction<string>>;
 };
 
@@ -1177,13 +1160,11 @@ function useThreadMessages({
   isPersonal,
   effectiveFocusId,
   setShowingOlder,
-  audience,
-  setAudience,
-  chooseAudience,
-  scrollRef,
-  scrollToBottom,
+  threadAudience,
   setThreadNotice,
 }: UseThreadMessagesOptions) {
+  const { audience, setAudience, chooseAudience, scrollRef, scrollToBottom } = threadAudience;
+
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const latestReplyStampRef = useRef<string | null | undefined>(rootMessage.last_reply_at);
   const loadedRepliesRef = useRef(false);
@@ -1303,9 +1284,7 @@ type ThreadDrawerHeadProps = {
   onTaskLineage: ((taskId: string) => void) | undefined;
   isPersonal: boolean;
   threadNotice: string;
-  replies: Message[];
-  loadError: string | null;
-  hiddenFrom: { principal_id: string; display_name: string }[];
+  threadMessages: ReturnType<typeof useThreadMessages>;
   copyThreadLink: () => void;
 };
 
@@ -1324,11 +1303,11 @@ function ThreadDrawerHead({
   onTaskLineage,
   isPersonal,
   threadNotice,
-  replies,
-  loadError,
-  hiddenFrom,
+  threadMessages,
   copyThreadLink,
 }: ThreadDrawerHeadProps) {
+  const { replies, loadError, hiddenFrom } = threadMessages;
+
   return (
     <div className="drawer-head">
       <ThreadTitle
@@ -1454,13 +1433,7 @@ type ThreadReplyFormProps = {
     triggeredByMention: boolean;
     mentions: string[];
   };
-  willAskAgent: boolean;
-  mention: { start: number; query: string } | null;
-  setMention: Dispatch<SetStateAction<{ start: number; query: string } | null>>;
-  mentionCandidates: { key: string; label: string; detail: string }[];
-  mentionIdx: number;
-  setMentionIdx: Dispatch<SetStateAction<number>>;
-  detectMention: (val: string, cursor: number) => void;
+  threadMentions: ReturnType<typeof useThreadMentions>;
   applyMention: (item: { label: string }) => void;
   checkAnswer: boolean;
   setCheckAnswer: Dispatch<SetStateAction<boolean>>;
@@ -1479,18 +1452,14 @@ function ThreadReplyForm({
   role,
   setRole,
   effectiveAudience,
-  willAskAgent,
-  mention,
-  setMention,
-  mentionCandidates,
-  mentionIdx,
-  setMentionIdx,
-  detectMention,
+  threadMentions,
   applyMention,
   checkAnswer,
   setCheckAnswer,
   sendReply,
 }: ThreadReplyFormProps) {
+  const { willAskAgent, mention, mentionCandidates, mentionIdx } = threadMentions;
+
   return (
     <form
       onSubmit={(e) => {
@@ -1531,13 +1500,7 @@ function ThreadReplyForm({
         signalTyping={signalTyping}
         inputRef={inputRef}
         threadNotice={threadNotice}
-        willAskAgent={willAskAgent}
-        mention={mention}
-        setMention={setMention}
-        mentionCandidates={mentionCandidates}
-        mentionIdx={mentionIdx}
-        setMentionIdx={setMentionIdx}
-        detectMention={detectMention}
+        threadMentions={threadMentions}
         applyMention={applyMention}
         sendReply={sendReply}
       />
@@ -1601,17 +1564,7 @@ export function SpaceThreadDrawer({
   const [showingOlder, setShowingOlder] = useState(false);
   const showingOlderRef = useRef(false);
   showingOlderRef.current = showingOlder;
-  const {
-    mountedRef,
-    rootText,
-    rootAuthorName,
-    audience,
-    setAudience,
-    chooseAudience,
-    signalTyping,
-    scrollRef,
-    scrollToBottom,
-  } = useThreadAudience({
+  const threadAudience = useThreadAudience({
     spaceId,
     me,
     spaceKind,
@@ -1622,22 +1575,18 @@ export function SpaceThreadDrawer({
     draftKey,
     setText,
   });
-  const [threadNotice, setThreadNotice] = useState("");
   const {
-    inputRef,
-    replies,
-    setReplies,
-    loading,
-    loadError,
-    pendingTaskIds,
-    setPendingTaskIds,
-    rootExpanded,
-    setRootExpanded,
-    hiddenFrom,
-    setHiddenFrom,
-    focusedReplyId,
-    showNewest,
-  } = useThreadMessages({
+    mountedRef,
+    rootText,
+    rootAuthorName,
+    audience,
+    chooseAudience,
+    signalTyping,
+    scrollRef,
+    scrollToBottom,
+  } = threadAudience;
+  const [threadNotice, setThreadNotice] = useState("");
+  const threadMessages = useThreadMessages({
     spaceId,
     me,
     spaceKind,
@@ -1650,33 +1599,42 @@ export function SpaceThreadDrawer({
     isPersonal,
     effectiveFocusId,
     setShowingOlder,
-    audience,
-    setAudience,
-    chooseAudience,
-    scrollRef,
-    scrollToBottom,
+    threadAudience,
     setThreadNotice,
   });
+  const {
+    inputRef,
+    replies,
+    loading,
+    loadError,
+    pendingTaskIds,
+    rootExpanded,
+    setRootExpanded,
+    hiddenFrom,
+    setHiddenFrom,
+    focusedReplyId,
+    showNewest,
+  } = threadMessages;
   const [role, setRole] = useState<ReviewRole>("lead");
   const effectiveAudience = useMemo(
     () => previewAudience(text, isPersonal ? "agent" : audience, role, spaceKind, people),
     [text, isPersonal, audience, role, spaceKind, people],
   );
-  const { willAskAgent, mention, setMention, mentionCandidates, mentionIdx, setMentionIdx, detectMention } =
-    useThreadMentions({
-      spaceId,
-      me,
-      spaceKind,
-      spaceEpoch,
-      rootMessage,
-      people,
-      files,
-      hiddenFrom,
-      setHiddenFrom,
-      setThreadNotice,
-      role,
-      effectiveAudience,
-    });
+  const threadMentions = useThreadMentions({
+    spaceId,
+    me,
+    spaceKind,
+    spaceEpoch,
+    rootMessage,
+    people,
+    files,
+    hiddenFrom,
+    setHiddenFrom,
+    setThreadNotice,
+    role,
+    effectiveAudience,
+  });
+  const { willAskAgent, mention, setMention } = threadMentions;
   const applyMention = (item: { label: string }) => {
     if (!mention) return;
     const cursor = inputRef.current?.selectionStart ?? text.length;
@@ -1698,10 +1656,7 @@ export function SpaceThreadDrawer({
     showingOlderRef,
     mountedRef,
     scrollToBottom,
-    replies,
-    setReplies,
-    setPendingTaskIds,
-    showNewest,
+    threadMessages,
   });
   const [checkAnswer, setCheckAnswer] = useState(false);
   const sendReply = async () => {
@@ -1768,9 +1723,7 @@ export function SpaceThreadDrawer({
         onTaskLineage={onTaskLineage}
         isPersonal={isPersonal}
         threadNotice={threadNotice}
-        replies={replies}
-        loadError={loadError}
-        hiddenFrom={hiddenFrom}
+        threadMessages={threadMessages}
         copyThreadLink={copyThreadLink}
       />
 
@@ -1897,13 +1850,7 @@ export function SpaceThreadDrawer({
           role={role}
           setRole={setRole}
           effectiveAudience={effectiveAudience}
-          willAskAgent={willAskAgent}
-          mention={mention}
-          setMention={setMention}
-          mentionCandidates={mentionCandidates}
-          mentionIdx={mentionIdx}
-          setMentionIdx={setMentionIdx}
-          detectMention={detectMention}
+          threadMentions={threadMentions}
           applyMention={applyMention}
           checkAnswer={checkAnswer}
           setCheckAnswer={setCheckAnswer}

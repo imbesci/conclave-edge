@@ -270,14 +270,7 @@ function PrivateRoomPolicyCard({ catalog, busyKey, setFirmPrivateRoomPolicy }: P
 type PendingFeatureApprovalsProps = {
   onApprovalsChanged: (() => void) | undefined;
   reloadAll: () => Promise<void>;
-  busyKey: string | null;
-  runBusy: (
-    key: string,
-    fn: () => Promise<void>,
-    errMsg: string,
-    onStale?: () => Promise<void> | void,
-  ) => Promise<void>;
-  pendingRequests: FeatureChangeRequest[];
+  featureFilters: ReturnType<typeof useFeatureFilters>;
   refreshStaleApproval: () => Promise<void>;
   decideRequest: (req: FeatureChangeRequest, allow: boolean) => Promise<void>;
 };
@@ -285,12 +278,12 @@ type PendingFeatureApprovalsProps = {
 function PendingFeatureApprovals({
   onApprovalsChanged,
   reloadAll,
-  busyKey,
-  runBusy,
-  pendingRequests,
+  featureFilters,
   refreshStaleApproval,
   decideRequest,
 }: PendingFeatureApprovalsProps) {
+  const { busyKey, runBusy, pendingRequests } = featureFilters;
+
   return (
     <AdminCard as="div" className="border-[var(--warn-line)]">
       <strong className="flex items-center gap-1.5 text-[13.5px]">
@@ -366,13 +359,12 @@ function PendingFeatureApprovals({
 }
 
 type FeatureFilterBarProps = {
-  search: string;
-  setSearch: Dispatch<SetStateAction<string>>;
-  category: string;
-  setCategory: Dispatch<SetStateAction<string>>;
+  featureFilters: ReturnType<typeof useFeatureFilters>;
 };
 
-function FeatureFilterBar({ search, setSearch, category, setCategory }: FeatureFilterBarProps) {
+function FeatureFilterBar({ featureFilters }: FeatureFilterBarProps) {
+  const { search, setSearch, category, setCategory } = featureFilters;
+
   return (
     <AdminFilterBar
       search={search}
@@ -401,13 +393,7 @@ type FeatureListProps = {
   catalog: FeatureCatalogResponse;
   busyKey: string | null;
   filteredFeatures: FeatureFlagItem[];
-  toggleKillSwitch: (f: FeatureFlagItem) => Promise<void>;
-  quickToggleGlobal: (f: FeatureFlagItem) => Promise<void>;
-  removeRule: (
-    f: FeatureFlagItem,
-    scopeKind: FeatureFlagItem["rules"][number]["scope_kind"],
-    scopeId: string,
-  ) => Promise<void>;
+  killSwitches: ReturnType<typeof useKillSwitches>;
   setRuleModal: Dispatch<SetStateAction<FeatureFlagItem | null>>;
   setGovModal: Dispatch<SetStateAction<FeatureFlagItem | null>>;
 };
@@ -416,12 +402,12 @@ function FeatureList({
   catalog,
   busyKey,
   filteredFeatures,
-  toggleKillSwitch,
-  quickToggleGlobal,
-  removeRule,
+  killSwitches,
   setRuleModal,
   setGovModal,
 }: FeatureListProps) {
+  const { toggleKillSwitch, quickToggleGlobal, removeRule } = killSwitches;
+
   return (
     <div className="flex flex-col gap-2.5">
       {filteredFeatures.map((f) => {
@@ -556,27 +542,11 @@ export function AdminFeaturesTab({
     await load();
     onChanged?.();
   }, [load, onChanged]);
-  const {
-    busyKey,
-    runBusy,
-    search,
-    setSearch,
-    category,
-    setCategory,
-    filteredFeatures,
-    pendingRequests,
-    recentRequests,
-    setFirmPrivateRoomPolicy,
-  } = useFeatureFilters(catalog, reloadAll);
-  const {
-    executeKillSwitch,
-    killModal,
-    setKillModal,
-    toggleKillSwitch,
-    quickToggleGlobal,
-    removeRule,
-    refreshStaleApproval,
-  } = useKillSwitches(onApprovalsChanged, reloadAll, runBusy);
+  const featureFilters = useFeatureFilters(catalog, reloadAll);
+  const { busyKey, runBusy, filteredFeatures, pendingRequests, recentRequests, setFirmPrivateRoomPolicy } =
+    featureFilters;
+  const killSwitches = useKillSwitches(onApprovalsChanged, reloadAll, runBusy);
+  const { executeKillSwitch, killModal, setKillModal, refreshStaleApproval } = killSwitches;
   const decideRequest = (req: FeatureChangeRequest, allow: boolean) =>
     runBusy(
       req.request_id,
@@ -607,23 +577,19 @@ export function AdminFeaturesTab({
         <PendingFeatureApprovals
           onApprovalsChanged={onApprovalsChanged}
           reloadAll={reloadAll}
-          busyKey={busyKey}
-          runBusy={runBusy}
-          pendingRequests={pendingRequests}
+          featureFilters={featureFilters}
           refreshStaleApproval={refreshStaleApproval}
           decideRequest={decideRequest}
         />
       )}
 
-      <FeatureFilterBar search={search} setSearch={setSearch} category={category} setCategory={setCategory} />
+      <FeatureFilterBar featureFilters={featureFilters} />
 
       <FeatureList
         catalog={catalog}
         busyKey={busyKey}
         filteredFeatures={filteredFeatures}
-        toggleKillSwitch={toggleKillSwitch}
-        quickToggleGlobal={quickToggleGlobal}
-        removeRule={removeRule}
+        killSwitches={killSwitches}
         setRuleModal={setRuleModal}
         setGovModal={setGovModal}
       />

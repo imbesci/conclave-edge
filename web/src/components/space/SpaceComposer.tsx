@@ -777,10 +777,7 @@ type UseComposerKeyDownOptions = {
   enterToSend: boolean;
   suggest: { kind: SuggestKind; start: number; query: string } | null;
   setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
-  suggestIdx: number;
-  setSuggestIdx: Dispatch<SetStateAction<number>>;
-  suggestItems: SuggestItem[];
-  applySuggest: (item: SuggestItem) => void;
+  suggestionPicker: ReturnType<typeof useSuggestionPicker>;
   submitMessage: () => Promise<void>;
 };
 
@@ -788,12 +785,11 @@ function useComposerKeyDown({
   enterToSend,
   suggest,
   setSuggest,
-  suggestIdx,
-  setSuggestIdx,
-  suggestItems,
-  applySuggest,
+  suggestionPicker,
   submitMessage,
 }: UseComposerKeyDownOptions) {
+  const { suggestIdx, setSuggestIdx, suggestItems, applySuggest } = suggestionPicker;
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (suggest && suggestItems.length > 0) {
       if (e.key === "ArrowDown") {
@@ -1072,12 +1068,12 @@ function SkillRunnerBar({
 }
 
 type SuggestionListProps = {
-  suggestIdx: number;
-  suggestItems: SuggestItem[];
-  applySuggest: (item: SuggestItem) => void;
+  suggestionPicker: ReturnType<typeof useSuggestionPicker>;
 };
 
-function SuggestionList({ suggestIdx, suggestItems, applySuggest }: SuggestionListProps) {
+function SuggestionList({ suggestionPicker }: SuggestionListProps) {
+  const { suggestIdx, suggestItems, applySuggest } = suggestionPicker;
+
   return (
     <div className="suggest-pop" role="listbox" aria-label="Suggestions">
       {suggestItems.map((item, idx) => (
@@ -1387,10 +1383,7 @@ type RoleMenuProps = {
   effectiveRole: AgentRole;
   activeMode: string;
   ActiveModeIcon: ForwardRefExoticComponent<Omit<LucideProps, "ref"> & RefAttributes<SVGSVGElement>>;
-  openedByTouchRef: RefObject<boolean>;
-  handlePopoverOpenChange: (setter: (open: boolean) => void) => (next: boolean) => void;
-  handlePopoverOpenAutoFocus: (e: Event) => void;
-  handlePopoverCloseAutoFocus: (e: Event) => void;
+  composerPopovers: ReturnType<typeof useComposerPopovers>;
 };
 
 function RoleMenu({
@@ -1402,11 +1395,15 @@ function RoleMenu({
   effectiveRole,
   activeMode,
   ActiveModeIcon,
-  openedByTouchRef,
-  handlePopoverOpenChange,
-  handlePopoverOpenAutoFocus,
-  handlePopoverCloseAutoFocus,
+  composerPopovers,
 }: RoleMenuProps) {
+  const {
+    openedByTouchRef,
+    handlePopoverOpenChange,
+    handlePopoverOpenAutoFocus,
+    handlePopoverCloseAutoFocus,
+  } = composerPopovers;
+
   return (
     <Popover.Root open={modeOpen} onOpenChange={handlePopoverOpenChange(setModeOpen)}>
       <Popover.Trigger asChild>
@@ -1740,12 +1737,7 @@ type AttachMenuProps = {
   setToolsOpen: Dispatch<SetStateAction<boolean>>;
   willAskAgent: boolean;
   hasEnabledSkills: boolean;
-  openedByTouchRef: RefObject<boolean>;
-  skipFocusRestoreRef: RefObject<boolean>;
-  handlePopoverOpenChange: (setter: (open: boolean) => void) => (next: boolean) => void;
-  handlePopoverOpenAutoFocus: (e: Event) => void;
-  handlePopoverCloseAutoFocus: (e: Event) => void;
-  openSlashSkills: () => void;
+  composerPopovers: ReturnType<typeof useComposerPopovers>;
   setPicking: Dispatch<SetStateAction<boolean>>;
   fileInputRef: RefObject<HTMLInputElement | null>;
 };
@@ -1764,15 +1756,19 @@ function AttachMenu({
   setToolsOpen,
   willAskAgent,
   hasEnabledSkills,
-  openedByTouchRef,
-  skipFocusRestoreRef,
-  handlePopoverOpenChange,
-  handlePopoverOpenAutoFocus,
-  handlePopoverCloseAutoFocus,
-  openSlashSkills,
+  composerPopovers,
   setPicking,
   fileInputRef,
 }: AttachMenuProps) {
+  const {
+    openedByTouchRef,
+    skipFocusRestoreRef,
+    handlePopoverOpenChange,
+    handlePopoverOpenAutoFocus,
+    handlePopoverCloseAutoFocus,
+    openSlashSkills,
+  } = composerPopovers;
+
   return (
     <Popover.Root open={toolsOpen} onOpenChange={handlePopoverOpenChange(setToolsOpen)}>
       <AttachMenuTrigger
@@ -2048,7 +2044,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     }),
     [stageFiles, stageArtifactForSandbox, setPromptAndFocus, startSkill, restoreDraft, dismissEscape],
   );
-  const { suggestIdx, setSuggestIdx, detectSuggest, suggestItems, applySuggest } = useSuggestionPicker({
+  const suggestionPicker = useSuggestionPicker({
     me,
     space,
     skills,
@@ -2064,6 +2060,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     stageArtifactForSandbox,
     openSkillForm,
   });
+  const { setSuggestIdx, detectSuggest, suggestItems } = suggestionPicker;
   const effectiveAudience = useMemo(
     () => previewAudience(draft, isPersonal ? "agent" : audience, role, space?.kind, space?.people ?? []),
     [draft, isPersonal, audience, role, space?.kind, space?.people],
@@ -2137,10 +2134,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     enterToSend,
     suggest,
     setSuggest,
-    suggestIdx,
-    setSuggestIdx,
-    suggestItems,
-    applySuggest,
+    suggestionPicker,
     submitMessage,
   });
   const activeMode = modeLabel(effectiveRole);
@@ -2157,16 +2151,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setModeOpen(false);
     }
   }, [isCompact]);
-  const {
-    openedByTouchRef,
-    skipFocusRestoreRef,
-    handlePopoverOpenChange,
-    handlePopoverOpenAutoFocus,
-    handlePopoverCloseAutoFocus,
-    placeholder,
-    openSlashSkills,
-    audienceStatus,
-  } = useComposerPopovers({
+  const composerPopovers = useComposerPopovers({
     activeTaskId,
     isCompact,
     isPersonal,
@@ -2182,6 +2167,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     steerMode,
     activeMode,
   });
+  const { placeholder, audienceStatus } = composerPopovers;
   const [picking, setPicking] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [memoryPreflightOpen, setMemoryPreflightOpen] = useState(false);
@@ -2201,9 +2187,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         />
       )}
 
-      {suggest && suggestItems.length > 0 && (
-        <SuggestionList suggestIdx={suggestIdx} suggestItems={suggestItems} applySuggest={applySuggest} />
-      )}
+      {suggest && suggestItems.length > 0 && <SuggestionList suggestionPicker={suggestionPicker} />}
 
       <form
         className={cn(
@@ -2291,12 +2275,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 setToolsOpen={setToolsOpen}
                 willAskAgent={willAskAgent}
                 hasEnabledSkills={hasEnabledSkills}
-                openedByTouchRef={openedByTouchRef}
-                skipFocusRestoreRef={skipFocusRestoreRef}
-                handlePopoverOpenChange={handlePopoverOpenChange}
-                handlePopoverOpenAutoFocus={handlePopoverOpenAutoFocus}
-                handlePopoverCloseAutoFocus={handlePopoverCloseAutoFocus}
-                openSlashSkills={openSlashSkills}
+                composerPopovers={composerPopovers}
                 setPicking={setPicking}
                 fileInputRef={fileInputRef}
               />
@@ -2322,10 +2301,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 effectiveRole={effectiveRole}
                 activeMode={activeMode}
                 ActiveModeIcon={ActiveModeIcon}
-                openedByTouchRef={openedByTouchRef}
-                handlePopoverOpenChange={handlePopoverOpenChange}
-                handlePopoverOpenAutoFocus={handlePopoverOpenAutoFocus}
-                handlePopoverCloseAutoFocus={handlePopoverCloseAutoFocus}
+                composerPopovers={composerPopovers}
               />
             )}
 

@@ -466,9 +466,7 @@ type DiagramActionsProps = {
   setSaveOpen: Dispatch<SetStateAction<boolean>>;
   saving: boolean;
   handleRestoreVersion: () => Promise<void>;
-  agentOpen: boolean;
-  setAgentOpen: Dispatch<SetStateAction<boolean>>;
-  handleExport: (fmt: "png" | "jpeg" | "svg" | "json") => Promise<void>;
+  diagramAgent: ReturnType<typeof useDiagramAgent>;
   openCommentsCount: number;
   commentsOpen: boolean;
   setCommentsOpen: Dispatch<SetStateAction<boolean>>;
@@ -484,13 +482,13 @@ function DiagramActions({
   setSaveOpen,
   saving,
   handleRestoreVersion,
-  agentOpen,
-  setAgentOpen,
-  handleExport,
+  diagramAgent,
   openCommentsCount,
   commentsOpen,
   setCommentsOpen,
 }: DiagramActionsProps) {
+  const { agentOpen, setAgentOpen, handleExport } = diagramAgent;
+
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 max-[740px]:w-full max-[740px]:flex-nowrap max-[740px]:gap-1.5 max-[740px]:overflow-x-auto max-[740px]:pb-px max-[740px]:[scrollbar-width:none] max-[740px]:[&::-webkit-scrollbar]:hidden max-[740px]:[&>*]:shrink-0">
       <Button
@@ -648,25 +646,20 @@ function NewerVersionBanner({ detail, loadDiagram, setReconnectKey }: NewerVersi
 
 type AskAgentFormProps = {
   selectedElements: SelectedDiagramElement[];
-  setAgentOpen: Dispatch<SetStateAction<boolean>>;
-  agentPrompt: string;
-  setAgentPrompt: Dispatch<SetStateAction<string>>;
-  agentBusy: boolean;
-  scopeToSelection: boolean;
-  setScopeToSelection: Dispatch<SetStateAction<boolean>>;
-  handleAskAgent: (e: React.FormEvent) => Promise<void>;
+  diagramAgent: ReturnType<typeof useDiagramAgent>;
 };
 
-function AskAgentForm({
-  selectedElements,
-  setAgentOpen,
-  agentPrompt,
-  setAgentPrompt,
-  agentBusy,
-  scopeToSelection,
-  setScopeToSelection,
-  handleAskAgent,
-}: AskAgentFormProps) {
+function AskAgentForm({ selectedElements, diagramAgent }: AskAgentFormProps) {
+  const {
+    setAgentOpen,
+    agentPrompt,
+    setAgentPrompt,
+    agentBusy,
+    scopeToSelection,
+    setScopeToSelection,
+    handleAskAgent,
+  } = diagramAgent;
+
   return (
     <form
       className="flex flex-col gap-2 border-b border-[var(--line)] bg-[var(--card)] px-3.5 py-2.5 max-[740px]:px-2.5 max-[740px]:py-2"
@@ -768,9 +761,7 @@ type DiagramCommentsProps = {
   navigate: (route: AppRoute, replace?: boolean) => void;
   detail: DiagramDetail;
   artifactDetail: ArtifactDetail;
-  comments: ArtifactComment[];
-  people: Person[];
-  refreshComments: () => Promise<void>;
+  diagramDetail: ReturnType<typeof useDiagramDetail>;
   setCommentsOpen: Dispatch<SetStateAction<boolean>>;
 };
 
@@ -779,11 +770,11 @@ function DiagramComments({
   navigate,
   detail,
   artifactDetail,
-  comments,
-  people,
-  refreshComments,
+  diagramDetail,
   setCommentsOpen,
 }: DiagramCommentsProps) {
+  const { comments, people, refreshComments } = diagramDetail;
+
   return (
     <aside
       className="flex w-[340px] max-w-[42vw] min-h-0 flex-col overflow-auto border-l border-[var(--line)] bg-[var(--card)] max-[740px]:fixed max-[740px]:inset-0 max-[740px]:z-[70] max-[740px]:w-full max-[740px]:max-w-[100vw] max-[740px]:border-l-0 max-[740px]:pt-[env(safe-area-inset-top)] max-[740px]:pb-[env(safe-area-inset-bottom)]"
@@ -901,9 +892,7 @@ type DiagramHeaderProps = {
   setSaveOpen: Dispatch<SetStateAction<boolean>>;
   saving: boolean;
   handleRestoreVersion: () => Promise<void>;
-  agentOpen: boolean;
-  setAgentOpen: Dispatch<SetStateAction<boolean>>;
-  handleExport: (fmt: "png" | "jpeg" | "svg" | "json") => Promise<void>;
+  diagramAgent: ReturnType<typeof useDiagramAgent>;
   uniquePeopleOnline: DiagramCollaboratorWire[];
   openCommentsCount: number;
   commentsOpen: boolean;
@@ -926,9 +915,7 @@ function DiagramHeader({
   setSaveOpen,
   saving,
   handleRestoreVersion,
-  agentOpen,
-  setAgentOpen,
-  handleExport,
+  diagramAgent,
   uniquePeopleOnline,
   openCommentsCount,
   commentsOpen,
@@ -959,9 +946,7 @@ function DiagramHeader({
         setSaveOpen={setSaveOpen}
         saving={saving}
         handleRestoreVersion={handleRestoreVersion}
-        agentOpen={agentOpen}
-        setAgentOpen={setAgentOpen}
-        handleExport={handleExport}
+        diagramAgent={diagramAgent}
         openCommentsCount={openCommentsCount}
         commentsOpen={commentsOpen}
         setCommentsOpen={setCommentsOpen}
@@ -976,10 +961,7 @@ type DiagramWorkspaceProps = {
   setDirty: Dispatch<SetStateAction<boolean>>;
   setSelectedElements: Dispatch<SetStateAction<SelectedDiagramElement[]>>;
   detail: DiagramDetail;
-  artifactDetail: ArtifactDetail | null;
-  comments: ArtifactComment[];
-  people: Person[];
-  refreshComments: () => Promise<void>;
+  diagramDetail: ReturnType<typeof useDiagramDetail>;
   isOldVersion: boolean;
   setConnStatus: Dispatch<SetStateAction<DiagramLiveStatus>>;
   canEditLive: boolean;
@@ -998,10 +980,7 @@ function DiagramWorkspace({
   setDirty,
   setSelectedElements,
   detail,
-  artifactDetail,
-  comments,
-  people,
-  refreshComments,
+  diagramDetail,
   isOldVersion,
   setConnStatus,
   canEditLive,
@@ -1013,6 +992,8 @@ function DiagramWorkspace({
   setCommentsOpen,
   reconnectKey,
 }: DiagramWorkspaceProps) {
+  const { artifactDetail } = diagramDetail;
+
   return (
     <div className="relative flex flex-1 min-h-0 overflow-hidden">
       <DiagramCanvasPane
@@ -1035,9 +1016,7 @@ function DiagramWorkspace({
           navigate={navigate}
           detail={detail}
           artifactDetail={artifactDetail}
-          comments={comments}
-          people={people}
-          refreshComments={refreshComments}
+          diagramDetail={diagramDetail}
           setCommentsOpen={setCommentsOpen}
         />
       )}
@@ -1062,7 +1041,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
   const [error, setError] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
   const [conflict, setConflict] = useState<DiagramVersionConflict | null>(null);
-  const { artifactDetail, comments, people, loadDiagram, refreshComments } = useDiagramDetail({
+  const diagramDetail = useDiagramDetail({
     diagramId,
     setDirty,
     shownIdRef,
@@ -1075,6 +1054,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
     setConflict,
     setSelectedElements,
   });
+  const { comments, loadDiagram } = diagramDetail;
   const isOldVersion = Boolean(detail && detail.diagram_id !== detail.latest_diagram_id);
   const [connStatus, setConnStatus] = useState<DiagramConnectionStatus>("connecting");
   const livePaused = connStatus === "paused" || connStatus === "expired" || connStatus === "revoked";
@@ -1099,18 +1079,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
     setSaveNote,
     postToRoom,
   });
-  const {
-    handleRemoteVersion,
-    agentOpen,
-    setAgentOpen,
-    agentPrompt,
-    setAgentPrompt,
-    agentBusy,
-    scopeToSelection,
-    setScopeToSelection,
-    handleAskAgent,
-    handleExport,
-  } = useDiagramAgent({
+  const diagramAgent = useDiagramAgent({
     navigate,
     shownIdRef,
     detail,
@@ -1123,6 +1092,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
     isOldVersion,
     canvasRef,
   });
+  const { handleRemoteVersion, agentOpen, setScopeToSelection } = diagramAgent;
   const [collaborators, setCollaborators] = useState<DiagramCollaboratorWire[]>([]);
   const uniquePeopleOnline = useMemo(() => {
     const byPid = new Map<string, DiagramCollaboratorWire>();
@@ -1181,9 +1151,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
         setSaveOpen={setSaveOpen}
         saving={saving}
         handleRestoreVersion={handleRestoreVersion}
-        agentOpen={agentOpen}
-        setAgentOpen={setAgentOpen}
-        handleExport={handleExport}
+        diagramAgent={diagramAgent}
         uniquePeopleOnline={uniquePeopleOnline}
         openCommentsCount={openCommentsCount}
         commentsOpen={commentsOpen}
@@ -1226,16 +1194,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       )}
 
       {agentOpen && canEditLive && (
-        <AskAgentForm
-          selectedElements={selectedElements}
-          setAgentOpen={setAgentOpen}
-          agentPrompt={agentPrompt}
-          setAgentPrompt={setAgentPrompt}
-          agentBusy={agentBusy}
-          scopeToSelection={scopeToSelection}
-          setScopeToSelection={setScopeToSelection}
-          handleAskAgent={handleAskAgent}
-        />
+        <AskAgentForm selectedElements={selectedElements} diagramAgent={diagramAgent} />
       )}
 
       <DiagramWorkspace
@@ -1244,10 +1203,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
         setDirty={setDirty}
         setSelectedElements={setSelectedElements}
         detail={detail}
-        artifactDetail={artifactDetail}
-        comments={comments}
-        people={people}
-        refreshComments={refreshComments}
+        diagramDetail={diagramDetail}
         isOldVersion={isOldVersion}
         setConnStatus={setConnStatus}
         canEditLive={canEditLive}

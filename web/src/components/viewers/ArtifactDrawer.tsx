@@ -777,20 +777,13 @@ function useRevisionRequest({
 }
 
 type DrawerResizerProps = {
-  drawerWidth: number;
-  maxDrawerWidth: number;
-  persistWidth: (w: number) => void;
-  startResize: (e: React.PointerEvent) => void;
+  drawerSize: ReturnType<typeof useDrawerSize>;
   toggleExpand: () => void;
 };
 
-function DrawerResizer({
-  drawerWidth,
-  maxDrawerWidth,
-  persistWidth,
-  startResize,
-  toggleExpand,
-}: DrawerResizerProps) {
+function DrawerResizer({ drawerSize, toggleExpand }: DrawerResizerProps) {
+  const { drawerWidth, maxDrawerWidth, persistWidth, startResize } = drawerSize;
+
   return (
     <div
       className="aside-resizer"
@@ -1114,10 +1107,7 @@ type ArtifactRevisePanelProps = {
   setReviseRole: Dispatch<SetStateAction<ReviewRole>>;
   includeComments: boolean;
   setIncludeComments: Dispatch<SetStateAction<boolean>>;
-  revising: boolean;
-  scopeDiagramSelection: boolean;
-  setScopeDiagramSelection: Dispatch<SetStateAction<boolean>>;
-  submitRevision: (instructionOverride?: string) => Promise<void>;
+  revisionRequest: ReturnType<typeof useRevisionRequest>;
 };
 
 function ArtifactRevisePanel({
@@ -1130,11 +1120,10 @@ function ArtifactRevisePanel({
   setReviseRole,
   includeComments,
   setIncludeComments,
-  revising,
-  scopeDiagramSelection,
-  setScopeDiagramSelection,
-  submitRevision,
+  revisionRequest,
 }: ArtifactRevisePanelProps) {
+  const { revising, scopeDiagramSelection, setScopeDiagramSelection, submitRevision } = revisionRequest;
+
   return (
     <div className="artifact-revise-panel">
       <div className="artifact-quick-chips">
@@ -1516,9 +1505,7 @@ type UseDrawerContentOptions = {
   setDetail: Dispatch<SetStateAction<ArtifactDetail | undefined>>;
   detailRef: RefObject<ArtifactDetail | undefined>;
   setLoadedText: Dispatch<SetStateAction<string | null>>;
-  loadSeqRef: RefObject<number>;
-  setReviews: Dispatch<SetStateAction<ArtifactReview[]>>;
-  reviewsRef: RefObject<ArtifactReview[]>;
+  artifactReviews: ReturnType<typeof useArtifactReviews>;
   setFocusAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
   setLoading: Dispatch<SetStateAction<boolean>>;
   setError: Dispatch<SetStateAction<string | undefined>>;
@@ -1543,9 +1530,7 @@ function useDrawerContent({
   setDetail,
   detailRef,
   setLoadedText,
-  loadSeqRef,
-  setReviews,
-  reviewsRef,
+  artifactReviews,
   setFocusAnchor,
   setLoading,
   setError,
@@ -1555,6 +1540,8 @@ function useDrawerContent({
   setTextInexact,
   setBlobUrl,
 }: UseDrawerContentOptions) {
+  const { loadSeqRef, setReviews, reviewsRef } = artifactReviews;
+
   const [blocks, setBlocks] = useState<DocumentBlock[]>([]);
   const [trackedChanges, setTrackedChanges] = useState<TrackedChange[]>([]);
   const [trackedLoading, setTrackedLoading] = useState(false);
@@ -1724,12 +1711,7 @@ type ArtifactToolbarProps = {
   openComments: ArtifactComment[];
   mode: string;
   canDirectEdit: boolean;
-  prevVersion: ArtifactVersion | undefined;
-  handleSwitchTab: (
-    next: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments",
-    then?: () => void,
-  ) => void;
-  handleSwitchVersion: (nextId: string) => void;
+  versionSwitching: ReturnType<typeof useVersionSwitching>;
   reviseOpen: boolean;
   setReviseOpen: Dispatch<SetStateAction<boolean>>;
   handleDownloadVisual: (fmt: "png" | "jpeg") => Promise<void>;
@@ -1751,13 +1733,13 @@ function ArtifactToolbar({
   openComments,
   mode,
   canDirectEdit,
-  prevVersion,
-  handleSwitchTab,
-  handleSwitchVersion,
+  versionSwitching,
   reviseOpen,
   setReviseOpen,
   handleDownloadVisual,
 }: ArtifactToolbarProps) {
+  const { prevVersion, handleSwitchTab, handleSwitchVersion } = versionSwitching;
+
   return (
     <div className="artifact-toolbar max-sm:!flex-nowrap max-sm:!gap-1.5 max-sm:!px-2.5 max-sm:!py-1.5">
       <ArtifactTabs
@@ -1843,24 +1825,20 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
   }, [artifactId]);
   const { officeRef, directEditorRef, embeddedDiagramRef, ifDocDiscardable } = useDirtyGuards();
   useImperativeHandle(ref, () => ({ ifDiscardable: ifDocDiscardable }), [ifDocDiscardable]);
-  const {
-    drawerRef,
-    computeBounds,
-    drawerWidth,
-    maxDrawerWidth,
-    persistWidth,
-    overlayMode,
-    resizing,
-    startResize,
-    full,
-    setFull,
-  } = useDrawerSize(layout, onFullChange);
+  const drawerSize = useDrawerSize(layout, onFullChange);
+  const { drawerRef, computeBounds, drawerWidth, persistWidth, overlayMode, resizing, full, setFull } =
+    drawerSize;
   const requestClose = useCallback(() => {
     ifDocDiscardable(onClose);
   }, [ifDocDiscardable, onClose]);
-  const { loadSeqRef, refreshComments, reviews, setReviews, reviewsRef, refreshReviews } = useArtifactReviews(
-    { spaceId, artifactId, escapeDisabled, setDetail, requestClose },
-  );
+  const artifactReviews = useArtifactReviews({
+    spaceId,
+    artifactId,
+    escapeDisabled,
+    setDetail,
+    requestClose,
+  });
+  const { loadSeqRef, refreshComments, reviews, refreshReviews } = artifactReviews;
   const refreshCommentsRef = useRef(refreshComments);
   refreshCommentsRef.current = refreshComments;
   const refreshReviewsRef = useRef(refreshReviews);
@@ -1898,9 +1876,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     setDetail,
     detailRef,
     setLoadedText,
-    loadSeqRef,
-    setReviews,
-    reviewsRef,
+    artifactReviews,
     setFocusAnchor,
     setLoading,
     setError,
@@ -1954,7 +1930,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     if (mode !== "chart" || !textContent) return undefined;
     return parseChartSpec(textContent) ?? undefined;
   }, [mode, textContent]);
-  const { prevVersion, handleSwitchTab, handleSwitchVersion, handleRequestComment } = useVersionSwitching({
+  const versionSwitching = useVersionSwitching({
     artifactId,
     onSelectArtifact,
     ifDocDiscardable,
@@ -1970,6 +1946,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     isOffice,
     canDirectEdit,
   });
+  const { handleSwitchTab, handleSwitchVersion, handleRequestComment } = versionSwitching;
   const onRequestComment = closed || !canDocReview ? undefined : handleRequestComment;
   const { handleClickCommentMark, handleSelectComment } = useCommentMarks({
     canInBrowserEditing,
@@ -1986,14 +1963,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
   const [reviseOpen, setReviseOpen] = useState(false);
   const [revisePrompt, setRevisePrompt] = useState("");
   const [reviseRole, setReviseRole] = useState<ReviewRole>("lead");
-  const {
-    revising,
-    scopeDiagramSelection,
-    setScopeDiagramSelection,
-    submitRevision,
-    mermaidRef,
-    handleDownloadVisual,
-  } = useRevisionRequest({
+  const revisionRequest = useRevisionRequest({
     spaceId,
     artifactId,
     onRevised,
@@ -2009,6 +1979,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     reviseRole,
     includeComments,
   });
+  const { setScopeDiagramSelection, mermaidRef, handleDownloadVisual } = revisionRequest;
   const toggleExpand = () => {
     const { maxW } = computeBounds();
     const wide = Math.max(MIN_WIDTH, maxW);
@@ -2035,15 +2006,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         }
         aria-label="Document workspace"
       >
-        {layout !== "embedded" && (
-          <DrawerResizer
-            drawerWidth={drawerWidth}
-            maxDrawerWidth={maxDrawerWidth}
-            persistWidth={persistWidth}
-            startResize={startResize}
-            toggleExpand={toggleExpand}
-          />
-        )}
+        {layout !== "embedded" && <DrawerResizer drawerSize={drawerSize} toggleExpand={toggleExpand} />}
 
         {layout !== "embedded" && (
           <ArtifactHead
@@ -2072,9 +2035,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             openComments={openComments}
             mode={mode}
             canDirectEdit={canDirectEdit}
-            prevVersion={prevVersion}
-            handleSwitchTab={handleSwitchTab}
-            handleSwitchVersion={handleSwitchVersion}
+            versionSwitching={versionSwitching}
             reviseOpen={reviseOpen}
             setReviseOpen={setReviseOpen}
             handleDownloadVisual={handleDownloadVisual}
@@ -2092,10 +2053,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             setReviseRole={setReviseRole}
             includeComments={includeComments}
             setIncludeComments={setIncludeComments}
-            revising={revising}
-            scopeDiagramSelection={scopeDiagramSelection}
-            setScopeDiagramSelection={setScopeDiagramSelection}
-            submitRevision={submitRevision}
+            revisionRequest={revisionRequest}
           />
         )}
 

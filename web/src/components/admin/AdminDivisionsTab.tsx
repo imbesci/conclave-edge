@@ -633,12 +633,7 @@ type NewSpaceModalProps = {
     | { group_id: string; display_name: string }
   )[];
   roomStrictOnly: boolean;
-  spaceForm: { name: string; admission: string[][]; barriers: string[]; label_mode: Mode };
-  setSpaceForm: Dispatch<
-    SetStateAction<{ name: string; admission: string[][]; barriers: string[]; label_mode: Mode }>
-  >;
-  creatingSpace: boolean;
-  submitCreateSpace: (e: React.FormEvent) => Promise<undefined>;
+  divisionActions: ReturnType<typeof useDivisionActions>;
 };
 
 function NewSpaceModal({
@@ -647,11 +642,10 @@ function NewSpaceModal({
   pick,
   roomGroups,
   roomStrictOnly,
-  spaceForm,
-  setSpaceForm,
-  creatingSpace,
-  submitCreateSpace,
+  divisionActions,
 }: NewSpaceModalProps) {
+  const { spaceForm, setSpaceForm, creatingSpace, submitCreateSpace } = divisionActions;
+
   return (
     <Modal
       open={Boolean(createSpaceDiv)}
@@ -720,24 +714,7 @@ type DivisionJoinersModalProps = {
   roomStrictOnly: boolean;
   adm: { rule: string[][]; mode: Mode };
   setAdm: Dispatch<SetStateAction<{ rule: string[][]; mode: Mode }>>;
-  admPreview: {
-    current_members: number;
-    would_remove_count: number;
-    running_tasks_to_cancel: number;
-    permitted_labels_before: number;
-    permitted_labels_after: number;
-  } | null;
-  setAdmPreview: Dispatch<
-    SetStateAction<{
-      current_members: number;
-      would_remove_count: number;
-      running_tasks_to_cancel: number;
-      permitted_labels_before: number;
-      permitted_labels_after: number;
-    } | null>
-  >;
-  admBusy: boolean;
-  runAdmission: (apply: boolean) => Promise<undefined>;
+  admissionPreview: ReturnType<typeof useAdmissionPreview>;
 };
 
 function DivisionJoinersModal({
@@ -747,11 +724,10 @@ function DivisionJoinersModal({
   roomStrictOnly,
   adm,
   setAdm,
-  admPreview,
-  setAdmPreview,
-  admBusy,
-  runAdmission,
+  admissionPreview,
 }: DivisionJoinersModalProps) {
+  const { admPreview, setAdmPreview, admBusy, runAdmission } = admissionPreview;
+
   return (
     <Modal
       open={Boolean(admSpace)}
@@ -945,24 +921,20 @@ export function AdminDivisionsTab({
   }, [divisions, divisionSpaces, search, modeFilter]);
   const [divChanged, setDivChanged] = useState(false);
   const [divForm, setDivForm] = useState<DivisionForm>(() => divisionForm({}));
-  const { savingDiv, saveDiv, spaceForm, setSpaceForm, creatingSpace, submitCreateSpace } =
-    useDivisionActions({
-      onChanged,
-      editDiv,
-      setEditDiv,
-      createSpaceDiv,
-      setCreateSpaceDiv,
-      divForm,
-      setDivForm,
-      setDivChanged,
-    });
-  const [adm, setAdm] = useState({ rule: [] as string[][], mode: "per_person" as Mode });
-  const { admBusy, admPreview, setAdmPreview, runAdmission } = useAdmissionPreview(
+  const divisionActions = useDivisionActions({
     onChanged,
-    admSpace,
-    setAdmSpace,
-    adm,
-  );
+    editDiv,
+    setEditDiv,
+    createSpaceDiv,
+    setCreateSpaceDiv,
+    divForm,
+    setDivForm,
+    setDivChanged,
+  });
+  const { savingDiv, saveDiv, setSpaceForm } = divisionActions;
+  const [adm, setAdm] = useState({ rule: [] as string[][], mode: "per_person" as Mode });
+  const admissionPreview = useAdmissionPreview(onChanged, admSpace, setAdmSpace, adm);
+  const { setAdmPreview } = admissionPreview;
   return (
     <div data-testid="conclave-admin-divisions-tab" className="flex flex-col gap-3">
       <DivisionFilterBar
@@ -1017,10 +989,7 @@ export function AdminDivisionsTab({
         pick={pick}
         roomGroups={roomGroups}
         roomStrictOnly={roomStrictOnly}
-        spaceForm={spaceForm}
-        setSpaceForm={setSpaceForm}
-        creatingSpace={creatingSpace}
-        submitCreateSpace={submitCreateSpace}
+        divisionActions={divisionActions}
       />
 
       <DivisionJoinersModal
@@ -1030,10 +999,7 @@ export function AdminDivisionsTab({
         roomStrictOnly={roomStrictOnly}
         adm={adm}
         setAdm={setAdm}
-        admPreview={admPreview}
-        setAdmPreview={setAdmPreview}
-        admBusy={admBusy}
-        runAdmission={runAdmission}
+        admissionPreview={admissionPreview}
       />
     </div>
   );

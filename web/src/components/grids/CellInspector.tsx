@@ -127,11 +127,8 @@ type CellAnswerCardProps = {
   handleReadFileAgain: () => Promise<void>;
   showNotes: boolean;
   setShowNotes: Dispatch<SetStateAction<boolean>>;
-  answer: GridAnswerRecord | null | undefined;
-  isCorrected: boolean;
-  busy: boolean;
+  cellAnswerState: ReturnType<typeof useCellAnswerState>;
   proof: CellProofInfo;
-  showFindingUpfront: boolean;
   reasons: string[];
 };
 
@@ -140,13 +137,12 @@ function CellAnswerCard({
   handleReadFileAgain,
   showNotes,
   setShowNotes,
-  answer,
-  isCorrected,
-  busy,
+  cellAnswerState,
   proof,
-  showFindingUpfront,
   reasons,
 }: CellAnswerCardProps) {
+  const { answer, isCorrected, busy, showFindingUpfront } = cellAnswerState;
+
   return (
     <div
       className={cn(
@@ -342,12 +338,7 @@ type CellInspectorFooterProps = {
   canAsk: boolean;
   onReview: (() => void) | undefined;
   d: GridCellDetail;
-  justChanged: boolean;
-  saving: boolean;
-  rerunning: boolean;
-  startCorrect: (from?: { value: string; quote: string; page: number | null }) => void;
-  submitChange: (action: "correct" | "confirm" | "withdraw") => Promise<boolean>;
-  handleRerunCell: () => Promise<void>;
+  cell: ReturnType<typeof useCellAnswer>;
   checked: boolean;
   busy: boolean;
 };
@@ -357,15 +348,12 @@ function CellInspectorFooter({
   canAsk,
   onReview,
   d,
-  justChanged,
-  saving,
-  rerunning,
-  startCorrect,
-  submitChange,
-  handleRerunCell,
+  cell,
   checked,
   busy,
 }: CellInspectorFooterProps) {
+  const { justChanged, saving, rerunning, startCorrect, submitChange, handleRerunCell } = cell;
+
   return (
     <footer className="flex-none flex items-center justify-between gap-2 px-3.5 py-2.5 max-[900px]:pb-[max(10px,env(safe-area-inset-bottom))] border-t border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_45%,var(--card))]">
       <div className="flex items-center gap-1.5 flex-wrap">
@@ -443,18 +431,7 @@ export function CellInspector({
 }: CellInspectorProps) {
   const openEvidence = useOpenEvidence();
   const cell = useCellAnswer({ gridId, spaceId, rowId, columnId, cellSignature, onRowsUpdated, onAskAgain });
-  const {
-    detail: d,
-    loading,
-    error,
-    justChanged,
-    saving,
-    rerunning,
-    startCorrect,
-    submitChange,
-    handleRerunCell,
-    handleReadFileAgain,
-  } = cell;
+  const { detail: d, loading, error, saving, submitChange, handleReadFileAgain } = cell;
   const { editing, setEditing } = cell.form;
   const [showNotes, setShowNotes] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -462,17 +439,8 @@ export function CellInspector({
     setShowNotes(false);
     setShowHistory(false);
   }, [rowId, columnId]);
-  const {
-    asideRef,
-    formWrapRef,
-    answer,
-    isCorrected,
-    checked,
-    busy,
-    evidenceList,
-    proof,
-    showFindingUpfront,
-  } = useCellAnswerState(onClose, d, editing, setEditing);
+  const cellAnswerState = useCellAnswerState(onClose, d, editing, setEditing);
+  const { asideRef, formWrapRef, answer, checked, busy, evidenceList, proof } = cellAnswerState;
   const reasons = answer?.reasons ?? [];
   return (
     <aside
@@ -524,11 +492,8 @@ export function CellInspector({
               handleReadFileAgain={handleReadFileAgain}
               showNotes={showNotes}
               setShowNotes={setShowNotes}
-              answer={answer}
-              isCorrected={isCorrected}
-              busy={busy}
+              cellAnswerState={cellAnswerState}
               proof={proof}
-              showFindingUpfront={showFindingUpfront}
               reasons={reasons}
             />
 
@@ -570,12 +535,7 @@ export function CellInspector({
           canAsk={canAsk}
           onReview={onReview}
           d={d}
-          justChanged={justChanged}
-          saving={saving}
-          rerunning={rerunning}
-          startCorrect={startCorrect}
-          submitChange={submitChange}
-          handleRerunCell={handleRerunCell}
+          cell={cell}
           checked={checked}
           busy={busy}
         />

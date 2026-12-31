@@ -361,20 +361,12 @@ function LogoPlacementField({ logoPosition, setLogoPosition }: LogoPlacementFiel
 }
 
 type SlidePackFilterBarProps = {
-  scopeFilter: "all" | SlidePackScope;
-  setScopeFilter: Dispatch<SetStateAction<"all" | SlidePackScope>>;
-  query: string;
-  setQuery: Dispatch<SetStateAction<string>>;
-  counts: { all: number; global: number; division: number; group: number; space: number };
+  slidePacks: ReturnType<typeof useSlidePacks>;
 };
 
-function SlidePackFilterBar({
-  scopeFilter,
-  setScopeFilter,
-  query,
-  setQuery,
-  counts,
-}: SlidePackFilterBarProps) {
+function SlidePackFilterBar({ slidePacks }: SlidePackFilterBarProps) {
+  const { scopeFilter, setScopeFilter, query, setQuery, counts } = slidePacks;
+
   return (
     <AdminFilterBar
       statusLabel="Slide pack scope"
@@ -400,34 +392,19 @@ type SlidePackListProps = {
   details: Record<string, SlidePackDetail>;
   iconQuery: string;
   setIconQuery: Dispatch<SetStateAction<string>>;
-  toggleExpand: (packId: string) => Promise<void>;
-  busyId: string | null;
-  handleSetDefault: (pack: SlidePack, nextDefault: boolean) => Promise<void>;
-  handleToggleEnabled: (pack: SlidePack) => Promise<void>;
-  handleArchive: (pack: SlidePack) => Promise<void>;
+  slidePackActions: ReturnType<typeof useSlidePackActions>;
 };
 
 type SlidePackCardHeaderProps = {
-  toggleExpand: (packId: string) => Promise<void>;
-  busyId: string | null;
-  handleSetDefault: (pack: SlidePack, nextDefault: boolean) => Promise<void>;
-  handleToggleEnabled: (pack: SlidePack) => Promise<void>;
-  handleArchive: (pack: SlidePack) => Promise<void>;
+  slidePackActions: ReturnType<typeof useSlidePackActions>;
   pack: SlidePack;
   expanded: boolean;
   swatches: [string, string][];
 };
 
-function SlidePackCardHeader({
-  toggleExpand,
-  busyId,
-  handleSetDefault,
-  handleToggleEnabled,
-  handleArchive,
-  pack,
-  expanded,
-  swatches,
-}: SlidePackCardHeaderProps) {
+function SlidePackCardHeader({ slidePackActions, pack, expanded, swatches }: SlidePackCardHeaderProps) {
+  const { toggleExpand, busyId, handleSetDefault, handleToggleEnabled, handleArchive } = slidePackActions;
+
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1">
@@ -550,11 +527,7 @@ function SlidePackList({
   details,
   iconQuery,
   setIconQuery,
-  toggleExpand,
-  busyId,
-  handleSetDefault,
-  handleToggleEnabled,
-  handleArchive,
+  slidePackActions,
 }: SlidePackListProps) {
   return (
     <div className="flex flex-col gap-3">
@@ -584,11 +557,7 @@ function SlidePackList({
             )}
           >
             <SlidePackCardHeader
-              toggleExpand={toggleExpand}
-              busyId={busyId}
-              handleSetDefault={handleSetDefault}
-              handleToggleEnabled={handleToggleEnabled}
-              handleArchive={handleArchive}
+              slidePackActions={slidePackActions}
               pack={pack}
               expanded={expanded}
               swatches={swatches}
@@ -812,13 +781,30 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<SlidePackScope>("global");
   const [divisionId, setDivisionId] = useState("");
-  const { load, packs, scopeFilter, setScopeFilter, query, setQuery, filtered, counts, canCreate } =
-    useSlidePacks({ spaces, res, setRes, setLoading, setError, setScope, setDivisionId, setGroupId });
+  const slidePacks = useSlidePacks({
+    spaces,
+    res,
+    setRes,
+    setLoading,
+    setError,
+    setScope,
+    setDivisionId,
+    setGroupId,
+  });
+  const { load, packs, filtered, canCreate } = slidePacks;
   const [iconQuery, setIconQuery] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, SlidePackDetail>>({});
-  const { toggleExpand, notice, setNotice, busyId, handleSetDefault, handleToggleEnabled, handleArchive } =
-    useSlidePackActions({ setError, load, expandedId, setExpandedId, details, setDetails, setIconQuery });
+  const slidePackActions = useSlidePackActions({
+    setError,
+    load,
+    expandedId,
+    setExpandedId,
+    details,
+    setDetails,
+    setIconQuery,
+  });
+  const { notice, setNotice } = slidePackActions;
   const [submitting, setSubmitting] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
@@ -1010,13 +996,7 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
         </div>
       )}
 
-      <SlidePackFilterBar
-        scopeFilter={scopeFilter}
-        setScopeFilter={setScopeFilter}
-        query={query}
-        setQuery={setQuery}
-        counts={counts}
-      />
+      <SlidePackFilterBar slidePacks={slidePacks} />
 
       {loading && !packs.length ? (
         <div className="py-6 text-center text-[13px] text-[var(--muted-text)]">Loading slide packs…</div>
@@ -1033,11 +1013,7 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
           details={details}
           iconQuery={iconQuery}
           setIconQuery={setIconQuery}
-          toggleExpand={toggleExpand}
-          busyId={busyId}
-          handleSetDefault={handleSetDefault}
-          handleToggleEnabled={handleToggleEnabled}
-          handleArchive={handleArchive}
+          slidePackActions={slidePackActions}
         />
       )}
     </div>

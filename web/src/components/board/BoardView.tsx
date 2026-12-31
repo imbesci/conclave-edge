@@ -160,9 +160,7 @@ type WidgetCardHeaderProps = {
     done?: string,
   ) => Promise<boolean>;
   widgets: Widget[];
-  reorder: (id: string, to: number) => void;
-  setDialog: Dispatch<SetStateAction<{ open: boolean; widget: Widget | null }>>;
-  remove: (w: Widget) => Promise<void>;
+  boardEdits: ReturnType<typeof useBoardEdits>;
   setSharing: Dispatch<SetStateAction<Widget | null>>;
   setDragged: Dispatch<SetStateAction<string | null>>;
   setOver: Dispatch<SetStateAction<string | null>>;
@@ -174,15 +172,15 @@ function WidgetCardHeader({
   refresh,
   apply,
   widgets,
-  reorder,
-  setDialog,
-  remove,
+  boardEdits,
   setSharing,
   setDragged,
   setOver,
   w,
   i,
 }: WidgetCardHeaderProps) {
+  const { reorder, setDialog, remove } = boardEdits;
+
   return (
     <header
       draggable
@@ -280,7 +278,8 @@ export function BoardView({
     widgetsApi.refresh,
   );
   const widgets = board?.widgets ?? [];
-  const { reorder, dialog, setDialog, save, remove } = useBoardEdits(widgetId, apply, widgets);
+  const boardEdits = useBoardEdits(widgetId, apply, widgets);
+  const { reorder, dialog, setDialog, save } = boardEdits;
   const live = widgets.filter((w) => w.spec.type === "data").map((w) => w.widget_id);
   const [making, setMaking] = useState(false);
   const [sharing, setSharing] = useState<Widget | null>(null);
@@ -354,9 +353,7 @@ export function BoardView({
                 refresh={refresh}
                 apply={apply}
                 widgets={widgets}
-                reorder={reorder}
-                setDialog={setDialog}
-                remove={remove}
+                boardEdits={boardEdits}
                 setSharing={setSharing}
                 setDragged={setDragged}
                 setOver={setOver}

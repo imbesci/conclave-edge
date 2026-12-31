@@ -590,24 +590,13 @@ type MemoryTabsProps = {
   shares: { incoming: MemoryShare[]; outgoing: MemoryShare[] };
   tab: MemoriesTab;
   setTab: Dispatch<SetStateAction<MemoriesTab>>;
-  personalMemories: GovernedMemory[];
-  spaceMemories: GovernedMemory[];
-  divisionMemories: GovernedMemory[];
-  candidateMemories: GovernedMemory[];
-  pendingRequests: MemoryChangeRequest[];
+  visibleMemoriesState: ReturnType<typeof useVisibleMemories>;
 };
 
-function MemoryTabs({
-  navigate,
-  shares,
-  tab,
-  setTab,
-  personalMemories,
-  spaceMemories,
-  divisionMemories,
-  candidateMemories,
-  pendingRequests,
-}: MemoryTabsProps) {
+function MemoryTabs({ navigate, shares, tab, setTab, visibleMemoriesState }: MemoryTabsProps) {
+  const { personalMemories, spaceMemories, divisionMemories, candidateMemories, pendingRequests } =
+    visibleMemoriesState;
+
   return (
     <Tabs
       label="Memory governance scopes"
@@ -632,23 +621,13 @@ type MemoryFiltersProps = {
   query: string;
   setQuery: Dispatch<SetStateAction<string>>;
   tab: MemoriesTab;
-  personalMemories: GovernedMemory[];
-  personalOnlyCount: number;
-  sessionOnlyCount: number;
-  scopeFilter: PersonalScopeFilter;
-  setScopeFilter: Dispatch<SetStateAction<PersonalScopeFilter>>;
+  visibleMemoriesState: ReturnType<typeof useVisibleMemories>;
 };
 
-function MemoryFilters({
-  query,
-  setQuery,
-  tab,
-  personalMemories,
-  personalOnlyCount,
-  sessionOnlyCount,
-  scopeFilter,
-  setScopeFilter,
-}: MemoryFiltersProps) {
+function MemoryFilters({ query, setQuery, tab, visibleMemoriesState }: MemoryFiltersProps) {
+  const { personalMemories, personalOnlyCount, sessionOnlyCount, scopeFilter, setScopeFilter } =
+    visibleMemoriesState;
+
   return (
     <div className="page-filters">
       <div className="page-search" style={{ flex: "0 1 360px", maxWidth: 420 }}>
@@ -749,10 +728,7 @@ type NewMemoryDetailsProps = {
   setNewKind: Dispatch<SetStateAction<MemoryKind>>;
   newAuthority: MemoryAuthority;
   setNewAuthority: Dispatch<SetStateAction<MemoryAuthority>>;
-  newSubjectKey: string;
-  setNewSubjectKey: Dispatch<SetStateAction<string>>;
-  newKeywords: string;
-  setNewKeywords: Dispatch<SetStateAction<string>>;
+  newMemoryForm: ReturnType<typeof useNewMemoryForm>;
 };
 
 function NewMemoryDetails({
@@ -760,11 +736,10 @@ function NewMemoryDetails({
   setNewKind,
   newAuthority,
   setNewAuthority,
-  newSubjectKey,
-  setNewSubjectKey,
-  newKeywords,
-  setNewKeywords,
+  newMemoryForm,
 }: NewMemoryDetailsProps) {
+  const { newSubjectKey, setNewSubjectKey, newKeywords, setNewKeywords } = newMemoryForm;
+
   return (
     <div
       style={{
@@ -1001,9 +976,7 @@ type PublishRequestsListProps = {
   me: Person;
   requests: MemoryChangeRequest[];
   loadAll: () => Promise<void>;
-  attestedReqs: Record<string, boolean>;
-  setAttestedReqs: Dispatch<SetStateAction<Record<string, boolean>>>;
-  handleDecideRequest: (req: MemoryChangeRequest, allow: boolean) => Promise<void>;
+  publishRequests: ReturnType<typeof usePublishRequests>;
 };
 
 type PublishRequestActionsProps = {
@@ -1067,14 +1040,9 @@ function PublishRequestActions({
   );
 }
 
-function PublishRequestsList({
-  me,
-  requests,
-  loadAll,
-  attestedReqs,
-  setAttestedReqs,
-  handleDecideRequest,
-}: PublishRequestsListProps) {
+function PublishRequestsList({ me, requests, loadAll, publishRequests }: PublishRequestsListProps) {
+  const { attestedReqs, setAttestedReqs, handleDecideRequest } = publishRequests;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       {requests.length === 0 ? (
@@ -1209,9 +1177,7 @@ type MemoryListProps = {
   selectedId: string | null;
   setSelectedId: Dispatch<SetStateAction<string | null>>;
   visibleMemories: GovernedMemory[];
-  handleConfirmCandidate: (m: GovernedMemory) => Promise<void>;
-  handleUndo: (m: GovernedMemory) => Promise<void>;
-  handleDelete: (m: GovernedMemory) => Promise<void>;
+  memoryActions: ReturnType<typeof useMemoryActions>;
 };
 
 type MemoryRowHeaderProps = { m: GovernedMemory; derived: boolean; clippedBody: string };
@@ -1285,13 +1251,13 @@ function MemoryRowHeader({ m, derived, clippedBody }: MemoryRowHeaderProps) {
 }
 
 type MemoryRowFooterProps = {
-  handleConfirmCandidate: (m: GovernedMemory) => Promise<void>;
-  handleUndo: (m: GovernedMemory) => Promise<void>;
-  handleDelete: (m: GovernedMemory) => Promise<void>;
+  memoryActions: ReturnType<typeof useMemoryActions>;
   m: GovernedMemory;
 };
 
-function MemoryRowFooter({ handleConfirmCandidate, handleUndo, handleDelete, m }: MemoryRowFooterProps) {
+function MemoryRowFooter({ memoryActions, m }: MemoryRowFooterProps) {
+  const { handleConfirmCandidate, handleUndo, handleDelete } = memoryActions;
+
   return (
     <div
       style={{
@@ -1336,9 +1302,7 @@ function MemoryList({
   selectedId,
   setSelectedId,
   visibleMemories,
-  handleConfirmCandidate,
-  handleUndo,
-  handleDelete,
+  memoryActions,
 }: MemoryListProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1419,12 +1383,7 @@ function MemoryList({
                 {m.untrusted && <Badge variant="warning">Untrusted data</Badge>}
               </div>
 
-              <MemoryRowFooter
-                handleConfirmCandidate={handleConfirmCandidate}
-                handleUndo={handleUndo}
-                handleDelete={handleDelete}
-                m={m}
-              />
+              <MemoryRowFooter memoryActions={memoryActions} m={m} />
             </div>
           );
         })
@@ -1731,25 +1690,13 @@ type ShareMemoryFormProps = {
   me: Person;
   people: Person[];
   setShareOpen: Dispatch<SetStateAction<boolean>>;
-  shareRecipients: string;
-  setShareRecipients: Dispatch<SetStateAction<string>>;
-  shareNote: string;
-  setShareNote: Dispatch<SetStateAction<string>>;
-  sharing: boolean;
-  handleShareSubmit: (e: React.FormEvent) => Promise<void>;
+  memoryActions: ReturnType<typeof useMemoryActions>;
 };
 
-function ShareMemoryForm({
-  me,
-  people,
-  setShareOpen,
-  shareRecipients,
-  setShareRecipients,
-  shareNote,
-  setShareNote,
-  sharing,
-  handleShareSubmit,
-}: ShareMemoryFormProps) {
+function ShareMemoryForm({ me, people, setShareOpen, memoryActions }: ShareMemoryFormProps) {
+  const { shareRecipients, setShareRecipients, shareNote, setShareNote, sharing, handleShareSubmit } =
+    memoryActions;
+
   return (
     <form
       onSubmit={(e) => void handleShareSubmit(e)}
@@ -1828,10 +1775,7 @@ type PublishMemoryFormProps = {
   setPublishTargetId: Dispatch<SetStateAction<string>>;
   publishAuthority: MemoryAuthority;
   setPublishAuthority: Dispatch<SetStateAction<MemoryAuthority>>;
-  publishRationale: string;
-  setPublishRationale: Dispatch<SetStateAction<string>>;
-  publishing: boolean;
-  handlePublishSubmit: (e: React.FormEvent) => Promise<void>;
+  publishRequests: ReturnType<typeof usePublishRequests>;
   nonPersonalSpaces: Space[];
 };
 
@@ -1845,12 +1789,11 @@ function PublishMemoryForm({
   setPublishTargetId,
   publishAuthority,
   setPublishAuthority,
-  publishRationale,
-  setPublishRationale,
-  publishing,
-  handlePublishSubmit,
+  publishRequests,
   nonPersonalSpaces,
 }: PublishMemoryFormProps) {
+  const { publishRationale, setPublishRationale, publishing, handlePublishSubmit } = publishRequests;
+
   return (
     <form
       onSubmit={(e) => void handlePublishSubmit(e)}
@@ -2036,14 +1979,7 @@ type NewMemoryFormProps = {
   setNewBody: Dispatch<SetStateAction<string>>;
   newKind: MemoryKind;
   setNewKind: Dispatch<SetStateAction<MemoryKind>>;
-  newSubjectKey: string;
-  setNewSubjectKey: Dispatch<SetStateAction<string>>;
-  newKeywords: string;
-  setNewKeywords: Dispatch<SetStateAction<string>>;
-  newOptIn: boolean;
-  setNewOptIn: Dispatch<SetStateAction<boolean>>;
-  savingNew: boolean;
-  handleCreate: (e: React.FormEvent) => Promise<void>;
+  newMemoryForm: ReturnType<typeof useNewMemoryForm>;
 };
 
 function NewMemoryForm({
@@ -2056,15 +1992,10 @@ function NewMemoryForm({
   setNewBody,
   newKind,
   setNewKind,
-  newSubjectKey,
-  setNewSubjectKey,
-  newKeywords,
-  setNewKeywords,
-  newOptIn,
-  setNewOptIn,
-  savingNew,
-  handleCreate,
+  newMemoryForm,
 }: NewMemoryFormProps) {
+  const { newOptIn, setNewOptIn, savingNew, handleCreate } = newMemoryForm;
+
   return (
     <form
       onSubmit={(e) => void handleCreate(e)}
@@ -2100,10 +2031,7 @@ function NewMemoryForm({
         setNewKind={setNewKind}
         newAuthority={newAuthority}
         setNewAuthority={setNewAuthority}
-        newSubjectKey={newSubjectKey}
-        setNewSubjectKey={setNewSubjectKey}
-        newKeywords={newKeywords}
-        setNewKeywords={setNewKeywords}
+        newMemoryForm={newMemoryForm}
       />
       {newAuthority === "directive" && (
         <label className="lbl" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
@@ -2161,35 +2089,14 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     if (selectedId) void loadDetail(selectedId);
     else setDetail(null);
   }, [selectedId, loadDetail]);
-  const {
-    personalMemories,
-    personalOnlyCount,
-    sessionOnlyCount,
-    spaceMemories,
-    divisionMemories,
-    candidateMemories,
-    pendingRequests,
-    scopeFilter,
-    setScopeFilter,
-    visibleMemories,
-  } = useVisibleMemories(memories, requests, tab);
+  const visibleMemoriesState = useVisibleMemories(memories, requests, tab);
+  const { visibleMemories } = visibleMemoriesState;
   const [newAuthority, setNewAuthority] = useState<MemoryAuthority>("directive");
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newBody, setNewBody] = useState("");
   const [newKind, setNewKind] = useState<MemoryKind>("preference");
-  const {
-    newSubjectKey,
-    setNewSubjectKey,
-    newKeywords,
-    setNewKeywords,
-    newOptIn,
-    setNewOptIn,
-    savingNew,
-    handleCreate,
-    promotingPersonal,
-    handlePromoteSessionToPersonal,
-  } = useNewMemoryForm({
+  const newMemoryForm = useNewMemoryForm({
     loadAll,
     setSelectedId,
     setCreating,
@@ -2200,6 +2107,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     newKind,
     newAuthority,
   });
+  const { promotingPersonal, handlePromoteSessionToPersonal } = newMemoryForm;
   const { savingEdit, handleSaveEdit } = useMemoryEdit({
     editAuthority,
     loadAll,
@@ -2211,32 +2119,21 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     editOptIn,
     loadDetail,
   });
-  const {
-    handleConfirmCandidate,
-    handleUndo,
-    handleDelete,
-    shareRecipients,
-    setShareRecipients,
-    shareNote,
-    setShareNote,
-    sharing,
-    handleShareSubmit,
-  } = useMemoryActions({ loadAll, selectedId, setSelectedId, detail, setShareOpen, loadDetail });
+  const memoryActions = useMemoryActions({
+    loadAll,
+    selectedId,
+    setSelectedId,
+    detail,
+    setShareOpen,
+    loadDetail,
+  });
+  const { handleConfirmCandidate, handleDelete } = memoryActions;
   const [publishAuthority, setPublishAuthority] = useState<MemoryAuthority>("directive");
   const [publishKind, setPublishKind] = useState<
     "publish_division" | "publish_space" | "upgrade_room_directive"
   >("publish_division");
   const [publishTargetId, setPublishTargetId] = useState("");
-  const {
-    publishRationale,
-    setPublishRationale,
-    publishing,
-    handlePublishSubmit,
-    handleRespondShare,
-    attestedReqs,
-    setAttestedReqs,
-    handleDecideRequest,
-  } = usePublishRequests({
+  const publishRequests = usePublishRequests({
     loadAll,
     detail,
     setPublishOpen,
@@ -2245,6 +2142,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     publishTargetId,
     publishAuthority,
   });
+  const { handleRespondShare } = publishRequests;
   const nonPersonalSpaces = useMemo(() => spaces.filter((s) => s.kind !== "personal" && !s.closed), [spaces]);
   const detailDerived = detail ? isTitleDerivedFromBody(detail.title, detail.body) : false;
   const detailScope = detail ? memoryScopeMeta(detail.effective_scope || detail.scope) : null;
@@ -2267,11 +2165,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
           shares={shares}
           tab={tab}
           setTab={setTab}
-          personalMemories={personalMemories}
-          spaceMemories={spaceMemories}
-          divisionMemories={divisionMemories}
-          candidateMemories={candidateMemories}
-          pendingRequests={pendingRequests}
+          visibleMemoriesState={visibleMemoriesState}
         />
       }
     >
@@ -2280,11 +2174,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
           query={query}
           setQuery={setQuery}
           tab={tab}
-          personalMemories={personalMemories}
-          personalOnlyCount={personalOnlyCount}
-          sessionOnlyCount={sessionOnlyCount}
-          scopeFilter={scopeFilter}
-          setScopeFilter={setScopeFilter}
+          visibleMemoriesState={visibleMemoriesState}
         />
 
         {creating && (
@@ -2298,14 +2188,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
             setNewBody={setNewBody}
             newKind={newKind}
             setNewKind={setNewKind}
-            newSubjectKey={newSubjectKey}
-            setNewSubjectKey={setNewSubjectKey}
-            newKeywords={newKeywords}
-            setNewKeywords={setNewKeywords}
-            newOptIn={newOptIn}
-            setNewOptIn={setNewOptIn}
-            savingNew={savingNew}
-            handleCreate={handleCreate}
+            newMemoryForm={newMemoryForm}
           />
         )}
 
@@ -2318,9 +2201,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
             me={me}
             requests={requests}
             loadAll={loadAll}
-            attestedReqs={attestedReqs}
-            setAttestedReqs={setAttestedReqs}
-            handleDecideRequest={handleDecideRequest}
+            publishRequests={publishRequests}
           />
         )}
 
@@ -2341,9 +2222,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
               selectedId={selectedId}
               setSelectedId={setSelectedId}
               visibleMemories={visibleMemories}
-              handleConfirmCandidate={handleConfirmCandidate}
-              handleUndo={handleUndo}
-              handleDelete={handleDelete}
+              memoryActions={memoryActions}
             />
 
             {(detail || detailLoading) && (
@@ -2424,12 +2303,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                           me={me}
                           people={people}
                           setShareOpen={setShareOpen}
-                          shareRecipients={shareRecipients}
-                          setShareRecipients={setShareRecipients}
-                          shareNote={shareNote}
-                          setShareNote={setShareNote}
-                          sharing={sharing}
-                          handleShareSubmit={handleShareSubmit}
+                          memoryActions={memoryActions}
                         />
                       )}
 
@@ -2444,10 +2318,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                           setPublishTargetId={setPublishTargetId}
                           publishAuthority={publishAuthority}
                           setPublishAuthority={setPublishAuthority}
-                          publishRationale={publishRationale}
-                          setPublishRationale={setPublishRationale}
-                          publishing={publishing}
-                          handlePublishSubmit={handlePublishSubmit}
+                          publishRequests={publishRequests}
                           nonPersonalSpaces={nonPersonalSpaces}
                         />
                       )}

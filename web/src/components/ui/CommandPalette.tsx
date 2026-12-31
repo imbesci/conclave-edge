@@ -360,9 +360,7 @@ type AddSearchHitEntriesOptions = {
   currentSpace: Space | null | undefined;
   cbRef: RefObject<CommandPaletteProps>;
   scopedSpace: Space | null;
-  response: SearchResponse | null;
-  trimmed: string;
-  closeAnd: (fn: () => void) => void;
+  paletteSearch: ReturnType<typeof usePaletteSearch>;
   plainQuery: string;
   out: Entry[];
   instantRoomIds: Set<string>;
@@ -372,13 +370,13 @@ function addSearchHitEntries({
   currentSpace,
   cbRef,
   scopedSpace,
-  response,
-  trimmed,
-  closeAnd,
+  paletteSearch,
   plainQuery,
   out,
   instantRoomIds,
 }: AddSearchHitEntriesOptions) {
+  const { response, trimmed, closeAnd } = paletteSearch;
+
   for (const grp of response?.groups ?? []) {
     for (const hit of grp.items) {
       if (hit.kind === "room" && instantRoomIds.has(hit.id)) continue;
@@ -649,12 +647,12 @@ function SearchFilters({ inputRef, setQuery }: SearchFiltersProps) {
 
 type PaletteResultsProps = {
   openInNewTabRef: RefObject<boolean>;
-  grouped: { name: string; items: Entry[] }[];
-  openHrefInNewTab: (href: string) => void;
-  noResults: boolean;
+  paletteController: ReturnType<typeof usePaletteController>;
 };
 
-function PaletteResults({ openInNewTabRef, grouped, openHrefInNewTab, noResults }: PaletteResultsProps) {
+function PaletteResults({ openInNewTabRef, paletteController }: PaletteResultsProps) {
+  const { grouped, openHrefInNewTab, noResults } = paletteController;
+
   return (
     <Command.List className="min-h-0 flex-1 overflow-y-auto px-2 pb-2.5 pt-1.5">
       <Command.Empty className="cmdk-empty px-3 pb-2.5 pt-4">
@@ -853,18 +851,7 @@ function usePaletteController({
   problemsBanner: string | null;
   incompleteBanner: "Some sources took too long. Narrow your search for complete results." | null;
 } {
-  const {
-    response,
-    searching,
-    searchError,
-    setRetryTick,
-    trimmed,
-    activeFilter,
-    filterSuggestions,
-    closeAnd,
-    memberSpaces,
-    recentSpaces,
-  } = usePaletteSearch({
+  const paletteSearch = usePaletteSearch({
     open,
     onOpenChange,
     spaces,
@@ -879,6 +866,18 @@ function usePaletteController({
     setScopedSpace,
     setSelectedKey,
   });
+  const {
+    response,
+    searching,
+    searchError,
+    setRetryTick,
+    trimmed,
+    activeFilter,
+    filterSuggestions,
+    closeAnd,
+    memberSpaces,
+    recentSpaces,
+  } = paletteSearch;
   const plainQuery = useMemo(() => stripFilterTokens(trimmed), [trimmed]);
   const qLower = plainQuery.toLowerCase();
   const entries: Entry[] = useMemo(() => {
@@ -1053,9 +1052,7 @@ function usePaletteController({
       currentSpace,
       cbRef,
       scopedSpace,
-      response,
-      trimmed,
-      closeAnd,
+      paletteSearch,
       plainQuery,
       out,
       instantRoomIds,
@@ -1131,22 +1128,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   const peopleSeqRef = useRef(0);
   const [query, setQuery] = useState("");
   const [scopedSpace, setScopedSpace] = useState<Space | null>(null);
-  const {
-    searching,
-    searchError,
-    setRetryTick,
-    trimmed,
-    closeAnd,
-    activeKey,
-    grouped,
-    openHrefInNewTab,
-    handleInputKeyDown,
-    modal,
-    contentProps,
-    noResults,
-    problemsBanner,
-    incompleteBanner,
-  } = usePaletteController({
+  const paletteController = usePaletteController({
     open,
     onOpenChange,
     spaces,
@@ -1168,6 +1150,19 @@ export function CommandPalette(props: CommandPaletteProps) {
     scopedSpace,
     setScopedSpace,
   });
+  const {
+    searching,
+    searchError,
+    setRetryTick,
+    trimmed,
+    closeAnd,
+    activeKey,
+    handleInputKeyDown,
+    modal,
+    contentProps,
+    problemsBanner,
+    incompleteBanner,
+  } = paletteController;
   const openInNewTabRef = useRef(false);
   return (
     <Dialog.Root open={open} modal={modal} onOpenChange={onOpenChange}>
@@ -1237,12 +1232,7 @@ export function CommandPalette(props: CommandPaletteProps) {
                 </div>
               )}
 
-              <PaletteResults
-                openInNewTabRef={openInNewTabRef}
-                grouped={grouped}
-                openHrefInNewTab={openHrefInNewTab}
-                noResults={noResults}
-              />
+              <PaletteResults openInNewTabRef={openInNewTabRef} paletteController={paletteController} />
 
               <PaletteFooter
                 currentSpace={currentSpace}

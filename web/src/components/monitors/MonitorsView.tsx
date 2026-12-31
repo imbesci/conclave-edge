@@ -269,10 +269,7 @@ function MonitorStateBadge({ navigate, detail }: MonitorStateBadgeProps) {
 type MonitorOptionsMenuProps = {
   detail: MonitorDetail;
   load: (silent?: boolean) => Promise<void>;
-  setEditOpen: Dispatch<SetStateAction<boolean>>;
-  setConfirmDelete: Dispatch<SetStateAction<boolean>>;
-  busyAction: string | null;
-  runAction: (action: MonitorAction, successMsg: string) => Promise<void>;
+  monitorDetail: ReturnType<typeof useMonitorDetail>;
   isCreator: boolean;
   isFollowing: boolean;
   canTakeOver: boolean;
@@ -282,15 +279,14 @@ type MonitorOptionsMenuProps = {
 function MonitorOptionsMenu({
   detail,
   load,
-  setEditOpen,
-  setConfirmDelete,
-  busyAction,
-  runAction,
+  monitorDetail,
   isCreator,
   isFollowing,
   canTakeOver,
   canCheckNow,
 }: MonitorOptionsMenuProps) {
+  const { setEditOpen, setConfirmDelete, busyAction, runAction } = monitorDetail;
+
   return (
     <>
       {detail.state === "confirm" && isCreator && (
@@ -830,19 +826,12 @@ function EditMonitorModal({
 
 type DeleteMonitorDialogProps = {
   detail: MonitorDetail;
-  confirmDelete: boolean;
-  setConfirmDelete: Dispatch<SetStateAction<boolean>>;
-  busyAction: string | null;
-  handleDelete: () => Promise<void>;
+  monitorDetail: ReturnType<typeof useMonitorDetail>;
 };
 
-function DeleteMonitorDialog({
-  detail,
-  confirmDelete,
-  setConfirmDelete,
-  busyAction,
-  handleDelete,
-}: DeleteMonitorDialogProps) {
+function DeleteMonitorDialog({ detail, monitorDetail }: DeleteMonitorDialogProps) {
+  const { confirmDelete, setConfirmDelete, busyAction, handleDelete } = monitorDetail;
+
   return (
     <MonitorDialog
       open={confirmDelete}
@@ -883,18 +872,7 @@ function MonitorDetailPage({
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
-  const {
-    load,
-    editOpen,
-    setEditOpen,
-    confirmDelete,
-    setConfirmDelete,
-    busyAction,
-    runAction,
-    handleDelete,
-    latestByCell,
-    historyByCell,
-  } = useMonitorDetail({
+  const monitorDetail = useMonitorDetail({
     monitorId,
     navigate,
     onNotificationsChanged,
@@ -904,6 +882,7 @@ function MonitorDetailPage({
     setMissing,
     setError,
   });
+  const { load, editOpen, setEditOpen, busyAction, runAction, latestByCell, historyByCell } = monitorDetail;
   const conditionTextById = useMemo(
     () => new Map((detail?.conditions ?? []).map((c) => [c.id, c.text])),
     [detail?.conditions],
@@ -952,10 +931,7 @@ function MonitorDetailPage({
         <MonitorOptionsMenu
           detail={detail}
           load={load}
-          setEditOpen={setEditOpen}
-          setConfirmDelete={setConfirmDelete}
-          busyAction={busyAction}
-          runAction={runAction}
+          monitorDetail={monitorDetail}
           isCreator={isCreator}
           isFollowing={isFollowing}
           canTakeOver={canTakeOver}
@@ -1024,13 +1000,7 @@ function MonitorDetailPage({
         setEditOpen={setEditOpen}
       />
 
-      <DeleteMonitorDialog
-        detail={detail}
-        confirmDelete={confirmDelete}
-        setConfirmDelete={setConfirmDelete}
-        busyAction={busyAction}
-        handleDelete={handleDelete}
-      />
+      <DeleteMonitorDialog detail={detail} monitorDetail={monitorDetail} />
     </Page>
   );
 }

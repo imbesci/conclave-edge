@@ -335,10 +335,7 @@ type UsePlatformActionsOptions = {
   form: PlatformForm;
   setForm: Dispatch<SetStateAction<PlatformForm>>;
   formRef: RefObject<PlatformForm>;
-  baseRef: RefObject<{ version: number; form: PlatformForm } | null>;
-  takeOver: (latest: PlatformConfig) => boolean;
-  setOthersChanged: Dispatch<SetStateAction<boolean>>;
-  changed: (keyof PlatformForm)[];
+  platformFormState: ReturnType<typeof usePlatformForm>;
   changedNames: string[];
   reason: string;
   setReason: Dispatch<SetStateAction<string>>;
@@ -352,16 +349,15 @@ function usePlatformActions({
   form,
   setForm,
   formRef,
-  baseRef,
-  takeOver,
-  setOthersChanged,
-  changed,
+  platformFormState,
   changedNames,
   reason,
   setReason,
   savingConfig,
   setSavingConfig,
 }: UsePlatformActionsOptions) {
+  const { baseRef, takeOver, setOthersChanged, changed } = platformFormState;
+
   const savePlatformConfig = async () => {
     const base = baseRef.current;
     if (!(may.models || may.safety) || savingConfig || !base) return;
@@ -664,26 +660,12 @@ type ModelsSectionProps = {
   form: PlatformForm;
   chooseProvider: (next: string) => void;
   orSecret: ProviderSecretStatus | undefined;
-  enabledWords: string;
-  defaultPicker: (
-    field: "lead_model" | "specialist_model",
-    label: string,
-    blank: string | null,
-  ) => JSX.Element;
-  thinkingPicker: (field: "lead_thinking_level" | "subagent_thinking_level", label: string) => JSX.Element;
-  change: (what: Open, of: string, editable: boolean) => JSX.Element;
+  modelPickers: ReturnType<typeof useModelPickers>;
 };
 
-function ModelsSection({
-  may,
-  form,
-  chooseProvider,
-  orSecret,
-  enabledWords,
-  defaultPicker,
-  thinkingPicker,
-  change,
-}: ModelsSectionProps) {
+function ModelsSection({ may, form, chooseProvider, orSecret, modelPickers }: ModelsSectionProps) {
+  const { enabledWords, defaultPicker, thinkingPicker, change } = modelPickers;
+
   return (
     <Section title="Models">
       <Row title="Provider" about="Where the models run.">
@@ -976,9 +958,7 @@ type ModelPoolModalProps = {
   setPoolTab: Dispatch<SetStateAction<ModelPoolProvider | null>>;
   open: Open | null;
   setOpen: Dispatch<SetStateAction<Open | null>>;
-  shownPool: ModelPoolProvider;
-  inUse: ModelPoolProvider | null;
-  done: JSX.Element;
+  modelPickers: ReturnType<typeof useModelPickers>;
 };
 
 function ModelPoolModal({
@@ -989,10 +969,10 @@ function ModelPoolModal({
   setPoolTab,
   open,
   setOpen,
-  shownPool,
-  inUse,
-  done,
+  modelPickers,
 }: ModelPoolModalProps) {
+  const { shownPool, inUse, done } = modelPickers;
+
   return (
     <Modal
       open={open === "models"}
@@ -1222,10 +1202,10 @@ export function AdminPlatformTab({
   const set = <K extends keyof PlatformForm>(field: K, value: PlatformForm[K]) =>
     setForm((f) => ({ ...f, [field]: value }));
   const [builtInModes, setBuiltInModes] = useState<Record<string, string>>({});
+  const platformFormState = usePlatformForm({ platform, form, setForm, formRef, setBuiltInModes });
   const {
     flagged,
     baseRef,
-    takeOver,
     othersChanged,
     setOthersChanged,
     poolTab,
@@ -1233,7 +1213,7 @@ export function AdminPlatformTab({
     chooseProvider,
     changed,
     unsaved,
-  } = usePlatformForm({ platform, form, setForm, formRef, setBuiltInModes });
+  } = platformFormState;
   const changedNames = [...new Set(changed.map((f) => FIELD_NAMES[f] ?? f))];
   const { servers, failed: noCatalog } = useToolCatalog(connectors);
   const { tools, toolsOff } = useAvailableTools(connectors, form, setForm, servers);
@@ -1259,10 +1239,7 @@ export function AdminPlatformTab({
     form,
     setForm,
     formRef,
-    baseRef,
-    takeOver,
-    setOthersChanged,
-    changed,
+    platformFormState,
     changedNames,
     reason,
     setReason,
@@ -1275,18 +1252,8 @@ export function AdminPlatformTab({
   const promptText = prompt ? form[promptKey(prompt.id)] : "";
   const builtIn = prompt?.group === "mode" ? builtInModes[prompt.id] : undefined;
   const mayEdit = may.models || may.safety;
-  const {
-    shownPool,
-    inUse,
-    enabledWords,
-    defaultPicker,
-    thinkingPicker,
-    number,
-    change,
-    done,
-    openrouterKey,
-    setOpenrouterKey,
-  } = useModelPickers({ may, form, set, poolTab, setOpen });
+  const modelPickers = useModelPickers({ may, form, set, poolTab, setOpen });
+  const { number, change, done, openrouterKey, setOpenrouterKey } = modelPickers;
   return (
     <div data-testid="conclave-admin-platform-tab" className="flex flex-col">
       {othersChanged && (
@@ -1310,10 +1277,7 @@ export function AdminPlatformTab({
         form={form}
         chooseProvider={chooseProvider}
         orSecret={orSecret}
-        enabledWords={enabledWords}
-        defaultPicker={defaultPicker}
-        thinkingPicker={thinkingPicker}
-        change={change}
+        modelPickers={modelPickers}
       />
 
       <LimitsSection number={number} />
@@ -1375,9 +1339,7 @@ export function AdminPlatformTab({
         setPoolTab={setPoolTab}
         open={open}
         setOpen={setOpen}
-        shownPool={shownPool}
-        inUse={inUse}
-        done={done}
+        modelPickers={modelPickers}
       />
 
       <ModeInstructionsModal

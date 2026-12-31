@@ -249,9 +249,7 @@ type UseAppNavigationOptions = {
   historyIdxRef: RefObject<number>;
   revertingPopRef: RefObject<boolean>;
   allowPopRef: RefObject<boolean>;
-  setViewportWidth: Dispatch<SetStateAction<number>>;
-  mobileNavOpen: boolean;
-  setMobileNavOpen: Dispatch<SetStateAction<boolean>>;
+  navLayout: ReturnType<typeof useNavLayout>;
 };
 
 function useAppNavigation({
@@ -262,10 +260,10 @@ function useAppNavigation({
   historyIdxRef,
   revertingPopRef,
   allowPopRef,
-  setViewportWidth,
-  mobileNavOpen,
-  setMobileNavOpen,
+  navLayout,
 }: UseAppNavigationOptions) {
+  const { setViewportWidth, mobileNavOpen, setMobileNavOpen } = navLayout;
+
   const navigate = useCallback((next: AppRoute, replace = false, opts?: { confirmed?: boolean }) => {
     const curUrl = routePath(routeRef.current);
     const url = routePath(next);
@@ -810,9 +808,7 @@ type UseNotificationUpdatesOptions = {
   showArchived: boolean;
   activeSpaceId: string | null;
   spacesAskedAtRef: RefObject<number>;
-  pendingAskedAtRef: RefObject<number>;
-  pendingFailedRef: RefObject<boolean>;
-  refreshPending: () => Promise<void>;
+  pendingApprovalsState: ReturnType<typeof usePendingApprovals>;
   refreshSpaces: (archived?: boolean, withPending?: boolean) => Promise<Space[] | null>;
   unread: ReturnType<typeof useUnread>;
   bootstrapSession: (isReauthAttempt?: boolean) => Promise<void>;
@@ -827,13 +823,13 @@ function useNotificationUpdates({
   showArchived,
   activeSpaceId,
   spacesAskedAtRef,
-  pendingAskedAtRef,
-  pendingFailedRef,
-  refreshPending,
+  pendingApprovalsState,
   refreshSpaces,
   unread,
   bootstrapSession,
 }: UseNotificationUpdatesOptions) {
+  const { pendingAskedAtRef, pendingFailedRef, refreshPending } = pendingApprovalsState;
+
   useEffect(() => {
     void bootstrapSession(false);
   }, []);
@@ -1139,22 +1135,15 @@ function ServerUnreachable({ setAuthChecked, bootstrapSession }: ServerUnreachab
 }
 
 type MobileTopBarProps = {
-  mobileNavOpen: boolean;
-  setCmdOpen: Dispatch<SetStateAction<boolean>>;
-  openMobileNav: () => void;
+  navLayout: ReturnType<typeof useNavLayout>;
   navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
   unread: ReturnType<typeof useUnread>;
   hasUnreadRooms: boolean;
 };
 
-function MobileTopBar({
-  mobileNavOpen,
-  setCmdOpen,
-  openMobileNav,
-  navigate,
-  unread,
-  hasUnreadRooms,
-}: MobileTopBarProps) {
+function MobileTopBar({ navLayout, navigate, unread, hasUnreadRooms }: MobileTopBarProps) {
+  const { mobileNavOpen, setCmdOpen, openMobileNav } = navLayout;
+
   return (
     <div className="mobile-bar" inert={mobileNavOpen || undefined}>
       <Button
@@ -1236,12 +1225,12 @@ function AppSearchView({
 }
 
 type ShortcutsDialogProps = {
-  authMode: "dev" | "alb" | "entra";
-  authError: string | undefined;
-  bootstrapSession: (isReauthAttempt?: boolean) => Promise<void>;
+  sessionBootstrap: ReturnType<typeof useSessionBootstrap>;
 };
 
-function ShortcutsDialog({ authMode, authError, bootstrapSession }: ShortcutsDialogProps) {
+function ShortcutsDialog({ sessionBootstrap }: ShortcutsDialogProps) {
+  const { authMode, authError, bootstrapSession } = sessionBootstrap;
+
   return (
     <Dialog.Root open>
       <Dialog.Portal>
@@ -1286,18 +1275,10 @@ function ShortcutsDialog({ authMode, authError, bootstrapSession }: ShortcutsDia
 type UseNavHistoryOptions = {
   setRoute: Dispatch<SetStateAction<AppRoute>>;
   routeRef: RefObject<AppRoute>;
-  setViewportWidth: Dispatch<SetStateAction<number>>;
-  mobileNavOpen: boolean;
-  setMobileNavOpen: Dispatch<SetStateAction<boolean>>;
+  navLayout: ReturnType<typeof useNavLayout>;
 };
 
-function useNavHistory({
-  setRoute,
-  routeRef,
-  setViewportWidth,
-  mobileNavOpen,
-  setMobileNavOpen,
-}: UseNavHistoryOptions) {
+function useNavHistory({ setRoute, routeRef, navLayout }: UseNavHistoryOptions) {
   const navRef = useRef<HTMLElement>(null);
   const lastWinWidthRef = useRef<number>(window.innerWidth);
   const historyIdxRef = useRef<number>(
@@ -1315,9 +1296,7 @@ function useNavHistory({
     historyIdxRef,
     revertingPopRef,
     allowPopRef,
-    setViewportWidth,
-    mobileNavOpen,
-    setMobileNavOpen,
+    navLayout,
   });
   return { navRef, historyIdxRef, navigate };
 }
@@ -1540,9 +1519,7 @@ type SpaceScreenProps = {
   navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
   showArchived: boolean;
   refreshSpaces: (archived?: boolean, withPending?: boolean) => Promise<Space[] | null>;
-  handleAuthExpired: () => void;
-  handleRoomsChanged: () => void;
-  handleSelectSpace: (sid: string) => void;
+  spaceList: ReturnType<typeof useSpaceList>;
   handleOpenTask: (tid: string) => void;
   unread: ReturnType<typeof useUnread>;
   hasUnreadRooms: boolean;
@@ -1565,9 +1542,7 @@ function SpaceScreen({
   navigate,
   showArchived,
   refreshSpaces,
-  handleAuthExpired,
-  handleRoomsChanged,
-  handleSelectSpace,
+  spaceList,
   handleOpenTask,
   unread,
   hasUnreadRooms,
@@ -1578,6 +1553,8 @@ function SpaceScreen({
   spaceViewRef,
   handleInboxApprovalsChanged,
 }: SpaceScreenProps) {
+  const { handleAuthExpired, handleRoomsChanged, handleSelectSpace } = spaceList;
+
   return (
     <FeaturesProvider features={activeSpaceFeatures}>
       <SpaceContext value={spaceContext}>
@@ -1675,9 +1652,7 @@ type AppScreensProps = {
   modelsCatalog: ModelsCatalog | undefined;
   signInCount: number;
   handleNotificationsChanged: () => void;
-  handleInboxApprovalsChanged: () => void;
-  handleAskAgent: (prompt: string) => void;
-  handleAskInNewChat: (text: string) => Promise<boolean>;
+  workspaceActions: ReturnType<typeof useWorkspaceActions>;
 };
 
 function AppScreens({
@@ -1699,10 +1674,10 @@ function AppScreens({
   modelsCatalog,
   signInCount,
   handleNotificationsChanged,
-  handleInboxApprovalsChanged,
-  handleAskAgent,
-  handleAskInNewChat,
+  workspaceActions,
 }: AppScreensProps) {
+  const { handleInboxApprovalsChanged, handleAskAgent, handleAskInNewChat } = workspaceActions;
+
   return (
     <Suspense
       fallback={
@@ -1949,18 +1924,17 @@ export function App() {
   const boardEnabledRef = useRef(true);
   boardEnabledRef.current = userFeatures.board !== false;
   const [navWidth, setNavWidth] = useState<number>(readNavWidth);
+  const navLayout = useNavLayout(navWidth);
   const {
     navCollapsed,
     setNavCollapsed,
-    setViewportWidth,
     effectiveNavWidth,
     mobileNavOpen,
-    setMobileNavOpen,
     cmdOpen,
     setCmdOpen,
     openMobileNav,
     closeMobileNav,
-  } = useNavLayout(navWidth);
+  } = navLayout;
   const activeSpaceId = route.view === "space" ? route.spaceId : null;
   const [lastSpaceId, setLastSpaceId] = useState<string | null>(activeSpaceId);
   useEffect(() => {
@@ -1982,9 +1956,7 @@ export function App() {
   const { navRef, historyIdxRef, navigate } = useNavHistory({
     setRoute,
     routeRef,
-    setViewportWidth,
-    mobileNavOpen,
-    setMobileNavOpen,
+    navLayout,
   });
   const sessionRef = useRef(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
@@ -1993,7 +1965,7 @@ export function App() {
   const lastCalcPromoRef = useRef(0);
   const lastPageSharesRef = useRef(0);
   const lastWidgetSharesRef = useRef(0);
-  const { pendingAskedAtRef, pendingAskRef, pendingFailedRef, refreshPending } = usePendingApprovals({
+  const pendingApprovalsState = usePendingApprovals({
     sessionRef,
     setPendingApprovals,
     lastToolApprovalsRef,
@@ -2005,18 +1977,12 @@ export function App() {
     pagesEnabledRef,
     boardEnabledRef,
   });
+  const { pendingAskedAtRef, pendingAskRef, refreshPending } = pendingApprovalsState;
   const [reauthOverlay, setReauthOverlay] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const spacesAskedAtRef = useRef(0);
   const spacesAskRef = useRef({ asked: 0, shown: 0 });
-  const {
-    refreshSpaces,
-    handleAuthExpired,
-    handleRoomsChanged,
-    handleToldRoomsChanged,
-    handleToldPendingChanged,
-    handleSelectSpace,
-  } = useSpaceList({
+  const spaceList = useSpaceList({
     sessionRef,
     me,
     reauthOverlay,
@@ -2029,6 +1995,13 @@ export function App() {
     pendingAskedAtRef,
     refreshPending,
   });
+  const {
+    refreshSpaces,
+    handleAuthExpired,
+    handleToldRoomsChanged,
+    handleToldPendingChanged,
+    handleSelectSpace,
+  } = spaceList;
   const handleOpenTask = useCallback((tid: string) => navigate({ view: "task", taskId: tid }), [navigate]);
   const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
   const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
@@ -2116,17 +2089,7 @@ export function App() {
     setCmdOpen(false);
     lastSpaceIdRef.current = null;
   }, []);
-  const {
-    spaceViewRef,
-    authMode,
-    authChecked,
-    setAuthChecked,
-    unreachable,
-    signInCount,
-    authError,
-    setAuthError,
-    bootstrapSession,
-  } = useSessionBootstrap({
+  const sessionBootstrap = useSessionBootstrap({
     applyThemeFromServer,
     setRoute,
     routeRef,
@@ -2151,6 +2114,17 @@ export function App() {
     setModelsCatalog,
     forgetPerson,
   });
+  const {
+    spaceViewRef,
+    authMode,
+    authChecked,
+    setAuthChecked,
+    unreachable,
+    signInCount,
+    authError,
+    setAuthError,
+    bootstrapSession,
+  } = sessionBootstrap;
   const handleNotificationsChanged = useNotificationUpdates({
     sessionRef,
     me,
@@ -2160,22 +2134,12 @@ export function App() {
     showArchived,
     activeSpaceId,
     spacesAskedAtRef,
-    pendingAskedAtRef,
-    pendingFailedRef,
-    refreshPending,
+    pendingApprovalsState,
     refreshSpaces,
     unread,
     bootstrapSession,
   });
-  const {
-    handleInboxApprovalsChanged,
-    handleOpenSearchPage,
-    handleAskAgent,
-    handleAskInNewChat,
-    handleNewPersonalSession,
-    handleRenameSession,
-    handleArchiveSession,
-  } = useWorkspaceActions({
+  const workspaceActions = useWorkspaceActions({
     spaceViewRef,
     lastSpaceIdRef,
     route,
@@ -2188,6 +2152,14 @@ export function App() {
     refreshSpaces,
     unread,
   });
+  const {
+    handleInboxApprovalsChanged,
+    handleOpenSearchPage,
+    handleAskAgent,
+    handleNewPersonalSession,
+    handleRenameSession,
+    handleArchiveSession,
+  } = workspaceActions;
   const hoverTimerRef = useRef<number | undefined>(undefined);
   const [navResizing, setNavResizing] = useState(false);
   const { handleSignOut, startNavResize, scheduleHoverPrefetch } = useShellActions({
@@ -2244,9 +2216,7 @@ export function App() {
             <div className="app">
               {route.view !== "space" && route.view !== "page" && (
                 <MobileTopBar
-                  mobileNavOpen={mobileNavOpen}
-                  setCmdOpen={setCmdOpen}
-                  openMobileNav={openMobileNav}
+                  navLayout={navLayout}
                   navigate={navigate}
                   unread={unread}
                   hasUnreadRooms={hasUnreadRooms}
@@ -2316,9 +2286,7 @@ export function App() {
                     navigate={navigate}
                     showArchived={showArchived}
                     refreshSpaces={refreshSpaces}
-                    handleAuthExpired={handleAuthExpired}
-                    handleRoomsChanged={handleRoomsChanged}
-                    handleSelectSpace={handleSelectSpace}
+                    spaceList={spaceList}
                     handleOpenTask={handleOpenTask}
                     unread={unread}
                     hasUnreadRooms={hasUnreadRooms}
@@ -2349,9 +2317,7 @@ export function App() {
                     modelsCatalog={modelsCatalog}
                     signInCount={signInCount}
                     handleNotificationsChanged={handleNotificationsChanged}
-                    handleInboxApprovalsChanged={handleInboxApprovalsChanged}
-                    handleAskAgent={handleAskAgent}
-                    handleAskInNewChat={handleAskInNewChat}
+                    workspaceActions={workspaceActions}
                   />
                 )}
               </main>
@@ -2377,13 +2343,7 @@ export function App() {
                 onAuthExpired={handleAuthExpired}
               />
 
-              {reauthOverlay && (
-                <ShortcutsDialog
-                  authMode={authMode}
-                  authError={authError}
-                  bootstrapSession={bootstrapSession}
-                />
-              )}
+              {reauthOverlay && <ShortcutsDialog sessionBootstrap={sessionBootstrap} />}
 
               <Toaster
                 theme={isDark ? "dark" : "light"}

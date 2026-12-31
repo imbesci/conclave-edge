@@ -443,9 +443,7 @@ type OfficeSaveActionsProps = {
   initError: string | null;
   editMode: boolean;
   zoom: number;
-  saving: boolean;
-  saveNote: string;
-  setSaveNote: Dispatch<SetStateAction<string>>;
+  officeSave: ReturnType<typeof useOfficeSave>;
   saveNewVersion: (onlyIfLatest?: boolean) => Promise<void>;
   ready: boolean;
 };
@@ -457,12 +455,12 @@ function OfficeSaveActions({
   initError,
   editMode,
   zoom,
-  saving,
-  saveNote,
-  setSaveNote,
+  officeSave,
   saveNewVersion,
   ready,
 }: OfficeSaveActionsProps) {
+  const { saving, saveNote, setSaveNote } = officeSave;
+
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
       {editMode && (kind === "docx" || kind === "xlsx") && (
@@ -722,9 +720,7 @@ type OfficeBarProps = {
   formulasShown: boolean;
   setFormulasShown: Dispatch<SetStateAction<boolean>>;
   toggleEditMode: () => void;
-  saving: boolean;
-  saveNote: string;
-  setSaveNote: Dispatch<SetStateAction<string>>;
+  officeSave: ReturnType<typeof useOfficeSave>;
   saveNewVersion: (onlyIfLatest?: boolean) => Promise<void>;
   effectiveCommentAnchor: ReviewAnchor | null;
   ready: boolean;
@@ -747,14 +743,14 @@ function OfficeBar({
   formulasShown,
   setFormulasShown,
   toggleEditMode,
-  saving,
-  saveNote,
-  setSaveNote,
+  officeSave,
   saveNewVersion,
   effectiveCommentAnchor,
   ready,
   anchorPillText,
 }: OfficeBarProps) {
+  const { saving } = officeSave;
+
   return (
     <div className="office-bar">
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -811,9 +807,7 @@ function OfficeBar({
         initError={initError}
         editMode={editMode}
         zoom={zoom}
-        saving={saving}
-        saveNote={saveNote}
-        setSaveNote={setSaveNote}
+        officeSave={officeSave}
         saveNewVersion={saveNewVersion}
         ready={ready}
       />
@@ -1229,7 +1223,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
           : null,
     );
   };
-  const { saving, saveNote, setSaveNote, saveNewVersion } = useOfficeSave({
+  const officeSave = useOfficeSave({
     spaceId,
     artifactId,
     fileName,
@@ -1243,6 +1237,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
     setEditMode,
     setSaveStatus,
   });
+  const { saving, saveNewVersion } = officeSave;
   const effectiveCommentAnchor: ReviewAnchor | null = useMemo(() => {
     if (kind === "pptx") {
       if (selectedAnchor?.kind === "slide" && selectedAnchor.slide === currentSlide) {
@@ -1280,9 +1275,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
         formulasShown={formulasShown}
         setFormulasShown={setFormulasShown}
         toggleEditMode={toggleEditMode}
-        saving={saving}
-        saveNote={saveNote}
-        setSaveNote={setSaveNote}
+        officeSave={officeSave}
         saveNewVersion={saveNewVersion}
         effectiveCommentAnchor={effectiveCommentAnchor}
         ready={ready}

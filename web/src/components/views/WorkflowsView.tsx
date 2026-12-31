@@ -208,14 +208,8 @@ type UseWorkflowActionsOptions = {
   wfForm: typeof EMPTY_WORKFLOW;
   setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
   editing: WorkflowAgent | null;
-  defaultAdminDiv: string;
-  srcForm: typeof EMPTY_SOURCE;
-  setSrcModalOpen: Dispatch<SetStateAction<boolean>>;
-  divisionSpaces: Space[];
-  loadAll: () => Promise<void>;
-  setTab: Dispatch<SetStateAction<WorkflowsTab>>;
-  inspectWf: WorkflowAgent | null;
-  setInspectWf: Dispatch<SetStateAction<WorkflowAgent | null>>;
+  sourceForm: ReturnType<typeof useSourceForm>;
+  workflowData: ReturnType<typeof useWorkflowData>;
 };
 
 type UseWorkflowSavesOptions = {
@@ -224,10 +218,7 @@ type UseWorkflowSavesOptions = {
   wfForm: typeof EMPTY_WORKFLOW;
   setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
   editing: WorkflowAgent | null;
-  defaultAdminDiv: string;
-  srcForm: typeof EMPTY_SOURCE;
-  setSrcModalOpen: Dispatch<SetStateAction<boolean>>;
-  divisionSpaces: Space[];
+  sourceForm: ReturnType<typeof useSourceForm>;
   loadAll: () => Promise<void>;
   wfSaving: boolean;
   setWfSaving: Dispatch<SetStateAction<boolean>>;
@@ -239,14 +230,13 @@ function useWorkflowSaves({
   wfForm,
   setWfForm,
   editing,
-  defaultAdminDiv,
-  srcForm,
-  setSrcModalOpen,
-  divisionSpaces,
+  sourceForm,
   loadAll,
   wfSaving,
   setWfSaving,
 }: UseWorkflowSavesOptions) {
+  const { defaultAdminDiv, srcForm, setSrcModalOpen, divisionSpaces } = sourceForm;
+
   const handleSaveWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wfForm.name.trim() || wfSaving) return;
@@ -347,15 +337,11 @@ function useWorkflowActions({
   wfForm,
   setWfForm,
   editing,
-  defaultAdminDiv,
-  srcForm,
-  setSrcModalOpen,
-  divisionSpaces,
-  loadAll,
-  setTab,
-  inspectWf,
-  setInspectWf,
+  sourceForm,
+  workflowData,
 }: UseWorkflowActionsOptions) {
+  const { loadAll, setTab, inspectWf, setInspectWf } = workflowData;
+
   const [busyId, setBusyId] = useState<string | null>(null);
   const handleToggleEnabled = async (wf: WorkflowAgent) => {
     setBusyId(wf.workflow_id);
@@ -425,10 +411,7 @@ function useWorkflowActions({
     wfForm,
     setWfForm,
     editing,
-    defaultAdminDiv,
-    srcForm,
-    setSrcModalOpen,
-    divisionSpaces,
+    sourceForm,
     loadAll,
     wfSaving,
     setWfSaving,
@@ -458,19 +441,17 @@ type RefreshButtonProps = {
   canManageAdmin: boolean;
   openNewWorkflow: () => void;
   openNewSourceModal: () => void;
-  loading: boolean;
-  loadAll: () => Promise<void>;
-  tab: WorkflowsTab;
+  workflowData: ReturnType<typeof useWorkflowData>;
 };
 
 function RefreshButton({
   canManageAdmin,
   openNewWorkflow,
   openNewSourceModal,
-  loading,
-  loadAll,
-  tab,
+  workflowData,
 }: RefreshButtonProps) {
+  const { loading, loadAll, tab } = workflowData;
+
   return (
     <>
       <Button
@@ -497,14 +478,12 @@ function RefreshButton({
 }
 
 type WorkflowSectionTabsProps = {
-  sources: EventSource[];
-  tab: WorkflowsTab;
-  setTab: Dispatch<SetStateAction<WorkflowsTab>>;
-  activeAgents: WorkflowAgent[];
-  templates: WorkflowAgent[];
+  workflowData: ReturnType<typeof useWorkflowData>;
 };
 
-function WorkflowSectionTabs({ sources, tab, setTab, activeAgents, templates }: WorkflowSectionTabsProps) {
+function WorkflowSectionTabs({ workflowData }: WorkflowSectionTabsProps) {
+  const { sources, tab, setTab, activeAgents, templates } = workflowData;
+
   return (
     <div className="page-filters">
       <div className="seg" role="tablist" aria-label="Workflow sections">
@@ -539,35 +518,21 @@ type WorkflowListProps = {
   openEditWorkflow: (wf: WorkflowAgent) => void;
   activeAgents: WorkflowAgent[];
   openInspect: (wf: WorkflowAgent) => Promise<void>;
-  busyId: string | null;
-  handleToggleEnabled: (wf: WorkflowAgent) => Promise<void>;
-  handleRunNow: (wf: WorkflowAgent) => Promise<void>;
-  handleDeleteWorkflow: (wf: WorkflowAgent) => Promise<void>;
+  workflowActions: ReturnType<typeof useWorkflowActions>;
 };
 
 type WorkflowRowProps = {
   openEditWorkflow: (wf: WorkflowAgent) => void;
   openInspect: (wf: WorkflowAgent) => Promise<void>;
-  busyId: string | null;
-  handleToggleEnabled: (wf: WorkflowAgent) => Promise<void>;
-  handleRunNow: (wf: WorkflowAgent) => Promise<void>;
-  handleDeleteWorkflow: (wf: WorkflowAgent) => Promise<void>;
+  workflowActions: ReturnType<typeof useWorkflowActions>;
   wf: WorkflowAgent;
   draft: boolean;
   sp: Space | undefined;
 };
 
-function WorkflowRow({
-  openEditWorkflow,
-  openInspect,
-  busyId,
-  handleToggleEnabled,
-  handleRunNow,
-  handleDeleteWorkflow,
-  wf,
-  draft,
-  sp,
-}: WorkflowRowProps) {
+function WorkflowRow({ openEditWorkflow, openInspect, workflowActions, wf, draft, sp }: WorkflowRowProps) {
+  const { busyId, handleToggleEnabled, handleRunNow, handleDeleteWorkflow } = workflowActions;
+
   return (
     <div
       style={{
@@ -669,10 +634,7 @@ function WorkflowList({
   openEditWorkflow,
   activeAgents,
   openInspect,
-  busyId,
-  handleToggleEnabled,
-  handleRunNow,
-  handleDeleteWorkflow,
+  workflowActions,
 }: WorkflowListProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -702,10 +664,7 @@ function WorkflowList({
               <WorkflowRow
                 openEditWorkflow={openEditWorkflow}
                 openInspect={openInspect}
-                busyId={busyId}
-                handleToggleEnabled={handleToggleEnabled}
-                handleRunNow={handleRunNow}
-                handleDeleteWorkflow={handleDeleteWorkflow}
+                workflowActions={workflowActions}
                 wf={wf}
                 draft={draft}
                 sp={sp}
@@ -839,19 +798,13 @@ function WorkflowTemplateList({
 
 type EventSourcesPanelProps = {
   canManageAdmin: boolean;
-  sources: EventSource[];
-  busEvents: BusEvent[];
-  loadAll: () => Promise<void>;
+  workflowData: ReturnType<typeof useWorkflowData>;
   copyIngestUrl: (sourceId: string) => void;
 };
 
-function EventSourcesPanel({
-  canManageAdmin,
-  sources,
-  busEvents,
-  loadAll,
-  copyIngestUrl,
-}: EventSourcesPanelProps) {
+function EventSourcesPanel({ canManageAdmin, workflowData, copyIngestUrl }: EventSourcesPanelProps) {
+  const { sources, busEvents, loadAll } = workflowData;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <section className="policy-card relative flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)]">
@@ -990,20 +943,12 @@ function EventSourcesPanel({
 type WorkflowRunsModalProps = {
   spaces: Space[];
   onOpenSpace: (spaceId: string) => void;
-  inspectWf: WorkflowAgent | null;
-  setInspectWf: Dispatch<SetStateAction<WorkflowAgent | null>>;
-  inspectRuns: WorkflowRun[];
-  inspectState: WorkflowStateEntry[];
+  workflowData: ReturnType<typeof useWorkflowData>;
 };
 
-function WorkflowRunsModal({
-  spaces,
-  onOpenSpace,
-  inspectWf,
-  setInspectWf,
-  inspectRuns,
-  inspectState,
-}: WorkflowRunsModalProps) {
+function WorkflowRunsModal({ spaces, onOpenSpace, workflowData }: WorkflowRunsModalProps) {
+  const { inspectWf, setInspectWf, inspectRuns, inspectState } = workflowData;
+
   return (
     <Modal
       open={Boolean(inspectWf)}
@@ -1415,12 +1360,7 @@ function WorkflowEditorModal({
 
 type NewSourceModalProps = {
   isPlatformAdmin: boolean;
-  srcForm: typeof EMPTY_SOURCE;
-  setSrcForm: Dispatch<SetStateAction<typeof EMPTY_SOURCE>>;
-  srcModalOpen: boolean;
-  setSrcModalOpen: Dispatch<SetStateAction<boolean>>;
-  selectableSourceDivisions: string[];
-  selectableSourceSpaces: Space[];
+  sourceForm: ReturnType<typeof useSourceForm>;
   srcSaving: boolean;
   handleCreateSource: (e: React.FormEvent) => Promise<void>;
 };
@@ -1459,19 +1399,12 @@ function SourceAuthFields({ srcForm, setSrcForm }: SourceAuthFieldsProps) {
 
 type SourceScopeFieldsProps = {
   isPlatformAdmin: boolean;
-  srcForm: typeof EMPTY_SOURCE;
-  setSrcForm: Dispatch<SetStateAction<typeof EMPTY_SOURCE>>;
-  selectableSourceDivisions: string[];
-  selectableSourceSpaces: Space[];
+  sourceForm: ReturnType<typeof useSourceForm>;
 };
 
-function SourceScopeFields({
-  isPlatformAdmin,
-  srcForm,
-  setSrcForm,
-  selectableSourceDivisions,
-  selectableSourceSpaces,
-}: SourceScopeFieldsProps) {
+function SourceScopeFields({ isPlatformAdmin, sourceForm }: SourceScopeFieldsProps) {
+  const { srcForm, setSrcForm, selectableSourceDivisions, selectableSourceSpaces } = sourceForm;
+
   return (
     <div className="form-row-2">
       <label className="form-field">
@@ -1534,17 +1467,9 @@ function SourceScopeFields({
   );
 }
 
-function NewSourceModal({
-  isPlatformAdmin,
-  srcForm,
-  setSrcForm,
-  srcModalOpen,
-  setSrcModalOpen,
-  selectableSourceDivisions,
-  selectableSourceSpaces,
-  srcSaving,
-  handleCreateSource,
-}: NewSourceModalProps) {
+function NewSourceModal({ isPlatformAdmin, sourceForm, srcSaving, handleCreateSource }: NewSourceModalProps) {
+  const { srcForm, setSrcForm, srcModalOpen, setSrcModalOpen } = sourceForm;
+
   return (
     <Modal
       open={srcModalOpen}
@@ -1594,13 +1519,7 @@ function NewSourceModal({
         />
       </label>
 
-      <SourceScopeFields
-        isPlatformAdmin={isPlatformAdmin}
-        srcForm={srcForm}
-        setSrcForm={setSrcForm}
-        selectableSourceDivisions={selectableSourceDivisions}
-        selectableSourceSpaces={selectableSourceSpaces}
-      />
+      <SourceScopeFields isPlatformAdmin={isPlatformAdmin} sourceForm={sourceForm} />
 
       <label className="form-field">
         <span className="lbl">Signing / Bearer Secret (AES-256-GCM write-only, min 8 chars) *</span>
@@ -1762,60 +1681,29 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
     setEditing(wf);
     setWfModalOpen(true);
   };
-  const {
-    defaultAdminDiv,
-    srcForm,
-    setSrcForm,
-    srcModalOpen,
-    setSrcModalOpen,
-    openNewSourceModal,
-    selectableSourceDivisions,
-    selectableSourceSpaces,
-    memberSpaces,
-    divisionSpaces,
-  } = useSourceForm(spaces, isPlatformAdmin, adminDivisions);
-  const {
-    loading,
-    sources,
-    busEvents,
-    loadAll,
-    tab,
-    setTab,
-    activeAgents,
-    templates,
-    inspectState,
-    inspectWf,
-    setInspectWf,
-    inspectRuns,
-    openInspect,
-  } = useWorkflowData(me, focusWorkflowId);
-  const {
-    busyId,
-    handleToggleEnabled,
-    handleRunNow,
-    handleDeleteWorkflow,
-    handleInstantiate,
-    wfSaving,
-    handleSaveWorkflow,
-    srcSaving,
-    handleCreateSource,
-    copyIngestUrl,
-  } = useWorkflowActions({
+  const sourceForm = useSourceForm(spaces, isPlatformAdmin, adminDivisions);
+  const { openNewSourceModal, memberSpaces, divisionSpaces } = sourceForm;
+  const workflowData = useWorkflowData(me, focusWorkflowId);
+  const { tab, activeAgents, templates, openInspect } = workflowData;
+  const workflowActions = useWorkflowActions({
     onOpenSpace,
     isPlatformAdmin,
     setWfModalOpen,
     wfForm,
     setWfForm,
     editing,
-    defaultAdminDiv,
-    srcForm,
-    setSrcModalOpen,
-    divisionSpaces,
-    loadAll,
-    setTab,
-    inspectWf,
-    setInspectWf,
+    sourceForm,
+    workflowData,
   });
+  const {
+    busyId,
+    handleInstantiate,
+    wfSaving,
+    handleSaveWorkflow,
+    srcSaving,
+    handleCreateSource,
+    copyIngestUrl,
+  } = workflowActions;
   return (
     <Page
       hub="workflows"
@@ -1825,19 +1713,11 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
           canManageAdmin={canManageAdmin}
           openNewWorkflow={openNewWorkflow}
           openNewSourceModal={openNewSourceModal}
-          loading={loading}
-          loadAll={loadAll}
-          tab={tab}
+          workflowData={workflowData}
         />
       }
     >
-      <WorkflowSectionTabs
-        sources={sources}
-        tab={tab}
-        setTab={setTab}
-        activeAgents={activeAgents}
-        templates={templates}
-      />
+      <WorkflowSectionTabs workflowData={workflowData} />
 
       {tab === "agents" && (
         <WorkflowList
@@ -1847,10 +1727,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
           openEditWorkflow={openEditWorkflow}
           activeAgents={activeAgents}
           openInspect={openInspect}
-          busyId={busyId}
-          handleToggleEnabled={handleToggleEnabled}
-          handleRunNow={handleRunNow}
-          handleDeleteWorkflow={handleDeleteWorkflow}
+          workflowActions={workflowActions}
         />
       )}
 
@@ -1866,21 +1743,12 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       {tab === "events" && (
         <EventSourcesPanel
           canManageAdmin={canManageAdmin}
-          sources={sources}
-          busEvents={busEvents}
-          loadAll={loadAll}
+          workflowData={workflowData}
           copyIngestUrl={copyIngestUrl}
         />
       )}
 
-      <WorkflowRunsModal
-        spaces={spaces}
-        onOpenSpace={onOpenSpace}
-        inspectWf={inspectWf}
-        setInspectWf={setInspectWf}
-        inspectRuns={inspectRuns}
-        inspectState={inspectState}
-      />
+      <WorkflowRunsModal spaces={spaces} onOpenSpace={onOpenSpace} workflowData={workflowData} />
 
       <WorkflowEditorModal
         canManageAdmin={canManageAdmin}
@@ -1898,12 +1766,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
 
       <NewSourceModal
         isPlatformAdmin={isPlatformAdmin}
-        srcForm={srcForm}
-        setSrcForm={setSrcForm}
-        srcModalOpen={srcModalOpen}
-        setSrcModalOpen={setSrcModalOpen}
-        selectableSourceDivisions={selectableSourceDivisions}
-        selectableSourceSpaces={selectableSourceSpaces}
+        sourceForm={sourceForm}
         srcSaving={srcSaving}
         handleCreateSource={handleCreateSource}
       />

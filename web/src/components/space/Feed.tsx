@@ -501,10 +501,7 @@ function ConfirmationFields({ confirm }: ConfirmationFieldsProps) {
 type ApprovalDecisionFormProps = {
   paused: boolean;
   confirming: boolean;
-  busy: boolean;
-  reason: string;
-  setReason: Dispatch<SetStateAction<string>>;
-  decide: (allow: boolean) => Promise<void>;
+  approvalDecision: ReturnType<typeof useApprovalDecision>;
   sendCheckBlocked: boolean;
   blockTitle: "Must pass source verification before approving" | undefined;
 };
@@ -512,13 +509,12 @@ type ApprovalDecisionFormProps = {
 function ApprovalDecisionForm({
   paused,
   confirming,
-  busy,
-  reason,
-  setReason,
-  decide,
+  approvalDecision,
   sendCheckBlocked,
   blockTitle,
 }: ApprovalDecisionFormProps) {
+  const { busy, reason, setReason, decide } = approvalDecision;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
       <input
@@ -664,12 +660,8 @@ export function ApprovalCard({
   const confirm = approval.summary?.confirm as
     { fields: [string, string][]; text: string; link?: { label: string; href: string } } | undefined;
   const confirming = Boolean(confirm) && (approval.current_stage ?? 0) === 0;
-  const { busy, reason, setReason, decide } = useApprovalDecision(
-    approval,
-    onDecided,
-    setLocalReason,
-    setLocalStatus,
-  );
+  const approvalDecision = useApprovalDecision(approval, onDecided, setLocalReason, setLocalStatus);
+  const { busy, decide } = approvalDecision;
   const [previewOpen, setPreviewOpen] = useState(false);
   const [sendCheckBlocked, setSendCheckBlocked] = useState(false);
   if (approval.summary?.scoped) {
@@ -759,10 +751,7 @@ export function ApprovalCard({
         <ApprovalDecisionForm
           paused={paused}
           confirming={confirming}
-          busy={busy}
-          reason={reason}
-          setReason={setReason}
-          decide={decide}
+          approvalDecision={approvalDecision}
           sendCheckBlocked={sendCheckBlocked}
           blockTitle={blockTitle}
         />
@@ -1040,20 +1029,12 @@ type UseAnswerFilesOptions = {
   files: Artifact[];
   modelsCatalog: ModelsCatalog | undefined;
   text: string;
-  artifacts: Artifact[];
-  citations: CitationIndex;
-  showCitations: boolean;
+  answerSources: ReturnType<typeof useAnswerSources>;
 };
 
-function useAnswerFiles({
-  message,
-  files,
-  modelsCatalog,
-  text,
-  artifacts,
-  citations,
-  showCitations,
-}: UseAnswerFilesOptions) {
+function useAnswerFiles({ message, files, modelsCatalog, text, answerSources }: UseAnswerFilesOptions) {
+  const { artifacts, citations, showCitations } = answerSources;
+
   const nonScenarioArtifacts = useMemo(
     () => artifacts.filter((a) => !isScenarioArtifact(a) && !isDiagramArtifact(a)),
     [artifacts],
@@ -1195,9 +1176,7 @@ type AnswerActionBarProps = {
   onDiverge: ((message: Message) => void) | undefined;
   onLineage: ((message: Message) => void) | undefined;
   onRerun: ((message: Message) => void) | undefined;
-  copied: boolean;
-  copyAnswer: () => Promise<void>;
-  turnModelMeta: string;
+  answerFiles: ReturnType<typeof useAnswerFiles>;
   setMenuSlot: Dispatch<SetStateAction<HTMLElement | null>>;
 };
 
@@ -1212,11 +1191,11 @@ function AnswerActionBar({
   onDiverge,
   onLineage,
   onRerun,
-  copied,
-  copyAnswer,
-  turnModelMeta,
+  answerFiles,
   setMenuSlot,
 }: AnswerActionBarProps) {
+  const { copied, copyAnswer, turnModelMeta } = answerFiles;
+
   return (
     <div className="ai-actions">
       <ActBtn
@@ -1321,6 +1300,7 @@ export function AgentCard({
   const showAgentSteps = useShowAgentSteps();
   const canInlineVisuals = useFeature("inline_visuals");
   const text = String(message.body?.text ?? "");
+  const answerSources = useAnswerSources({ message, files, onInspectCitation, onOpenArtifact, text });
   const {
     artifacts,
     citations,
@@ -1332,18 +1312,17 @@ export function AgentCard({
     setOpenRun,
     sourceRef,
     inlineCharts,
-  } = useAnswerSources({ message, files, onInspectCitation, onOpenArtifact, text });
+  } = answerSources;
   const scenarioArtifacts = useMemo(() => artifacts.filter(isScenarioArtifact), [artifacts]);
   const diagramArtifacts = useMemo(() => artifacts.filter(isDiagramArtifact), [artifacts]);
-  const { nonScenarioArtifacts, inlineImages, copied, copyAnswer, turnModelMeta } = useAnswerFiles({
+  const answerFiles = useAnswerFiles({
     message,
     files,
     modelsCatalog,
     text,
-    artifacts,
-    citations,
-    showCitations,
+    answerSources,
   });
+  const { nonScenarioArtifacts, inlineImages } = answerFiles;
   const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
   return (
     <MessageVerificationScope message={message} citations={citations} outdatedFiles={outdatedFiles}>
@@ -1439,9 +1418,7 @@ export function AgentCard({
             onDiverge={onDiverge}
             onLineage={onLineage}
             onRerun={onRerun}
-            copied={copied}
-            copyAnswer={copyAnswer}
-            turnModelMeta={turnModelMeta}
+            answerFiles={answerFiles}
             setMenuSlot={setMenuSlot}
           />
           <CalculationDialog run={openRun} onClose={() => setOpenRun(null)} onOpenArtifact={onOpenArtifact} />
@@ -2221,27 +2198,13 @@ function useFeedVirtualizer({
 
 type UseScrollAnchorOptions = {
   feedRef: RefObject<HTMLDivElement | null>;
-  cancelPendingBottomScroll: () => void;
-  anchorRef: RefObject<{ id: string; offsetFromTop: number } | null>;
-  pendingPrependRef: RefObject<{
-    id: string;
-    offsetFromTop: number;
-    prevScrollHeight: number;
-    prevScrollTop: number;
-    attempts: number;
-  } | null>;
-  atBottomRef: RefObject<boolean>;
-  findVisibleAnchor: () => { id: string; offsetFromTop: number } | null;
+  feedVirtualizer: ReturnType<typeof useFeedVirtualizer>;
 };
 
-function useScrollAnchor({
-  feedRef,
-  cancelPendingBottomScroll,
-  anchorRef,
-  pendingPrependRef,
-  atBottomRef,
-  findVisibleAnchor,
-}: UseScrollAnchorOptions) {
+function useScrollAnchor({ feedRef, feedVirtualizer }: UseScrollAnchorOptions) {
+  const { cancelPendingBottomScroll, anchorRef, pendingPrependRef, atBottomRef, findVisibleAnchor } =
+    feedVirtualizer;
+
   const suppressUntilRef = useRef(0);
   const programmaticRef = useRef(false);
   const programmaticTargetRef = useRef(0);
@@ -2300,11 +2263,7 @@ type UseMessageSlotsOptions = {
   virtualized: boolean;
   listTopInFeed: () => number;
   scrollMargin: number;
-  virtualizer: ReactVirtualizer<HTMLDivElement, Element, Key>;
-  bottomRafRef: RefObject<number | null>;
-  cancelPendingBottomScroll: () => void;
-  pendingFocusRef: RefObject<{ id: string; attempts: number; align: "center" | "top" } | null>;
-  atBottomRef: RefObject<boolean>;
+  feedVirtualizer: ReturnType<typeof useFeedVirtualizer>;
   setScrollTopProgrammatic: (nextTop: number, suppressMs?: number) => void;
   captureAnchor: () => void;
 };
@@ -2317,14 +2276,13 @@ function useMessageSlots({
   virtualized,
   listTopInFeed,
   scrollMargin,
-  virtualizer,
-  bottomRafRef,
-  cancelPendingBottomScroll,
-  pendingFocusRef,
-  atBottomRef,
+  feedVirtualizer,
   setScrollTopProgrammatic,
   captureAnchor,
 }: UseMessageSlotsOptions) {
+  const { virtualizer, bottomRafRef, cancelPendingBottomScroll, pendingFocusRef, atBottomRef } =
+    feedVirtualizer;
+
   const [layoutTick, setLayoutTick] = useState(0);
   const scrollToMessage = useCallback(
     (messageId: string, opts?: { align?: "center" | "top" }) => {
@@ -2405,17 +2363,7 @@ function useMessageSlots({
 
 type UseFeedResizeAnchorOptions = {
   feedRef: RefObject<HTMLDivElement | null>;
-  heightMapRef: RefObject<Map<string, number>>;
-  anchorRef: RefObject<{ id: string; offsetFromTop: number } | null>;
-  pendingPrependRef: RefObject<{
-    id: string;
-    offsetFromTop: number;
-    prevScrollHeight: number;
-    prevScrollTop: number;
-    attempts: number;
-  } | null>;
-  pendingFocusRef: RefObject<{ id: string; attempts: number; align: "center" | "top" } | null>;
-  atBottomRef: RefObject<boolean>;
+  feedVirtualizer: ReturnType<typeof useFeedVirtualizer>;
   setScrollTopProgrammatic: (nextTop: number, suppressMs?: number) => void;
   nodeMapRef: RefObject<Map<string, HTMLDivElement>>;
   slotObserverRef: RefObject<ResizeObserver | null>;
@@ -2423,15 +2371,13 @@ type UseFeedResizeAnchorOptions = {
 
 function useFeedResizeAnchor({
   feedRef,
-  heightMapRef,
-  anchorRef,
-  pendingPrependRef,
-  pendingFocusRef,
-  atBottomRef,
+  feedVirtualizer,
   setScrollTopProgrammatic,
   nodeMapRef,
   slotObserverRef,
 }: UseFeedResizeAnchorOptions) {
+  const { heightMapRef, anchorRef, pendingPrependRef, pendingFocusRef, atBottomRef } = feedVirtualizer;
+
   useEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => {
@@ -2478,21 +2424,8 @@ type UseFeedScrollTrackingOptions = {
     onFollowChange: ((following: boolean) => void) | undefined;
   }>;
   stackRef: RefObject<HTMLDivElement | null>;
-  cancelPendingBottomScroll: () => void;
-  anchorRef: RefObject<{ id: string; offsetFromTop: number } | null>;
-  pendingPrependRef: RefObject<{
-    id: string;
-    offsetFromTop: number;
-    prevScrollHeight: number;
-    prevScrollTop: number;
-    attempts: number;
-  } | null>;
-  pendingFocusRef: RefObject<{ id: string; attempts: number; align: "center" | "top" } | null>;
-  atBottomRef: RefObject<boolean>;
-  findVisibleAnchor: () => { id: string; offsetFromTop: number } | null;
-  suppressUntilRef: RefObject<number>;
-  programmaticRef: RefObject<boolean>;
-  programmaticTargetRef: RefObject<number>;
+  feedVirtualizer: ReturnType<typeof useFeedVirtualizer>;
+  scrollAnchor: ReturnType<typeof useScrollAnchor>;
   setScrollTopProgrammatic: (nextTop: number, suppressMs?: number) => void;
 };
 
@@ -2500,17 +2433,20 @@ function useFeedScrollTracking({
   feedRef,
   callbacksRef,
   stackRef,
-  cancelPendingBottomScroll,
-  anchorRef,
-  pendingPrependRef,
-  pendingFocusRef,
-  atBottomRef,
-  findVisibleAnchor,
-  suppressUntilRef,
-  programmaticRef,
-  programmaticTargetRef,
+  feedVirtualizer,
+  scrollAnchor,
   setScrollTopProgrammatic,
 }: UseFeedScrollTrackingOptions) {
+  const {
+    cancelPendingBottomScroll,
+    anchorRef,
+    pendingPrependRef,
+    pendingFocusRef,
+    atBottomRef,
+    findVisibleAnchor,
+  } = feedVirtualizer;
+  const { suppressUntilRef, programmaticRef, programmaticTargetRef } = scrollAnchor;
+
   const lastTopRef = useRef(0);
   useEffect(() => {
     const feedEl = feedRef.current;
@@ -2593,18 +2529,7 @@ function useFeedLayout({ spaceId, feedRef, messages, ref, callbacksRef }: UseFee
     return stackEl.getBoundingClientRect().top - feedEl.getBoundingClientRect().top + feedEl.scrollTop;
   }, [feedRef]);
   const [scrollMargin, setScrollMargin] = useState(0);
-  const {
-    virtualizer,
-    bottomRafRef,
-    cancelPendingBottomScroll,
-    heightMapRef,
-    anchorRef,
-    pendingPrependRef,
-    pendingFocusRef,
-    atBottomRef,
-    focusRafRef,
-    findVisibleAnchor,
-  } = useFeedVirtualizer({
+  const feedVirtualizer = useFeedVirtualizer({
     spaceId,
     feedRef,
     messages,
@@ -2615,6 +2540,11 @@ function useFeedLayout({ spaceId, feedRef, messages, ref, callbacksRef }: UseFee
     scrollMargin,
     setScrollMargin,
   });
+  const { virtualizer, anchorRef, pendingPrependRef, pendingFocusRef, focusRafRef } = feedVirtualizer;
+  const scrollAnchor = useScrollAnchor({
+    feedRef,
+    feedVirtualizer,
+  });
   const {
     suppressUntilRef,
     programmaticRef,
@@ -2622,14 +2552,7 @@ function useFeedLayout({ spaceId, feedRef, messages, ref, callbacksRef }: UseFee
     progTimerRef,
     setScrollTopProgrammatic,
     captureAnchor,
-  } = useScrollAnchor({
-    feedRef,
-    cancelPendingBottomScroll,
-    anchorRef,
-    pendingPrependRef,
-    atBottomRef,
-    findVisibleAnchor,
-  });
+  } = scrollAnchor;
   const { layoutTick, setLayoutTick, nodeMapRef, slotObserverRef, registerSlot } = useMessageSlots({
     feedRef,
     ref,
@@ -2638,21 +2561,13 @@ function useFeedLayout({ spaceId, feedRef, messages, ref, callbacksRef }: UseFee
     virtualized,
     listTopInFeed,
     scrollMargin,
-    virtualizer,
-    bottomRafRef,
-    cancelPendingBottomScroll,
-    pendingFocusRef,
-    atBottomRef,
+    feedVirtualizer,
     setScrollTopProgrammatic,
     captureAnchor,
   });
   useFeedResizeAnchor({
     feedRef,
-    heightMapRef,
-    anchorRef,
-    pendingPrependRef,
-    pendingFocusRef,
-    atBottomRef,
+    feedVirtualizer,
     setScrollTopProgrammatic,
     nodeMapRef,
     slotObserverRef,
@@ -2661,15 +2576,8 @@ function useFeedLayout({ spaceId, feedRef, messages, ref, callbacksRef }: UseFee
     feedRef,
     callbacksRef,
     stackRef,
-    cancelPendingBottomScroll,
-    anchorRef,
-    pendingPrependRef,
-    pendingFocusRef,
-    atBottomRef,
-    findVisibleAnchor,
-    suppressUntilRef,
-    programmaticRef,
-    programmaticTargetRef,
+    feedVirtualizer,
+    scrollAnchor,
     setScrollTopProgrammatic,
   });
   useLayoutEffect(() => {

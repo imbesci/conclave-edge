@@ -1340,9 +1340,7 @@ type UseLiveTimeOptions = {
   startedAt: string | number | undefined;
   live: boolean;
   loop: boolean;
-  safeRate: number;
-  safeLoopStart: number;
-  totalDuration: number;
+  cardSettings: ReturnType<typeof useCardSettings>;
   isExpanded: boolean;
 };
 
@@ -1352,11 +1350,11 @@ function useLiveTime({
   startedAt,
   live,
   loop,
-  safeRate,
-  safeLoopStart,
-  totalDuration,
+  cardSettings,
   isExpanded,
 }: UseLiveTimeOptions) {
+  const { safeRate, safeLoopStart, totalDuration } = cardSettings;
+
   const parsedStartMs = parseTimestampMs(startedAt);
   const [liveTime, setLiveTime] = useState<number>(() => {
     if (typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)) {
@@ -2642,10 +2640,7 @@ type HeaderActionsMenuProps = {
   headerActions: ReactNode;
   theme: "auto" | "light" | "dark";
   labels: SwimlaneLabels;
-  shouldShowMenu: boolean;
-  menuContentRef: RefObject<HTMLDivElement | null>;
-  focusMenuItemAt: (index: number) => void;
-  handleMenuKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
+  laneHover: ReturnType<typeof useLaneHover>;
   menuOpen: boolean;
   setMenuOpen: Dispatch<SetStateAction<boolean>>;
 };
@@ -2656,13 +2651,12 @@ function HeaderActionsMenu({
   headerActions,
   theme,
   labels,
-  shouldShowMenu,
-  menuContentRef,
-  focusMenuItemAt,
-  handleMenuKeyDown,
+  laneHover,
   menuOpen,
   setMenuOpen,
 }: HeaderActionsMenuProps) {
+  const { shouldShowMenu, menuContentRef, focusMenuItemAt, handleMenuKeyDown } = laneHover;
+
   return (
     <div className="relative flex shrink-0 items-center gap-1 select-none">
       {headerActions}
@@ -3401,10 +3395,7 @@ type TimelineAxisProps = {
   axisScrollRef: RefObject<HTMLDivElement | null>;
   handleAxisScroll: () => void;
   isScrubActive: boolean;
-  handleAxisPointerDown: (e: PointerEvent<HTMLDivElement>) => void;
-  handleAxisPointerMove: (e: PointerEvent<HTMLDivElement>) => void;
-  handleAxisPointerEnd: (e: PointerEvent<HTMLDivElement>) => void;
-  handleAxisKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
+  axisScrub: ReturnType<typeof useAxisScrub>;
   fadeLeft: boolean;
   fadeRight: boolean;
   visibleTicks: number[];
@@ -3424,15 +3415,14 @@ function TimelineAxis({
   axisScrollRef,
   handleAxisScroll,
   isScrubActive,
-  handleAxisPointerDown,
-  handleAxisPointerMove,
-  handleAxisPointerEnd,
-  handleAxisKeyDown,
+  axisScrub,
   fadeLeft,
   fadeRight,
   visibleTicks,
   playheadDotColor,
 }: TimelineAxisProps) {
+  const { handleAxisPointerDown, handleAxisPointerMove, handleAxisPointerEnd, handleAxisKeyDown } = axisScrub;
+
   return (
     <div className="flex items-stretch" style={{ height: AXIS_HEIGHT }}>
       <div className="w-[36px] shrink-0" aria-hidden="true" data-lane-rail="true" />
@@ -3500,9 +3490,7 @@ type TimelineStageProps = {
   fadeLeft: boolean;
   packed: PackedLaneLayout;
   laneIndexMap: Map<string, number>;
-  pillBoxes: Map<string, { left: number; width: number }>;
-  connectors: ComputedConnector[];
-  visibleTicks: number[];
+  pillLayout: ReturnType<typeof usePillLayout>;
   lanesBodyHeight: number;
 };
 
@@ -3527,11 +3515,11 @@ function TimelineStage({
   fadeLeft,
   packed,
   laneIndexMap,
-  pillBoxes,
-  connectors,
-  visibleTicks,
+  pillLayout,
   lanesBodyHeight,
 }: TimelineStageProps) {
+  const { pillBoxes, connectors, visibleTicks } = pillLayout;
+
   return (
     <div className="relative h-full" style={{ width: canvasWidth }}>
       {visibleTicks.map((t) => (
@@ -3723,13 +3711,7 @@ type RenderCompactRowOptions = {
   activeLaneIndex: number;
   activeLane: SwimlaneAgent;
   runtimeLabel: string;
-  renderLaneGlyph: (
-    lane: SwimlaneAgent,
-    index: number,
-    options?: { size?: number; animate?: boolean },
-  ) => JSX.Element;
-  compactAvatars: SwimlaneAgent[];
-  overflowAvatarCount: number;
+  cardPresentation: ReturnType<typeof useCardPresentation>;
   sharedTransition:
     { type: "spring"; stiffness: number; damping: number; mass: number } | { duration: number };
   layoutDep: string;
@@ -3745,12 +3727,12 @@ function renderCompactRow({
   activeLaneIndex,
   activeLane,
   runtimeLabel,
-  renderLaneGlyph,
-  compactAvatars,
-  overflowAvatarCount,
+  cardPresentation,
   sharedTransition,
   layoutDep,
 }: RenderCompactRowOptions) {
+  const { renderLaneGlyph, compactAvatars, overflowAvatarCount } = cardPresentation;
+
   return (
     <motion.div
       key="compact-body"
@@ -3952,7 +3934,7 @@ export function AgentSwimlaneCard({
   const tooltipId = `${uid}-lane-tooltip`;
   const clipId = `${uid}-connector-clip`;
   const reducedMotion = Boolean(useReducedMotion());
-  const { labels, safeRate, safeLoopStart, safeLaneHeight, totalDuration } = useCardSettings({
+  const cardSettings = useCardSettings({
     tasks,
     totalDurationProp,
     playbackRate,
@@ -3960,6 +3942,7 @@ export function AgentSwimlaneCard({
     laneHeight,
     labelsProp,
   });
+  const { labels, safeLaneHeight, totalDuration } = cardSettings;
   const [expandedState, setExpandedState] = useState(defaultExpanded);
   const isExpanded = collapsible ? (expandedProp ?? expandedState) : true;
   const toggleExpanded = useCallback(() => {
@@ -3974,9 +3957,7 @@ export function AgentSwimlaneCard({
     startedAt,
     live,
     loop,
-    safeRate,
-    safeLoopStart,
-    totalDuration,
+    cardSettings,
     isExpanded,
   });
   const currentTime =
@@ -3996,18 +3977,7 @@ export function AgentSwimlaneCard({
     onLaneHoverRef.current = onLaneHover;
   });
   const [isMorphing, setIsMorphing] = useState(false);
-  const {
-    handleLaneEnter,
-    handleLaneLeave,
-    measuredBodyHeight,
-    bodyMeasureRef,
-    shouldShowMenu,
-    menuContentRef,
-    focusMenuItemAt,
-    handleMenuKeyDown,
-    viewportRef,
-    viewportWidth,
-  } = useLaneHover({
+  const laneHover = useLaneHover({
     lanes,
     tasks,
     menuItems,
@@ -4021,6 +3991,15 @@ export function AgentSwimlaneCard({
     onLaneHoverRef,
     setIsMorphing,
   });
+  const {
+    handleLaneEnter,
+    handleLaneLeave,
+    measuredBodyHeight,
+    bodyMeasureRef,
+    shouldShowMenu,
+    viewportRef,
+    viewportWidth,
+  } = laneHover;
   const safePps =
     typeof pixelsPerSecond === "number" && Number.isFinite(pixelsPerSecond) && pixelsPerSecond > 0
       ? pixelsPerSecond
@@ -4064,17 +4043,17 @@ export function AgentSwimlaneCard({
     playheadX,
   });
   const isScrubActive = Boolean(scrubbable && onSeek);
-  const { handleAxisPointerDown, handleAxisPointerMove, handleAxisPointerEnd, handleAxisKeyDown } =
-    useAxisScrub({
-      onSeek,
-      totalDuration,
-      currentTime,
-      viewportRef,
-      effectivePps,
-      axisScrollRef,
-      setUserPanned,
-      isScrubActive,
-    });
+  const axisScrub = useAxisScrub({
+    onSeek,
+    totalDuration,
+    currentTime,
+    viewportRef,
+    effectivePps,
+    axisScrollRef,
+    setUserPanned,
+    isScrubActive,
+  });
+  const { handleAxisPointerDown, handleAxisPointerMove, handleAxisPointerEnd } = axisScrub;
   const fadeLeft = !fitToWidth && scrollLeft > 2;
   const fadeRight = !fitToWidth && maxScrollLeft - scrollLeft > 2;
   const packed = useMemo(
@@ -4082,7 +4061,7 @@ export function AgentSwimlaneCard({
     [lanes, normalizedTasks, safeLaneHeight, effectivePps],
   );
   const laneIndexMap = useMemo(() => new Map(lanes.map((l, i) => [l.id, i])), [lanes]);
-  const { pillBoxes, connectors, visibleTicks, derivedMetrics, resolvedProgress } = usePillLayout({
+  const pillLayout = usePillLayout({
     status,
     handoffs,
     progressProp,
@@ -4097,6 +4076,7 @@ export function AgentSwimlaneCard({
     scrollLeft,
     packed,
   });
+  const { visibleTicks, derivedMetrics, resolvedProgress } = pillLayout;
   const activeLaneId = useMemo(
     () => resolveActiveLaneId(lanes, normalizedTasks, currentTime, activeLaneIdProp),
     [lanes, normalizedTasks, currentTime, activeLaneIdProp],
@@ -4121,14 +4101,7 @@ export function AgentSwimlaneCard({
     },
     [status, normalizedTasks, currentTime],
   );
-  const {
-    renderLaneGlyph,
-    resolvedFooterMetrics,
-    compactAvatars,
-    overflowAvatarCount,
-    playheadDotColor,
-    surfaceStyle,
-  } = useCardPresentation({
+  const cardPresentation = useCardPresentation({
     status,
     lanes,
     maxCompactAvatars,
@@ -4143,6 +4116,7 @@ export function AgentSwimlaneCard({
     derivedMetrics,
     runtimeLabel,
   });
+  const { renderLaneGlyph, resolvedFooterMetrics, playheadDotColor, surfaceStyle } = cardPresentation;
   const sharedTransition = reducedMotion ? { duration: 0 } : isMorphing ? MORPH_SPRING : { duration: 0 };
   const layoutDep = `${isExpanded ? "e" : "c"}-${activeLaneId ?? ""}`;
   const hoveredLane = hoveredLaneId ? lanes.find((l) => l.id === hoveredLaneId) : null;
@@ -4223,10 +4197,7 @@ export function AgentSwimlaneCard({
                 headerActions={headerActions}
                 theme={theme}
                 labels={labels}
-                shouldShowMenu={shouldShowMenu}
-                menuContentRef={menuContentRef}
-                focusMenuItemAt={focusMenuItemAt}
-                handleMenuKeyDown={handleMenuKeyDown}
+                laneHover={laneHover}
                 menuOpen={menuOpen}
                 setMenuOpen={setMenuOpen}
               />
@@ -4317,10 +4288,7 @@ export function AgentSwimlaneCard({
                         axisScrollRef={axisScrollRef}
                         handleAxisScroll={handleAxisScroll}
                         isScrubActive={isScrubActive}
-                        handleAxisPointerDown={handleAxisPointerDown}
-                        handleAxisPointerMove={handleAxisPointerMove}
-                        handleAxisPointerEnd={handleAxisPointerEnd}
-                        handleAxisKeyDown={handleAxisKeyDown}
+                        axisScrub={axisScrub}
                         fadeLeft={fadeLeft}
                         fadeRight={fadeRight}
                         visibleTicks={visibleTicks}
@@ -4389,9 +4357,7 @@ export function AgentSwimlaneCard({
                             fadeLeft={fadeLeft}
                             packed={packed}
                             laneIndexMap={laneIndexMap}
-                            pillBoxes={pillBoxes}
-                            connectors={connectors}
-                            visibleTicks={visibleTicks}
+                            pillLayout={pillLayout}
                             lanesBodyHeight={lanesBodyHeight}
                           />
                         </div>
@@ -4436,9 +4402,7 @@ export function AgentSwimlaneCard({
                     activeLaneIndex,
                     activeLane,
                     runtimeLabel,
-                    renderLaneGlyph,
-                    compactAvatars,
-                    overflowAvatarCount,
+                    cardPresentation,
                     sharedTransition,
                     layoutDep,
                   })

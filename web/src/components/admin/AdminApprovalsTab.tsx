@@ -713,20 +713,12 @@ function ApprovalsViewTabs({ toolCounts, counts, section, setSection }: Approval
 }
 
 type ToolFilterBarProps = {
-  toolCounts: { all: number; required: number; none: number; overridden: number };
-  toolModeFilter: "required" | "none" | "all" | "overridden";
-  setToolModeFilter: Dispatch<SetStateAction<"required" | "none" | "all" | "overridden">>;
-  toolSearch: string;
-  setToolSearch: Dispatch<SetStateAction<string>>;
+  toolApprovalsState: ReturnType<typeof useToolApprovals>;
 };
 
-function ToolFilterBar({
-  toolCounts,
-  toolModeFilter,
-  setToolModeFilter,
-  toolSearch,
-  setToolSearch,
-}: ToolFilterBarProps) {
+function ToolFilterBar({ toolApprovalsState }: ToolFilterBarProps) {
+  const { toolCounts, toolModeFilter, setToolModeFilter, toolSearch, setToolSearch } = toolApprovalsState;
+
   return (
     <AdminFilterBar
       status={toolModeFilter}
@@ -956,9 +948,7 @@ type ApprovalRuleListProps = {
   shown: ApprovalPolicy[];
   openEdit: (p: ApprovalPolicy, duplicate?: boolean) => void;
   openSimulatorFor: (p?: ApprovalPolicy) => void;
-  busyId: string | null;
-  toggleEnabled: (p: ApprovalPolicy) => Promise<void>;
-  deletePolicy: (p: ApprovalPolicy) => Promise<void>;
+  ruleActions: ReturnType<typeof useRuleActions>;
 };
 
 function ApprovalRuleList({
@@ -973,10 +963,10 @@ function ApprovalRuleList({
   shown,
   openEdit,
   openSimulatorFor,
-  busyId,
-  toggleEnabled,
-  deletePolicy,
+  ruleActions,
 }: ApprovalRuleListProps) {
+  const { busyId, toggleEnabled, deletePolicy } = ruleActions;
+
   return (
     <div className="flex flex-col gap-2.5">
       {shown.map((p) => {
@@ -1241,19 +1231,13 @@ function RuleTargetFieldset({
 
 type RuleConditionsFieldsetProps = {
   groupOptions: (chosen: string[]) => { id: string; label: string }[];
-  form: PolicyFormState;
-  setForm: Dispatch<SetStateAction<PolicyFormState>>;
-  setRule: (key: string, value: unknown) => void;
+  ruleFilters: ReturnType<typeof useRuleFilters>;
   domain: {} | undefined;
 };
 
-function RuleConditionsFieldset({
-  groupOptions,
-  form,
-  setForm,
-  setRule,
-  domain,
-}: RuleConditionsFieldsetProps) {
+function RuleConditionsFieldset({ groupOptions, ruleFilters, domain }: RuleConditionsFieldsetProps) {
+  const { form, setForm, setRule } = ruleFilters;
+
   return (
     <AdminFieldset title="Only when… (leave as is for every time)">
       <AdminToggle
@@ -1498,38 +1482,8 @@ type SimulatorModalProps = {
   servers: CatalogServer[];
   groupOptions: (chosen: string[]) => { id: string; label: string }[];
   nameOfRole: (id?: string) => string | undefined;
-  simOpen: boolean;
-  setSimOpen: Dispatch<SetStateAction<boolean>>;
-  sim: {
-    tool: string;
-    spaceKind: "personal" | "private" | "division";
-    division: string;
-    untrusted: boolean;
-    labels: string[];
-    to: string;
-    subject: string;
-    bytes: number | undefined;
-  };
-  setSim: Dispatch<
-    SetStateAction<{
-      tool: string;
-      spaceKind: "personal" | "private" | "division";
-      division: string;
-      untrusted: boolean;
-      labels: string[];
-      to: string;
-      subject: string;
-      bytes: number | undefined;
-    }>
-  >;
-  simResult: {
-    required: boolean;
-    matched_policies: { policy_id: string; name: string; owner_tier: string }[];
-    stages: { role: string; division_id?: string; role_id?: string }[];
-  } | null;
-  simRunning: boolean;
-  runSimulation: (e: React.FormEvent) => Promise<void>;
-  simKillSwitchWarning: string | null;
+  ruleEditor: ReturnType<typeof useRuleEditor>;
+  ruleActions: ReturnType<typeof useRuleActions>;
 };
 
 function SimulatorModal({
@@ -1537,15 +1491,12 @@ function SimulatorModal({
   servers,
   groupOptions,
   nameOfRole,
-  simOpen,
-  setSimOpen,
-  sim,
-  setSim,
-  simResult,
-  simRunning,
-  runSimulation,
-  simKillSwitchWarning,
+  ruleEditor,
+  ruleActions,
 }: SimulatorModalProps) {
+  const { simOpen, setSimOpen, sim, setSim, simResult } = ruleEditor;
+  const { simRunning, runSimulation, simKillSwitchWarning } = ruleActions;
+
   return (
     <Modal
       open={simOpen}
@@ -1685,41 +1636,23 @@ function SimulatorModal({
 }
 
 type ToolApprovalPanelProps = {
-  toolRows: ToolApprovalEntry[];
-  toolsLoading: boolean;
-  toolCounts: { all: number; required: number; none: number; overridden: number };
-  toolModeFilter: "required" | "none" | "all" | "overridden";
-  setToolModeFilter: Dispatch<SetStateAction<"required" | "none" | "all" | "overridden">>;
-  toolSearch: string;
-  setToolSearch: Dispatch<SetStateAction<string>>;
-  groupedTools: { server_id: string; server_label: string; items: ToolApprovalEntry[] }[];
+  toolApprovalsState: ReturnType<typeof useToolApprovals>;
   busyTool: string | null;
   toggleToolApproval: (row: ToolApprovalEntry) => Promise<void>;
   resetToolApproval: (row: ToolApprovalEntry) => Promise<void>;
 };
 
 function ToolApprovalPanel({
-  toolRows,
-  toolsLoading,
-  toolCounts,
-  toolModeFilter,
-  setToolModeFilter,
-  toolSearch,
-  setToolSearch,
-  groupedTools,
+  toolApprovalsState,
   busyTool,
   toggleToolApproval,
   resetToolApproval,
 }: ToolApprovalPanelProps) {
+  const { toolRows, toolsLoading, groupedTools } = toolApprovalsState;
+
   return (
     <div data-testid="conclave-tool-approval-modes" className="flex flex-col gap-3">
-      <ToolFilterBar
-        toolCounts={toolCounts}
-        toolModeFilter={toolModeFilter}
-        setToolModeFilter={setToolModeFilter}
-        toolSearch={toolSearch}
-        setToolSearch={setToolSearch}
-      />
+      <ToolFilterBar toolApprovalsState={toolApprovalsState} />
 
       {toolsLoading && toolRows.length === 0 ? (
         <div className="py-8 text-center text-sm text-[var(--muted-foreground)]">
@@ -1753,17 +1686,12 @@ type RuleEditorModalProps = {
   servers: CatalogServer[];
   groupOptions: (chosen: string[]) => { id: string; label: string }[];
   roles: ApprovalRole[] | null;
-  form: PolicyFormState;
-  setForm: Dispatch<SetStateAction<PolicyFormState>>;
-  setRule: (key: string, value: unknown) => void;
+  ruleFilters: ReturnType<typeof useRuleFilters>;
   domain: {} | undefined;
   modalOpen: boolean;
   setModalOpen: Dispatch<SetStateAction<boolean>>;
   editing: ApprovalPolicy | null;
-  saving: boolean;
-  savePolicy: (e: React.FormEvent) => Promise<undefined>;
-  heldBy: (st: StageDraft) => number | undefined;
-  plainEnglishPreview: string;
+  ruleActions: ReturnType<typeof useRuleActions>;
 };
 
 function RuleEditorModal({
@@ -1776,18 +1704,16 @@ function RuleEditorModal({
   servers,
   groupOptions,
   roles,
-  form,
-  setForm,
-  setRule,
+  ruleFilters,
   domain,
   modalOpen,
   setModalOpen,
   editing,
-  saving,
-  savePolicy,
-  heldBy,
-  plainEnglishPreview,
+  ruleActions,
 }: RuleEditorModalProps) {
+  const { form, setForm } = ruleFilters;
+  const { saving, savePolicy, heldBy, plainEnglishPreview } = ruleActions;
+
   return (
     <Modal
       open={modalOpen}
@@ -1839,13 +1765,7 @@ function RuleEditorModal({
         setForm={setForm}
       />
 
-      <RuleConditionsFieldset
-        groupOptions={groupOptions}
-        form={form}
-        setForm={setForm}
-        setRule={setRule}
-        domain={domain}
-      />
+      <RuleConditionsFieldset groupOptions={groupOptions} ruleFilters={ruleFilters} domain={domain} />
 
       <RuleApproversFieldset
         divisions={divisions}
@@ -1868,17 +1788,8 @@ export function AdminApprovalsTab({
   adminDivisions,
   onChanged,
 }: AdminApprovalsTabProps) {
-  const {
-    toolRows,
-    setToolRows,
-    toolsLoading,
-    toolCounts,
-    toolModeFilter,
-    setToolModeFilter,
-    toolSearch,
-    setToolSearch,
-    groupedTools,
-  } = useToolApprovals();
+  const toolApprovalsState = useToolApprovals();
+  const { setToolRows, toolCounts } = toolApprovalsState;
   const [busyTool, setBusyTool] = useState<string | null>(null);
   const toggleToolApproval = async (row: ToolApprovalEntry) => {
     const nextMode = row.effective_mode === "required" ? "none" : "required";
@@ -1932,7 +1843,7 @@ export function AdminApprovalsTab({
   const [divFilter, setDivFilter] = useState("all");
   const [search, setSearch] = useState("");
   useEffect(() => setVisibleLimit(PAGE_SIZE), [statusFilter, tierFilter, divFilter, search]);
-  const { counts, filtered, shown, form, setForm, setRule } = useRuleFilters({
+  const ruleFilters = useRuleFilters({
     policies,
     adminDivisions,
     defaultTier,
@@ -1942,33 +1853,21 @@ export function AdminApprovalsTab({
     search,
     visibleLimit,
   });
+  const { counts, filtered, shown, form, setForm } = ruleFilters;
   const domain = form.arg_rules.external_domain || (form.arg_rules.external_domain === "" ? "" : undefined);
   const [modalOpen, setModalOpen] = useState(false);
-  const {
-    editing,
-    openCreate,
-    openEdit,
-    simOpen,
-    setSimOpen,
-    sim,
-    setSim,
-    simResult,
-    setSimResult,
-    openSimulatorFor,
-  } = useRuleEditor({ divisions, isPlatform, adminDivisions, exampleOf, defaultTier, setForm, setModalOpen });
+  const ruleEditor = useRuleEditor({
+    divisions,
+    isPlatform,
+    adminDivisions,
+    exampleOf,
+    defaultTier,
+    setForm,
+    setModalOpen,
+  });
+  const { editing, openCreate, openEdit, sim, setSimResult, openSimulatorFor } = ruleEditor;
   const [notice, setNotice] = useState<string | null>(null);
-  const {
-    saving,
-    savePolicy,
-    busyId,
-    toggleEnabled,
-    deletePolicy,
-    simRunning,
-    runSimulation,
-    simKillSwitchWarning,
-    heldBy,
-    plainEnglishPreview,
-  } = useRuleActions({
+  const ruleActions = useRuleActions({
     divisions,
     spaces,
     platform,
@@ -1983,6 +1882,7 @@ export function AdminApprovalsTab({
     setSimResult,
     setNotice,
   });
+
   const [section, setSection] = useState<"rules" | "tools">("rules");
   return (
     <div data-testid="conclave-admin-approvals-tab" className="flex flex-col gap-3">
@@ -1996,14 +1896,7 @@ export function AdminApprovalsTab({
 
       {section === "tools" ? (
         <ToolApprovalPanel
-          toolRows={toolRows}
-          toolsLoading={toolsLoading}
-          toolCounts={toolCounts}
-          toolModeFilter={toolModeFilter}
-          setToolModeFilter={setToolModeFilter}
-          toolSearch={toolSearch}
-          setToolSearch={setToolSearch}
-          groupedTools={groupedTools}
+          toolApprovalsState={toolApprovalsState}
           busyTool={busyTool}
           toggleToolApproval={toggleToolApproval}
           resetToolApproval={resetToolApproval}
@@ -2055,9 +1948,7 @@ export function AdminApprovalsTab({
               shown={shown}
               openEdit={openEdit}
               openSimulatorFor={openSimulatorFor}
-              busyId={busyId}
-              toggleEnabled={toggleEnabled}
-              deletePolicy={deletePolicy}
+              ruleActions={ruleActions}
             />
           )}
 
@@ -2083,17 +1974,12 @@ export function AdminApprovalsTab({
         servers={servers}
         groupOptions={groupOptions}
         roles={roles}
-        form={form}
-        setForm={setForm}
-        setRule={setRule}
+        ruleFilters={ruleFilters}
         domain={domain}
         modalOpen={modalOpen}
         setModalOpen={setModalOpen}
         editing={editing}
-        saving={saving}
-        savePolicy={savePolicy}
-        heldBy={heldBy}
-        plainEnglishPreview={plainEnglishPreview}
+        ruleActions={ruleActions}
       />
 
       <SimulatorModal
@@ -2101,14 +1987,8 @@ export function AdminApprovalsTab({
         servers={servers}
         groupOptions={groupOptions}
         nameOfRole={nameOfRole}
-        simOpen={simOpen}
-        setSimOpen={setSimOpen}
-        sim={sim}
-        setSim={setSim}
-        simResult={simResult}
-        simRunning={simRunning}
-        runSimulation={runSimulation}
-        simKillSwitchWarning={simKillSwitchWarning}
+        ruleEditor={ruleEditor}
+        ruleActions={ruleActions}
       />
     </div>
   );

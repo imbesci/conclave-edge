@@ -154,12 +154,7 @@ type UseChartBodyOptions = {
   onRequestComment: ((anchor: ChartAnchor) => void) | undefined;
   bare: number | undefined;
   chart: ChartSpec;
-  containerRef: RefObject<HTMLDivElement | null>;
-  pickPoint: (seriesLabel?: string, pointLabel?: string | number) => void;
-  seriesWithColors: { color: string; key: string; label: string }[];
-  visibleSeries: { color: string; key: string; label: string }[];
-  xKey: string;
-  waterfallData: { label: string; base: number; value: number; raw: number; color: string }[];
+  chartData: ReturnType<typeof useChartData>;
   prefix: string;
   suffix: string;
   height: number;
@@ -167,9 +162,7 @@ type UseChartBodyOptions = {
 
 type PieChartBodyProps = {
   onRequestComment: ((anchor: ChartAnchor) => void) | undefined;
-  pickPoint: (seriesLabel?: string, pointLabel?: string | number) => void;
-  seriesWithColors: { color: string; key: string; label: string }[];
-  waterfallData: { label: string; base: number; value: number; raw: number; color: string }[];
+  chartData: ReturnType<typeof useChartData>;
   prefix: string;
   suffix: string;
   height: number;
@@ -185,14 +178,14 @@ type PieChartBodyProps = {
 
 function PieChartBody({
   onRequestComment,
-  pickPoint,
-  seriesWithColors,
-  waterfallData,
+  chartData,
   prefix,
   suffix,
   height,
   tooltipStyle,
 }: PieChartBodyProps) {
+  const { pickPoint, seriesWithColors, waterfallData } = chartData;
+
   return (
     <ResponsiveContainer width="100%" height={height}>
       <BarChart data={waterfallData} margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
@@ -230,9 +223,7 @@ function PieChartBody({
 type RenderCartesianChartOptions = {
   onRequestComment: ((anchor: ChartAnchor) => void) | undefined;
   chart: ChartSpec;
-  pickPoint: (seriesLabel?: string, pointLabel?: string | number) => void;
-  visibleSeries: { color: string; key: string; label: string }[];
-  xKey: string;
+  chartData: ReturnType<typeof useChartData>;
   prefix: string;
   suffix: string;
   height: number;
@@ -249,14 +240,14 @@ type RenderCartesianChartOptions = {
 function renderCartesianChart({
   onRequestComment,
   chart,
-  pickPoint,
-  visibleSeries,
-  xKey,
+  chartData,
   prefix,
   suffix,
   height,
   tooltipStyle,
 }: RenderCartesianChartOptions) {
+  const { pickPoint, visibleSeries, xKey } = chartData;
+
   if (chart.type === "line") {
     return (
       <ResponsiveContainer width="100%" height={height}>
@@ -374,16 +365,13 @@ function useChartBody({
   onRequestComment,
   bare,
   chart,
-  containerRef,
-  pickPoint,
-  seriesWithColors,
-  visibleSeries,
-  xKey,
-  waterfallData,
+  chartData,
   prefix,
   suffix,
   height,
 }: UseChartBodyOptions) {
+  const { containerRef, pickPoint, seriesWithColors, visibleSeries, xKey } = chartData;
+
   const downloadSvg = () => {
     const svg = containerRef.current?.querySelector("svg");
     if (!svg) return;
@@ -446,9 +434,7 @@ function useChartBody({
       return (
         <PieChartBody
           onRequestComment={onRequestComment}
-          pickPoint={pickPoint}
-          seriesWithColors={seriesWithColors}
-          waterfallData={waterfallData}
+          chartData={chartData}
           prefix={prefix}
           suffix={suffix}
           height={height}
@@ -497,9 +483,7 @@ function useChartBody({
     return renderCartesianChart({
       onRequestComment,
       chart,
-      pickPoint,
-      visibleSeries,
-      xKey,
+      chartData,
       prefix,
       suffix,
       height,
@@ -609,22 +593,14 @@ function ChartSelectBar({ onRequestComment, pickedAnchor, setPickedAnchor }: Cha
 type ChartDataTableProps = {
   onRequestComment: ((anchor: ChartAnchor) => void) | undefined;
   chart: ChartSpec;
-  openChartComments: ArtifactComment[];
-  pickPoint: (seriesLabel?: string, pointLabel?: string | number) => void;
-  xKey: string;
+  chartData: ReturnType<typeof useChartData>;
   prefix: string;
   suffix: string;
 };
 
-function ChartDataTable({
-  onRequestComment,
-  chart,
-  openChartComments,
-  pickPoint,
-  xKey,
-  prefix,
-  suffix,
-}: ChartDataTableProps) {
+function ChartDataTable({ onRequestComment, chart, chartData, prefix, suffix }: ChartDataTableProps) {
+  const { openChartComments, pickPoint, xKey } = chartData;
+
   return (
     <div className="md-table-wrap" style={{ margin: "6px 0 0", maxHeight: 280, overflow: "auto" }}>
       <table className="md-table">
@@ -682,8 +658,8 @@ export function InlineChart({
   const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
   const [pickedAnchor, setPickedAnchor] = useState<ChartAnchor | null>(null);
-  const { containerRef, openChartComments, pickPoint, seriesWithColors, visibleSeries, xKey, waterfallData } =
-    useChartData({ comments, onRequestComment, chart, hiddenKeys, setPickedAnchor });
+  const chartData = useChartData({ comments, onRequestComment, chart, hiddenKeys, setPickedAnchor });
+  const { containerRef, openChartComments, seriesWithColors, xKey } = chartData;
 
   if (!chart) return null;
 
@@ -726,12 +702,7 @@ export function InlineChart({
     onRequestComment,
     bare,
     chart,
-    containerRef,
-    pickPoint,
-    seriesWithColors,
-    visibleSeries,
-    xKey,
-    waterfallData,
+    chartData,
     prefix,
     suffix,
     height,
@@ -806,9 +777,7 @@ export function InlineChart({
         <ChartDataTable
           onRequestComment={onRequestComment}
           chart={chart}
-          openChartComments={openChartComments}
-          pickPoint={pickPoint}
-          xKey={xKey}
+          chartData={chartData}
           prefix={prefix}
           suffix={suffix}
         />

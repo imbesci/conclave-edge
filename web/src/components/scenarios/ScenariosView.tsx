@@ -83,9 +83,7 @@ type UseCalculatorSharingOptions = {
   navigate: (route: AppRoute, replace?: boolean) => void;
   memberSpaces: Space[];
   defaultSpaceId: string;
-  items: ScenarioSummary[];
-  promotions: CalculatorPromotion[];
-  loadAll: () => void;
+  calculatorLibrary: ReturnType<typeof useCalculatorLibrary>;
   query: string;
   spaceFilter: string;
 };
@@ -94,12 +92,12 @@ function useCalculatorSharing({
   navigate,
   memberSpaces,
   defaultSpaceId,
-  items,
-  promotions,
-  loadAll,
+  calculatorLibrary,
   query,
   spaceFilter,
 }: UseCalculatorSharingOptions) {
+  const { items, promotions, loadAll } = calculatorLibrary;
+
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter(
@@ -389,13 +387,7 @@ type PersonalCalculatorsSectionProps = {
   loadingLib: boolean;
   personalCalcs: LibraryCalculatorSummary[];
   filteredPersonal: LibraryCalculatorSummary[];
-  openingId: string | null;
-  instantiateCalc: (calc: LibraryCalculatorSummary) => Promise<undefined>;
-  togglingId: string | null;
-  setPromoteTarget: Dispatch<
-    SetStateAction<{ calc: LibraryCalculatorSummary; kind: "publish" | "update" | "enable_discovery" } | null>
-  >;
-  toggleDiscoverable: (calc: LibraryCalculatorSummary) => Promise<void>;
+  calculatorSharing: ReturnType<typeof useCalculatorSharing>;
   archivePersonal: (calc: LibraryCalculatorSummary) => Promise<void>;
   effectiveAgentsOn: boolean;
 };
@@ -407,14 +399,12 @@ function PersonalCalculatorsSection({
   loadingLib,
   personalCalcs,
   filteredPersonal,
-  openingId,
-  instantiateCalc,
-  togglingId,
-  setPromoteTarget,
-  toggleDiscoverable,
+  calculatorSharing,
   archivePersonal,
   effectiveAgentsOn,
 }: PersonalCalculatorsSectionProps) {
+  const { openingId, instantiateCalc, togglingId, setPromoteTarget, toggleDiscoverable } = calculatorSharing;
+
   return (
     <section className="page-sec" aria-label="My personal calculators">
       {loadingLib ? (
@@ -557,13 +547,7 @@ type SharedCalculatorsSectionProps = {
   memberSpaces: Space[];
   loadingLib: boolean;
   filteredShared: LibraryCalculatorSummary[];
-  openingId: string | null;
-  instantiateCalc: (calc: LibraryCalculatorSummary) => Promise<undefined>;
-  togglingId: string | null;
-  setPromoteTarget: Dispatch<
-    SetStateAction<{ calc: LibraryCalculatorSummary; kind: "publish" | "update" | "enable_discovery" } | null>
-  >;
-  toggleDiscoverable: (calc: LibraryCalculatorSummary) => Promise<void>;
+  calculatorSharing: ReturnType<typeof useCalculatorSharing>;
   stopRequiring: (calc: LibraryCalculatorSummary) => Promise<void>;
   forkToPersonal: (calc: LibraryCalculatorSummary) => Promise<void>;
 };
@@ -573,14 +557,12 @@ function SharedCalculatorsSection({
   memberSpaces,
   loadingLib,
   filteredShared,
-  openingId,
-  instantiateCalc,
-  togglingId,
-  setPromoteTarget,
-  toggleDiscoverable,
+  calculatorSharing,
   stopRequiring,
   forkToPersonal,
 }: SharedCalculatorsSectionProps) {
+  const { openingId, instantiateCalc, togglingId, setPromoteTarget, toggleDiscoverable } = calculatorSharing;
+
   return (
     <section className="page-sec" aria-label="Shared and official calculators">
       {loadingLib ? (
@@ -874,8 +856,9 @@ export function ScenariosView({
   useEffect(() => {
     if (!defaultSpaceId && memberSpaces[0]) setDefaultSpaceId(pickDefaultSpace(memberSpaces));
   }, [defaultSpaceId, memberSpaces]);
+  const calculatorLibrary = useCalculatorLibrary();
   const { library, items, promotions, loadingLib, loadingItems, error, loadAll, personalCalcs, sharedCalcs } =
-    useCalculatorLibrary();
+    calculatorLibrary;
   const [tab, setTab] = useState<DirTab>("personal");
   useEffect(() => {
     if (!canUserAuthor && tab === "personal" && !loadingLib && personalCalcs.length === 0) setTab("shared");
@@ -894,26 +877,16 @@ export function ScenariosView({
   const filteredPersonal = useMemo(() => personalCalcs.filter(matchesQuery), [personalCalcs, matchesQuery]);
   const filteredShared = useMemo(() => sharedCalcs.filter(matchesQuery), [sharedCalcs, matchesQuery]);
   const [spaceFilter, setSpaceFilter] = useState("all");
-  const {
-    filteredRooms,
-    pendingPromotionsCount,
-    openingId,
-    instantiateCalc,
-    togglingId,
-    setTogglingId,
-    promoteTarget,
-    setPromoteTarget,
-    toggleDiscoverable,
-  } = useCalculatorSharing({
+  const calculatorSharing = useCalculatorSharing({
     navigate,
     memberSpaces,
     defaultSpaceId,
-    items,
-    promotions,
-    loadAll,
+    calculatorLibrary,
     query,
     spaceFilter,
   });
+  const { filteredRooms, pendingPromotionsCount, setTogglingId, promoteTarget, setPromoteTarget } =
+    calculatorSharing;
   const {
     stopRequiring,
     forkToPersonal,
@@ -981,11 +954,7 @@ export function ScenariosView({
           loadingLib={loadingLib}
           personalCalcs={personalCalcs}
           filteredPersonal={filteredPersonal}
-          openingId={openingId}
-          instantiateCalc={instantiateCalc}
-          togglingId={togglingId}
-          setPromoteTarget={setPromoteTarget}
-          toggleDiscoverable={toggleDiscoverable}
+          calculatorSharing={calculatorSharing}
           archivePersonal={archivePersonal}
           effectiveAgentsOn={effectiveAgentsOn}
         />
@@ -997,11 +966,7 @@ export function ScenariosView({
           memberSpaces={memberSpaces}
           loadingLib={loadingLib}
           filteredShared={filteredShared}
-          openingId={openingId}
-          instantiateCalc={instantiateCalc}
-          togglingId={togglingId}
-          setPromoteTarget={setPromoteTarget}
-          toggleDiscoverable={toggleDiscoverable}
+          calculatorSharing={calculatorSharing}
           stopRequiring={stopRequiring}
           forkToPersonal={forkToPersonal}
         />

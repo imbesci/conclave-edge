@@ -338,10 +338,7 @@ type ChartDataEditorProps = {
   chart: ChartSpec;
   setChart: Dispatch<SetStateAction<ChartSpec>>;
   setTitle: Dispatch<SetStateAction<string>>;
-  xKey: string;
-  addSeries: () => void;
-  removeSeries: (key: string) => void;
-  addRow: () => void;
+  editorSave: ReturnType<typeof useEditorSave>;
   removeRow: (rowIdx: number) => void;
 };
 
@@ -435,12 +432,11 @@ function ChartDataEditor({
   chart,
   setChart,
   setTitle,
-  xKey,
-  addSeries,
-  removeSeries,
-  addRow,
+  editorSave,
   removeRow,
 }: ChartDataEditorProps) {
+  const { xKey, addSeries, removeSeries, addRow } = editorSave;
+
   return (
     <div className="flex flex-1 flex-col overflow-auto">
       <div className="border-b border-[var(--line)] p-3">
@@ -673,23 +669,23 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { conflict, save, comparing, compareWithLatest, xKey, addSeries, removeSeries, addRow } =
-    useEditorSave({
-      spaceId,
-      artifact,
-      onSaved,
-      onShowDiff,
-      isChart,
-      content,
-      chart,
-      setChart,
-      title,
-      dirtyRef,
-      note,
-      saving,
-      setSaving,
-      setError,
-    });
+  const editorSave = useEditorSave({
+    spaceId,
+    artifact,
+    onSaved,
+    onShowDiff,
+    isChart,
+    content,
+    chart,
+    setChart,
+    title,
+    dirtyRef,
+    note,
+    saving,
+    setSaving,
+    setError,
+  });
+  const { conflict, save, comparing, compareWithLatest } = editorSave;
   const removeRow = (rowIdx: number) => {
     if (chart.data.length <= 1) return;
     setChart((prev) => ({ ...prev, data: prev.data.filter((_, i) => i !== rowIdx) }));
@@ -747,10 +743,7 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
           chart={chart}
           setChart={setChart}
           setTitle={setTitle}
-          xKey={xKey}
-          addSeries={addSeries}
-          removeSeries={removeSeries}
-          addRow={addRow}
+          editorSave={editorSave}
           removeRow={removeRow}
         />
       ) : (

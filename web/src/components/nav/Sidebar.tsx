@@ -365,41 +365,7 @@ type ExpandedSidebarProps = {
   rail: boolean;
   open: { archived: boolean; closed: boolean };
   reveal: (next: Partial<{ archived: boolean; closed: boolean }>) => void;
-  archived: Space[];
-  otherNotifications: number;
-  waiting: number;
-  homePlace:
-    | {
-        route: AppRoute;
-        label: string;
-        icon: LucideIcon;
-        views: AppRoute["view"][];
-        flag?: string;
-        anyFlags?: { flag: string; route: AppRoute }[];
-      }
-    | undefined;
-  inboxPlace:
-    | {
-        route: AppRoute;
-        label: string;
-        icon: LucideIcon;
-        views: AppRoute["view"][];
-        flag?: string;
-        anyFlags?: { flag: string; route: AppRoute }[];
-      }
-    | undefined;
-  toolPlaces: {
-    route: AppRoute;
-    label: string;
-    icon: LucideIcon;
-    views: AppRoute["view"][];
-    flag?: string;
-    anyFlags?: { flag: string; route: AppRoute }[];
-  }[];
-  homeRoute: AppRoute;
-  hasUnreadOtherChats: boolean;
-  handleChatsRailClick: () => void;
-  chatAndSpaceLists: JSX.Element;
+  sidebarContent: ReturnType<typeof useSidebarContent>;
 };
 
 type SidebarRailProps = {
@@ -407,55 +373,21 @@ type SidebarRailProps = {
   me: Person;
   route: AppRoute;
   rail: boolean;
-  otherNotifications: number;
-  waiting: number;
-  homePlace:
-    | {
-        route: AppRoute;
-        label: string;
-        icon: LucideIcon;
-        views: AppRoute["view"][];
-        flag?: string;
-        anyFlags?: { flag: string; route: AppRoute }[];
-      }
-    | undefined;
-  inboxPlace:
-    | {
-        route: AppRoute;
-        label: string;
-        icon: LucideIcon;
-        views: AppRoute["view"][];
-        flag?: string;
-        anyFlags?: { flag: string; route: AppRoute }[];
-      }
-    | undefined;
-  toolPlaces: {
-    route: AppRoute;
-    label: string;
-    icon: LucideIcon;
-    views: AppRoute["view"][];
-    flag?: string;
-    anyFlags?: { flag: string; route: AppRoute }[];
-  }[];
-  homeRoute: AppRoute;
-  hasUnreadOtherChats: boolean;
-  handleChatsRailClick: () => void;
+  sidebarContent: ReturnType<typeof useSidebarContent>;
 };
 
-function SidebarRail({
-  p,
-  me,
-  route,
-  rail,
-  otherNotifications,
-  waiting,
-  homePlace,
-  inboxPlace,
-  toolPlaces,
-  homeRoute,
-  hasUnreadOtherChats,
-  handleChatsRailClick,
-}: SidebarRailProps) {
+function SidebarRail({ p, me, route, rail, sidebarContent }: SidebarRailProps) {
+  const {
+    otherNotifications,
+    waiting,
+    homePlace,
+    inboxPlace,
+    toolPlaces,
+    homeRoute,
+    hasUnreadOtherChats,
+    handleChatsRailClick,
+  } = sidebarContent;
+
   return (
     <div className="whisper-rail">
       <div className="whisper-rail-icons">
@@ -567,24 +499,9 @@ function SidebarRail({
   );
 }
 
-function ExpandedSidebar({
-  p,
-  me,
-  route,
-  rail,
-  open,
-  reveal,
-  archived,
-  otherNotifications,
-  waiting,
-  homePlace,
-  inboxPlace,
-  toolPlaces,
-  homeRoute,
-  hasUnreadOtherChats,
-  handleChatsRailClick,
-  chatAndSpaceLists,
-}: ExpandedSidebarProps) {
+function ExpandedSidebar({ p, me, route, rail, open, reveal, sidebarContent }: ExpandedSidebarProps) {
+  const { archived, chatAndSpaceLists } = sidebarContent;
+
   return (
     <nav
       ref={p.navRef}
@@ -602,20 +519,7 @@ function ExpandedSidebar({
         />
       )}
 
-      <SidebarRail
-        p={p}
-        me={me}
-        route={route}
-        rail={rail}
-        otherNotifications={otherNotifications}
-        waiting={waiting}
-        homePlace={homePlace}
-        inboxPlace={inboxPlace}
-        toolPlaces={toolPlaces}
-        homeRoute={homeRoute}
-        hasUnreadOtherChats={hasUnreadOtherChats}
-        handleChatsRailClick={handleChatsRailClick}
-      />
+      <SidebarRail p={p} me={me} route={route} rail={rail} sidebarContent={sidebarContent} />
 
       {!rail && (
         <div className="whisper-drawer">
@@ -703,18 +607,18 @@ export function Sidebar(p: SidebarProps) {
     setOpen(now);
     p.onShowArchived(now.archived || now.closed);
   };
-  const {
-    archived,
-    otherNotifications,
-    waiting,
-    homePlace,
-    inboxPlace,
-    toolPlaces,
-    homeRoute,
-    hasUnreadOtherChats,
-    handleChatsRailClick,
-    chatAndSpaceLists,
-  } = useSidebarContent({ p, route, activeSpaceId, visiblePlaces, mine, chats, closed, open, reveal });
+  const sidebarContent = useSidebarContent({
+    p,
+    route,
+    activeSpaceId,
+    visiblePlaces,
+    mine,
+    chats,
+    closed,
+    open,
+    reveal,
+  });
+  const { otherNotifications, waiting, homeRoute, chatAndSpaceLists } = sidebarContent;
   if (p.mobileOpen) {
     return (
       <nav
@@ -806,16 +710,7 @@ export function Sidebar(p: SidebarProps) {
       rail={rail}
       open={open}
       reveal={reveal}
-      archived={archived}
-      otherNotifications={otherNotifications}
-      waiting={waiting}
-      homePlace={homePlace}
-      inboxPlace={inboxPlace}
-      toolPlaces={toolPlaces}
-      homeRoute={homeRoute}
-      hasUnreadOtherChats={hasUnreadOtherChats}
-      handleChatsRailClick={handleChatsRailClick}
-      chatAndSpaceLists={chatAndSpaceLists}
+      sidebarContent={sidebarContent}
     />
   );
 }

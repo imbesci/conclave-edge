@@ -152,11 +152,7 @@ type UseReviewPanelOptions = {
   row: GridRow;
   column: GridColumn;
   rowIdx: number;
-  filesOpen: boolean;
-  setFilesOpen: Dispatch<SetStateAction<boolean>>;
-  goTo: (rowId: string, columnId: string, opts?: { focusQuestion?: boolean }) => void;
-  filterMode: "all" | "unchecked" | "attention";
-  openFile: (r: GridRow | null | undefined) => void;
+  reviewNavigation: ReturnType<typeof useReviewNavigation>;
   close: () => void;
 };
 
@@ -166,13 +162,11 @@ function useReviewPanel({
   row,
   column,
   rowIdx,
-  filesOpen,
-  setFilesOpen,
-  goTo,
-  filterMode,
-  openFile,
+  reviewNavigation,
   close,
 }: UseReviewPanelOptions) {
+  const { filesOpen, setFilesOpen, goTo, filterMode, openFile } = reviewNavigation;
+
   const listed = !row
     ? columns
     : filterMode === "unchecked"
@@ -271,9 +265,7 @@ type ReviewHeaderProps = {
   columns: GridColumn[];
   row: GridRow;
   rowIdx: number;
-  filesOpen: boolean;
-  setFilesOpen: Dispatch<SetStateAction<boolean>>;
-  openFile: (r: GridRow | null | undefined) => void;
+  reviewNavigation: ReturnType<typeof useReviewNavigation>;
   close: () => void;
   total: number;
   done: number;
@@ -286,13 +278,13 @@ function ReviewHeader({
   columns,
   row,
   rowIdx,
-  filesOpen,
-  setFilesOpen,
-  openFile,
+  reviewNavigation,
   close,
   total,
   done,
 }: ReviewHeaderProps) {
+  const { filesOpen, setFilesOpen, openFile } = reviewNavigation;
+
   return (
     <header className="flex items-center gap-3 max-[820px]:gap-1.5 min-h-[52px] px-3.5 py-2 max-[820px]:px-2 max-[820px]:py-1.5 max-[820px]:pt-[max(6px,env(safe-area-inset-top))] border-b border-[var(--line)] bg-[var(--card)]">
       <Button size="sm" variant="ghost" onClick={close} title="Back to the table (Esc)">
@@ -482,9 +474,7 @@ type ReviewProgressProps = {
   columns: GridColumn[];
   row: GridRow;
   column: GridColumn;
-  goTo: (rowId: string, columnId: string, opts?: { focusQuestion?: boolean }) => void;
-  filterMode: "all" | "unchecked" | "attention";
-  setFilterMode: Dispatch<SetStateAction<"all" | "unchecked" | "attention">>;
+  reviewNavigation: ReturnType<typeof useReviewNavigation>;
   fileChecked: number;
   fileUnchecked: number;
   fileAttentionCols: GridColumn[];
@@ -495,14 +485,14 @@ function ReviewProgress({
   columns,
   row,
   column,
-  goTo,
-  filterMode,
-  setFilterMode,
+  reviewNavigation,
   fileChecked,
   fileUnchecked,
   fileAttentionCols,
   fileHasAlert,
 }: ReviewProgressProps) {
+  const { goTo, filterMode, setFilterMode } = reviewNavigation;
+
   return (
     <div className="flex flex-col gap-[9px] px-3.5 pt-3 pb-[11px] max-[820px]:px-2.5 max-[820px]:py-2 max-[820px]:gap-1.5 text-[13px] border-b border-[var(--line)]">
       <div className="flex items-baseline gap-1.5 flex-wrap max-[820px]:hidden">
@@ -666,13 +656,9 @@ type ReviewQuestionListProps = {
   columns: GridColumn[];
   row: GridRow;
   column: GridColumn;
-  goTo: (rowId: string, columnId: string, opts?: { focusQuestion?: boolean }) => void;
-  filterMode: "all" | "unchecked" | "attention";
-  openFile: (r: GridRow | null | undefined) => void;
+  reviewNavigation: ReturnType<typeof useReviewNavigation>;
   close: () => void;
-  listed: GridColumn[];
-  pdfRef: RefObject<PdfDocumentHandle | null>;
-  actionsRef: RefObject<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>;
+  reviewPanel: ReturnType<typeof useReviewPanel>;
   placeKey: string;
   setPassage: Dispatch<SetStateAction<Passage | null>>;
   shown: Passage | null;
@@ -689,13 +675,9 @@ function ReviewQuestionList({
   columns,
   row,
   column,
-  goTo,
-  filterMode,
-  openFile,
+  reviewNavigation,
   close,
-  listed,
-  pdfRef,
-  actionsRef,
+  reviewPanel,
   placeKey,
   setPassage,
   shown,
@@ -704,6 +686,9 @@ function ReviewQuestionList({
   isPdf,
   following,
 }: ReviewQuestionListProps) {
+  const { goTo, filterMode, openFile } = reviewNavigation;
+  const { listed, pdfRef, actionsRef } = reviewPanel;
+
   return (
     <ol className="flex-1 min-h-0 m-0 p-2 max-[820px]:pb-0 overflow-y-auto list-none">
       {listed.map((c) => (
@@ -774,22 +759,19 @@ export function GridReview({
     columns.find((c) => c.column_id === (row && nextInFile(row, columns, null))) ??
     columns[0];
   const rowIdx = row ? rows.indexOf(row) : -1;
-  const { drawerRef, leave, panelRef, filesOpen, setFilesOpen, goTo, filterMode, setFilterMode, openFile } =
-    useReviewNavigation(onPlace, columns);
+  const reviewNavigation = useReviewNavigation(onPlace, columns);
+  const { drawerRef, leave, panelRef, goTo, filterMode, setFilterMode } = reviewNavigation;
   const close = useCallback(() => leave(onClose), [leave, onClose]);
-  const { listed, pdfRef, actionsRef, dragging, panelWidth, startDrag } = useReviewPanel({
+  const reviewPanel = useReviewPanel({
     rows,
     columns,
     row,
     column,
     rowIdx,
-    filesOpen,
-    setFilesOpen,
-    goTo,
-    filterMode,
-    openFile,
+    reviewNavigation,
     close,
   });
+  const { listed, pdfRef, dragging, panelWidth, startDrag } = reviewPanel;
   useEffect(() => {
     void preloadPdfViewer().catch(() => undefined);
   }, []);
@@ -824,9 +806,7 @@ export function GridReview({
         columns={columns}
         row={row}
         rowIdx={rowIdx}
-        filesOpen={filesOpen}
-        setFilesOpen={setFilesOpen}
-        openFile={openFile}
+        reviewNavigation={reviewNavigation}
         close={close}
         total={total}
         done={done}
@@ -866,9 +846,7 @@ export function GridReview({
             columns={columns}
             row={row}
             column={column}
-            goTo={goTo}
-            filterMode={filterMode}
-            setFilterMode={setFilterMode}
+            reviewNavigation={reviewNavigation}
             fileChecked={fileChecked}
             fileUnchecked={fileUnchecked}
             fileAttentionCols={fileAttentionCols}
@@ -909,13 +887,9 @@ export function GridReview({
               columns={columns}
               row={row}
               column={column}
-              goTo={goTo}
-              filterMode={filterMode}
-              openFile={openFile}
+              reviewNavigation={reviewNavigation}
               close={close}
-              listed={listed}
-              pdfRef={pdfRef}
-              actionsRef={actionsRef}
+              reviewPanel={reviewPanel}
               placeKey={placeKey}
               setPassage={setPassage}
               shown={shown}
@@ -1226,15 +1200,7 @@ type AnswerActionsProps = {
   following: GridRow | null;
   state: ReturnType<typeof useCellAnswer>;
   detail: GridCellDetail;
-  justChanged: boolean;
-  saving: boolean;
-  rerunning: boolean;
-  checked: boolean;
-  busy: boolean;
-  canConfirm: boolean;
-  left: string | null;
-  goOn: () => void;
-  save: (action: "correct" | "confirm") => Promise<void>;
+  answerEditing: ReturnType<typeof useAnswerEditing>;
   showHistory: boolean;
   setShowHistory: Dispatch<SetStateAction<boolean>>;
 };
@@ -1244,18 +1210,13 @@ function AnswerActions({
   following,
   state,
   detail,
-  justChanged,
-  saving,
-  rerunning,
-  checked,
-  busy,
-  canConfirm,
-  left,
-  goOn,
-  save,
+  answerEditing,
   showHistory,
   setShowHistory,
 }: AnswerActionsProps) {
+  const { justChanged, saving, rerunning } = state;
+  const { checked, busy, canConfirm, left, goOn, save } = answerEditing;
+
   return (
     <div className="flex items-center gap-2 flex-wrap max-[820px]:sticky max-[820px]:bottom-0 max-[820px]:z-10 max-[820px]:-mx-3 max-[820px]:-mb-[13px] max-[820px]:rounded-b-xl max-[820px]:px-3 max-[820px]:py-2 max-[820px]:bg-[var(--card)] max-[820px]:border-t max-[820px]:border-[var(--line)]">
       {canConfirm && (
@@ -1345,9 +1306,6 @@ type UseAnswerEditingOptions = {
   onNextFile: () => void;
   onDone: () => void;
   state: ReturnType<typeof useCellAnswer>;
-  detail: GridCellDetail | null;
-  justChanged: boolean;
-  saving: boolean;
 };
 
 function useAnswerEditing({
@@ -1364,10 +1322,9 @@ function useAnswerEditing({
   onNextFile,
   onDone,
   state,
-  detail,
-  justChanged,
-  saving,
 }: UseAnswerEditingOptions) {
+  const { detail, justChanged, saving } = state;
+
   const { editing, setEditing } = state.form;
   const answer = detail?.answer ?? null;
   const evidence = useMemo(
@@ -1479,26 +1436,23 @@ function ActiveAnswer({
     onAskAgain,
     quiet: true,
   });
-  const { detail, loading, error, justChanged, saving, rerunning } = state;
-  const { editing, setEditing, answer, evidence, boxRef, checked, busy, canConfirm, left, goOn, save } =
-    useAnswerEditing({
-      placeKey,
-      grid,
-      row,
-      column,
-      filterMode,
-      following,
-      actionsRef,
-      useSelectionRef,
-      onPassage,
-      onNext,
-      onNextFile,
-      onDone,
-      state,
-      detail,
-      justChanged,
-      saving,
-    });
+  const { detail, loading, error, saving } = state;
+  const answerEditing = useAnswerEditing({
+    placeKey,
+    grid,
+    row,
+    column,
+    filterMode,
+    following,
+    actionsRef,
+    useSelectionRef,
+    onPassage,
+    onNext,
+    onNextFile,
+    onDone,
+    state,
+  });
+  const { editing, setEditing, answer, evidence, boxRef, checked, left, save } = answerEditing;
   const [showNotes, setShowNotes] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   if (loading || error || !detail) {
@@ -1584,15 +1538,7 @@ function ActiveAnswer({
           following={following}
           state={state}
           detail={detail}
-          justChanged={justChanged}
-          saving={saving}
-          rerunning={rerunning}
-          checked={checked}
-          busy={busy}
-          canConfirm={canConfirm}
-          left={left}
-          goOn={goOn}
-          save={save}
+          answerEditing={answerEditing}
           showHistory={showHistory}
           setShowHistory={setShowHistory}
         />

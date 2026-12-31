@@ -288,10 +288,7 @@ function InboxLoadProblem({ data, load }: InboxLoadProblemProps) {
 type ApprovalsSectionProps = {
   onOpenSpace: (spaceId: string) => void;
   onApprovalsChanged: (() => void) | undefined;
-  newCount: number;
-  setNewCount: Dispatch<SetStateAction<number>>;
-  settling: boolean;
-  load: () => Promise<void>;
+  inboxData: ReturnType<typeof useInboxData>;
   approvals: Approval[];
   featureRequests: FeatureChangeRequest[];
   calculatorPromotions: CalculatorPromotion[];
@@ -306,10 +303,7 @@ type ApprovalsSectionProps = {
 function ApprovalsSection({
   onOpenSpace,
   onApprovalsChanged,
-  newCount,
-  setNewCount,
-  settling,
-  load,
+  inboxData,
   approvals,
   featureRequests,
   calculatorPromotions,
@@ -320,6 +314,8 @@ function ApprovalsSection({
   memoryGraduationReady,
   filter,
 }: ApprovalsSectionProps) {
+  const { newCount, setNewCount, settling, load } = inboxData;
+
   return (
     <section className="inbox-section">
       {filter === "all" && <h2 className="page-sec-title">To approve</h2>}
@@ -606,18 +602,9 @@ export function InboxView({
   onApprovalsChanged,
   onNotificationsChanged,
 }: InboxViewProps) {
-  const {
-    data,
-    setQuestions,
-    loading,
-    loadFailed,
-    newCount,
-    setNewCount,
-    settling,
-    load,
-    settledNotice,
-    setSettledNotice,
-  } = useInboxData(focusApprovalId, onNotificationsChanged);
+  const inboxData = useInboxData(focusApprovalId, onNotificationsChanged);
+  const { data, setQuestions, loading, loadFailed, settling, load, settledNotice, setSettledNotice } =
+    inboxData;
   const approvals = data?.approvals ?? [];
   const featureRequests: FeatureChangeRequest[] = data?.feature_requests ?? [];
   const calculatorPromotions: CalculatorPromotion[] = data?.calculator_promotions ?? [];
@@ -682,10 +669,7 @@ export function InboxView({
         <ApprovalsSection
           onOpenSpace={onOpenSpace}
           onApprovalsChanged={onApprovalsChanged}
-          newCount={newCount}
-          setNewCount={setNewCount}
-          settling={settling}
-          load={load}
+          inboxData={inboxData}
           approvals={approvals}
           featureRequests={featureRequests}
           calculatorPromotions={calculatorPromotions}

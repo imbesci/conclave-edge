@@ -132,20 +132,12 @@ function useShareRequest({
 type ReleaseRequestFormProps = {
   redactedText: string;
   setRedactedText: Dispatch<SetStateAction<string>>;
-  justification: string;
-  setJustification: Dispatch<SetStateAction<string>>;
-  requestingRelease: boolean;
-  handleRequestRelease: (e: React.FormEvent) => Promise<void>;
+  shareRequest: ReturnType<typeof useShareRequest>;
 };
 
-function ReleaseRequestForm({
-  redactedText,
-  setRedactedText,
-  justification,
-  setJustification,
-  requestingRelease,
-  handleRequestRelease,
-}: ReleaseRequestFormProps) {
+function ReleaseRequestForm({ redactedText, setRedactedText, shareRequest }: ReleaseRequestFormProps) {
+  const { justification, setJustification, requestingRelease, handleRequestRelease } = shareRequest;
+
   return (
     <form
       onSubmit={(e) => void handleRequestRelease(e)}
@@ -237,14 +229,7 @@ export function SpaceShareDrawer({
   const [blockedByLabel, setBlockedByLabel] = useState(false);
   const [showReleaseForm, setShowReleaseForm] = useState(false);
   const [redactedText, setRedactedText] = useState(originalText);
-  const {
-    justification,
-    setJustification,
-    submitting,
-    handleShare,
-    requestingRelease,
-    handleRequestRelease,
-  } = useShareRequest({
+  const shareRequest = useShareRequest({
     message,
     onClose,
     onShared,
@@ -259,6 +244,7 @@ export function SpaceShareDrawer({
     redactedText,
     setRedactedText,
   });
+  const { submitting, handleShare } = shareRequest;
   return (
     <aside
       className="aside share-drawer"
@@ -348,10 +334,7 @@ export function SpaceShareDrawer({
           <ReleaseRequestForm
             redactedText={redactedText}
             setRedactedText={setRedactedText}
-            justification={justification}
-            setJustification={setJustification}
-            requestingRelease={requestingRelease}
-            handleRequestRelease={handleRequestRelease}
+            shareRequest={shareRequest}
           />
         )}
       </div>
