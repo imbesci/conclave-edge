@@ -3,7 +3,7 @@ import { useEffect, useId, useRef } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 
-import { Button } from "@/components/ui/primitives";
+import { Button } from "@/components/ui/Button";
 
 export type ConfirmRequest = {
   title: string;

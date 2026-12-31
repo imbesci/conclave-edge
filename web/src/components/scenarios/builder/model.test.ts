@@ -2,28 +2,22 @@ import { describe, expect, it } from "vitest";
 
 import type { CalculatorTestCase } from "@/lib/scenarios";
 
-import {
-  addStep,
-  adoptYesNo,
-  cleanName,
-  coerceDocument,
-  followingNames,
-  inputOfType,
-  layoutMap,
-  lostWith,
-  nameFromLabel,
-  patchItem,
-  placeIssues,
-  removeItem,
-  renameItem,
-  setPeriodCount,
-  setPerPeriod,
-  setResult,
-  starterDocument,
-  toIdentifier,
-  uniqueName,
-  usedBy,
-} from "./model";
+import { coerceDocument } from "./model/model";
+import { starterDocument } from "./model/starter-document";
+import { layoutMap } from "./model/layout-map";
+import { removeItem } from "./model/remove-item";
+import { patchItem } from "./model/patch-item";
+import { renameItem } from "./model/rename-item";
+import { followingNames } from "./model/named-items";
+import { placeIssues } from "./model/place-issues";
+import { setPeriodCount, setPerPeriod } from "./model/periods";
+import { setResult, usedBy } from "./model/results";
+import { adoptYesNo } from "./model/adopt-yes-no";
+import { lostWith } from "./model/lost-with";
+import { addStep } from "./model/add-item";
+import { cleanName, nameFromLabel } from "./model/rename-from-label";
+import { toIdentifier, uniqueName } from "./model/item-names";
+import { inputOfType } from "./model/item-types";
 
 const tests = (): CalculatorTestCase[] => [
   {

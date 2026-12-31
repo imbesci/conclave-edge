@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
-import { Button } from "./primitives";
+import { Button } from "./Button";
 
 const SIZE = {
   sm: "!max-w-[440px]",

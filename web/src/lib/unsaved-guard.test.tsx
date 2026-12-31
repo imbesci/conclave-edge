@@ -5,9 +5,10 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { forwardRef, useImperativeHandle, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { App } from "@/App";
-import { ArtifactDrawer } from "@/components/viewers/ArtifactDrawer";
-import { EvidenceProvider, useOpenEvidence } from "@/components/viewers/EvidenceViewer";
+import { App } from "@/app/App";
+import { ArtifactDrawer } from "@/components/viewers/artifact/ArtifactDrawer";
+import { EvidenceProvider } from "@/components/viewers/evidence/EvidenceViewer";
+import { useOpenEvidence } from "@/components/viewers/evidence/EvidenceLink";
 import * as apiMod from "@/lib/api";
 import { api, clearClientCaches, signInAs, type ArtifactDetail } from "@/lib/api";
 import * as notificationsMod from "@/lib/notifications";
@@ -16,7 +17,7 @@ import { reviewApi } from "@/lib/review";
 let mockOfficeDirty = false;
 let mockOfficeMountCount = 0;
 
-vi.mock("@/components/viewers/OfficeViewer", () => ({
+vi.mock("@/components/viewers/office/OfficeViewer", () => ({
   OfficeViewer: forwardRef(function MockOfficeViewer(
     props: { onRequestComment?: (a: any) => void },
     ref: any,

@@ -1,15 +1,19 @@
 import { CheckCircle2, XCircle } from "lucide-react";
 
 import { NumberTicker } from "@/components/affectui/number-ticker";
-import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
+import { ShimmerText } from "@/components/affectui/thinking-state/ShimmerText";
+import { MatrixLoader } from "@/components/affectui/thinking-state/MatrixLoader";
 import { formatInput, formatValue, snap } from "@/lib/scenario-engine";
-import type { CalculatorTestResults, CalculatorValidateResult, ScenarioInputDoc } from "@/lib/scenarios";
+import type { CalculatorTestResults, ScenarioInputDoc } from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
-import { Badge, Input } from "../../ui/primitives";
+import { Input } from "@/components/ui/Input";
+import { Badge } from "@/components/ui/Badge";
 
 import { Select, Switch } from "./controls";
 import { type Builder, useBuilder } from "./context";
-import { itemAt, isNumeric, type ItemRef, type Issues } from "./model";
+import { isNumeric } from "./model/item-types";
+import { itemAt } from "./model/item-lookup";
+import { type ItemRef } from "./model/model-types";
 
 const RANGE = "w-full h-5 accent-[var(--brand-accent)] cursor-pointer";
 

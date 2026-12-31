@@ -14,8 +14,8 @@ import {
 } from "@/lib/monitors";
 import { useSpace } from "@/lib/space-context";
 import { InMenu, MenuItem } from "../ui/Menu";
-import { closeEvidencePanel } from "../viewers/EvidenceViewer";
-import { MonitorFormModal } from "./MonitorFormModal";
+import { closeEvidencePanel } from "../viewers/evidence/evidence-viewer-helpers";
+import { MonitorFormModal } from "./form/MonitorFormModal";
 
 export function MessageMonitorAction({ message }: { message: Message }) {
   const { spaceId, me, closed } = useSpace();

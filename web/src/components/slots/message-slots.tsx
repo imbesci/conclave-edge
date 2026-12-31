@@ -1,8 +1,8 @@
 import type { Message } from "@/lib/api";
 import { FeatureGate, useFeature } from "@/lib/feature-flags";
-import { MessageWidgetAction } from "../board/AddToHome";
+import { MessageWidgetAction } from "../board/widgets/AddToHome";
 import { MessageMonitorAction } from "../monitors/MessageMonitorAction";
-import { MessageVerification } from "../verification/MessageVerification";
+import { MessageVerification } from "../verification/message/MessageVerification";
 
 export function MessageStatusSlots({ message }: { message: Message }) {
   const canVerification = useFeature("verification");

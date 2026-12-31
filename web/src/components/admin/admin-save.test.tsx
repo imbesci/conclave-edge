@@ -17,11 +17,12 @@ import {
 import { confirmDialog } from "@/lib/confirm";
 import { sourcesApi } from "@/lib/file-sources";
 import type { CatalogServer } from "@/lib/tool-choice";
-import { AdminApprovalsTab } from "./AdminApprovalsTab";
-import { AdminBridgesTab, channelIdFrom } from "./AdminBridgesTab";
-import { AdminConnectorsTab } from "./AdminConnectorsTab";
-import { AdminDivisionsTab } from "./AdminDivisionsTab";
-import { AdminPlatformTab } from "./AdminPlatformTab";
+import { AdminApprovalsTab } from "./approvals/AdminApprovalsTab";
+import { AdminBridgesTab } from "./bridges/AdminBridgesTab";
+import { channelIdFrom } from "./bridges/BridgeEditorModal";
+import { AdminConnectorsTab } from "./connectors/AdminConnectorsTab";
+import { AdminDivisionsTab } from "./divisions/AdminDivisionsTab";
+import { AdminPlatformTab } from "./platform/AdminPlatformTab";
 
 vi.mock("@/lib/confirm", () => ({ confirmDialog: vi.fn() }));
 

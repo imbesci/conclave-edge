@@ -2,13 +2,13 @@ import { Moon, Play, RotateCcw, Sun } from "lucide-react";
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./preview.css";
-import {
-  ThinkingState,
-  type ThinkingSource,
-  type ThinkingStateStatus,
-  type ThinkingStateVariant,
-  type ThinkingStep,
-} from "@/components/affectui/thinking-state";
+import { ThinkingState } from "@/components/affectui/thinking-state/thinking-state";
+import type {
+  ThinkingStateStatus,
+  ThinkingStateVariant,
+  ThinkingStep,
+  ThinkingSource,
+} from "@/components/affectui/thinking-state/thinking-state-types";
 
 const OFFSITE_SOURCES: ThinkingSource[] = [
   {

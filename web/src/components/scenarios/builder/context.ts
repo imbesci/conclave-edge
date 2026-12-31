@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 
-import type { ItemRef } from "./model";
-import type { CalculatorDraft } from "./useCalculatorDraft";
+import type { ItemRef } from "./model/model-types";
+import type { CalculatorDraft } from "./draft/calculator-draft-types";
 
 export type Builder = CalculatorDraft & {
   selected: ItemRef | null;

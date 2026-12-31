@@ -8,7 +8,8 @@ import type {
   ScenarioInputDoc,
   ScenarioOutputDoc,
 } from "@/lib/scenarios";
-import { Button, Input } from "../../ui/primitives";
+import { Input } from "@/components/ui/Input";
+import { Button } from "@/components/ui/Button";
 
 import { CommitBox, NumberBox, Section, Select, Switch } from "./controls";
 import { type Builder, useBuilder } from "./context";

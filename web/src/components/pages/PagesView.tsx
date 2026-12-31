@@ -5,7 +5,8 @@ import { audienceWords, pagesApi, type PageInfo } from "@/lib/pages";
 import type { AppRoute } from "@/lib/router";
 import { dateTime } from "@/lib/utils";
 import { Page, Tabs } from "../ui/Page";
-import { Badge, Button } from "../ui/primitives";
+import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
 
 type Tab = "mine" | "others";
 

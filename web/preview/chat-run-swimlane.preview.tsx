@@ -2,8 +2,8 @@ import { Link2, MessageSquare, MoreHorizontal, PanelRight, X } from "lucide-reac
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "./preview.css";
-import { ChatRunSwimlane } from "@/components/space/ChatRunSwimlane";
-import { Button } from "@/components/ui/primitives";
+import { ChatRunSwimlane } from "@/components/space/run-swimlane/ChatRunSwimlane";
+import { Button } from "@/components/ui/Button";
 import {
   api,
   type Approval,

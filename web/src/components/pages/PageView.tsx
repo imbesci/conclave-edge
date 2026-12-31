@@ -14,9 +14,10 @@ import { ApiError } from "@/lib/api";
 import { pagesApi, type PageShare, type PageInfo } from "@/lib/pages";
 import type { AppRoute } from "@/lib/router";
 import { dateTime } from "@/lib/utils";
-import { Button, Input } from "../ui/primitives";
-import { PageShareDialog } from "./PageShareDialog";
-import { usePageStore } from "./usePageStore";
+import { Input } from "../ui/Input";
+import { Button } from "../ui/Button";
+import { PageShareDialog } from "./sharing/PageShareDialog";
+import { usePageStore } from "./saving/usePageStore";
 
 const words = (err: unknown, otherwise: string) => (err as Error).message || otherwise;
 

@@ -7,13 +7,11 @@ import {
   type SubagentInfo,
   type SubagentRun,
 } from "./run-steps";
-import {
-  resolveSourceProvider,
-  sourceProviderLabel,
-  type KnownSourceProvider,
-  type SourceBadgeProps,
-} from "@/components/affectui/source-badge";
-import type { ThinkingSource, ThinkingStep } from "@/components/affectui/thinking-state";
+import { type SourceBadgeProps } from "@/components/affectui/source-badge/source-badge";
+import { sourceProviderLabel } from "@/components/affectui/source-badge/source-provider-label";
+import { resolveSourceProvider } from "@/components/affectui/source-badge/source-badge-helpers";
+import { type KnownSourceProvider } from "@/components/affectui/source-badge/source-badge-types";
+import type { ThinkingStep, ThinkingSource } from "@/components/affectui/thinking-state/thinking-state-types";
 import type { GroupedCitation } from "./utils";
 
 const READ_VERB_RE =

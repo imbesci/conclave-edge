@@ -14,11 +14,13 @@ import { useMemo } from "react";
 
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-import { Button } from "../../ui/primitives";
+import { Button } from "@/components/ui/Button";
 
 import { useBuilder } from "./context";
-import { ItemEditor } from "./ItemEditors";
-import { itemAt, itemKey, layoutMap, sameItem, type ItemKind, type ItemRef, type MapNode } from "./model";
+import { ItemEditor } from "./items/ItemEditors";
+import { layoutMap, type MapNode } from "./model/layout-map";
+import { itemAt, itemKey, sameItem } from "./model/item-lookup";
+import { type ItemKind, type ItemRef } from "./model/model-types";
 
 const COLUMN = 224;
 const ROW = 88;

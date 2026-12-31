@@ -6,8 +6,8 @@ import { confirmDialog } from "@/lib/confirm";
 import { CodeBlock } from "../affectui/code-block";
 import { NumberTicker } from "../affectui/number-ticker";
 import { SegmentedControl } from "../affectui/segmented-control";
-import { ThinkingLoader } from "../affectui/thinking-loader";
-import { ToolCallCard } from "../affectui/tool-call-card";
+import { ThinkingLoader } from "../affectui/thinking-state/thinking-loader";
+import { ToolCallCard } from "../affectui/tool-call-card/tool-call-card";
 import { Modal, isExemptOutsideTarget, setEvidencePanelOpen } from "./Modal";
 
 describe("Modal layering & affectui regressions (Opus 5.6 audit)", () => {

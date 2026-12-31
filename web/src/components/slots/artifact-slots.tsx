@@ -1,9 +1,9 @@
 import type { Artifact } from "@/lib/api";
 import { FeatureGate } from "@/lib/feature-flags";
-import { ArtifactPageAction } from "../pages/ArtifactPageAction";
+import { ArtifactPageAction } from "../pages/sharing/ArtifactPageAction";
 import { ArtifactReviewAction } from "../review/ArtifactReviewAction";
-import { ArtifactScenarioAction } from "../scenarios/ArtifactScenarioAction";
-import { ArtifactDeskApproval } from "../verification/ArtifactDeskApproval";
+import { ArtifactScenarioAction } from "../scenarios/scenario/ArtifactScenarioAction";
+import { ArtifactDeskApproval } from "../verification/artifact/ArtifactDeskApproval";
 
 export function ArtifactActionSlots({ artifact }: { artifact: Artifact }) {
   return (

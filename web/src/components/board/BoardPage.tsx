@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState, type ComponentProps } from "react";
 import type { AppRoute } from "@/lib/router";
 import { widgetsApi, type BoardTab } from "@/lib/widgets";
 import { Tabs } from "../ui/Page";
-import { BoardView } from "./BoardView";
-import { TeamBoardView } from "./TeamBoardView";
+import { BoardView } from "./home/BoardView";
+import { TeamBoardView } from "./team/TeamBoardView";
 
 export function BoardPage({
   boardId,

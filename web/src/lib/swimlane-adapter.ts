@@ -1,13 +1,13 @@
+import type { AgentSwimlaneCardProps } from "@/components/affectui/swimlane/agent-swimlane-card";
 import type {
   AgentGlyphPreset,
-  AgentSwimlaneCardProps,
   SwimlaneAgent,
   SwimlaneCardStatus,
   SwimlaneHandoff,
   SwimlaneTask,
   SwimlaneTaskStatus,
   SwimlaneTone,
-} from "@/components/affectui/agent-swimlane-card";
+} from "@/components/affectui/swimlane/swimlane-types";
 import type { Artifact, StreamDraft } from "./api";
 import {
   argOf,

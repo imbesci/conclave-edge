@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api, type Person } from "@/lib/api";
 import type { ShareStatus, ShareTarget } from "@/lib/pages";
-import { Badge, Input } from "../ui/primitives";
+import { Input } from "../ui/Input";
+import { Badge } from "../ui/Badge";
 
 const STATUS: Record<ShareStatus, { label: string; variant: "success" | "warning" | "outline" }> = {
   pending: { label: "Waiting for approval", variant: "warning" },

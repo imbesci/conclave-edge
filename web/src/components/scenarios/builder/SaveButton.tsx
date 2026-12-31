@@ -3,7 +3,8 @@ import { Save } from "lucide-react";
 import { useState } from "react";
 
 import { Spinner } from "@/components/affectui/spinner";
-import { Button, Input } from "../../ui/primitives";
+import { Input } from "@/components/ui/Input";
+import { Button } from "@/components/ui/Button";
 
 export function SaveButton({
   label,

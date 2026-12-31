@@ -4,22 +4,18 @@ import type { ReactNode } from "react";
 import { formatInput } from "@/lib/scenario-engine";
 import type { ScenarioInputDoc } from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
-import { Badge } from "../../ui/primitives";
+import { Badge } from "@/components/ui/Badge";
 
 import { Section } from "./controls";
 import { useBuilder } from "./context";
 import { FormulaChips } from "./FormulaField";
-import { ItemEditor } from "./ItemEditors";
-import {
-  itemKey,
-  namedItems,
-  resultOf,
-  ruleInWords,
-  sameItem,
-  typeLabel,
-  type ItemKind,
-  type ItemRef,
-} from "./model";
+import { ItemEditor } from "./items/ItemEditors";
+import { namedItems } from "./model/named-items";
+import { ruleInWords } from "./model/rule-in-words";
+import { resultOf } from "./model/results";
+import { typeLabel } from "./model/item-types";
+import { itemKey, sameItem } from "./model/item-lookup";
+import { type ItemKind, type ItemRef } from "./model/model-types";
 
 const INPUT_COLS =
   "grid-cols-[16px_minmax(0,1fr)_110px_96px_120px] max-sm:grid-cols-[16px_minmax(0,1fr)_96px]";

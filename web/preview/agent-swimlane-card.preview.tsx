@@ -18,12 +18,12 @@ import {
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./agent-swimlane-card.css";
+import { AgentSwimlaneCard } from "@/components/affectui/swimlane/agent-swimlane-card";
 import {
-  AgentSwimlaneCard,
   type SwimlaneAgent,
   type SwimlaneHandoff,
   type SwimlaneTask,
-} from "@/components/affectui/agent-swimlane-card";
+} from "@/components/affectui/swimlane/swimlane-types";
 
 const PRICING_LANES: SwimlaneAgent[] = [
   { id: "orchestrator", name: "Orchestrator", tone: "blue", glyph: "plus" },

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Artifact } from "./api";
 import type { RunStep } from "./run-steps";
 import { buildRunThinkingSteps, groupedCitationToSource, runStepToThinkingSource } from "./thinking-adapter";
-import { RunThinkingTrace, toolIconFor } from "@/components/space/RunTrace";
+import { RunThinkingTrace } from "@/components/space/run-trace/RunThinkingTrace";
+import { toolIconFor } from "@/components/space/run-trace/tool-icon-for";
 
 const ROOM_FILES: Artifact[] = [
   {
