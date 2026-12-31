@@ -14,17 +14,10 @@ type NewRoomViewProps = {
 };
 
 export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProps) {
-  const [name, setName] = useState("");
+  const joinableDivisions = spaces.filter((s) => s.kind === "division" && !s.member);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Person[]>([]);
   const [selected, setSelected] = useState<Person[]>([]);
-  const [checkingId, setCheckingId] = useState<string | null>(null);
-  const [blockedMsg, setBlockedMsg] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [joiningId, setJoiningId] = useState<string | null>(null);
-
-  const joinableDivisions = spaces.filter((s) => s.kind === "division" && !s.member);
-
   useEffect(() => {
     let alive = true;
     const t = window.setTimeout(() => {
@@ -47,7 +40,8 @@ export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProp
       window.clearTimeout(t);
     };
   }, [query, me, selected]);
-
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [blockedMsg, setBlockedMsg] = useState<string | null>(null);
   const addMember = async (person: Person) => {
     setBlockedMsg(null);
     setCheckingId(person.principal_id);
@@ -64,7 +58,8 @@ export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProp
       setCheckingId(null);
     }
   };
-
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
   const createRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || creating) return;
@@ -82,7 +77,7 @@ export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProp
       setCreating(false);
     }
   };
-
+  const [joiningId, setJoiningId] = useState<string | null>(null);
   const joinDivision = async (sp: Space) => {
     setJoiningId(sp.space_id);
     try {
@@ -95,7 +90,6 @@ export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProp
       setJoiningId(null);
     }
   };
-
   return (
     <Page
       title="New space"

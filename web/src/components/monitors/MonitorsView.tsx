@@ -63,11 +63,6 @@ function MonitorDetailPage({
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
-  const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [editOpen, setEditOpen] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [focusedCell, setFocusedCell] = useState<string | null>(null);
-
   const load = useCallback(
     async (silent = false) => {
       if (!silent) {
@@ -92,7 +87,6 @@ function MonitorDetailPage({
     },
     [monitorId],
   );
-
   useEffect(() => {
     void load(false);
   }, [load]);
@@ -100,10 +94,12 @@ function MonitorDetailPage({
     if (!detail?.checking) return;
     return startVisibleInterval(() => void load(true), 3000);
   }, [detail?.checking, load]);
+  const [editOpen, setEditOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => {
     if (editOpen || confirmDelete) closeEvidencePanel();
   }, [editOpen, confirmDelete]);
-
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const runAction = async (action: MonitorAction, successMsg: string) => {
     if (!detail) return;
     setBusyAction(action);
@@ -119,7 +115,6 @@ function MonitorDetailPage({
       setBusyAction(null);
     }
   };
-
   const handleDelete = async () => {
     if (!detail) return;
     setBusyAction("delete");
@@ -134,7 +129,6 @@ function MonitorDetailPage({
       setBusyAction(null);
     }
   };
-
   const latestByCell = useMemo(
     () => new Map<string, MonitorReading>((detail?.latest ?? []).map((r) => [`${r.subject}|${r.figure}`, r])),
     [detail?.latest],
@@ -147,7 +141,7 @@ function MonitorDetailPage({
     () => new Map((detail?.conditions ?? []).map((c) => [c.id, c.text])),
     [detail?.conditions],
   );
-
+  const [focusedCell, setFocusedCell] = useState<string | null>(null);
   if (loading) {
     return (
       <div className="page-view">
@@ -159,7 +153,6 @@ function MonitorDetailPage({
       </div>
     );
   }
-
   if (missing) {
     return (
       <div className="page-view">
@@ -179,7 +172,6 @@ function MonitorDetailPage({
       </div>
     );
   }
-
   if (error || !detail) {
     return (
       <div className="page-view">
@@ -199,7 +191,6 @@ function MonitorDetailPage({
       </div>
     );
   }
-
   const isWatchlist = detail.subjects.length > 1;
   const isCreator = detail.created_by === me.principal_id;
   const isFollowing = detail.tell_people.some((p) => p.id === me.principal_id);
@@ -212,12 +203,10 @@ function MonitorDetailPage({
     detail.figures.length > 0 &&
     !detail.checking &&
     !detail.at_daily_limit;
-
   const focusChart = (cellKey: string) => {
     setFocusedCell(cellKey);
     document.getElementById(`mon-cell-${cellKey}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
-
   const ruleMetadata: [string, string][] = [
     [
       "Schedule",
@@ -233,7 +222,6 @@ function MonitorDetailPage({
       `${detail.tell === "everyone" ? `Everyone in ${detail.space_name}` : detail.tell_people.map((p) => p.name).join(", ") || detail.created_by_name}${detail.post_in_room ? " · also posts in room" : ""}`,
     ],
   ];
-
   return (
     <Page
       title={detail.name}
@@ -784,23 +772,13 @@ function MonitorListPage({
   onNotificationsChanged,
 }: FeatureViewProps & { onNotificationsChanged?: () => void }) {
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
-  const [monitors, setMonitors] = useState<MonitorSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [tab, setTab] = useState<FilterTab>("all");
-  const [spaceFilter, setSpaceFilter] = useState("");
-  const [search, setSearch] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [quickText, setQuickText] = useState("");
   const [quickSpace, setQuickSpace] = useState(() => pickDefaultSpace(memberSpaces));
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalAutoDraft, setModalAutoDraft] = useState(false);
-  const [modalRequest, setModalRequest] = useState("");
-
   useEffect(() => {
     if (!quickSpace && memberSpaces[0]) setQuickSpace(pickDefaultSpace(memberSpaces));
   }, [memberSpaces, quickSpace]);
-
+  const [monitors, setMonitors] = useState<MonitorSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const load = useCallback(async (silent = false) => {
     if (!silent) {
       setLoading(true);
@@ -815,11 +793,9 @@ function MonitorListPage({
       if (!silent) setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     void load(false);
   }, [load]);
-
   const counts = useMemo(() => {
     let attention = 0,
       watching = 0,
@@ -831,7 +807,9 @@ function MonitorListPage({
     }
     return { all: monitors.length, attention, watching, paused };
   }, [monitors]);
-
+  const [tab, setTab] = useState<FilterTab>("all");
+  const [spaceFilter, setSpaceFilter] = useState("");
+  const [search, setSearch] = useState("");
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return monitors.filter((m) => {
@@ -848,13 +826,15 @@ function MonitorListPage({
       return true;
     });
   }, [monitors, tab, spaceFilter, search]);
-
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalAutoDraft, setModalAutoDraft] = useState(false);
+  const [modalRequest, setModalRequest] = useState("");
   const openModal = (reqText = "") => {
     setModalRequest(reqText);
     setModalAutoDraft(Boolean(reqText));
     setModalOpen(true);
   };
-
+  const [busyId, setBusyId] = useState<string | null>(null);
   const quickConfirm = async (m: MonitorSummary) => {
     setBusyId(m.monitor_id);
     try {
@@ -869,7 +849,7 @@ function MonitorListPage({
       setBusyId(null);
     }
   };
-
+  const [quickText, setQuickText] = useState("");
   return (
     <Page
       hub="monitors"

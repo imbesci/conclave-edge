@@ -48,44 +48,25 @@ import {
 } from "./DiagramCard";
 
 export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { diagramId: string }) {
-  const canvasRef = useRef<DiagramCanvasHandle>(null);
-  const shownIdRef = useRef<string | null>(null);
-  const loadSeqRef = useRef(0);
-  const dirtyRef = useRef(false);
-
-  const [detail, setDetail] = useState<DiagramDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [titleDraft, setTitleDraft] = useState("");
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
-  const [connStatus, setConnStatus] = useState<DiagramConnectionStatus>("connecting");
-  const [reconnectKey, setReconnectKey] = useState(0);
-  const [collaborators, setCollaborators] = useState<DiagramCollaboratorWire[]>([]);
-
-  const [saveOpen, setSaveOpen] = useState(false);
-  const [saveNote, setSaveNote] = useState("");
-  const [postToRoom, setPostToRoom] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [conflict, setConflict] = useState<DiagramVersionConflict | null>(null);
-
-  const [agentOpen, setAgentOpen] = useState(false);
-  const [agentPrompt, setAgentPrompt] = useState("");
-  const [agentBusy, setAgentBusy] = useState(false);
-  const [selectedElements, setSelectedElements] = useState<SelectedDiagramElement[]>([]);
-  const [scopeToSelection, setScopeToSelection] = useState(true);
-
-  const [commentsOpen, setCommentsOpen] = useState(false);
-  const [artifactDetail, setArtifactDetail] = useState<ArtifactDetail | null>(null);
-  const [comments, setComments] = useState<ArtifactComment[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
-
   useEffect(() => {
     return registerUnsavedSource(() =>
       dirtyRef.current ? "You have unsaved diagram changes. Save a new version or discard them?" : null,
     );
   }, []);
-
+  const shownIdRef = useRef<string | null>(null);
+  const loadSeqRef = useRef(0);
+  const [detail, setDetail] = useState<DiagramDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [conflict, setConflict] = useState<DiagramVersionConflict | null>(null);
+  const [selectedElements, setSelectedElements] = useState<SelectedDiagramElement[]>([]);
+  const [artifactDetail, setArtifactDetail] = useState<ArtifactDetail | null>(null);
+  const [comments, setComments] = useState<ArtifactComment[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
   const loadDiagram = useCallback(async (id: string) => {
     const seq = ++loadSeqRef.current;
     setLoading(true);
@@ -124,12 +105,10 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       if (loadSeqRef.current === seq) setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     if (shownIdRef.current === diagramId && detail) return;
     void loadDiagram(diagramId);
   }, [diagramId, detail, loadDiagram]);
-
   const refreshComments = useCallback(async () => {
     if (!detail) return;
     const seq = loadSeqRef.current;
@@ -140,11 +119,15 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       setComments(ad.comments ?? []);
     } catch {}
   }, [detail]);
-
   const isOldVersion = Boolean(detail && detail.diagram_id !== detail.latest_diagram_id);
+  const [connStatus, setConnStatus] = useState<DiagramConnectionStatus>("connecting");
   const livePaused = connStatus === "paused" || connStatus === "expired" || connStatus === "revoked";
   const canEditLive = Boolean(detail?.can_edit && !isOldVersion && !livePaused);
-
+  const canvasRef = useRef<DiagramCanvasHandle>(null);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveNote, setSaveNote] = useState("");
+  const [postToRoom, setPostToRoom] = useState(true);
+  const [saving, setSaving] = useState(false);
   const handleSaveVersion = async (overwriteNewer = false) => {
     if (!detail || saving || isOldVersion) return;
     setSaving(true);
@@ -188,7 +171,6 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       setSaving(false);
     }
   };
-
   const handleRestoreVersion = async () => {
     if (!detail || saving || !isOldVersion) return;
     setSaving(true);
@@ -218,7 +200,6 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       setSaving(false);
     }
   };
-
   const handleRemoteVersion = useCallback(
     (ev: RemoteVersionEvent) => {
       if (!detail) return;
@@ -238,7 +219,10 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
     },
     [detail, navigate],
   );
-
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentPrompt, setAgentPrompt] = useState("");
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [scopeToSelection, setScopeToSelection] = useState(true);
   const handleAskAgent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detail || !agentPrompt.trim() || agentBusy || isOldVersion) return;
@@ -261,7 +245,6 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       setAgentBusy(false);
     }
   };
-
   const handleExport = async (fmt: "png" | "jpeg" | "svg" | "json") => {
     if (!detail || !canvasRef.current) return;
     const slug =
@@ -293,7 +276,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       toast.error((err as Error).message || `Could not export ${fmt.toUpperCase()}.`);
     }
   };
-
+  const [collaborators, setCollaborators] = useState<DiagramCollaboratorWire[]>([]);
   const uniquePeopleOnline = useMemo(() => {
     const byPid = new Map<string, DiagramCollaboratorWire>();
     for (const c of collaborators) {
@@ -301,12 +284,12 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
     }
     return [...byPid.values()];
   }, [collaborators]);
-
   const openCommentsCount = useMemo(
     () => comments.filter((c) => c.status === "open" && !c.deleted_at).length,
     [comments],
   );
-
+  const [reconnectKey, setReconnectKey] = useState(0);
+  const [commentsOpen, setCommentsOpen] = useState(false);
   if (loading && !detail) {
     return (
       <div className="flex h-full min-h-0 flex-col items-center justify-center bg-[var(--bg)]">
@@ -317,7 +300,6 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       </div>
     );
   }
-
   if (error || !detail) {
     return (
       <div className="h-full overflow-auto bg-[var(--bg)]">
@@ -333,9 +315,7 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
       </div>
     );
   }
-
   const latestVersionObj = detail.versions[0];
-
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--bg)]" data-testid="diagram-workspace">
       <header className="z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--card)] px-3.5 py-2 max-[740px]:gap-1.5 max-[740px]:px-2.5 max-[740px]:py-1.5">

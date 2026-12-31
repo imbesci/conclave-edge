@@ -23,10 +23,6 @@ type SignInProps = {
 
 export function SignIn({ authMode, error, isReauth = false, onSignedIn }: SignInProps) {
   const { isDark, toggle } = useTheme();
-  const [customUser, setCustomUser] = useState("");
-  const [token, setToken] = useState("");
-  const [graphTok, setGraphTok] = useState("");
-
   const pickDev = (id: string) => {
     const clean = id.trim();
     if (!clean) return;
@@ -35,7 +31,8 @@ export function SignIn({ authMode, error, isReauth = false, onSignedIn }: SignIn
     signInAs(clean);
     onSignedIn();
   };
-
+  const [token, setToken] = useState("");
+  const [graphTok, setGraphTok] = useState("");
   const submitToken = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = token.trim();
@@ -45,7 +42,7 @@ export function SignIn({ authMode, error, isReauth = false, onSignedIn }: SignIn
     setGraphToken(graphTok.trim() || null);
     onSignedIn();
   };
-
+  const [customUser, setCustomUser] = useState("");
   return (
     <div className="signin" data-testid="conclave-sign-in">
       <div className="signin-card">

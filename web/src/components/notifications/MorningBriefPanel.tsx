@@ -43,10 +43,9 @@ function SectionIcon({ id }: { id: string }) {
 }
 
 export function MorningBriefPanel({ navigate, onOpenSettings }: MorningBriefPanelProps) {
+  const [error, setError] = useState<string | null>(null);
   const [brief, setBrief] = useState<MorningBrief | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -63,11 +62,9 @@ export function MorningBriefPanel({ navigate, onOpenSettings }: MorningBriefPane
       setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     void load();
   }, [load]);
-
   if (loading && !brief) {
     return (
       <div className="empty-card" aria-live="polite">
@@ -76,7 +73,6 @@ export function MorningBriefPanel({ navigate, onOpenSettings }: MorningBriefPane
       </div>
     );
   }
-
   if (error) {
     return (
       <div className="alert-box flex flex-wrap items-center justify-between gap-3" role="alert">
@@ -87,9 +83,7 @@ export function MorningBriefPanel({ navigate, onOpenSettings }: MorningBriefPane
       </div>
     );
   }
-
   if (!brief) return null;
-
   return (
     <div data-testid="conclave-morning-brief">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[18px] py-4">

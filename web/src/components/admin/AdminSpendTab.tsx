@@ -29,12 +29,10 @@ const monthName = (month: string) => utc(`${month}-01`, { month: "long", year: "
 type By = "divisions" | "people" | "models";
 
 export function AdminSpendTab() {
+  const asked = useRef("");
   const [month, setMonth] = useState(thisMonth);
   const [data, setData] = useState<Spend | null>(null);
   const [problem, setProblem] = useState("");
-  const [by, setBy] = useState<By>("divisions");
-
-  const asked = useRef("");
   const load = useCallback(async () => {
     asked.current = month;
     try {
@@ -47,7 +45,7 @@ export function AdminSpendTab() {
     }
   }, [month]);
   useEffect(() => void load(), [load]);
-
+  const [by, setBy] = useState<By>("divisions");
   if (problem)
     return (
       <div className="page-empty" role="alert">
@@ -57,7 +55,6 @@ export function AdminSpendTab() {
       </div>
     );
   if (!data) return <div className="lbl">Loading…</div>;
-
   const now = month === thisMonth();
   const cap = data.caps[FIRM];
   const divisions: SpendLine[] = [
@@ -68,7 +65,6 @@ export function AdminSpendTab() {
   ];
   const lines = by === "divisions" ? divisions : data[by];
   const most = Math.max(...lines.map((l) => l.usd), 0);
-
   return (
     <div
       className="flex flex-col gap-6 aria-busy:opacity-60"
@@ -203,11 +199,10 @@ function Cap({
   mayEdit: boolean;
   onSaved: () => Promise<void>;
 }) {
-  const [value, setValue] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const full = cap !== undefined && spent >= cap;
   const near = cap !== undefined && !full && spent >= cap * 0.8;
-
+  const [value, setValue] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const save = async () => {
     const text = value!.replace(/[$,\s]/g, "");
     const n = text === "" ? null : Number(text);
@@ -223,7 +218,6 @@ function Cap({
       setSaving(false);
     }
   };
-
   if (value !== null)
     return (
       <form
@@ -259,7 +253,6 @@ function Cap({
         </Button>
       </form>
     );
-
   if (cap === undefined && mayEdit)
     return (
       <div
@@ -273,14 +266,12 @@ function Cap({
         </button>
       </div>
     );
-
   const words =
     cap === undefined
       ? "No cap"
       : full && now
         ? `Cap of ${capUsd(cap)} reached. New runs can’t start.`
         : `${small ? "Cap" : "of a cap of"} ${capUsd(cap)} a month`;
-
   return (
     <div
       className={cn(

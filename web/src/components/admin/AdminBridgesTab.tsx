@@ -56,23 +56,14 @@ export function AdminBridgesTab({
   canViewPlatform = false,
   onChanged,
 }: AdminBridgesTabProps) {
-  const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
-  const [search, setSearch] = useState("");
-  const [oneTimeSecret, setOneTimeSecret] = useState<{ bindingId: string; secret: string } | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [deliveries, setDeliveries] = useState<Record<string, ChannelDelivery[]>>({});
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<ChannelBinding | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
-
   const counts = useMemo(() => {
     let active = 0,
       paused = 0;
     for (const b of bindings) b.enabled ? active++ : paused++;
     return { active, paused, all: bindings.length };
   }, [bindings]);
-
+  const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
+  const [search, setSearch] = useState("");
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return bindings.filter(
@@ -85,7 +76,9 @@ export function AdminBridgesTab({
           )),
     );
   }, [bindings, statusFilter, search]);
-
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<ChannelBinding | null>(null);
+  const [form, setForm] = useState(EMPTY_FORM);
   const openEditor = (b?: ChannelBinding) => {
     setEditing(b ?? null);
     setForm(
@@ -107,10 +100,10 @@ export function AdminBridgesTab({
     );
     setModalOpen(true);
   };
-
   const setUser = (i: number, patch: Partial<{ account: string; person: string }>) =>
     setForm((f) => ({ ...f, users: f.users.map((u, n) => (n === i ? { ...u, ...patch } : u)) }));
-
+  const [oneTimeSecret, setOneTimeSecret] = useState<{ bindingId: string; secret: string } | null>(null);
+  const [saving, setSaving] = useState(false);
   const saveBinding = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
@@ -152,7 +145,7 @@ export function AdminBridgesTab({
       setSaving(false);
     }
   };
-
+  const [busyId, setBusyId] = useState<string | null>(null);
   const runAction = async (id: string, fn: () => Promise<void>, fallbackErr: string) => {
     setBusyId(id);
     try {
@@ -163,7 +156,7 @@ export function AdminBridgesTab({
       setBusyId(null);
     }
   };
-
+  const [deliveries, setDeliveries] = useState<Record<string, ChannelDelivery[]>>({});
   const toggleDeliveries = async (b: ChannelBinding) => {
     if (deliveries[b.binding_id]) return setDeliveries(({ [b.binding_id]: _, ...rest }) => rest);
     try {
@@ -173,7 +166,6 @@ export function AdminBridgesTab({
       toast.error((err as Error).message || "Could not load deliveries");
     }
   };
-
   return (
     <div data-testid="conclave-admin-bridges-tab" className="flex flex-col gap-3">
       {canViewPlatform && <AdminChannelsSection />}

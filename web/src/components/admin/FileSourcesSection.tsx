@@ -41,9 +41,6 @@ const formOf = (s: AdminFileSource): FileSourceForm => ({
 export function FileSourcesSection() {
   const [data, setData] = useState<AdminFileSources | null>(null);
   const [problem, setProblem] = useState("");
-  const [open, setOpen] = useState<{ source?: AdminFileSource; form: FileSourceForm } | null>(null);
-  const [saving, setSaving] = useState(false);
-
   const load = useCallback(async () => {
     try {
       setData(await sourcesApi.admin());
@@ -53,10 +50,10 @@ export function FileSourcesSection() {
     }
   }, []);
   useEffect(() => void load(), [load]);
-
+  const [open, setOpen] = useState<{ source?: AdminFileSource; form: FileSourceForm } | null>(null);
   const set = (patch: Partial<FileSourceForm>) =>
     setOpen((o) => o && { ...o, form: { ...o.form, ...patch } });
-
+  const [saving, setSaving] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!open || saving) return;
@@ -77,7 +74,6 @@ export function FileSourcesSection() {
       setSaving(false);
     }
   };
-
   const remove = async (s: AdminFileSource) => {
     const yes = await confirmDialog({
       title: `Remove “${s.name}”?`,
@@ -94,7 +90,6 @@ export function FileSourcesSection() {
       toast.error((err as Error).message);
     }
   };
-
   const groupName = (id: string) => data?.groups.find((g) => g.group_id === id)?.display_name ?? id;
   const about = (s: AdminFileSource) =>
     [
@@ -109,9 +104,7 @@ export function FileSourcesSection() {
     ]
       .filter(Boolean)
       .join(" · ");
-
   const form = open?.form;
-
   return (
     <section className="page-sec" data-testid="conclave-file-sources">
       <div className="page-sec-head">

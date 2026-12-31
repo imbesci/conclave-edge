@@ -417,6 +417,30 @@ export function GridView({
   onAuthExpired?: () => void;
 }) {
   const openEvidence = useOpenEvidence();
+  const onAuthExpiredRef = useRef(onAuthExpired);
+  onAuthExpiredRef.current = onAuthExpired;
+  const [reviewPlace, setReviewPlace] = useState<ReviewPlace | null>(null);
+  const review = (place?: ReviewPlace | null) => {
+    if (place) setReviewPlace(place);
+    navigate({ view: "grid", gridId, review: true });
+  };
+  const [selected, setSelected] = useState<{ rowId: string; columnId: string } | null>(null);
+  const [addFilesOpen, setAddFilesOpen] = useState(false);
+  const [addColOpen, setAddColOpen] = useState(false);
+  const [editCol, setEditCol] = useState<{ columnId: string; draft: GridQuestion } | null>(null);
+  const [saveSetOpen, setSaveSetOpen] = useState(false);
+  useEffect(() => {
+    if (selected || addFilesOpen || addColOpen || editCol || saveSetOpen) closeEvidencePanel();
+  }, [selected?.rowId, selected?.columnId, addFilesOpen, addColOpen, editCol, saveSetOpen]);
+  const refreshingRef = useRef(false);
+  const fullLoadsRef = useRef(0);
+  const missedRef = useRef(false);
+  const refreshRef = useRef<() => void>(() => undefined);
+  const catchUp = useCallback(() => {
+    if (!missedRef.current || refreshingRef.current || fullLoadsRef.current > 0) return;
+    missedRef.current = false;
+    refreshRef.current();
+  }, []);
   const [grid, setGrid] = useState<GridDetail | null>(null);
   const [rows, setRows] = useState<GridRow[]>([]);
   const [progress, setProgress] = useState<GridProgress>({
@@ -430,68 +454,8 @@ export function GridView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [accessLost, setAccessLost] = useState(false);
-
   const cursorRef = useRef<string | null>(null);
   const keysRef = useRef({ rowsKey: "", colsKey: "" });
-  const refreshingRef = useRef(false);
-  const fullLoadsRef = useRef(0);
-  const missedRef = useRef(false);
-  const refreshRef = useRef<() => void>(() => undefined);
-  const probeTimesRef = useRef<number[]>([]);
-  const signInSeenRef = useRef(signInCount);
-  const onAuthExpiredRef = useRef(onAuthExpired);
-  onAuthExpiredRef.current = onAuthExpired;
-
-  const [fileQuery, setFileQuery] = useState("");
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
-  const [filterColId, setFilterColId] = useState("");
-  const [filterVal, setFilterVal] = useState("");
-  const [sort, setSort] = useState<SortState>(null);
-  const [selected, setSelected] = useState<{ rowId: string; columnId: string } | null>(null);
-  const [phoneRowIdx, setPhoneRowIdx] = useState(0);
-  const [reviewPlace, setReviewPlace] = useState<ReviewPlace | null>(null);
-  const [renaming, setRenaming] = useState(false);
-  const [renameVal, setRenameVal] = useState("");
-  const renameDoneRef = useRef(false);
-
-  const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null);
-  const [colMenu, setColMenu] = useState<{ col: GridColumn; x: number; y: number } | null>(null);
-  const [exporting, setExporting] = useState(false);
-
-  const [addFilesOpen, setAddFilesOpen] = useState(false);
-  const [filesReload, setFilesReload] = useState(0);
-  const [pickedArtifacts, setPickedArtifacts] = useState<string[]>([]);
-  const [addingFiles, setAddingFiles] = useState(false);
-
-  const [addColOpen, setAddColOpen] = useState(false);
-  const [newColDraft, setNewColDraft] = useState<GridQuestion>(emptyQuestion);
-  const [questionSets, setQuestionSets] = useState<QuestionSet[]>([]);
-  const [addingCol, setAddingCol] = useState(false);
-
-  const [editCol, setEditCol] = useState<{ columnId: string; draft: GridQuestion } | null>(null);
-  const [savingCol, setSavingCol] = useState(false);
-
-  const [saveSetOpen, setSaveSetOpen] = useState(false);
-  const [saveSetName, setSaveSetName] = useState("");
-  const [saveSetDesc, setSaveSetDesc] = useState("");
-  const [saveSetShare, setSaveSetShare] = useState(false);
-  const [savingSet, setSavingSet] = useState(false);
-
-  const review = (place?: ReviewPlace | null) => {
-    if (place) setReviewPlace(place);
-    navigate({ view: "grid", gridId, review: true });
-  };
-
-  useEffect(() => {
-    if (selected || addFilesOpen || addColOpen || editCol || saveSetOpen) closeEvidencePanel();
-  }, [selected?.rowId, selected?.columnId, addFilesOpen, addColOpen, editCol, saveSetOpen]);
-
-  const catchUp = useCallback(() => {
-    if (!missedRef.current || refreshingRef.current || fullLoadsRef.current > 0) return;
-    missedRef.current = false;
-    refreshRef.current();
-  }, []);
-
   const loadFull = useCallback(async () => {
     fullLoadsRef.current += 1;
     try {
@@ -512,7 +476,6 @@ export function GridView({
       catchUp();
     }
   }, [gridId, catchUp]);
-
   const refreshChanges = useCallback(async () => {
     if (refreshingRef.current || fullLoadsRef.current > 0) {
       missedRef.current = true;
@@ -540,13 +503,13 @@ export function GridView({
     }
   }, [gridId, loadFull, catchUp]);
   refreshRef.current = () => void refreshChanges();
-
   useEffect(() => {
     setLoading(true);
     setSelected(null);
     void loadFull();
   }, [loadFull]);
-
+  const probeTimesRef = useRef<number[]>([]);
+  const signInSeenRef = useRef(signInCount);
   useEffect(() => {
     if (!grid?.space_id || accessLost) return;
     const handle = live(grid.space_id, (u) => {
@@ -571,14 +534,13 @@ export function GridView({
     }
     return () => handle.close();
   }, [grid?.space_id, accessLost, loadFull, refreshChanges, signInCount]);
-
   const isActive =
     progress.open > 0 || rows.some((r) => r.text_state === "waiting" || r.text_state === "reading");
   useEffect(() => {
     if (!grid || !isActive || accessLost) return;
     return startVisibleInterval(() => void refreshChanges(), 4000);
   }, [grid, isActive, accessLost, refreshChanges]);
-
+  const [colMenu, setColMenu] = useState<{ col: GridColumn; x: number; y: number } | null>(null);
   useEffect(() => {
     if (!colMenu) return;
     const onDoc = () => setColMenu(null);
@@ -592,14 +554,17 @@ export function GridView({
       window.removeEventListener("keydown", onKey);
     };
   }, [colMenu]);
-
   const columns = grid?.columns ?? [];
+  const [filterColId, setFilterColId] = useState("");
   const filterCol = filterColId ? columns.find((c) => c.column_id === filterColId) : undefined;
+  const [filterVal, setFilterVal] = useState("");
   const valueTest = useMemo(
     () => (filterCol ? valueFilter(filterVal, filterCol) : null),
     [filterCol, filterVal],
   );
-
+  const [fileQuery, setFileQuery] = useState("");
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
+  const [sort, setSort] = useState<SortState>(null);
   const filteredRows = useMemo(() => {
     const fq = fileQuery.trim().toLowerCase();
     let list = rows.filter((r) => {
@@ -636,7 +601,6 @@ export function GridView({
     }
     return list;
   }, [rows, columns, fileQuery, quickFilter, filterCol, valueTest, sort]);
-
   const reviewIdsRef = useRef<string[] | null>(null);
   if (!reviewing) reviewIdsRef.current = null;
   else if (!reviewIdsRef.current && rows.length)
@@ -646,12 +610,12 @@ export function GridView({
     const kept = (reviewIdsRef.current ?? []).flatMap((id) => byId.get(id) ?? []);
     return kept.length ? kept : rows;
   }, [rows, reviewing]);
-
+  const [phoneRowIdx, setPhoneRowIdx] = useState(0);
   useEffect(() => {
     if (phoneRowIdx >= filteredRows.length && filteredRows.length > 0)
       setPhoneRowIdx(filteredRows.length - 1);
   }, [filteredRows.length, phoneRowIdx]);
-
+  const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null);
   const rowVirtualizer = useVirtualizer({
     count: filteredRows.length,
     getScrollElement: () => viewportEl,
@@ -661,7 +625,6 @@ export function GridView({
     scrollPaddingStart: HEADER_HEIGHT,
     initialRect: { width: 1000, height: 600 },
   });
-
   const colVirtualizer = useVirtualizer({
     horizontal: true,
     count: columns.length,
@@ -672,12 +635,10 @@ export function GridView({
     scrollPaddingStart: FIRST_COL_WIDTH,
     initialRect: { width: 1000, height: 600 },
   });
-
   const virtualRows = rowVirtualizer.getVirtualItems();
   const virtualCols = colVirtualizer.getVirtualItems();
   const totalHeight = Math.max(rowVirtualizer.getTotalSize(), 240);
   const totalWidth = colVirtualizer.getTotalSize();
-
   const handleGridKeyDown = (e: React.KeyboardEvent) => {
     if (!filteredRows.length || !columns.length) return;
     if (
@@ -723,12 +684,13 @@ export function GridView({
       colVirtualizer.scrollToIndex(cIdx, { align: "auto" });
     }
   };
-
   const toggleSort = (key: "file" | string) =>
     setSort((prev) =>
       !prev || prev.key !== key ? { key, dir: "asc" } : prev.dir === "asc" ? { key, dir: "desc" } : null,
     );
-
+  const [renaming, setRenaming] = useState(false);
+  const [renameVal, setRenameVal] = useState("");
+  const renameDoneRef = useRef(false);
   const handleRename = async (e: React.FormEvent) => {
     e.preventDefault();
     if (renameDoneRef.current) return;
@@ -743,7 +705,6 @@ export function GridView({
       toast.error((err as Error).message || "Could not rename grid");
     }
   };
-
   const handleAskAgain = async (opts: {
     row_ids?: string[];
     column_ids?: string[];
@@ -776,7 +737,6 @@ export function GridView({
       toast.error((err as Error).message || "Could not ask questions again");
     }
   };
-
   const handleStop = async () => {
     try {
       const res = await gridsApi.stopWork(gridId);
@@ -786,7 +746,7 @@ export function GridView({
       toast.error((err as Error).message || "Could not stop work");
     }
   };
-
+  const [exporting, setExporting] = useState(false);
   const handleExport = async () => {
     if (exporting) return;
     setExporting(true);
@@ -809,7 +769,8 @@ export function GridView({
       setExporting(false);
     }
   };
-
+  const [pickedArtifacts, setPickedArtifacts] = useState<string[]>([]);
+  const [addingFiles, setAddingFiles] = useState(false);
   const handleConfirmAddFiles = async () => {
     if (!pickedArtifacts.length || addingFiles) return;
     setAddingFiles(true);
@@ -824,7 +785,8 @@ export function GridView({
       setAddingFiles(false);
     }
   };
-
+  const [newColDraft, setNewColDraft] = useState<GridQuestion>(emptyQuestion);
+  const [addingCol, setAddingCol] = useState(false);
   const handleAddSingleCol = async () => {
     if (addingCol || !newColDraft.title.trim() || !newColDraft.question.trim()) return;
     setAddingCol(true);
@@ -841,7 +803,6 @@ export function GridView({
       setAddingCol(false);
     }
   };
-
   const handleAddSetCols = async (s: QuestionSet) => {
     if (addingCol) return;
     const existing = new Set(columns.map((c) => c.title.toLowerCase()));
@@ -859,7 +820,7 @@ export function GridView({
       setAddingCol(false);
     }
   };
-
+  const [savingCol, setSavingCol] = useState(false);
   const handleSaveEditCol = async () => {
     if (!editCol || savingCol) return;
     setSavingCol(true);
@@ -886,7 +847,6 @@ export function GridView({
       setSavingCol(false);
     }
   };
-
   const handleMoveCol = async (colId: string, delta: -1 | 1) => {
     const ids = columns.map((c) => c.column_id);
     const idx = ids.indexOf(colId);
@@ -900,7 +860,6 @@ export function GridView({
       toast.error((err as Error).message || "Could not move column");
     }
   };
-
   const handleRemoveCol = async (col: GridColumn) => {
     if (
       !(await confirmDialog({
@@ -920,7 +879,6 @@ export function GridView({
       toast.error((err as Error).message || "Could not remove column");
     }
   };
-
   const handleRemoveRow = async (row: GridRow) => {
     if (
       !(await confirmDialog({
@@ -940,7 +898,10 @@ export function GridView({
       toast.error((err as Error).message || "Could not remove file");
     }
   };
-
+  const [saveSetName, setSaveSetName] = useState("");
+  const [saveSetDesc, setSaveSetDesc] = useState("");
+  const [saveSetShare, setSaveSetShare] = useState(false);
+  const [savingSet, setSavingSet] = useState(false);
   const handleSaveQuestionsAsSet = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!grid || !saveSetName.trim() || !columns.length || savingSet) return;
@@ -962,7 +923,8 @@ export function GridView({
       setSavingSet(false);
     }
   };
-
+  const [filesReload, setFilesReload] = useState(0);
+  const [questionSets, setQuestionSets] = useState<QuestionSet[]>([]);
   if (accessLost) {
     return (
       <GridShell>
@@ -981,7 +943,6 @@ export function GridView({
       </GridShell>
     );
   }
-
   if (loading) {
     return (
       <GridShell>
@@ -995,7 +956,6 @@ export function GridView({
       </GridShell>
     );
   }
-
   if (error || !grid) {
     return (
       <GridShell>
@@ -1013,7 +973,6 @@ export function GridView({
       </GridShell>
     );
   }
-
   const pct = progress.files > 0 ? Math.round((progress.files_done / progress.files) * 100) : 100;
   const existingArtifactIds = new Set(rows.map((r) => r.artifact_id));
   const toCheck = rows.reduce((n, r) => n + columns.filter((c) => needsCheck(r, c.column_id)).length, 0);
@@ -1048,7 +1007,6 @@ export function GridView({
       { server: "room_files", object_ref: row.artifact_id, artifact_id: row.artifact_id },
       { spaceId: grid.space_id },
     );
-
   return (
     <div className="grid-workspace h-full flex flex-col min-h-0 overflow-hidden bg-[var(--bg)]">
       <header className="flex items-center justify-between gap-3 max-[680px]:gap-2 px-4 py-2.5 max-[680px]:px-3 max-[680px]:py-2 border-b border-[var(--line)] bg-[var(--card)] flex-wrap max-[680px]:flex-nowrap">

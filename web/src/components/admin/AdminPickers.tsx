@@ -158,7 +158,6 @@ export function ToolPicker({
   disabled?: boolean;
 }) {
   const [find, setFind] = useState("");
-  const [open, setOpen] = useState<string[]>([]);
   const q = find.trim().toLowerCase();
   const hit = (...words: string[]) => words.some((w) => w.toLowerCase().includes(q));
   const shown = servers
@@ -167,7 +166,7 @@ export function ToolPicker({
       tools: !q || hit(s.label, s.server_id, s.about) ? s.tools : s.tools.filter((t) => hit(t.label, t.name)),
     }))
     .filter(({ s, tools }) => !q || tools.length > 0 || hit(s.label, s.server_id, s.about));
-
+  const [open, setOpen] = useState<string[]>([]);
   return (
     <div className="flex flex-col gap-1.5">
       <PickSearch label="Find a tool" value={find} onChange={setFind} />
@@ -435,9 +434,6 @@ export function PersonPick({
   onChange: (id: string) => void;
   label: string;
 }) {
-  const [find, setFind] = useState("");
-  const [found, setFound] = useState<Person[] | null>(null);
-  const [at, setAt] = useState(0);
   const [known, setKnown] = useState<{ id: string; name: string } | null>(null);
   const name = known?.id === value ? known.name : "";
   const listId = useId();
@@ -455,7 +451,10 @@ export function PersonPick({
       current = false;
     };
   }, [value, name]);
+  const [find, setFind] = useState("");
   const q = find.trim();
+  const [found, setFound] = useState<Person[] | null>(null);
+  const [at, setAt] = useState(0);
   useEffect(() => {
     if (!q) return void setFound(null);
     let current = true;
@@ -480,7 +479,6 @@ export function PersonPick({
     setFind("");
     onChange(p.principal_id);
   };
-
   if (value) {
     return (
       <span className="chip self-center">

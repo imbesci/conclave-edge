@@ -284,13 +284,13 @@ function AsFile() {
   const b = useBuilder();
   const [text, setText] = useState<string | null>(null);
   const [from, setFrom] = useState(b.doc);
-  const [error, setError] = useState("");
   const untouched = text !== null && text === JSON.stringify(from, null, 2);
   useEffect(() => {
     if (text === null || from === b.doc || !untouched) return;
     setFrom(b.doc);
     setText(JSON.stringify(b.doc, null, 2));
   }, [b.doc, from, text, untouched]);
+  const [error, setError] = useState("");
   const take = (raw: string, from: string): boolean => {
     try {
       const doc = coerceDocument(JSON.parse(raw));

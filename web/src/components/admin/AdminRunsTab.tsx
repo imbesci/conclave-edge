@@ -161,14 +161,12 @@ function RunRow({
   onOpenTask?: (taskId: string) => void;
   onStopped: (taskId: string) => void;
 }) {
-  const [asking, setAsking] = useState(false);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
   const titleId = useId();
   const state = STATES[run.state];
   const room = run.space_name ?? ROOMS[run.space_kind] ?? "Room";
   const doing = run.tool_status === "running" && run.tool ? humanToolName(run.tool) : "";
-
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
   const stop = async () => {
     if (busy) return;
     setBusy(true);
@@ -190,7 +188,7 @@ function RunRow({
       setBusy(false);
     }
   };
-
+  const [asking, setAsking] = useState(false);
   return (
     <div
       className="list-row flex flex-col gap-2 text-[13px]"

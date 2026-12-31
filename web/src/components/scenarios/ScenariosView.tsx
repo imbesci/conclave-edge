@@ -46,33 +46,17 @@ export function ScenariosView({
 }: FeatureViewProps & { onApprovalsChanged?: () => void }) {
   const canAgentUse = useFeature("calculators");
   const canUserAuthor = useFeature("calculators");
-
-  const [tab, setTab] = useState<DirTab>("personal");
+  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
+  const [defaultSpaceId, setDefaultSpaceId] = useState(() => pickDefaultSpace(memberSpaces));
+  useEffect(() => {
+    if (!defaultSpaceId && memberSpaces[0]) setDefaultSpaceId(pickDefaultSpace(memberSpaces));
+  }, [defaultSpaceId, memberSpaces]);
   const [library, setLibrary] = useState<LibraryListResponse | null>(null);
   const [items, setItems] = useState<ScenarioSummary[]>([]);
   const [promotions, setPromotions] = useState<CalculatorPromotion[]>([]);
   const [loadingLib, setLoadingLib] = useState(true);
   const [loadingItems, setLoadingItems] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [spaceFilter, setSpaceFilter] = useState("all");
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [openingId, setOpeningId] = useState<string | null>(null);
-  const [removingId, setRemovingId] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [promoteTarget, setPromoteTarget] = useState<{
-    calc: LibraryCalculatorSummary;
-    kind: "publish" | "update" | "enable_discovery";
-  } | null>(null);
-  const [reviewPromoId, setReviewPromoId] = useState<string | null>(null);
-
-  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
-  const [defaultSpaceId, setDefaultSpaceId] = useState(() => pickDefaultSpace(memberSpaces));
-
-  useEffect(() => {
-    if (!defaultSpaceId && memberSpaces[0]) setDefaultSpaceId(pickDefaultSpace(memberSpaces));
-  }, [defaultSpaceId, memberSpaces]);
-
   const loadAll = useCallback(() => {
     setLoadingLib(true);
     setLoadingItems(true);
@@ -92,11 +76,9 @@ export function ScenariosView({
       .then(setPromotions)
       .catch(() => setPromotions([]));
   }, []);
-
   useEffect(() => {
     loadAll();
   }, [loadAll]);
-
   const personalCalcs = useMemo(
     () => (library?.calculators ?? []).filter((c) => c.scope === "personal"),
     [library],
@@ -105,11 +87,11 @@ export function ScenariosView({
     () => (library?.calculators ?? []).filter((c) => c.scope !== "personal"),
     [library],
   );
-
+  const [tab, setTab] = useState<DirTab>("personal");
   useEffect(() => {
     if (!canUserAuthor && tab === "personal" && !loadingLib && personalCalcs.length === 0) setTab("shared");
   }, [canUserAuthor, tab, loadingLib, personalCalcs.length]);
-
+  const [query, setQuery] = useState("");
   const matchesQuery = useCallback(
     (c: LibraryCalculatorSummary) => {
       const q = query.trim().toLowerCase();
@@ -120,9 +102,9 @@ export function ScenariosView({
     },
     [query],
   );
-
   const filteredPersonal = useMemo(() => personalCalcs.filter(matchesQuery), [personalCalcs, matchesQuery]);
   const filteredShared = useMemo(() => sharedCalcs.filter(matchesQuery), [sharedCalcs, matchesQuery]);
+  const [spaceFilter, setSpaceFilter] = useState("all");
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter(
@@ -131,12 +113,11 @@ export function ScenariosView({
         (!q || [item.title, item.description, item.space_name].some((s) => s.toLowerCase().includes(q))),
     );
   }, [items, query, spaceFilter]);
-
   const pendingPromotionsCount = useMemo(
     () => promotions.filter((p) => p.status === "pending").length,
     [promotions],
   );
-
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const instantiateCalc = async (calc: LibraryCalculatorSummary) => {
     const sid = spaceFilter !== "all" ? spaceFilter : defaultSpaceId || pickDefaultSpace(memberSpaces);
     if (!sid) return void toast.error("Join or create a room first.");
@@ -154,7 +135,11 @@ export function ScenariosView({
       setOpeningId(null);
     }
   };
-
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [promoteTarget, setPromoteTarget] = useState<{
+    calc: LibraryCalculatorSummary;
+    kind: "publish" | "update" | "enable_discovery";
+  } | null>(null);
   const toggleDiscoverable = async (calc: LibraryCalculatorSummary) => {
     const next = !calc.agent_discoverable;
     if (calc.scope !== "personal" && next) return setPromoteTarget({ calc, kind: "enable_discovery" });
@@ -182,7 +167,6 @@ export function ScenariosView({
       setTogglingId(null);
     }
   };
-
   const stopRequiring = async (calc: LibraryCalculatorSummary) => {
     const ok = await confirmDialog({
       title: `Stop requiring "${calc.title}"?`,
@@ -202,7 +186,6 @@ export function ScenariosView({
       setTogglingId(null);
     }
   };
-
   const forkToPersonal = async (calc: LibraryCalculatorSummary) => {
     try {
       const created = await calculatorLibraryApi.create({
@@ -215,7 +198,6 @@ export function ScenariosView({
       toast.error((err as Error).message || "Could not fork calculator.");
     }
   };
-
   const archivePersonal = async (calc: LibraryCalculatorSummary) => {
     if (
       !(await confirmDialog({
@@ -234,7 +216,7 @@ export function ScenariosView({
       toast.error((err as Error).message || "Could not archive calculator.");
     }
   };
-
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const removeRoomScenario = async (sc: ScenarioSummary) => {
     if (removingId) return;
     if (
@@ -264,7 +246,6 @@ export function ScenariosView({
       setRemovingId(null);
     }
   };
-
   const withdrawPromotion = async (promo: CalculatorPromotion) => {
     try {
       await calculatorLibraryApi.cancelPromotion(promo.request_id, "Withdrawn by author");
@@ -275,7 +256,6 @@ export function ScenariosView({
       toast.error((err as Error).message || "Could not cancel promotion request.");
     }
   };
-
   const effectiveAgentsOn = canAgentUse && (library?.agents_enabled ?? true);
   const tabs: { id: DirTab; label: string; count: number; show: boolean }[] = [
     {
@@ -288,7 +268,8 @@ export function ScenariosView({
     { id: "rooms", label: "Room calculators", count: items.length, show: true },
     { id: "promotions", label: "Approvals", count: pendingPromotionsCount, show: true },
   ];
-
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [reviewPromoId, setReviewPromoId] = useState<string | null>(null);
   return (
     <Page
       title="Calculators"

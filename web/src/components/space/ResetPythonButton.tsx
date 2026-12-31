@@ -19,13 +19,11 @@ export function ResetPythonButton({
   compact = false,
   onReset,
 }: ResetPythonButtonProps) {
+  const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
   if (!spaceId) return null;
-
   const confirmReset = async () => {
     if (busy) return;
     setBusy(true);
@@ -45,7 +43,6 @@ export function ResetPythonButton({
       setBusy(false);
     }
   };
-
   return (
     <div
       className={cn("py-reset-wrap", compact && "is-compact")}

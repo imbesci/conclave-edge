@@ -92,21 +92,13 @@ export function GridReview({
     columns.find((c) => c.column_id === (row && nextInFile(row, columns, null))) ??
     columns[0];
   const rowIdx = row ? rows.indexOf(row) : -1;
-
-  const pdfRef = useRef<PdfDocumentHandle>(null);
   const drawerRef = useRef<ArtifactDrawerHandle>(null);
-  const panelRef = useRef<HTMLElement>(null);
-  const [passage, setPassage] = useState<Passage | null>(null);
-  const [passageFound, setPassageFound] = useState(true);
-  const [filterMode, setFilterMode] = useState<"all" | "unchecked" | "attention">("all");
-  const [filesOpen, setFilesOpen] = useState(false);
-  const useSelectionRef = useRef<((s: PdfSelection) => void) | null>(null);
-
   const leave = useCallback((go: () => void) => {
     if (drawerRef.current) drawerRef.current.ifDiscardable(go);
     else go();
   }, []);
-
+  const panelRef = useRef<HTMLElement>(null);
+  const [filesOpen, setFilesOpen] = useState(false);
   const goTo = useCallback(
     (rowId: string, columnId: string, opts?: { focusQuestion?: boolean }) => {
       setFilesOpen(false);
@@ -123,7 +115,7 @@ export function GridReview({
     },
     [leave, onPlace],
   );
-
+  const [filterMode, setFilterMode] = useState<"all" | "unchecked" | "attention">("all");
   const openFile = useCallback(
     (r: GridRow | null | undefined) => {
       if (!r || !columns[0]) return;
@@ -138,7 +130,6 @@ export function GridReview({
     [columns, filterMode, goTo],
   );
   const close = useCallback(() => leave(onClose), [leave, onClose]);
-
   const listed = !row
     ? columns
     : filterMode === "unchecked"
@@ -146,18 +137,17 @@ export function GridReview({
       : filterMode === "attention"
         ? columns.filter((c) => needsAttention(row, c.column_id))
         : columns;
-
   const step = (by: 1 | -1) => {
     if (!row || !column || listed.length === 0) return;
     const idx = listed.indexOf(column);
     const next = idx >= 0 ? listed[idx + by] : by > 0 ? listed[0] : listed[listed.length - 1];
     if (next) goTo(row.row_id, next.column_id);
   };
-
+  const keysRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  const pdfRef = useRef<PdfDocumentHandle>(null);
   const actionsRef = useRef<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>(
     null,
   );
-  const keysRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keysRef.current = (e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     if (
@@ -202,12 +192,11 @@ export function GridReview({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-
+  const [dragging, setDragging] = useState(false);
   const [panelWidth, setPanelWidth] = useState(() => {
     const kept = Number(localStorage.getItem(PANEL_KEY));
     return kept >= MIN_PANEL && kept <= 900 ? kept : 400;
   });
-  const [dragging, setDragging] = useState(false);
   const startDrag = (e: React.PointerEvent) => {
     e.preventDefault();
     const from = e.clientX;
@@ -229,15 +218,15 @@ export function GridReview({
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
-
   useEffect(() => {
     void preloadPdfViewer().catch(() => undefined);
   }, []);
-
   const placeKey = row && column ? `${row.row_id}:${column.column_id}` : "";
+  const [passage, setPassage] = useState<Passage | null>(null);
   const shown = passage?.key === placeKey ? passage : null;
+  const [passageFound, setPassageFound] = useState(true);
+  const useSelectionRef = useRef<((s: PdfSelection) => void) | null>(null);
   if (!row || !column) return null;
-
   const total = rows.length * columns.length;
   const done = rows.reduce((n, r) => n + checkedCount(r, columns), 0);
   const isPdf = row.kind.toLowerCase() === "pdf";
@@ -247,7 +236,6 @@ export function GridReview({
   const fileAttentionCols = columns.filter((c) => needsAttention(row, c.column_id));
   const fileHasAlert = fileAttentionCols.some((c) => isAlertCell(row, c.column_id));
   const activeAttentionIdx = fileAttentionCols.findIndex((c) => c.column_id === column.column_id);
-
   return (
     <section
       className={cn(
@@ -765,30 +753,24 @@ function ActiveAnswer({
   });
   const { detail, loading, error, justChanged, saving, rerunning } = state;
   const { editing, setEditing } = state.form;
-  const [showHistory, setShowHistory] = useState(false);
-  const [showNotes, setShowNotes] = useState(false);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const shownAtRef = useRef(0);
-
   const answer = detail?.answer ?? null;
   const evidence = useMemo(
     () => (answer?.evidence.length ? answer.evidence : (detail?.agent_answer?.evidence ?? [])),
     [answer, detail?.agent_answer],
   );
-
+  const shownAtRef = useRef(0);
   useEffect(() => {
     if (!detail) return;
     shownAtRef.current = Date.now();
     const at = bestEvidence(evidence, answer?.display ?? "");
     onPassage({ key: placeKey, evidence: evidence[at] ?? null, others: evidence });
   }, [detail?.answer?.answer_id, detail?.agent_answer?.answer_id, Boolean(detail), placeKey]);
-
+  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = boxRef.current;
     if (editing) box?.scrollIntoView?.({ block: "end" });
     else box?.closest("li")?.scrollIntoView?.({ block: "nearest" });
   }, [detail, editing]);
-
   const checked = answer?.kind === "correction" || answer?.kind === "confirmation";
   const busy = detail?.state === "queued" || detail?.state === "running";
   const canConfirm = grid.can_edit && Boolean(detail?.agent_answer) && !checked;
@@ -800,7 +782,6 @@ function ActiveAnswer({
   const save = async (action: "correct" | "confirm") => {
     if ((await state.submitChange(action)) && left) onNext();
   };
-
   actionsRef.current = {
     confirm: () => {
       if (!detail || editing || saving || justChanged || Date.now() - shownAtRef.current < 350) return;
@@ -829,7 +810,8 @@ function ActiveAnswer({
       state.startCorrect({ value: value ?? kept, quote: s.text, page: s.page });
     }
   };
-
+  const [showHistory, setShowHistory] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
   if (loading || error || !detail) {
     return (
       <div className="flex flex-col gap-[11px] px-3 pt-0.5 pb-[13px]" ref={boxRef}>
@@ -843,7 +825,6 @@ function ActiveAnswer({
       </div>
     );
   }
-
   const hasMissingEvidence = evidence.some((e) => Boolean(e.missing));
   const checkFailed = Boolean(answer?.check_flag) || hasMissingEvidence;
   const proof = describeCellProof({
@@ -864,7 +845,6 @@ function ActiveAnswer({
     detail.flag || detail.error || hasMissingEvidence || proof.tone === "warn" || proof.tone === "alert",
   );
   const reasons = !checked && answer ? answer.reasons : [];
-
   return (
     <div className="flex flex-col gap-[11px] px-3 pt-0.5 pb-[13px]" ref={boxRef}>
       <div

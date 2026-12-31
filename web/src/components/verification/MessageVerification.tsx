@@ -60,21 +60,15 @@ export function MessageVerification({ message }: { message: Message }) {
     scope || (!canVerification && !canDeskSignoff) ? "" : message.message_id,
     scope || (!canVerification && !canDeskSignoff) ? "" : String(message.body?.text ?? ""),
   );
-
   const state = scope ? scope.state : fallback.state;
   const refreshFull = scope ? scope.refreshFull : fallback.refreshFull;
   const startCheck = scope ? scope.startCheck : fallback.startCheck;
   const updateLocal = scope ? scope.updateLocal : fallback.updateLocal;
-
   const [localOpen, setLocalOpen] = useState(false);
   const panelOpen = scope ? scope.panelOpen : localOpen;
   const setPanelOpen = scope ? scope.setPanelOpen : setLocalOpen;
   const focusedClaim = scope ? scope.focusedClaim : null;
-
-  const [loadingClaims, setLoadingClaims] = useState(false);
   const [askedToCheck, setAskedToCheck] = useState(false);
-  const [showInlineVerified, setShowInlineVerified] = useState(false);
-
   const actions = useVerificationActions({
     messageId: message.message_id,
     state,
@@ -82,21 +76,18 @@ export function MessageVerification({ message }: { message: Message }) {
     updateLocal,
     onCheckStarted: () => setAskedToCheck(true),
   });
-
   const claimRefs = useRef<Record<number, HTMLDivElement | null>>({});
-
   useEffect(() => {
     if (!inspector && panelOpen && focusedClaim != null) {
       claimRefs.current[focusedClaim]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, [inspector, panelOpen, focusedClaim, state?.claims]);
-
   const claims: VerifiedClaim[] = state?.claims ?? [];
   const flaggedInline = useMemo(() => claims.filter((c) => !c.passes && !c.waiting), [claims]);
   const passingInline = useMemo(() => claims.filter((c) => c.passes && !c.waiting), [claims]);
-
+  const [loadingClaims, setLoadingClaims] = useState(false);
+  const [showInlineVerified, setShowInlineVerified] = useState(false);
   if (!state) return null;
-
   const hasCheckedClaims = canVerification && state.status === "done" && state.total > 0;
   const isWorking = canVerification && (state.status === "queued" || state.status === "checking");
   const isFailed = canVerification && state.status === "failed";
@@ -111,7 +102,6 @@ export function MessageVerification({ message }: { message: Message }) {
     scope?.citations && (scope.citations.cited.length > 0 || scope.citations.others.length > 0),
   );
   const pendingCount = state.pending ?? 0;
-
   if (!(
     hasCheckedClaims ||
     isWorking ||
@@ -125,7 +115,6 @@ export function MessageVerification({ message }: { message: Message }) {
   )) {
     return null;
   }
-
   const openInspectorOrToggle = async (focusClaimN: number | null = null) => {
     if (inspector) {
       if (inspector.activeProof?.message.message_id === message.message_id && focusClaimN === null) {
@@ -156,10 +145,8 @@ export function MessageVerification({ message }: { message: Message }) {
       }
     }
   };
-
   const allPassed = hasCheckedClaims && state.passed === state.total;
   const inspectorOpenForThis = Boolean(inspector?.activeProof?.message.message_id === message.message_id);
-
   const renderInlineClaim = (c: VerifiedClaim, allowReport: boolean) => (
     <div
       key={c.n}
@@ -228,7 +215,6 @@ export function MessageVerification({ message }: { message: Message }) {
       )}
     </div>
   );
-
   return (
     <div
       className="flex flex-col gap-2 has-[>:only-child:empty]:hidden"

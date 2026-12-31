@@ -31,11 +31,7 @@ export function PageShareDialog({
   version: number;
   onChanged: () => Promise<void>;
 }) {
-  const [picked, setPicked] = useState<ShareTarget[]>([]);
-  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-
   const run = async (what: () => Promise<unknown>, done: string) => {
     setBusy(true);
     try {
@@ -50,7 +46,8 @@ export function PageShareDialog({
       setBusy(false);
     }
   };
-
+  const [picked, setPicked] = useState<ShareTarget[]>([]);
+  const [reason, setReason] = useState("");
   const ask = async () => {
     const targets = picked.map((t) => t.target);
     if (
@@ -63,7 +60,6 @@ export function PageShareDialog({
       setReason("");
     }
   };
-
   const end = async (share: PageShare) => {
     const names = share.targets.map((t) => t.name).join(", ");
     const live = share.status === "approved";
@@ -76,7 +72,6 @@ export function PageShareDialog({
     if (yes)
       await run(() => pagesApi.endShare(share.share_id), live ? "No longer shared" : "Request withdrawn");
   };
-
   const takeDown = async () => {
     const yes = await confirmDialog({
       title: `Take down “${page.title}”?`,
@@ -86,7 +81,7 @@ export function PageShareDialog({
     });
     if (yes) await run(() => pagesApi.change(page.page_id, { archived: true }), "Page taken down");
   };
-
+  const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(pageLink(page.page_id));
@@ -96,13 +91,11 @@ export function PageShareDialog({
       toast.error("Could not copy the link.");
     }
   };
-
   const shares = page.shares ?? [];
   const versionNote = (s: PageShare) => (s.version === page.version ? "" : `Version ${s.version}`);
   const waiting = shares.some((s) => s.status === "pending");
   const current = shares.filter((s) => s.status === "pending" || s.status === "approved");
   const past = shares.filter((s) => s.status === "declined" || s.status === "expired").slice(0, 3);
-
   return (
     <Modal
       open={open}

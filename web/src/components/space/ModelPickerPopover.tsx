@@ -27,11 +27,6 @@ export function ModelPickerPopover({
   compact = false,
   returnFocusTo,
 }: ModelPickerPopoverProps) {
-  const [modelOpen, setModelOpen] = useState(false);
-  const [thinkOpen, setThinkOpen] = useState(false);
-  const hadTextareaFocusRef = useRef(false);
-  const openedByTouchRef = useRef(false);
-
   const effectiveModelId = pref.modelId || catalog?.default_model || "";
   const effectiveLabel = catalog
     ? pref.modelId
@@ -40,19 +35,16 @@ export function ModelPickerPopover({
         ? `Default · ${formatModelShortName(catalog.default_model, catalog)}`
         : "No model available"
     : "Model";
-
   const activeModelOption: ModelOption | undefined = useMemo(
     () => catalog?.models.find((m) => m.id === effectiveModelId),
     [catalog, effectiveModelId],
   );
-
   const thinkingChoices: ThinkingLevel[] = useMemo(() => {
     if (activeModelOption) {
       return activeModelOption.reasoning ? activeModelOption.thinking_levels : [];
     }
     return [];
   }, [activeModelOption]);
-
   const grouped = useMemo(() => {
     const groups = new Map<string, ModelOption[]>();
     for (const m of catalog?.models ?? []) {
@@ -63,11 +55,13 @@ export function ModelPickerPopover({
     }
     return [...groups.entries()];
   }, [catalog]);
-
+  const [modelOpen, setModelOpen] = useState(false);
+  const [thinkOpen, setThinkOpen] = useState(false);
+  const hadTextareaFocusRef = useRef(false);
+  const openedByTouchRef = useRef(false);
   if (!catalog || catalog.provider === "scripted") {
     return null;
   }
-
   const pickModel = (modelId: string | null) => {
     const nextOption = catalog.models.find((m) => m.id === (modelId || catalog.default_model));
     const keepThinking =
@@ -81,7 +75,6 @@ export function ModelPickerPopover({
     });
     setModelOpen(false);
   };
-
   const pickThinking = (level: ThinkingLevel | null) => {
     onChange({
       ...pref,
@@ -90,7 +83,6 @@ export function ModelPickerPopover({
     });
     setThinkOpen(false);
   };
-
   return (
     <div className={cn("model-picker-group", compact && "is-compact")}>
       <Popover.Root

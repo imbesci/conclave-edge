@@ -28,13 +28,11 @@ export function WorkbookCheckPanel({
   artifactId: string;
   onJumpToCell?: (sheet: string, cell: string) => void;
 }) {
+  const seqRef = useRef(0);
   const [data, setData] = useState<WorkbookCheck | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sevFilter, setSevFilter] = useState<SeverityFilter>("all");
-  const seqRef = useRef(0);
-
   const runCheck = useCallback(async () => {
     const seq = ++seqRef.current;
     setRunning(true);
@@ -55,7 +53,7 @@ export function WorkbookCheckPanel({
       }
     }
   }, [artifactId]);
-
+  const [sevFilter, setSevFilter] = useState<SeverityFilter>("all");
   useEffect(() => {
     const seq = ++seqRef.current;
     setLoading(true);
@@ -79,19 +77,16 @@ export function WorkbookCheckPanel({
         setLoading(false);
       });
   }, [artifactId, runCheck]);
-
   const findings: WorkbookFinding[] = data?.findings ?? [];
   const counts = useMemo(() => {
     const out = { high: 0, medium: 0, low: 0 };
     for (const f of findings) out[f.severity]++;
     return out;
   }, [findings]);
-
   const visible = useMemo(
     () => (sevFilter === "all" ? findings : findings.filter((f) => f.severity === sevFilter)),
     [findings, sevFilter],
   );
-
   if (loading || running) {
     return (
       <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
@@ -115,7 +110,6 @@ export function WorkbookCheckPanel({
       </div>
     );
   }
-
   if (error) {
     return (
       <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
@@ -134,7 +128,6 @@ export function WorkbookCheckPanel({
       </div>
     );
   }
-
   return (
     <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[9px] border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">

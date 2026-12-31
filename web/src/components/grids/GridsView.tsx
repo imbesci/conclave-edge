@@ -126,36 +126,11 @@ function QuestionSetCard({
 }
 
 export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
-  const [tab, setTab] = useState<"grids" | "sets">("grids");
+  const activeSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const [grids, setGrids] = useState<GridSummary[]>([]);
   const [sets, setSets] = useState<QuestionSet[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [spaceFilter, setSpaceFilter] = useState("");
-
-  const [wizardOpen, setWizardOpen] = useState(false);
-  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
-  const [roomMode, setRoomMode] = useState<"existing" | "new">("existing");
-  const [chosenSpaceId, setChosenSpaceId] = useState("");
-  const [newRoomName, setNewRoomName] = useState("");
-  const [memberSearch, setMemberSearch] = useState("");
-  const [peopleList, setPeopleList] = useState<Person[]>([]);
-  const [newRoomMembers, setNewRoomMembers] = useState<string[]>([]);
-  const [creatingRoom, setCreatingRoom] = useState(false);
-
-  const [filesReload, setFilesReload] = useState(0);
-  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
-  const [gridTitle, setGridTitle] = useState("");
-  const [wizardQuestions, setWizardQuestions] = useState<GridQuestion[]>([]);
-  const [wizardSetIds, setWizardSetIds] = useState<string[]>([]);
-  const [creatingGrid, setCreatingGrid] = useState(false);
-
-  const [editingSet, setEditingSet] = useState<EditingSet | null>(null);
-  const [savingSet, setSavingSet] = useState(false);
-
-  const activeSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
-
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -169,11 +144,13 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
-
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [roomMode, setRoomMode] = useState<"existing" | "new">("existing");
+  const [memberSearch, setMemberSearch] = useState("");
+  const [peopleList, setPeopleList] = useState<Person[]>([]);
   useEffect(() => {
     if (!wizardOpen || roomMode !== "new") return;
     void api
@@ -181,7 +158,14 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       .then((res) => setPeopleList(res.filter((p) => p.principal_id !== me.principal_id)))
       .catch(() => undefined);
   }, [wizardOpen, roomMode, memberSearch, me.principal_id]);
-
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  const [chosenSpaceId, setChosenSpaceId] = useState("");
+  const [newRoomName, setNewRoomName] = useState("");
+  const [newRoomMembers, setNewRoomMembers] = useState<string[]>([]);
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
+  const [gridTitle, setGridTitle] = useState("");
+  const [wizardQuestions, setWizardQuestions] = useState<GridQuestion[]>([]);
+  const [wizardSetIds, setWizardSetIds] = useState<string[]>([]);
   const openWizard = () => {
     const defaultSpace = activeSpaces.find((s) => s.kind === "private") ?? activeSpaces[0];
     setRoomMode(defaultSpace ? "existing" : "new");
@@ -195,7 +179,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     setWizardStep(1);
     setWizardOpen(true);
   };
-
+  const [creatingRoom, setCreatingRoom] = useState(false);
   const handleWizardStep1Next = async () => {
     if (roomMode === "new") {
       const trimmed = newRoomName.trim();
@@ -219,7 +203,6 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     if (!gridTitle.trim() && sp) setGridTitle(`${sp.name} — Review`);
     setWizardStep(2);
   };
-
   const applyQuestionSetToWizard = (s: QuestionSet) => {
     const existingTitles = new Set(wizardQuestions.map((q) => q.title.toLowerCase()));
     const toAdd = s.questions.filter((q) => !existingTitles.has(q.title.toLowerCase()));
@@ -229,7 +212,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     }
     toast.success(`Added ${toAdd.length} question${toAdd.length === 1 ? "" : "s"} from “${s.name}”`);
   };
-
+  const [creatingGrid, setCreatingGrid] = useState(false);
   const handleCreateGrid = async () => {
     if (!chosenSpaceId || !gridTitle.trim() || !wizardQuestions.length || creatingGrid) return;
     setCreatingGrid(true);
@@ -253,7 +236,6 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       setCreatingGrid(false);
     }
   };
-
   const handleDeleteGrid = async (e: React.MouseEvent, g: GridSummary) => {
     e.stopPropagation();
     if (
@@ -273,7 +255,8 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       toast.error((err as Error).message || "Could not delete review grid");
     }
   };
-
+  const [editingSet, setEditingSet] = useState<EditingSet | null>(null);
+  const [savingSet, setSavingSet] = useState(false);
   const handleSaveSet = async () => {
     if (!editingSet || !editingSet.name.trim() || !editingSet.questions.length || savingSet) return;
     setSavingSet(true);
@@ -299,7 +282,6 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       setSavingSet(false);
     }
   };
-
   const handleDeleteSet = async (s: QuestionSet) => {
     if (
       !(await confirmDialog({ title: `Delete question set “${s.name}”?`, confirm: "Delete", danger: true }))
@@ -313,7 +295,8 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       toast.error((err as Error).message || "Could not delete question set");
     }
   };
-
+  const [query, setQuery] = useState("");
+  const [spaceFilter, setSpaceFilter] = useState("");
   const filteredGrids = useMemo(() => {
     const q = query.trim().toLowerCase();
     return grids.filter(
@@ -322,10 +305,10 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
         (!q || g.title.toLowerCase().includes(q) || g.space_name.toLowerCase().includes(q)),
     );
   }, [grids, query, spaceFilter]);
-
   const starterSets = useMemo(() => sets.filter((s) => s.starter), [sets]);
   const savedSets = useMemo(() => sets.filter((s) => !s.starter), [sets]);
-
+  const [tab, setTab] = useState<"grids" | "sets">("grids");
+  const [filesReload, setFilesReload] = useState(0);
   return (
     <Page
       title="Data rooms"

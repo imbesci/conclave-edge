@@ -180,9 +180,9 @@ export function ToolCallCard({
   className,
 }: ToolCallCardProps) {
   const panelId = useId();
+  const [autoOpened, setAutoOpened] = useState(openOnError && status === "error" && !defaultOpen);
   const [openState, setOpenState] = useState(defaultOpen || (openOnError && status === "error"));
   const [prevStatus, setPrevStatus] = useState(status);
-  const [autoOpened, setAutoOpened] = useState(openOnError && status === "error" && !defaultOpen);
   if (status !== prevStatus) {
     setPrevStatus(status);
     if (openProp === undefined && openOnError) {
@@ -195,14 +195,12 @@ export function ToolCallCard({
       }
     }
   }
-
   const open = openProp ?? openState;
   const setOpen = (next: boolean) => {
     setAutoOpened(false);
     if (openProp === undefined) setOpenState(next);
     onOpenChange?.(next);
   };
-
   const measured = useStopwatch(status === "running", startedAt, false);
   const ms = status === "running" ? (measured ?? 0) : (duration ?? measured);
   const hasDetails = args !== undefined || result !== undefined || Boolean(error) || status === "running";
@@ -212,7 +210,6 @@ export function ToolCallCard({
       : status === "success"
         ? `${name} finished`
         : `${name} failed${error ? `: ${error}` : ""}`;
-
   return (
     <div
       className={cn(

@@ -47,14 +47,7 @@ type DiffDrawerProps = {
 };
 
 export function DiffDrawer({ request, onClose, onOpenFile, onInspectCitation }: DiffDrawerProps) {
-  const [layout, setLayout] = useState<"split" | "unified">(() =>
-    typeof window !== "undefined" && window.innerWidth <= 740 ? "unified" : "split",
-  );
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [diff, setDiff] = useState<DiffResult | undefined>(undefined);
   const modalRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     modalRef.current?.focus();
@@ -71,7 +64,9 @@ export function DiffDrawer({ request, onClose, onOpenFile, onInspectCitation }: 
       prev?.focus?.();
     };
   }, [onClose]);
-
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [diff, setDiff] = useState<DiffResult | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
     if (request.kind === "inline") {
@@ -103,7 +98,6 @@ export function DiffDrawer({ request, onClose, onOpenFile, onInspectCitation }: 
       cancelled = true;
     };
   }, [request]);
-
   const leftArtifactId =
     typeof diff?.left["artifact_id"] === "string" && diff.left["artifact_id"].trim()
       ? diff.left["artifact_id"]
@@ -112,7 +106,9 @@ export function DiffDrawer({ request, onClose, onOpenFile, onInspectCitation }: 
     typeof diff?.right["artifact_id"] === "string" && diff.right["artifact_id"].trim()
       ? diff.right["artifact_id"]
       : null;
-
+  const [layout, setLayout] = useState<"split" | "unified">(() =>
+    typeof window !== "undefined" && window.innerWidth <= 740 ? "unified" : "split",
+  );
   return (
     <div
       className="overlay"

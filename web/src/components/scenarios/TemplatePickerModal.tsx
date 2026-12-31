@@ -28,9 +28,6 @@ export function TemplatePickerModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState("");
-  const [customTitle, setCustomTitle] = useState("");
-  const [creating, setCreating] = useState(false);
-
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -52,9 +49,9 @@ export function TemplatePickerModal({
       alive = false;
     };
   }, []);
-
   const activeSpace = spaceId || targetSpaceId;
-
+  const [customTitle, setCustomTitle] = useState("");
+  const [creating, setCreating] = useState(false);
   const handleStart = async () => {
     if (!activeSpace || !selectedId || creating) return;
     setCreating(true);
@@ -74,7 +71,6 @@ export function TemplatePickerModal({
       setCreating(false);
     }
   };
-
   return (
     <ScDialog
       open

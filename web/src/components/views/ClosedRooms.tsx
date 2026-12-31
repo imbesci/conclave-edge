@@ -16,11 +16,6 @@ const years = (days: number) =>
 export function ClosedRooms() {
   const [data, setData] = useState<{ keep_days: number | null; rooms: ClosedRoom[] } | null>(null);
   const [problem, setProblem] = useState("");
-  const [q, setQ] = useState("");
-  const [holding, setHolding] = useState("");
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-
   const load = useCallback(async () => {
     try {
       setData(await closingApi.rooms());
@@ -30,7 +25,7 @@ export function ClosedRooms() {
     }
   }, []);
   useEffect(() => void load(), [load]);
-
+  const [busy, setBusy] = useState(false);
   const act = async (what: () => Promise<unknown>) => {
     setBusy(true);
     try {
@@ -60,7 +55,9 @@ export function ClosedRooms() {
     });
     if (yes) await act(() => closingApi.hold(r.space_id, false));
   };
-
+  const [q, setQ] = useState("");
+  const [holding, setHolding] = useState("");
+  const [reason, setReason] = useState("");
   if (problem)
     return (
       <div className="page-empty" role="alert">
@@ -70,13 +67,11 @@ export function ClosedRooms() {
       </div>
     );
   if (!data) return <div className="lbl">Loading…</div>;
-
   const wanted = q.trim().toLowerCase();
   const rooms = data.rooms.filter((r) => r.name.toLowerCase().includes(wanted));
   const choices = [
     ...new Set([...YEARS.map((y) => y * DAYS_IN_YEAR), ...(data.keep_days ? [data.keep_days] : [])]),
   ].sort((a, b) => a - b);
-
   return (
     <div className="flex flex-col gap-6" data-testid="conclave-closed-rooms">
       <div className="set-list">

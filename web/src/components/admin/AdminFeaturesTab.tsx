@@ -57,13 +57,6 @@ export function AdminFeaturesTab({
 }: AdminFeaturesTabProps) {
   const [catalog, setCatalog] = useState<FeatureCatalogResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("all");
-  const [ruleModal, setRuleModal] = useState<FeatureFlagItem | null>(null);
-  const [govModal, setGovModal] = useState<FeatureFlagItem | null>(null);
-  const [killModal, setKillModal] = useState<FeatureFlagItem | null>(null);
-
   const load = useCallback(async () => {
     try {
       setCatalog(await featureFlagsApi.catalog());
@@ -74,12 +67,11 @@ export function AdminFeaturesTab({
     }
   }, []);
   useEffect(() => void load(), [load]);
-
   const reloadAll = useCallback(async () => {
     await load();
     onChanged?.();
   }, [load, onChanged]);
-
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const runBusy = async (
     key: string,
     fn: () => Promise<void>,
@@ -98,7 +90,8 @@ export function AdminFeaturesTab({
       setBusyKey(null);
     }
   };
-
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
   const filteredFeatures = useMemo(() => {
     if (!catalog) return [];
     const q = search.trim().toLowerCase();
@@ -108,7 +101,6 @@ export function AdminFeaturesTab({
         (!q || [f.feature_key, f.display_name, f.description].some((s) => s.toLowerCase().includes(q))),
     );
   }, [catalog, category, search]);
-
   const pendingRequests = useMemo(
     () => (catalog?.requests ?? []).filter((r) => r.status === "pending" || r.status === "scheduled"),
     [catalog],
@@ -120,7 +112,6 @@ export function AdminFeaturesTab({
         .slice(0, 15),
     [catalog],
   );
-
   const setFirmPrivateRoomPolicy = (policy: PrivateRoomPolicy) => {
     if (!catalog?.can_govern) return;
     void runBusy(
@@ -137,7 +128,6 @@ export function AdminFeaturesTab({
       "Could not save private room policy",
     );
   };
-
   const executeKillSwitch = (f: FeatureFlagItem, nextKilled: boolean, reason: string) =>
     runBusy(
       f.feature_key,
@@ -154,7 +144,7 @@ export function AdminFeaturesTab({
       },
       "Could not toggle kill switch",
     );
-
+  const [killModal, setKillModal] = useState<FeatureFlagItem | null>(null);
   const toggleKillSwitch = async (f: FeatureFlagItem) => {
     if (!f.kill_switched) return setKillModal(f);
     const ok = await confirmDialog({
@@ -164,7 +154,6 @@ export function AdminFeaturesTab({
     });
     if (ok) await executeKillSwitch(f, false, "Lift emergency kill switch");
   };
-
   const quickToggleGlobal = async (f: FeatureFlagItem) => {
     const action = f.default_enabled ? "disable" : "enable";
     if (
@@ -195,7 +184,6 @@ export function AdminFeaturesTab({
       "Could not submit feature change",
     );
   };
-
   const removeRule = (
     f: FeatureFlagItem,
     scopeKind: FeatureFlagItem["rules"][number]["scope_kind"],
@@ -218,12 +206,10 @@ export function AdminFeaturesTab({
       },
       "Could not remove rule",
     );
-
   const refreshStaleApproval = async () => {
     await reloadAll();
     onApprovalsChanged?.();
   };
-
   const decideRequest = (req: FeatureChangeRequest, allow: boolean) =>
     runBusy(
       req.request_id,
@@ -238,10 +224,10 @@ export function AdminFeaturesTab({
       "Could not record decision",
       refreshStaleApproval,
     );
-
+  const [ruleModal, setRuleModal] = useState<FeatureFlagItem | null>(null);
+  const [govModal, setGovModal] = useState<FeatureFlagItem | null>(null);
   if (loading && !catalog) return <div className="lbl">Loading feature flags…</div>;
   if (!catalog) return <div className="alert-box">Could not load feature flag catalog.</div>;
-
   return (
     <div className="flex flex-col gap-4" data-testid="admin-features-tab">
       <AdminCard as="div">
@@ -605,14 +591,13 @@ function RuleRequestModal({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const [saving, setSaving] = useState(false);
   const [scopeKind, setScopeKind] = useState<"division" | "space" | "group" | "user" | "global">("division");
   const [scopeId, setScopeId] = useState(divisions[0]?.division_id ?? "");
   const [effect, setEffect] = useState<"allow" | "deny">("allow");
   const [reason, setReason] = useState("");
   const [scheduledFor, setScheduledFor] = useState("");
   const [expiresHours, setExpiresHours] = useState("");
-  const [saving, setSaving] = useState(false);
-
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (scopeKind !== "global" && !scopeId.trim()) return void toast.error("Choose a target scope");
@@ -646,7 +631,6 @@ function RuleRequestModal({
       setSaving(false);
     }
   };
-
   return (
     <Modal
       open
@@ -863,6 +847,7 @@ function GovernanceModal({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const [saving, setSaving] = useState(false);
   const [owners, setOwners] = useState<FeatureTarget[]>(feature.owners);
   const [stages, setStages] = useState<FeatureTarget[]>(feature.approval_policy.enable_stages);
   const [disableNeedsApproval, setDisableNeedsApproval] = useState(
@@ -874,8 +859,6 @@ function GovernanceModal({
   const [privateRoomPolicy, setPrivateRoomPolicy] = useState<"inherit" | PrivateRoomPolicy>(
     feature.private_room_policy ?? "inherit",
   );
-  const [saving, setSaving] = useState(false);
-
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!owners.length) return void toast.error("At least one feature owner is required");
@@ -901,10 +884,8 @@ function GovernanceModal({
       setSaving(false);
     }
   };
-
   const pillCls =
     "inline-flex items-center gap-1 rounded-full bg-[var(--surface-subtle)] px-2 py-[3px] text-[11px] font-semibold tabular-nums text-[var(--muted-text)]";
-
   return (
     <Modal
       open

@@ -40,14 +40,7 @@ export function CalculatorBuilderView({
   const canAuthor = useFeature("calculators");
   const agentsOn = useFeature("calculators");
   const draft = useCalculatorDraft({ calcId, scenarioId, fromCalcId }, navigate);
-  const [tab, setTab] = useState<Tab>("build");
-  const [layout, setLayout] = useState<Layout>(() =>
-    window.localStorage.getItem(LAYOUT_KEY) === "map" ? "map" : "worksheet",
-  );
-  const [selected, setSelected] = useState<ItemRef | null>(null);
   const [targets, setTargets] = useState<CalculatorTargetsResponse | null>(null);
-  const [promoting, setPromoting] = useState(false);
-
   useEffect(
     () =>
       void calculatorLibraryApi
@@ -56,10 +49,14 @@ export function CalculatorBuilderView({
         .catch(() => undefined),
     [],
   );
+  const [layout, setLayout] = useState<Layout>(() =>
+    window.localStorage.getItem(LAYOUT_KEY) === "map" ? "map" : "worksheet",
+  );
   useEffect(() => window.localStorage.setItem(LAYOUT_KEY, layout), [layout]);
-
   const { mode, calc, doc } = draft;
   const inRoom = mode === "room";
+  const [tab, setTab] = useState<Tab>("build");
+  const [selected, setSelected] = useState<ItemRef | null>(null);
   const reveal = useCallback((ref: ItemRef) => {
     setTab("build");
     setSelected(ref);
@@ -76,14 +73,13 @@ export function CalculatorBuilderView({
     reveal,
     inRoom,
   };
-
   const back = inRoom
     ? {
         label: "Back to the calculator",
         onClick: () => navigate({ view: "scenario", scenarioId: scenarioId! }),
       }
     : { label: "Calculators", onClick: () => navigate({ view: "scenarios" }) };
-
+  const [promoting, setPromoting] = useState(false);
   if (!canAuthor) {
     return (
       <Page title="Calculators can’t be built here" back={back} width="text" testId="calculator-builder-view">
@@ -106,7 +102,6 @@ export function CalculatorBuilderView({
       </Page>
     );
   }
-
   const blocked = draft.validation?.valid === false || !doc.title.trim();
   const where = inRoom ? "This room" : mode === "copy" ? `A copy of “${calc?.title}” for you` : "Only you";
   const tabs = [
@@ -114,7 +109,6 @@ export function CalculatorBuilderView({
     ...(inRoom ? [] : [{ id: "tests" as const, label: "Tests", count: draft.tests.length }]),
     { id: "details" as const, label: "Details" },
   ];
-
   return (
     <BuilderContext.Provider value={builder}>
       <Page

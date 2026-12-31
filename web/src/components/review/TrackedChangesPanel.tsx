@@ -43,13 +43,7 @@ export function TrackedChangesPanel({
 }: TrackedChangesPanelProps) {
   const { closed } = useSpace();
   const [decisions, setDecisions] = useState<Record<string, "accept" | "reject">>({});
-  const [removeComments, setRemoveComments] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<ConflictState | null>(null);
-
   const selectedCount = Object.keys(decisions).length;
-
   const setChoice = (id: string, choice: "accept" | "reject") => {
     setDecisions((prev) => {
       const next = { ...prev };
@@ -58,7 +52,10 @@ export function TrackedChangesPanel({
       return next;
     });
   };
-
+  const [removeComments, setRemoveComments] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<ConflictState | null>(null);
   const settle = async (payload: {
     decisions?: Record<string, "accept" | "reject">;
     all?: "accept" | "reject";
@@ -101,7 +98,6 @@ export function TrackedChangesPanel({
       setBusy(false);
     }
   };
-
   if (loading) {
     return (
       <div className="flex flex-col gap-2.5 p-3.5">
@@ -109,7 +105,6 @@ export function TrackedChangesPanel({
       </div>
     );
   }
-
   if (changes.length === 0) {
     return (
       <div className="flex flex-col gap-2.5 p-3.5">
@@ -117,7 +112,6 @@ export function TrackedChangesPanel({
       </div>
     );
   }
-
   return (
     <div className="flex flex-col gap-2.5 p-3.5" data-testid="tracked-changes-panel">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">

@@ -63,14 +63,6 @@ export function BoardView({
     widgetsApi.board,
     widgetsApi.refresh,
   );
-  const [dialog, setDialog] = useState<{ open: boolean; widget: Widget | null }>({
-    open: false,
-    widget: null,
-  });
-  const [making, setMaking] = useState(false);
-  const [sharing, setSharing] = useState<Widget | null>(null);
-  const [dragged, setDragged] = useState<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
   const widgets = board?.widgets ?? [];
   const reorder = (id: string, to: number) => {
     const from = widgets.findIndex((w) => w.widget_id === id);
@@ -82,6 +74,10 @@ export function BoardView({
       () => widgetsApi.order(next.map((w) => w.widget_id)),
     );
   };
+  const [dialog, setDialog] = useState<{ open: boolean; widget: Widget | null }>({
+    open: false,
+    widget: null,
+  });
   const save = (draft: WidgetDraft, share?: WidgetShare) => {
     const { spec, ...rest } = draft;
     const patchFor = (was: WidgetDraft) => (JSON.stringify(spec) === JSON.stringify(was.spec) ? rest : draft);
@@ -120,13 +116,15 @@ export function BoardView({
       () => widgetsApi.remove(w.widget_id),
     );
   };
-
   const found = widgets.some((w) => w.widget_id === widgetId);
   useEffect(() => {
     if (found) document.getElementById(widgetId!)?.scrollIntoView?.({ block: "center" });
   }, [found, widgetId]);
-
   const live = widgets.filter((w) => w.spec.type === "data").map((w) => w.widget_id);
+  const [making, setMaking] = useState(false);
+  const [sharing, setSharing] = useState<Widget | null>(null);
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   return (
     <Page
       title={greeting(me.display_name)}

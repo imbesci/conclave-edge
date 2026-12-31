@@ -101,7 +101,6 @@ export function AdminView({
   const canViewPlatform = seesPlatform(me);
   const mayManageKeys = can(me, "keys.manage");
   const features = useFeatures();
-
   const groups = useMemo(() => {
     const raw = adminParts(me);
     const open: Record<AdminTab, boolean> = {
@@ -114,7 +113,6 @@ export function AdminView({
     };
     return GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((t) => open[t.id]) })).filter((g) => g.tabs.length);
   }, [me, features]);
-
   const [chosenTab, setTabState] = useState<AdminTab>(initialTab);
   const group = groups.find((g) => g.tabs.some((t) => t.id === chosenTab)) ?? groups[0];
   const tab = group?.tabs.some((t) => t.id === chosenTab) ? chosenTab : group?.tabs[0]?.id;
@@ -127,17 +125,11 @@ export function AdminView({
     [onTabChange],
   );
   useEffect(() => setTabState(initialTab), [initialTab]);
-
+  const canPlaybooks = features["playbooks"] !== false;
+  const canTeams = features["microsoft_teams"] !== false;
   const [refreshing, setRefreshing] = useState(false);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
   const [data, setData] = useState<AdminData>(() => ({ ...EMPTY_ADMIN, ...getCachedAdmin() }));
-  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
-  const [citation, setCitation] = useState<CitationTarget | null>(null);
-  const [lineageId, setLineageId] = useState<string | null>(null);
-
-  const canPlaybooks = features["playbooks"] !== false;
-  const canTeams = features["microsoft_teams"] !== false;
-
   const loadAll = useCallback(async () => {
     setRefreshing(true);
     const ep = getCacheEpoch();
@@ -189,9 +181,7 @@ export function AdminView({
       setRefreshing(false);
     }
   }, [canViewPlatform, mayManageKeys, canPlaybooks, canTeams]);
-
   useEffect(() => void loadAll(), [loadAll]);
-
   const activeSafeguards = useMemo(() => {
     const p = data.platform;
     return [
@@ -203,12 +193,13 @@ export function AdminView({
       p?.export_deny_regex?.trim() && "Exports are checked for banned text",
     ].filter(Boolean) as string[];
   }, [data.platform]);
-
   const allSpacesForSelectors = useMemo(
     () => [...new Map([...spaces, ...data.adminDivSpaces].map((s) => [s.space_id, s])).values()],
     [spaces, data.adminDivSpaces],
   );
-
+  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
+  const [citation, setCitation] = useState<CitationTarget | null>(null);
+  const [lineageId, setLineageId] = useState<string | null>(null);
   return (
     <Page
       title="Admin"

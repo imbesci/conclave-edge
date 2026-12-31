@@ -31,55 +31,20 @@ type ExplorerSubTab = "events" | "mints" | "entitlements";
 export function ComplianceView({ me }: { me: Person }) {
   const canRedactedReleases = useFeature("redacted_releases");
   const cached = getCachedCompliance();
-  const [tab, setTab] = useState<ComplianceTab>("crossings");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [crossings, setCrossings] = useState<WallCrossing[]>(cached?.crossings ?? []);
-  const [releases, setReleases] = useState<ReleaseRequest[]>(cached?.releases ?? []);
-  const [exportsList, setExportsList] = useState<AuditExport[]>([]);
-  const [verifyResult, setVerifyResult] = useState<{
-    valid: boolean;
-    checked: number;
-    head_hash?: string;
-    error?: string;
-  } | null>(null);
-  const [busyAudit, setBusyAudit] = useState(false);
-  const [lineageMsgId, setLineageMsgId] = useState<string | null>(null);
-  const [blockedReleases, setBlockedReleases] = useState<Record<string, boolean>>({});
-
-  const [explorerSub, setExplorerSub] = useState<ExplorerSubTab>("events");
-  const [explorerBusy, setExplorerBusy] = useState(false);
-  const [auditEvents, setAuditEvents] = useState<AuditEventRow[]>([]);
-  const [auditStreams, setAuditStreams] = useState<string[]>([]);
-  const [evStream, setEvStream] = useState("");
-  const [evOp, setEvOp] = useState("");
-  const [evQuery, setEvQuery] = useState("");
-  const [mints, setMints] = useState<TokenMintRow[]>([]);
-  const [mintSummary, setMintSummary] = useState<{ allowed: number; denied: number }>({
-    allowed: 0,
-    denied: 0,
-  });
-  const [mintDecision, setMintDecision] = useState("");
-  const [mintTool, setMintTool] = useState("");
-  const [entitlements, setEntitlements] = useState<EntitlementEventRow[]>([]);
-  const [entPrincipal, setEntPrincipal] = useState("");
-  const [entGroup, setEntGroup] = useState("");
-
-  const [walls, setWalls] = useState<BarrierConflict[]>([]);
-  const [wallA, setWallA] = useState("");
-  const [wallB, setWallB] = useState("");
-  const [wallDesc, setWallDesc] = useState("");
-  const [savingWall, setSavingWall] = useState(false);
-
   const managesWalls = can(me, "barriers.manage");
   const decidesReleases = can(me, "approvals.compliance");
   const seesAudit = can(me, "audit.view");
-
+  const [tab, setTab] = useState<ComplianceTab>("crossings");
   useEffect(() => {
     if (tab === "releases" && !canRedactedReleases) {
       setTab("crossings");
     }
   }, [tab, canRedactedReleases]);
-
+  const loadSeqRef = useRef(0);
+  const [crossings, setCrossings] = useState<WallCrossing[]>(cached?.crossings ?? []);
+  const [releases, setReleases] = useState<ReleaseRequest[]>(cached?.releases ?? []);
+  const [exportsList, setExportsList] = useState<AuditExport[]>([]);
+  const [walls, setWalls] = useState<BarrierConflict[]>([]);
   const [loaded, setLoaded] = useState({
     crossings: Boolean(cached),
     releases: Boolean(cached),
@@ -87,8 +52,6 @@ export function ComplianceView({ me }: { me: Person }) {
     walls: false,
   });
   const [failed, setFailed] = useState<string[]>([]);
-  const loadSeqRef = useRef(0);
-
   const load = async () => {
     const ep = getCacheEpoch();
     const seq = ++loadSeqRef.current;
@@ -117,7 +80,23 @@ export function ComplianceView({ me }: { me: Person }) {
     ]);
     if (wc.status === "fulfilled" && rel.status === "fulfilled") setCachedCompliance(wc.value, rel.value, ep);
   };
-
+  const [explorerSub, setExplorerSub] = useState<ExplorerSubTab>("events");
+  const [explorerBusy, setExplorerBusy] = useState(false);
+  const [auditEvents, setAuditEvents] = useState<AuditEventRow[]>([]);
+  const [auditStreams, setAuditStreams] = useState<string[]>([]);
+  const [evStream, setEvStream] = useState("");
+  const [evOp, setEvOp] = useState("");
+  const [evQuery, setEvQuery] = useState("");
+  const [mints, setMints] = useState<TokenMintRow[]>([]);
+  const [mintSummary, setMintSummary] = useState<{ allowed: number; denied: number }>({
+    allowed: 0,
+    denied: 0,
+  });
+  const [mintDecision, setMintDecision] = useState("");
+  const [mintTool, setMintTool] = useState("");
+  const [entitlements, setEntitlements] = useState<EntitlementEventRow[]>([]);
+  const [entPrincipal, setEntPrincipal] = useState("");
+  const [entGroup, setEntGroup] = useState("");
   const loadExplorer = async (sub: ExplorerSubTab = explorerSub) => {
     if (!seesAudit) return;
     setExplorerBusy(true);
@@ -153,17 +132,18 @@ export function ComplianceView({ me }: { me: Person }) {
       setExplorerBusy(false);
     }
   };
-
   useEffect(() => {
     void load();
   }, []);
-
   useEffect(() => {
     if (tab === "explorer" && seesAudit) {
       void loadExplorer(explorerSub);
     }
   }, [tab, explorerSub]);
-
+  const [wallA, setWallA] = useState("");
+  const [wallB, setWallB] = useState("");
+  const [wallDesc, setWallDesc] = useState("");
+  const [savingWall, setSavingWall] = useState(false);
   const addWall = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wallA.trim() || !wallB.trim() || savingWall) return;
@@ -185,7 +165,6 @@ export function ComplianceView({ me }: { me: Person }) {
       setSavingWall(false);
     }
   };
-
   const removeWall = async (w: BarrierConflict) => {
     try {
       await api.deleteBarrierConflict(w.barrier_a, w.barrier_b);
@@ -195,7 +174,6 @@ export function ComplianceView({ me }: { me: Person }) {
       toast.error((err as Error).message || "Could not remove ethical wall");
     }
   };
-
   const decideCrossing = async (id: string, allow: boolean) => {
     try {
       await api.decideWallCrossing(id, allow);
@@ -205,7 +183,6 @@ export function ComplianceView({ me }: { me: Person }) {
       toast.error((err as Error).message || "Could not update wall-crossing");
     }
   };
-
   const revokeCrossing = async (id: string) => {
     try {
       await api.revokeWallCrossing(id);
@@ -215,7 +192,6 @@ export function ComplianceView({ me }: { me: Person }) {
       toast.error((err as Error).message || "Could not revoke wall-crossing");
     }
   };
-
   const decideRelease = async (id: string, allow: boolean) => {
     try {
       await api.decideRelease(id, allow);
@@ -225,7 +201,7 @@ export function ComplianceView({ me }: { me: Person }) {
       toast.error((err as Error).message || "Could not decide release");
     }
   };
-
+  const [busyAudit, setBusyAudit] = useState(false);
   const exportNow = async () => {
     setBusyAudit(true);
     try {
@@ -242,7 +218,12 @@ export function ComplianceView({ me }: { me: Person }) {
       setBusyAudit(false);
     }
   };
-
+  const [verifyResult, setVerifyResult] = useState<{
+    valid: boolean;
+    checked: number;
+    head_hash?: string;
+    error?: string;
+  } | null>(null);
   const verifyChain = async () => {
     setBusyAudit(true);
     try {
@@ -254,15 +235,15 @@ export function ComplianceView({ me }: { me: Person }) {
       setBusyAudit(false);
     }
   };
-
   const pendingCrossings = crossings.filter((c) => c.status === "pending").length;
   const pendingReleases = releases.filter((r) => r.status === "pending").length;
-
+  const [statusFilter, setStatusFilter] = useState<string>("all");
   const visibleCrossings =
     statusFilter === "all" ? crossings : crossings.filter((c) => c.status === statusFilter);
   const visibleReleases =
     statusFilter === "all" ? releases : releases.filter((r) => r.status === statusFilter);
-
+  const [lineageMsgId, setLineageMsgId] = useState<string | null>(null);
+  const [blockedReleases, setBlockedReleases] = useState<Record<string, boolean>>({});
   return (
     <Page
       title="Compliance"

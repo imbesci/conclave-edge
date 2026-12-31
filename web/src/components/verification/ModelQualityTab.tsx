@@ -37,12 +37,9 @@ function displayModelName(model: string): string {
 }
 
 export function ModelQualityTab() {
-  const [days, setDays] = useState<number>(30);
-  const [roleFilter, setRoleFilter] = useState<string>("all");
+  const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [report, setReport] = useState<ModelQualityReport | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ status?: number; message: string } | null>(null);
-
   const load = useCallback(async (period: number) => {
     setLoading(true);
     setError(null);
@@ -58,22 +55,20 @@ export function ModelQualityTab() {
       setLoading(false);
     }
   }, []);
-
+  const [days, setDays] = useState<number>(30);
   useEffect(() => {
     void load(days);
   }, [days, load]);
-
   const roles = useMemo(() => {
     const set = new Set<string>();
     for (const r of report?.rows ?? []) set.add(r.role);
     return [...set].sort();
   }, [report]);
-
+  const [roleFilter, setRoleFilter] = useState<string>("all");
   const rows: ModelQualityRow[] = useMemo(() => {
     const all = report?.rows ?? [];
     return roleFilter === "all" ? all : all.filter((r) => r.role === roleFilter);
   }, [report, roleFilter]);
-
   const totals = useMemo(() => {
     let checked = 0;
     let claims = 0;
@@ -91,10 +86,8 @@ export function ModelQualityTab() {
     }
     return { checked, claims, supported, byAgent, deskApproved, badCitations };
   }, [rows]);
-
   const supportPct = pct(totals.supported, totals.claims);
   const agentSharePct = pct(totals.byAgent, totals.supported);
-
   return (
     <div className="flex min-w-0 flex-col gap-3.5" data-testid="conclave-model-quality-tab">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2.5 [&>*]:min-w-0 [&>*]:max-w-full">

@@ -70,13 +70,8 @@ export function ModelPoolEditor({
   unpriced,
   disabled,
 }: ModelPoolEditorProps) {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
   const { example } = POOL_PROVIDERS.find((p) => p.id === provider)!;
   const full = pool.length >= MAX_POOL_MODELS;
-
   const edit = (i: number, patch: Partial<PooledModel>) =>
     onChange(pool.map((m, n) => (n === i ? { ...m, ...patch } : m)));
   const move = (i: number, by: -1 | 1) => {
@@ -84,6 +79,9 @@ export function ModelPoolEditor({
     [next[i], next[i + by]] = [next[i + by]!, next[i]!];
     onChange(next);
   };
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [adding, setAdding] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const add = () => {
     const id = draft.id.trim();
     const name = draft.name.trim();
@@ -105,7 +103,7 @@ export function ModelPoolEditor({
       add();
     }
   };
-
+  const [editing, setEditing] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-2.5">
       <span className="lbl">

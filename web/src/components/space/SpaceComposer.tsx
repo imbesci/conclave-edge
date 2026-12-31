@@ -180,10 +180,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
   },
   ref,
 ) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const typingTimerRef = useRef<number | undefined>(undefined);
-  const typingOnRef = useRef(false);
   const { preferences: userPrefs } = useUserPreferences();
   const enterToSend = userPrefs.enter_to_send;
   const canExternalSources = useFeature("external_file_sources");
@@ -197,49 +193,14 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     canVerification ? space?.space_id : undefined,
   );
   const autoVerifyOn = verifySetting?.effective === "on" || verifySetting?.effective === "required";
-
   const isPersonal = space?.kind === "personal";
   const memberCount = space?.people?.length ?? space?.members?.length ?? 1;
-
   const draftKey = roomDraftKey(me, roomId);
-  const [draft, setDraft] = useState(() => readDraft(draftKey).text);
+  const navigate = useContext(NavigateContext);
+  const { sources, reload: reloadSources } = useFileSources();
   const [audience, setAudience] = useState<AudienceMode>(() =>
     loadRoomAudience(me, space?.space_id ?? "", space?.kind, memberCount),
   );
-  const [role, setRole] = useState<AgentRole>("lead");
-  const [checkAnswer, setCheckAnswer] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const [modeOpen, setModeOpen] = useState(false);
-  const [memoryPreflightOpen, setMemoryPreflightOpen] = useState(false);
-  const navigate = useContext(NavigateContext);
-  const hadTextareaFocusRef = useRef(false);
-  const openedByTouchRef = useRef(false);
-  const skipFocusRestoreRef = useRef(false);
-  const [stagedFiles, setStagedFiles] = useState<File[]>(() => readDraft(draftKey).files);
-  const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>(() => readDraft(draftKey).artifacts);
-  const draftKeyRef = useRef(draftKey);
-  const askAgentRef = useRef(false);
-  const { sources, reload: reloadSources } = useFileSources();
-  const [picking, setPicking] = useState(false);
-  const [attachmentNotice, setAttachmentNotice] = useState("");
-  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
-  const prevFilesIdsRef = useRef<Set<string>>(new Set());
-
-  const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
-  const [skillValues, setSkillValues] = useState<Record<string, string>>({});
-  const [skillNote, setSkillNote] = useState("");
-  const [runningSkill, setRunningSkill] = useState(false);
-  const skillFormRef = useRef<HTMLFormElement>(null);
-  const [steering, setSteering] = useState(false);
-  const [steerMode, setSteerMode] = useState<"steer" | "follow_up">("steer");
-
-  const [suggest, setSuggest] = useState<{
-    kind: SuggestKind;
-    start: number;
-    query: string;
-  } | null>(null);
-  const [suggestIdx, setSuggestIdx] = useState(0);
-
   const chooseAudience = useCallback(
     (next: AudienceMode) => {
       if (isPersonal) return;
@@ -248,11 +209,26 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     },
     [isPersonal, me, space?.space_id],
   );
-
+  const [draft, setDraft] = useState(() => readDraft(draftKey).text);
+  const [stagedFiles, setStagedFiles] = useState<File[]>(() => readDraft(draftKey).files);
+  const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>(() => readDraft(draftKey).artifacts);
+  const draftKeyRef = useRef(draftKey);
   useEffect(() => {
     saveDraft(draftKeyRef.current, { text: draft, files: stagedFiles, artifacts: stagedArtifacts });
   }, [draft, stagedFiles, stagedArtifacts]);
-
+  const [checkAnswer, setCheckAnswer] = useState(false);
+  const askAgentRef = useRef(false);
+  const [attachmentNotice, setAttachmentNotice] = useState("");
+  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
+  const prevFilesIdsRef = useRef<Set<string>>(new Set());
+  const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
+  const [skillValues, setSkillValues] = useState<Record<string, string>>({});
+  const [skillNote, setSkillNote] = useState("");
+  const [suggest, setSuggest] = useState<{
+    kind: SuggestKind;
+    start: number;
+    query: string;
+  } | null>(null);
   useEffect(() => {
     if (draftKeyRef.current === draftKey) return;
     draftKeyRef.current = draftKey;
@@ -270,7 +246,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     prevFilesIdsRef.current = new Set();
     setCheckAnswer(false);
   }, [draftKey]);
-
   useEffect(
     () =>
       onDraftSent((key) => {
@@ -282,7 +257,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       }),
     [],
   );
-
   useEffect(() => {
     const cur = new Set(files.map((f) => f.artifact_id));
     const prev = prevFilesIdsRef.current;
@@ -294,7 +268,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     }
     prevFilesIdsRef.current = cur;
   }, [files]);
-
   useEffect(() => {
     if (!space?.space_id) return;
     if (askAgentRef.current && space.kind !== "personal") {
@@ -305,7 +278,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     }
     setAudience(loadRoomAudience(me, space.space_id, space.kind, memberCount));
   }, [me, space?.space_id, space?.kind, memberCount]);
-
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (isPersonal) return;
     const onKey = (e: KeyboardEvent) => {
@@ -318,7 +291,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [isPersonal, audience, chooseAudience]);
-
   const autoGrow = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -327,11 +299,11 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const maxH = isCompact ? 132 : 220;
     el.style.height = `${Math.min(maxH, Math.max(minH, el.scrollHeight))}px`;
   }, [isCompact]);
-
   useEffect(() => {
     autoGrow();
   }, [draft, autoGrow]);
-
+  const typingTimerRef = useRef<number | undefined>(undefined);
+  const typingOnRef = useRef(false);
   const signalTyping = useCallback(
     (active: boolean) => {
       if (!onTypingChange) return;
@@ -353,14 +325,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     },
     [onTypingChange],
   );
-
   useEffect(() => {
     return () => {
       window.clearTimeout(typingTimerRef.current);
       if (typingOnRef.current) onTypingChange?.(false);
     };
   }, [onTypingChange]);
-
   const stageFiles = useCallback((list: FileList | File[]) => {
     const arr = Array.from(list);
     if (!arr.length) return;
@@ -378,14 +348,13 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     });
     textareaRef.current?.focus();
   }, []);
-
   const stageArtifactForSandbox = useCallback((artifact: Artifact) => {
     setStagedArtifacts((prev) =>
       prev.some((a) => a.artifact_id === artifact.artifact_id) ? prev : [...prev, artifact],
     );
     textareaRef.current?.focus();
   }, []);
-
+  const [role, setRole] = useState<AgentRole>("lead");
   const setPromptAndFocus = useCallback(
     (prompt: string, nextRole?: AgentRole) => {
       setDraft(prompt);
@@ -403,13 +372,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     },
     [isPersonal, chooseAudience, space],
   );
-
   const openSkillForm = useCallback((skill: Skill) => {
     setActiveSkill(skill);
     setSkillValues(Object.fromEntries(skill.parameters.map((p) => [p.name, p.default ?? ""])));
     setSkillNote("");
   }, []);
-
+  const skillFormRef = useRef<HTMLFormElement>(null);
   const startSkill = useCallback(
     (skill: Skill) => {
       if (!skill.parameters.length) {
@@ -424,7 +392,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     },
     [draft, setPromptAndFocus, openSkillForm, isPersonal, chooseAudience, space],
   );
-
   const restoreDraft = useCallback(
     (incoming: {
       text?: string;
@@ -482,7 +449,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     },
     [isPersonal, chooseAudience],
   );
-
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [modeOpen, setModeOpen] = useState(false);
   const dismissEscape = useCallback((): boolean => {
     if (suggest) {
       setSuggest(null);
@@ -502,7 +470,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     }
     return false;
   }, [suggest, toolsOpen, modeOpen, activeSkill]);
-
   useImperativeHandle(
     ref,
     () => ({
@@ -515,7 +482,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     }),
     [stageFiles, stageArtifactForSandbox, setPromptAndFocus, startSkill, restoreDraft, dismissEscape],
   );
-
+  const [suggestIdx, setSuggestIdx] = useState(0);
   const detectSuggest = (value: string, cursor: number) => {
     const before = value.slice(0, cursor);
     const m = /(?:^|\s)([@/#])([a-zA-Z0-9._-]*)$/.exec(before);
@@ -530,9 +497,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     setSuggest({ kind, start, query });
     setSuggestIdx(0);
   };
-
   const hiddenIds = useMemo(() => new Set(hiddenFrom.map((p) => p.principal_id)), [hiddenFrom]);
-
   const suggestItems: SuggestItem[] = useMemo(() => {
     if (!suggest) return [];
     const q = suggest.query;
@@ -587,7 +552,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         artifact: f,
       }));
   }, [suggest, space?.people, me, hiddenIds, skills, files, audience, canSkills]);
-
   const applySuggest = (item: SuggestItem) => {
     if (!suggest) return;
     const el = textareaRef.current;
@@ -629,12 +593,10 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       el?.setSelectionRange(pos, pos);
     }, 0);
   };
-
   const effectiveAudience = useMemo(
     () => previewAudience(draft, isPersonal ? "agent" : audience, role, space?.kind, space?.people ?? []),
     [draft, isPersonal, audience, role, space?.kind, space?.people],
   );
-
   const willAskAgent = effectiveAudience.to === "agent";
   const rawRole: AgentRole = effectiveAudience.role ?? role;
   const effectiveRole: AgentRole = rawRole === "analyst" && !canSandboxPython ? "lead" : rawRole;
@@ -647,7 +609,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     [space?.people],
   );
   const filesKey = useMemo(() => files.map((f) => f.artifact_id).join(","), [files]);
-
   useEffect(() => {
     if (!space?.space_id || space.kind === "personal" || !stagedArtifactIdsKey) {
       setAttachmentNotice("");
@@ -686,7 +647,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     willAskAgent,
     effectiveRole,
   ]);
-
   const matchLeadingSkill = (trimmed: string): { skill: Skill; extraNote: string } | undefined => {
     if (!canSkills || !trimmed.startsWith("/") || !willAskAgent) return undefined;
     const slugMatch = /^\/([a-z0-9_-]+)(?:\s+([\s\S]*))?$/i.exec(trimmed);
@@ -695,7 +655,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     if (!matched) return undefined;
     return { skill: matched, extraNote: slugMatch[2]?.trim() ?? "" };
   };
-
+  const [steering, setSteering] = useState(false);
+  const [steerMode, setSteerMode] = useState<"steer" | "follow_up">("steer");
   const submitMessage = async () => {
     const trimmed = draft.trim();
     if (!trimmed && stagedFiles.length === 0) return;
@@ -767,7 +728,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setCheckAnswer(false);
     }
   };
-
+  const [runningSkill, setRunningSkill] = useState(false);
   const submitActiveSkill = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSkill || runningSkill) return;
@@ -792,7 +753,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setRunningSkill(false);
     }
   };
-
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (suggest && suggestItems.length > 0) {
       if (e.key === "ArrowDown") {
@@ -825,7 +785,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       void submitMessage();
     }
   };
-
   const activeMode = modeLabel(effectiveRole);
   const ActiveModeIcon = MODE_ICONS[effectiveRole];
   const hasEnabledSkills = canSkills && skills.some((s) => s.enabled);
@@ -834,21 +793,21 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     (canExternalSources && sources.length > 0) ||
     (willAskAgent && hasEnabledSkills) ||
     (willAskAgent && canVerification && !activeTaskId);
-
   useEffect(() => {
     if (!isCompact) {
       setToolsOpen(false);
       setModeOpen(false);
     }
   }, [isCompact]);
-
   useEffect(() => {
     if (!willAskAgent) {
       setToolsOpen(false);
       setModeOpen(false);
     }
   }, [willAskAgent]);
-
+  const hadTextareaFocusRef = useRef(false);
+  const openedByTouchRef = useRef(false);
+  const skipFocusRestoreRef = useRef(false);
   const handlePopoverOpenChange = (setter: (open: boolean) => void) => (next: boolean) => {
     if (next) {
       hadTextareaFocusRef.current = document.activeElement === textareaRef.current;
@@ -858,14 +817,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     }
     setter(next);
   };
-
   const handlePopoverOpenAutoFocus = (e: Event) => {
     if (hadTextareaFocusRef.current || openedByTouchRef.current) {
       e.preventDefault();
     }
     openedByTouchRef.current = false;
   };
-
   const handlePopoverCloseAutoFocus = (e: Event) => {
     if (hadTextareaFocusRef.current) {
       e.preventDefault();
@@ -893,7 +850,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         : willAskAgent
           ? "Ask the agent, / for skills, or # for files…"
           : "Message teammates, or @agent to ask…";
-
   const openSlashSkills = () => {
     const trimmed = draft.trim();
     if (trimmed === "/") {
@@ -918,7 +874,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     setSuggestIdx(0);
     textareaRef.current?.focus();
   };
-
   const audienceStatus = useMemo(() => {
     if (effectiveAudience.triggeredByMention) {
       return "Mentioning the agent will ask it to answer";
@@ -933,7 +888,9 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     }
     return "Messaging teammates — the agent won't answer";
   }, [effectiveAudience, willAskAgent, activeMode]);
-
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [memoryPreflightOpen, setMemoryPreflightOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
   return (
     <div className="composer-wrap" data-testid="conclave-composer">
       {activeSkill && (

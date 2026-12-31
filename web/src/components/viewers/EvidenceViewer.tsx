@@ -105,18 +105,16 @@ export function EvidenceProvider({
   escapeDisabled?: boolean;
   children: ReactNode;
 }) {
-  const seqRef = useRef(0);
-  const artifactRef = useRef<ArtifactDrawerHandle>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
-  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
-  const [lineageReq, setLineageReq] = useState<{ artifactId?: string; messageId?: string } | null>(null);
-  const [jumpPage, setJumpPage] = useState<number | null>(null);
-
   useEffect(() => {
     setEvidencePanelOpen(Boolean(opened));
     return () => setEvidencePanelOpen(false);
   }, [opened]);
-
+  const seqRef = useRef(0);
+  const artifactRef = useRef<ArtifactDrawerHandle>(null);
+  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
+  const [lineageReq, setLineageReq] = useState<{ artifactId?: string; messageId?: string } | null>(null);
+  const [jumpPage, setJumpPage] = useState<number | null>(null);
   const open = useCallback(
     (evidence: EvidenceRef, context: EvidenceContext, anchor?: ReviewAnchor | null) => {
       const show = () => {
@@ -136,19 +134,16 @@ export function EvidenceProvider({
     },
     [],
   );
-
   const closeImmediate = useCallback(() => {
     setDiffReq(null);
     setLineageReq(null);
     setJumpPage(null);
     setOpened(null);
   }, []);
-
   const close = useCallback(() => {
     if (artifactRef.current) artifactRef.current.ifDiscardable(closeImmediate);
     else closeImmediate();
   }, [closeImmediate]);
-
   const prevRouteRef = useRef(routeKey);
   useEffect(() => {
     if (prevRouteRef.current !== routeKey) {
@@ -156,7 +151,6 @@ export function EvidenceProvider({
       closeImmediate();
     }
   }, [routeKey, closeImmediate]);
-
   useEffect(() => {
     const onCloseEvent = (ev: Event) => {
       const force = Boolean((ev as CustomEvent<{ force?: boolean }>).detail?.force);
@@ -176,7 +170,6 @@ export function EvidenceProvider({
       window.removeEventListener(CLOSE_EVIDENCE_EVENT, onCloseEvent);
     };
   }, [closeImmediate]);
-
   useEffect(() => {
     if (!opened || escapeDisabled) return;
     const onKey = (e: KeyboardEvent) => {
@@ -191,14 +184,12 @@ export function EvidenceProvider({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [opened, escapeDisabled, diffReq, lineageReq, close]);
-
   const file = opened ? fileOf(opened.evidence) : null;
   const [shown, setShown] = useState<string | null>(null);
   useEffect(() => {
     setShown(file);
     setJumpPage(null);
   }, [file, opened]);
-
   const isTargetFile = shown === file || !shown;
   const initialFocusAnchor = useMemo(
     () => (opened && isTargetFile ? (opened.anchor ?? cellAnchorOf(opened.evidence)) : null),
@@ -208,7 +199,6 @@ export function EvidenceProvider({
     () => (opened && isTargetFile ? ordOf(opened.evidence) : null),
     [opened, isTargetFile],
   );
-
   const citation = useMemo(
     () =>
       opened && !file
@@ -221,12 +211,10 @@ export function EvidenceProvider({
         : null,
     [opened, file],
   );
-
   const panelSpaceContext = useMemo(
     () => ({ spaceId: opened?.context.spaceId ?? "", me }),
     [opened?.context.spaceId, me],
   );
-
   const panelBody = opened && (
     <>
       <Suspense fallback={<div className="lbl evidence-loading">Opening the source…</div>}>
@@ -302,7 +290,6 @@ export function EvidenceProvider({
       )}
     </>
   );
-
   return (
     <OpenEvidence.Provider value={open}>
       {children}

@@ -38,13 +38,9 @@ const ROLE_INPUT_CLS =
 type Props = { me: string; divisions: Division[] };
 
 export function AdminRolesTab({ me, divisions }: Props) {
+  const loaded = useRef(false);
   const [data, setData] = useState<AccessRoles | null>(null);
   const [problem, setProblem] = useState("");
-  const [openId, setOpenId] = useState<string>("");
-  const [draft, setDraft] = useState<RoleDraft>(EMPTY);
-  const [saving, setSaving] = useState(false);
-  const loaded = useRef(false);
-
   const load = useCallback(async () => {
     try {
       const next = await rolesApi.all();
@@ -59,26 +55,25 @@ export function AdminRolesTab({ me, divisions }: Props) {
     }
   }, []);
   useEffect(() => void load(), [load]);
-
+  const [openId, setOpenId] = useState<string>("");
   const role = data?.roles.find((r) => r.role_id === openId) ?? (openId === NEW ? undefined : data?.roles[0]);
   const isNew = openId === NEW;
+  const [draft, setDraft] = useState<RoleDraft>(EMPTY);
   useEffect(() => {
     if (!isNew && role) setDraft(draftOf(role));
   }, [role?.role_id, isNew]);
-
   const groups = useMemo(() => {
     const out = new Map<string, PermissionInfo[]>();
     for (const p of data?.catalog ?? []) out.set(p.group, [...(out.get(p.group) ?? []), p]);
     return [...out];
   }, [data]);
-
   const changed = isNew ? !sameDraft(draft, EMPTY) : Boolean(role && !sameDraft(draft, draftOf(role)));
   const unsaved = useRef<string | null>(null);
   unsaved.current = changed
     ? `Your changes to the role “${draft.name.trim() || "New role"}” aren’t saved.`
     : null;
   useEffect(() => registerUnsavedSource(() => unsaved.current), []);
-
+  const [saving, setSaving] = useState(false);
   if (!data)
     return problem ? (
       <div className="page-empty" role="alert">
@@ -89,9 +84,7 @@ export function AdminRolesTab({ me, divisions }: Props) {
     ) : (
       <div className="lbl">Loading…</div>
     );
-
   const editable = isNew || Boolean(role?.can_edit);
-
   const open = async (next: string, start?: RoleDraft) => {
     if (
       changed &&
@@ -110,7 +103,6 @@ export function AdminRolesTab({ me, divisions }: Props) {
       if (r) setDraft(draftOf(r));
     }
   };
-
   const save = async () => {
     setSaving(true);
     try {
@@ -126,7 +118,6 @@ export function AdminRolesTab({ me, divisions }: Props) {
       setSaving(false);
     }
   };
-
   const remove = async () => {
     if (!role) return;
     const n = role.members.length;
@@ -147,13 +138,11 @@ export function AdminRolesTab({ me, divisions }: Props) {
       toast.error((err as Error).message);
     }
   };
-
   const toggle = (p: Permission, on: boolean) =>
     setDraft((d) => ({
       ...d,
       permissions: on ? [...d.permissions, p] : d.permissions.filter((x) => x !== p),
     }));
-
   const listItem = (r: AccessRole) => {
     const active = !isNew && r.role_id === role?.role_id;
     return (
@@ -175,7 +164,6 @@ export function AdminRolesTab({ me, divisions }: Props) {
     );
   };
   const own = data.roles.filter((r) => !r.built_in);
-
   return (
     <div
       className="grid grid-cols-[208px_minmax(0,1fr)] items-start gap-8 max-[820px]:grid-cols-1 max-[820px]:gap-5"
@@ -414,22 +402,19 @@ function RolePeople({
   onChanged: () => Promise<unknown>;
 }) {
   const oneDivision = role.role_id === "division_admin";
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState<Person[]>([]);
-  const [at, setAt] = useState(0);
   const [scope, setScope] = useState(FIRM);
-  const [busy, setBusy] = useState(false);
   const chosen = role.firm_only
     ? FIRM
     : scope === FIRM && oneDivision
       ? (divisions[0]?.division_id ?? "")
       : scope;
-
+  const [query, setQuery] = useState("");
   useEffect(() => {
     setQuery("");
     setScope(FIRM);
   }, [role.role_id]);
-
+  const [found, setFound] = useState<Person[]>([]);
+  const [at, setAt] = useState(0);
   useEffect(() => {
     const q = query.trim();
     if (!q) return setFound([]);
@@ -449,8 +434,8 @@ function RolePeople({
       window.clearTimeout(timer);
     };
   }, [query, me]);
-
   const divisionName = (id: string) => divisions.find((d) => d.division_id === id)?.display_name ?? id;
+  const [busy, setBusy] = useState(false);
   const act = async (what: () => Promise<unknown>) => {
     setBusy(true);
     try {
@@ -478,7 +463,6 @@ function RolePeople({
     )
       await act(() => rolesApi.take(role.role_id, m.principal_id, m.scope_id));
   };
-
   return (
     <section className="page-sec">
       <div className="page-sec-head">

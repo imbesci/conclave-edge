@@ -19,10 +19,7 @@ import { MonitorFormModal } from "./MonitorFormModal";
 
 export function MessageMonitorAction({ message }: { message: Message }) {
   const { spaceId, me, closed } = useSpace();
-  const [open, setOpen] = useState(false);
   const [linked, setLinked] = useState<MonitorSummary[]>([]);
-  const [startingId, setStartingId] = useState<string | null>(null);
-
   useEffect(() => {
     if (!spaceId) return;
     let alive = true;
@@ -44,9 +41,9 @@ export function MessageMonitorAction({ message }: { message: Message }) {
       unsub();
     };
   }, [spaceId, message.task_id, message.message_id]);
-
+  const [open, setOpen] = useState(false);
+  const [startingId, setStartingId] = useState<string | null>(null);
   if (!spaceId) return null;
-
   const handleConfirm = async (m: MonitorSummary) => {
     setStartingId(m.monitor_id);
     try {
@@ -59,7 +56,6 @@ export function MessageMonitorAction({ message }: { message: Message }) {
       setStartingId(null);
     }
   };
-
   return (
     <span className="inline-flex items-center gap-1.5 flex-wrap">
       {!closed && (

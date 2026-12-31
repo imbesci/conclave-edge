@@ -69,15 +69,11 @@ export function useVerificationActions(opts: {
   onCheckStarted?: () => void;
 }) {
   const { messageId, state, startCheck, updateLocal, onCheckStarted } = opts;
-  const [startingCheck, setStartingCheck] = useState(false);
   const [approveOpen, setApproveOpen] = useState(false);
   const [approveNote, setApproveNote] = useState("");
-  const [approving, setApproving] = useState(false);
   const [approvalsExpanded, setApprovalsExpanded] = useState(false);
   const [reportingClaim, setReportingClaim] = useState<number | null>(null);
   const [reportReason, setReportReason] = useState("");
-  const [submittingReport, setSubmittingReport] = useState(false);
-
   useEffect(() => {
     setApproveOpen(false);
     setApproveNote("");
@@ -85,7 +81,7 @@ export function useVerificationActions(opts: {
     setReportingClaim(null);
     setReportReason("");
   }, [messageId]);
-
+  const [startingCheck, setStartingCheck] = useState(false);
   const handleCheckNow = async () => {
     if (startingCheck) return;
     setStartingCheck(true);
@@ -98,7 +94,7 @@ export function useVerificationActions(opts: {
       setStartingCheck(false);
     }
   };
-
+  const [approving, setApproving] = useState(false);
   const handleDeskApprove = async (e: React.FormEvent) => {
     e.preventDefault();
     if (approving || !state) return;
@@ -115,7 +111,6 @@ export function useVerificationActions(opts: {
       setApproving(false);
     }
   };
-
   const handleWithdraw = async (deskApprovalId: string) => {
     if (
       !state ||
@@ -139,7 +134,7 @@ export function useVerificationActions(opts: {
       toast.error((err as Error).message || "Could not withdraw desk approval");
     }
   };
-
+  const [submittingReport, setSubmittingReport] = useState(false);
   const handleReportSubmit = async (e: React.FormEvent, claim: VerifiedClaim) => {
     e.preventDefault();
     const cleanReason = reportReason.trim();
@@ -162,7 +157,6 @@ export function useVerificationActions(opts: {
       setSubmittingReport(false);
     }
   };
-
   return {
     startingCheck,
     approveOpen,

@@ -33,19 +33,12 @@ export function BulkUploader({
   spaceId: string;
   onArtifactsAdded: (artifactIds: string[]) => void;
 }) {
-  const [dragging, setDragging] = useState(false);
-  const [items, setItems] = useState<UploadItem[]>([]);
-  const [busy, setBusy] = useState(false);
   const { sources, reload } = useFileSources();
-  const [picking, setPicking] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const folderInputRef = useRef<HTMLInputElement>(null);
-  const seqRef = useRef(0);
-
+  const [items, setItems] = useState<UploadItem[]>([]);
   const updateItem = useCallback((id: string, patch: Partial<UploadItem>) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
   }, []);
-
+  const [busy, setBusy] = useState(false);
   const runUploadBatch = useCallback(
     async (batch: UploadItem[]) => {
       if (!batch.length) return;
@@ -139,7 +132,7 @@ export function BulkUploader({
     },
     [spaceId, onArtifactsAdded, updateItem],
   );
-
+  const seqRef = useRef(0);
   const enqueueFiles = useCallback(
     (files: File[]) => {
       if (!files.length) return;
@@ -154,7 +147,7 @@ export function BulkUploader({
     },
     [runUploadBatch],
   );
-
+  const [dragging, setDragging] = useState(false);
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
@@ -166,11 +159,12 @@ export function BulkUploader({
       toast.error("Could not read dropped files.");
     }
   };
-
   const doneCount = items.filter((i) => i.status === "done" || i.status === "skipped").length;
   const errCount = items.filter((i) => i.status === "error").length;
   const pct = items.length ? Math.round(((doneCount + errCount) / items.length) * 100) : 0;
-
+  const [picking, setPicking] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   return (
     <div className="flex flex-col gap-2.5">
       <div

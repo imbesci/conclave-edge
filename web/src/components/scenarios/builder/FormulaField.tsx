@@ -67,24 +67,21 @@ export function FormulaField({
   autoFocus?: boolean;
   testId?: string;
 }) {
-  const box = useRef<HTMLTextAreaElement>(null);
-  const moveCaretTo = useRef<number | null>(null);
-  const [caret, setCaret] = useState<number | null>(null);
-  const [pick, setPick] = useState(0);
-  const [closed, setClosed] = useState(false);
-
   const others = useMemo(() => names.filter((n) => n.name !== self), [names, self]);
   const kinds = useMemo(() => new Map(others.map((n) => [n.name, n.kind])), [others]);
+  const [caret, setCaret] = useState<number | null>(null);
+  const [closed, setClosed] = useState(false);
   const word = caret === null || closed ? null : wordAt(value, caret);
   const options = useMemo(() => (word ? suggest(word.word, others) : []), [word?.word, others]);
+  const [pick, setPick] = useState(0);
   const chosen = Math.min(pick, options.length - 1);
-
+  const box = useRef<HTMLTextAreaElement>(null);
+  const moveCaretTo = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (moveCaretTo.current === null || !box.current) return;
     box.current.setSelectionRange(moveCaretTo.current, moveCaretTo.current);
     moveCaretTo.current = null;
   }, [value]);
-
   const accept = (s: Suggestion) => {
     if (!word || caret === null) return;
     const at = word.start + s.insert.length;
@@ -93,7 +90,6 @@ export function FormulaField({
     setPick(0);
     onChange(value.slice(0, word.start) + s.insert + value.slice(caret));
   };
-
   let at = 0;
   return (
     <div className="relative">

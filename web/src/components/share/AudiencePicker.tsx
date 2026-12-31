@@ -32,10 +32,7 @@ export function AudiencePicker({
   onPick: (next: ShareTarget[]) => void;
   except: string;
 }) {
-  const [query, setQuery] = useState("");
-  const [people, setPeople] = useState<Person[]>([]);
   const [teams, setTeams] = useState<ShareTarget[]>([]);
-
   useEffect(() => {
     let alive = true;
     load()
@@ -45,7 +42,8 @@ export function AudiencePicker({
       alive = false;
     };
   }, [load]);
-
+  const [query, setQuery] = useState("");
+  const [people, setPeople] = useState<Person[]>([]);
   useEffect(() => {
     const q = query.trim();
     if (!q) return setPeople([]);
@@ -61,7 +59,6 @@ export function AudiencePicker({
       window.clearTimeout(timer);
     };
   }, [query]);
-
   const options = useMemo(() => {
     const q = query.trim().toLowerCase();
     const has = new Set(picked.map((t) => t.target));
@@ -73,7 +70,6 @@ export function AudiencePicker({
     ];
     return found.filter((t) => !has.has(t.target)).slice(0, 8);
   }, [people, teams, query, picked, except]);
-
   return (
     <>
       {picked.length > 0 && (

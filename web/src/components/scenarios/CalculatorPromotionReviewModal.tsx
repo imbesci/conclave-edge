@@ -30,10 +30,7 @@ export function CalculatorPromotionReviewModal({
   const [detail, setDetail] = useState<CalculatorPromotionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [reason, setReason] = useState("");
   const [reviewedConfirmed, setReviewedConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -54,7 +51,8 @@ export function CalculatorPromotionReviewModal({
       alive = false;
     };
   }, [requestId]);
-
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
   const decide = async (allow: boolean) => {
     if (!detail || busy) return;
     if (allow && !reviewedConfirmed) {
@@ -92,7 +90,6 @@ export function CalculatorPromotionReviewModal({
       setBusy(false);
     }
   };
-
   const snap = detail?.document_snapshot ?? null;
   const diff = detail?.diff;
   const hasAnyDiff = Boolean(
@@ -112,7 +109,6 @@ export function CalculatorPromotionReviewModal({
       diff.periods_changed ||
       (diff.metadata_changed?.length ?? 0)),
   );
-
   return (
     <ScDialog
       open

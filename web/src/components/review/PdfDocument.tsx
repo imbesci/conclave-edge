@@ -112,28 +112,17 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   },
   ref,
 ) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const findRef = useRef<HTMLInputElement>(null);
+  const callbacks = useRef({ onPageCount, onPageChange, onQuoteFound, onLoadError });
+  callbacks.current = { onPageCount, onPageChange, onQuoteFound, onLoadError };
   const [opened, setOpened] = useState<Opened | null>(null);
   const [error, setError] = useState("");
   const [sizes, setSizes] = useState<Record<number, Size>>({});
   const [fallbackSize, setFallbackSize] = useState<Size | null>(null);
-  const [room, setRoom] = useState(0);
-  const [zoom, setZoom] = useState<number | null>(null);
   const [current, setCurrent] = useState(1);
-  const [pageInput, setPageInput] = useState<string | null>(null);
   const textsRef = useRef(new Map<number, string[]>());
   const [found, setFound] = useState<{ quote: PdfQuote; page: number }[]>([]);
-  const goalRef = useRef<{ page: number; quote: string | null } | null>(null);
-  const [finding, setFinding] = useState(false);
-  const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ page: number; nth: number }[] | null>(null);
-  const [hit, setHit] = useState(0);
   const [selection, setSelection] = useState<(PdfSelection & { x: number; y: number }) | null>(null);
-
-  const callbacks = useRef({ onPageCount, onPageChange, onQuoteFound, onLoadError });
-  callbacks.current = { onPageCount, onPageChange, onQuoteFound, onLoadError };
-
   useEffect(() => {
     let live = true;
     let loadingTask: ReturnType<PdfJs["getDocument"]> | null = null;
@@ -190,7 +179,8 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
       void (doc?.loadingTask ?? loadingTask)?.destroy();
     };
   }, [url]);
-
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(0);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -201,12 +191,11 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-
   const count = opened?.doc.numPages ?? 0;
   const first = fallbackSize ?? sizes[1] ?? Object.values(sizes)[0];
   const fit = first && room > 40 ? Math.min(2.2, (room - 2 * GAP) / first.width) : 0;
+  const [zoom, setZoom] = useState<number | null>(null);
   const scale = zoom ?? fit;
-
   const tops = useMemo(() => {
     const out: number[] = [];
     let y = GAP;
@@ -217,9 +206,8 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     out.push(y);
     return out;
   }, [count, sizes, first, scale]);
-
-  const placeRef = useRef<{ page: number; share: number } | null>(null);
   const topsRef = useRef(tops);
+  const placeRef = useRef<{ page: number; share: number } | null>(null);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const place = placeRef.current;
@@ -229,7 +217,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     }
     topsRef.current = tops;
   }, [tops]);
-
   const [view, setView] = useState({ from: 0, to: 0 });
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
@@ -259,7 +246,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   useEffect(() => {
     if (count) callbacks.current.onPageChange?.(current);
   }, [current, count]);
-
   const goToPage = useCallback(
     (p: number) => {
       const el = scrollRef.current;
@@ -271,7 +257,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     },
     [onScroll],
   );
-
   const textOf = useCallback(async (from: Opened, p: number): Promise<string[]> => {
     const known = textsRef.current.get(p);
     if (known) return known;
@@ -284,8 +269,10 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     textsRef.current.set(p, items);
     return items;
   }, []);
-
   const quotesKey = JSON.stringify(quotes);
+  const goalRef = useRef<{ page: number; quote: string | null } | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState("");
   useEffect(() => {
     if (!opened || opened.url !== url) return;
     let live = true;
@@ -322,7 +309,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
       live = false;
     };
   }, [opened, url, page, target, quotesKey]);
-
   useEffect(() => {
     if (!opened || !finding || !query.trim()) {
       setHits(null);
@@ -345,7 +331,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
       window.clearTimeout(wait);
     };
   }, [opened, finding, query, textOf]);
-
+  const [hit, setHit] = useState(0);
   const showHit = (all: { page: number; nth: number }[], i: number) => {
     if (!all.length) return;
     const n = (i + all.length) % all.length;
@@ -353,7 +339,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     goalRef.current = { page: all[n]!.page, quote: null };
     if (all[n]!.page < view.from || all[n]!.page > view.to) goToPage(all[n]!.page);
   };
-
+  const findRef = useRef<HTMLInputElement>(null);
   const openFind = useCallback((words?: string) => {
     setFinding(true);
     if (words !== undefined) setQuery(words);
@@ -363,13 +349,11 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     }, 0);
   }, []);
   useImperativeHandle(ref, () => ({ goToPage, find: openFind }), [goToPage, openFind]);
-
   const stopFinding = () => {
     setFinding(false);
     setHits(null);
     setQuery("");
   };
-
   const onMarked = useCallback((p: number, kind: "quote" | "hit", top: number, height: number) => {
     const goal = goalRef.current;
     const el = scrollRef.current;
@@ -379,7 +363,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     const visible = y >= el.scrollTop + 40 && y + height <= el.scrollTop + el.clientHeight - 40;
     if (!visible) el.scrollTop = Math.max(0, y - el.clientHeight * 0.3);
   }, []);
-
   const onSize = useCallback((p: number, size: Size) => {
     setSizes((all) => {
       const known = all[p] ?? all[1];
@@ -388,7 +371,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
         : { ...all, [p]: size };
     });
   }, []);
-
   const readSelection = () => {
     if (!selectionAction) return;
     const sel = window.getSelection();
@@ -420,17 +402,15 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     document.addEventListener("selectionchange", onChange);
     return () => document.removeEventListener("selectionchange", onChange);
   }, [selection]);
-
   const zoomBy = (dir: 1 | -1) => {
     const next =
       dir > 0 ? ZOOMS.find((z) => z > scale + 0.01) : [...ZOOMS].reverse().find((z) => z < scale - 0.01);
     if (next) setZoom(next);
   };
-
   const shown = [];
   for (let p = view.from; p <= view.to && p <= count; p++) if (p >= 1) shown.push(p);
   const widest = Math.max(0, ...shown.map((p) => ((sizes[p] ?? first)?.width ?? 0) * scale));
-
+  const [pageInput, setPageInput] = useState<string | null>(null);
   return (
     <div className="flex h-full min-w-0 min-h-0 flex-1 flex-col" data-testid="pdf-document">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[var(--line)] bg-[var(--card)] px-3 py-1.5 max-sm:gap-x-1.5 max-sm:px-2.5 max-sm:py-1">
@@ -644,13 +624,10 @@ function PdfPageView({
   onMarked: (page: number, kind: "quote" | "hit", top: number, height: number) => void;
   children?: ReactNode;
 }) {
-  const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState<{ divs: HTMLElement[]; strs: string[]; scale: number } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [marks, setMarks] = useState<Mark[]>([]);
-
   useEffect(() => {
     const canvas = canvasRef.current;
     const holder = textRef.current;
@@ -706,8 +683,9 @@ function PdfPageView({
       draw?.cancel();
     };
   }, [opened, page, scale, onSize]);
-
   const quotesKey = JSON.stringify(quotes);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [marks, setMarks] = useState<Mark[]>([]);
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box || !text || text.scale !== scale) return;
@@ -757,7 +735,6 @@ function PdfPageView({
     }
     setMarks(all);
   }, [text, scale, quotesKey, query, nth, page, onMarked]);
-
   return (
     <div
       ref={boxRef}

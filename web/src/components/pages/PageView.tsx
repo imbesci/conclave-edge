@@ -25,12 +25,7 @@ export function PageView({
 }) {
   const [page, setPage] = useState<PageInfo | null>(null);
   const [version, setVersion] = useState<number | null>(null);
-  const [src, setSrc] = useState<string | null>(null);
-  const [shown, setShown] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [sharing, setSharing] = useState(false);
-  const frame = useRef<HTMLIFrameElement>(null);
-
   const load = useCallback(async () => {
     try {
       const next = await pagesApi.get(pageId, shareId);
@@ -47,10 +42,11 @@ export function PageView({
       );
     }
   }, [pageId, shareId]);
-
   useEffect(() => void load(), [load]);
+  const frame = useRef<HTMLIFrameElement>(null);
   usePageStore(frame, pageId, shareId, page?.store !== false, load);
-
+  const [src, setSrc] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
   useEffect(() => {
     if (version === null) return;
     let alive = true;
@@ -64,10 +60,9 @@ export function PageView({
       alive = false;
     };
   }, [pageId, shareId, version]);
-
   const title = page?.versions?.find((v) => v.version === version)?.title ?? page?.title ?? "";
   const checking = page?.review;
-
+  const [sharing, setSharing] = useState(false);
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="page-view">
       <header className="flex flex-none items-center gap-2 border-b border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5">

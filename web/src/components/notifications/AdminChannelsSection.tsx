@@ -44,8 +44,6 @@ export function AdminChannelsSection() {
   const [data, setData] = useState<AdminNotificationChannels | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -57,11 +55,10 @@ export function AdminChannelsSection() {
       setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     void load();
   }, [load]);
-
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const patchChannel = async (
     channel: OutsideChannel,
     patch: { enabled?: boolean; allow_body?: boolean; allow_decisions?: boolean },
@@ -77,7 +74,6 @@ export function AdminChannelsSection() {
       setBusyKey(null);
     }
   };
-
   const togglePolicyOutside = async (policyId: string, allowed: boolean) => {
     setBusyKey(`pol:${policyId}`);
     try {
@@ -103,7 +99,6 @@ export function AdminChannelsSection() {
       setBusyKey(null);
     }
   };
-
   return (
     <section
       className="mb-1 flex min-w-0 max-w-full flex-col gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[18px] py-4 max-[540px]:px-3 max-[540px]:py-[13px]"

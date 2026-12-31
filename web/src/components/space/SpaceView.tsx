@@ -744,31 +744,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
   const canModelPicker = useFeature("model_picker");
   const canSandboxPython = useFeature("sandbox_python");
   const canVerification = useFeature("verification");
-  const feedRef = useRef<HTMLDivElement>(null);
-  const feedListRef = useRef<MessageFeedHandle>(null);
-  const [following, setFollowing] = useState(true);
-  const composerRef = useRef<SpaceComposerHandle>(null);
-  const artifactDrawerRef = useRef<ArtifactDrawerHandle>(null);
-  const liveRef = useRef<LiveHandle | null>(null);
-  const probeTimesRef = useRef<number[]>([]);
-  const lastSpaceIdRef = useRef<string>("");
-  const pinningIdsRef = useRef<Set<string>>(new Set());
   const focusMessageIdRef = useRef<string | undefined>(focusMessageId);
   focusMessageIdRef.current = focusMessageId;
-  const handledFocusRef = useRef<string | null>(null);
-  const highlightTimerRef = useRef<number | undefined>(undefined);
-  const pageSeqRef = useRef(0);
-  const messagesRef = useRef<Message[]>([]);
-  const olderCursorRef = useRef<string | null>(null);
-  const newerCursorRef = useRef<string | null>(null);
-  const loadingOlderRef = useRef(false);
-  const loadingNewerRef = useRef(false);
-  const manualUnreadRef = useRef<boolean>(false);
-  const lastMarkedMsgRef = useRef<string>("");
-  const capturedUnreadSpaceRef = useRef<string>("");
   const roomUnreadRef = useRef<RoomUnread | undefined>(roomUnread);
   roomUnreadRef.current = roomUnread;
-  const [newSinceAt, setNewSinceAt] = useState<string | null>(null);
   const [tabVisible, setTabVisible] = useState<boolean>(
     () => typeof document === "undefined" || document.visibilityState === "visible",
   );
@@ -792,36 +771,28 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     onClearFocusMessage,
     onConsumedPrompt,
   };
-
   const initialCache = focusMessageId ? undefined : getCachedSpace(spaceId);
-
-  const [space, setSpace] = useState<SpaceDetail | undefined>(initialCache?.space);
+  const messagesRef = useRef<Message[]>([]);
   const [messages, setMessages] = useState<Message[]>(initialCache?.messages ?? []);
-  const [olderCursor, setOlderCursor] = useState<string | null>(initialCache?.olderCursor ?? null);
-  const [newerCursor, setNewerCursor] = useState<string | null>(null);
-  const [loadingPage, setLoadingPage] = useState(!initialCache?.messages);
-  const [loadingOlder, setLoadingOlder] = useState(false);
-  const [loadingNewer, setLoadingNewer] = useState(false);
-  const [pagingError, setPagingError] = useState<string | null>(null);
-  const [focusNotice, setFocusNotice] = useState<string | null>(null);
-  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
-  const [focusThreadReplyId, setFocusThreadReplyId] = useState<string | null>(null);
-  const [pendingLiveCount, setPendingLiveCount] = useState(0);
-  const [memoriesLoaded, setMemoriesLoaded] = useState(Boolean(initialCache?.memories));
-
   messagesRef.current = messages;
+  const olderCursorRef = useRef<string | null>(null);
+  const [olderCursor, setOlderCursor] = useState<string | null>(initialCache?.olderCursor ?? null);
   olderCursorRef.current = olderCursor;
+  const newerCursorRef = useRef<string | null>(null);
+  const [newerCursor, setNewerCursor] = useState<string | null>(null);
   newerCursorRef.current = newerCursor;
+  const loadingOlderRef = useRef(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   loadingOlderRef.current = loadingOlder;
+  const loadingNewerRef = useRef(false);
+  const [loadingNewer, setLoadingNewer] = useState(false);
   loadingNewerRef.current = loadingNewer;
-
   const [files, setFiles] = useState<Artifact[]>(initialCache?.files ?? []);
   const filesRef = useRef<Artifact[]>(files);
   filesRef.current = files;
   const [memories, setMemories] = useState<RoomMemory[]>(initialCache?.memories ?? []);
   const memoriesRef = useRef<RoomMemory[]>(memories);
   memoriesRef.current = memories;
-  const [tasks, setTasks] = useState<SpaceTaskSummary[]>(initialCache?.tasks ?? []);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const approvalsRef = useRef<Approval[]>(approvals);
   approvalsRef.current = approvals;
@@ -837,79 +808,21 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     for (const t of sendFallbackTimersRef.current.values()) window.clearTimeout(t);
     sendFallbackTimersRef.current.clear();
   }, []);
-  const [presence, setPresence] = useState<PresenceViewer[]>(initialCache?.presence ?? []);
-  const [typing, setTyping] = useState<PresenceViewer[]>([]);
-  const [bindings, setBindings] = useState<ChannelBinding[]>(initialCache?.bindings ?? []);
-  const [skills, setSkills] = useState<Skill[]>(initialCache?.skills ?? []);
   const [streams, setStreams] = useState<Record<string, StreamDraft>>({});
   const streamsRef = useRef<Record<string, StreamDraft>>(streams);
   streamsRef.current = streams;
-  const [freshTasksOf, setFreshTasksOf] = useState<string>();
+  const [tasks, setTasks] = useState<SpaceTaskSummary[]>(initialCache?.tasks ?? []);
   const tasksRef = useRef<SpaceTaskSummary[]>(tasks);
   tasksRef.current = tasks;
-  const [artifactFull, setArtifactFull] = useState(false);
-
-  const [loadingSpace, setLoadingSpace] = useState(!initialCache?.space);
-  const [loadError, setLoadError] = useState<string | undefined>(undefined);
-  const [sending, setSending] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
-
-  const [renaming, setRenaming] = useState(false);
-  const [renameDraft, setRenameDraft] = useState("");
-  const renameOriginRef = useRef("");
-  const spaceFetchSeqRef = useRef(0);
-
-  const [asideOpen, setAsideOpen] = useState(true);
   const [asideTab, setAsideTab] = useState<AsideTab>("overview");
-  const [mobileAsideOpen, setMobileAsideOpen] = useState(false);
   useEffect(() => {
     setAsideTab("overview");
   }, [spaceId]);
-  const [activeArtifact, setActiveArtifact] = useState<{
-    id: string;
-    page?: number | null;
-    ord?: number | null;
-    highlight?: string | null;
-    anchor?: ReviewAnchor | null;
-    jump?: number;
-    commentId?: string | null;
-    reviewId?: string | null;
-  } | null>(() => {
-    if (!initialArtifactId) return null;
-    const urlParams = new URLSearchParams(window.location.search);
-    return {
-      id: initialArtifactId,
-      page: initialArtifactPage ?? null,
-      highlight: initialArtifactHighlight ?? null,
-      commentId: initialArtifactCommentId ?? urlParams.get("comment"),
-      reviewId: initialArtifactReviewId ?? urlParams.get("review"),
-    };
-  });
-  const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
-  const [proofTarget, setProofTarget] = useState<ProofTarget | null>(null);
-  const [shareMessage, setShareMessage] = useState<Message | null>(null);
-  const [threadRoot, setThreadRoot] = useState<Message | null>(null);
-  const [liveReviewTick, setLiveReviewTick] = useState(0);
-  const [liveMessageTick, setLiveMessageTick] = useState(0);
   const spaceEpochRef = useRef<number | null>(null);
+  const [space, setSpace] = useState<SpaceDetail | undefined>(initialCache?.space);
   useEffect(() => {
     spaceEpochRef.current = space?.current_epoch ?? null;
   }, [space?.current_epoch]);
-  const [threadSeen, setThreadSeen] = useState<Record<string, string>>({});
-  const threadMarkedRef = useRef<Record<string, string>>({});
-  const [divergeMessage, setDivergeMessage] = useState<Message | null>(null);
-  const [divergePrompt, setDivergePrompt] = useState("");
-  const [divergeName, setDivergeName] = useState("");
-  const [diverging, setDiverging] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
-  const [lineageReq, setLineageReq] = useState<{
-    messageId?: string;
-    artifactId?: string;
-    taskId?: string;
-  } | null>(null);
-
   const { preferences: userPrefs } = useUserPreferences();
   const provider = modelsCatalog?.provider ?? "openrouter";
   const resolveEffectiveModelPref = useCallback((): ThreadModelPref => {
@@ -943,16 +856,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     userPrefs.extras?.default_model_provider,
   ]);
   const [modelPref, setModelPref] = useState<ThreadModelPref>(resolveEffectiveModelPref);
-
   useEffect(() => {
     setModelPref(resolveEffectiveModelPref());
   }, [resolveEffectiveModelPref]);
-
   const handleModelPrefChange = (next: ThreadModelPref) => {
     setModelPref(next);
     saveThreadModelPref(me, spaceId, next);
   };
-
+  const composerRef = useRef<SpaceComposerHandle>(null);
+  const liveRef = useRef<LiveHandle | null>(null);
   useImperativeHandle(
     ref,
     () => ({
@@ -963,7 +875,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     }),
     [],
   );
-
   useEffect(() => {
     if ((!pendingPrompt?.text && !pendingPrompt?.skill) || pendingPrompt.send) return;
     const timer = window.setTimeout(() => {
@@ -973,7 +884,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     }, 40);
     return () => window.clearTimeout(timer);
   }, [pendingPrompt?.id, pendingPrompt?.text, pendingPrompt?.skill]);
-
+  const highlightTimerRef = useRef<number | undefined>(undefined);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const flashHighlight = useCallback((messageId: string) => {
     window.clearTimeout(highlightTimerRef.current);
     setHighlightedMessageId(messageId);
@@ -981,13 +893,16 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       setHighlightedMessageId((cur) => (cur === messageId ? null : cur));
     }, 3600);
   }, []);
-
   useEffect(() => () => window.clearTimeout(highlightTimerRef.current), []);
-
+  const feedListRef = useRef<MessageFeedHandle>(null);
   const scrollToBottom = useCallback((force = false) => {
     feedListRef.current?.scrollToBottom(force);
   }, []);
-
+  const lastSpaceIdRef = useRef<string>("");
+  const [memoriesLoaded, setMemoriesLoaded] = useState(Boolean(initialCache?.memories));
+  const [bindings, setBindings] = useState<ChannelBinding[]>(initialCache?.bindings ?? []);
+  const [skills, setSkills] = useState<Skill[]>(initialCache?.skills ?? []);
+  const [freshTasksOf, setFreshTasksOf] = useState<string>();
   const loadSecondaryData = useCallback((sid: string, ep: number, opts?: { skipTasks?: boolean }) => {
     const calls: Promise<unknown>[] = [
       api.artifacts(sid).then((f) => {
@@ -1032,7 +947,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     }
     void Promise.allSettled(calls);
   }, []);
-
   const refreshTasks = useCallback((sid: string) => {
     const ep = getCacheEpoch();
     void api
@@ -1045,7 +959,39 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       })
       .catch(() => undefined);
   }, []);
-
+  const pageSeqRef = useRef(0);
+  const [loadingPage, setLoadingPage] = useState(!initialCache?.messages);
+  const [pagingError, setPagingError] = useState<string | null>(null);
+  const [focusNotice, setFocusNotice] = useState<string | null>(null);
+  const [focusThreadReplyId, setFocusThreadReplyId] = useState<string | null>(null);
+  const [pendingLiveCount, setPendingLiveCount] = useState(0);
+  const [loadingSpace, setLoadingSpace] = useState(!initialCache?.space);
+  const [loadError, setLoadError] = useState<string | undefined>(undefined);
+  const spaceFetchSeqRef = useRef(0);
+  const [activeArtifact, setActiveArtifact] = useState<{
+    id: string;
+    page?: number | null;
+    ord?: number | null;
+    highlight?: string | null;
+    anchor?: ReviewAnchor | null;
+    jump?: number;
+    commentId?: string | null;
+    reviewId?: string | null;
+  } | null>(() => {
+    if (!initialArtifactId) return null;
+    const urlParams = new URLSearchParams(window.location.search);
+    return {
+      id: initialArtifactId,
+      page: initialArtifactPage ?? null,
+      highlight: initialArtifactHighlight ?? null,
+      commentId: initialArtifactCommentId ?? urlParams.get("comment"),
+      reviewId: initialArtifactReviewId ?? urlParams.get("review"),
+    };
+  });
+  const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
+  const [proofTarget, setProofTarget] = useState<ProofTarget | null>(null);
+  const [shareMessage, setShareMessage] = useState<Message | null>(null);
+  const [threadRoot, setThreadRoot] = useState<Message | null>(null);
   const loadSpaceInitial = useCallback(
     async (sid: string, aroundId?: string | null) => {
       const ep = getCacheEpoch();
@@ -1175,7 +1121,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     },
     [flashHighlight, loadSecondaryData],
   );
-
   const refreshSpaceData = useCallback(
     async (sid: string) => {
       const ep = getCacheEpoch();
@@ -1241,7 +1186,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     },
     [loadSecondaryData],
   );
-
   const scheduleSendFallbackRefresh = useCallback(
     (sid: string, taskId: string) => {
       cancelPendingSendRefresh(taskId);
@@ -1253,7 +1197,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     },
     [cancelPendingSendRefresh, refreshSpaceData],
   );
-
   const loadOlder = useCallback(async () => {
     const cursor = olderCursorRef.current;
     if (!cursor || loadingOlderRef.current) return;
@@ -1282,7 +1225,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       }
     }
   }, []);
-
   const loadNewer = useCallback(async () => {
     const cursor = newerCursorRef.current;
     if (!cursor || loadingNewerRef.current) return;
@@ -1314,7 +1256,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       }
     }
   }, []);
-
+  const handledFocusRef = useRef<string | null>(null);
   const jumpToLatest = useCallback(async () => {
     const sid = lastSpaceIdRef.current;
     const seq = ++pageSeqRef.current;
@@ -1339,7 +1281,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       else setPagingError((err as Error).message || "Could not load latest messages.");
     }
   }, []);
-
+  const [threadSeen, setThreadSeen] = useState<Record<string, string>>({});
+  const threadMarkedRef = useRef<Record<string, string>>({});
   const markThreadSeen = useCallback(
     (rootId: string, stamp?: string | null) => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
@@ -1355,7 +1298,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     },
     [onMarkThreadRead, spaceId],
   );
-
   const isThreadUnread = useCallback(
     (m: Message) => {
       if (!m.reply_count || !m.last_reply_at) return false;
@@ -1373,7 +1315,26 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     },
     [me, threadRoot?.message_id, threadSeen],
   );
-
+  const probeTimesRef = useRef<number[]>([]);
+  const manualUnreadRef = useRef<boolean>(false);
+  const lastMarkedMsgRef = useRef<string>("");
+  const capturedUnreadSpaceRef = useRef<string>("");
+  const [newSinceAt, setNewSinceAt] = useState<string | null>(null);
+  const [presence, setPresence] = useState<PresenceViewer[]>(initialCache?.presence ?? []);
+  const [typing, setTyping] = useState<PresenceViewer[]>([]);
+  const [renaming, setRenaming] = useState(false);
+  const [liveReviewTick, setLiveReviewTick] = useState(0);
+  const [liveMessageTick, setLiveMessageTick] = useState(0);
+  const [divergeMessage, setDivergeMessage] = useState<Message | null>(null);
+  const [divergePrompt, setDivergePrompt] = useState("");
+  const [divergeName, setDivergeName] = useState("");
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
+  const [lineageReq, setLineageReq] = useState<{
+    messageId?: string;
+    artifactId?: string;
+    taskId?: string;
+  } | null>(null);
   useEffect(() => {
     lastSpaceIdRef.current = spaceId;
     returnThreadRef.current = null;
@@ -1770,7 +1731,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       if (liveRef.current === handle) liveRef.current = null;
     };
   }, [spaceId, me, loadSpaceInitial, refreshSpaceData, scrollToBottom]);
-
   useEffect(() => {
     if (
       capturedUnreadSpaceRef.current !== spaceId &&
@@ -1804,12 +1764,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     lastMarkedMsgRef.current = latestKey;
     onMarkRoomRead?.(spaceId, latest?.message_id);
   }, [tabVisible, space, spaceId, messages, newerCursor, roomUnread, me, onMarkRoomRead]);
-
   const openQuestions = useMemo(
     () => messages.filter((m) => m.kind === "question" && m.body.status === "pending"),
     [messages],
   );
-
   const firstUnreadMessageId = useMemo(() => {
     if (!newSinceAt) return null;
     const feedMsgs = messages.filter(
@@ -1822,7 +1780,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     const hit = feedMsgs.find((m) => m.author !== me && m.created_at > newSinceAt);
     return hit?.message_id ?? null;
   }, [messages, newSinceAt, me, olderCursor]);
-
   useEffect(() => {
     if (!focusMessageId) {
       handledFocusRef.current = null;
@@ -1899,7 +1856,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
         else setPagingError((err as Error).message || "Could not jump to that message.");
       });
   }, [spaceId, focusMessageId, flashHighlight]);
-
+  const [asideOpen, setAsideOpen] = useState(true);
+  const [mobileAsideOpen, setMobileAsideOpen] = useState(false);
   useEffect(() => {
     if (!focusNoteId) return;
     setActiveArtifact(null);
@@ -1910,13 +1868,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     setAsideOpen(true);
     if (window.innerWidth <= 960) setMobileAsideOpen(true);
   }, [spaceId, focusNoteId]);
-
   const focusNoteMissing =
     Boolean(focusNoteId) && memoriesLoaded && !memories.some((m) => m.memory_id === focusNoteId);
   useEffect(() => {
     if (focusNoteMissing) setFocusNotice("That pinned note is not available.");
   }, [spaceId, focusNoteId, focusNoteMissing]);
-
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const commentId = initialArtifactCommentId ?? urlParams.get("comment");
@@ -1949,7 +1905,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     initialArtifactCommentId,
     initialArtifactReviewId,
   ]);
-
   useEffect(() => {
     let lastW = window.innerWidth;
     const onResize = () => {
@@ -1962,7 +1917,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-
+  const [diverging, setDiverging] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -2020,13 +1975,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     threadRoot,
     mobileAsideOpen,
   ]);
-
   const taskStatusMap = useMemo(() => {
     const map: Record<string, string> = {};
     for (const t of tasks) map[t.task_id] = t.status;
     return map;
   }, [tasks]);
-
   const taskDurations = useMemo(() => {
     const map: Record<string, number> = {};
     for (const t of tasks) {
@@ -2040,7 +1993,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     }
     return map;
   }, [tasks]);
-
   const startOf = (taskId: string) => tasks.find((t) => t.task_id === taskId)?.created_at;
   const activeStreams = useMemo(() => Object.values(streams), [streams]);
   const mainStreams = useMemo(() => activeStreams.filter((d) => !d.thread_root_id), [activeStreams]);
@@ -2062,14 +2014,12 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     return map;
   }, [memories]);
   const activeTaskId = useMemo(() => activeRoomRun(mainStreams, tasks, me), [mainStreams, tasks, me]);
-
+  const [artifactFull, setArtifactFull] = useState(false);
   useEffect(() => {
     if (!activeArtifact) setArtifactFull(false);
   }, [activeArtifact]);
-
   const optimisticSends = useRoomPendingSends(me, spaceId);
   useEffect(() => mountRoomOwner(me, spaceId), [me, spaceId]);
-
   const dispatchSteerRef = useRef<
     (
       targetSpaceId: string,
@@ -2080,7 +2030,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       retryEntry?: PendingRoomSend,
     ) => Promise<void>
   >(async () => {});
-
   const runOptimisticSend = useCallback(
     (entry: PendingRoomSend): Promise<void> => {
       const targetSpaceId = entry.spaceId;
@@ -2286,7 +2235,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       scrollToBottom,
     ],
   );
-
   useEffect(() => {
     pruneRoomPendingSends(me, spaceId, (o) => {
       if (o.status !== "sent") return false;
@@ -2302,7 +2250,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       return false;
     });
   }, [me, spaceId, messages, tasks]);
-
   const handleSend = async (payload: {
     text: string;
     to: AudienceMode;
@@ -2346,9 +2293,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     void runOptimisticSend(entry);
     return true;
   };
-
-  const sentPromptRef = useRef<number | null>(null);
   const chatIsOpen = space?.space_id === spaceId;
+  const sentPromptRef = useRef<number | null>(null);
   useEffect(() => {
     if (!pendingPrompt?.send || !chatIsOpen || sentPromptRef.current === pendingPrompt.id) return;
     sentPromptRef.current = pendingPrompt.id;
@@ -2363,7 +2309,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     });
     callbacksRef.current.onConsumedPrompt?.();
   }, [pendingPrompt?.id, chatIsOpen]);
-
+  const [sending, setSending] = useState(false);
   const handleRunSkill = async (payload: {
     skill: Skill;
     values: Record<string, string>;
@@ -2411,7 +2357,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       setSending(false);
     }
   };
-
   const dispatchSteer = useCallback(
     async (
       targetSpaceId: string,
@@ -2590,7 +2535,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     [jumpToLatest, me, refreshTasks, runOptimisticSend, scrollToBottom],
   );
   dispatchSteerRef.current = dispatchSteer;
-
   const handleSteer = async (
     text: string,
     mode: "steer" | "follow_up" = "steer",
@@ -2602,7 +2546,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     void dispatchSteer(targetSpaceId, targetTaskId, text, mode, fallback);
     return true;
   };
-
   const handleRerun = async (m: Message) => {
     const originSpaceId =
       typeof m.body?.origin_space_id === "string" && m.body.origin_space_id
@@ -2646,7 +2589,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       setSending(false);
     }
   };
-
   const handleCancelTask = async (taskId: string) => {
     try {
       await api.cancelRun(taskId);
@@ -2656,7 +2598,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       toast.error((err as Error).message || "Could not stop run");
     }
   };
-
+  const pinningIdsRef = useRef<Set<string>>(new Set());
   const handlePinMessage = async (m: Message) => {
     const existing = pinnedByMessageId.get(m.message_id);
     if (existing) {
@@ -2693,7 +2635,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       pinningIdsRef.current.delete(m.message_id);
     }
   };
-
   const handleUnpinMemory = async (memoryId: string) => {
     const targetSpaceId = spaceId;
     const ep = getCacheEpoch();
@@ -2720,7 +2661,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       toast.error((err as Error).message || "Could not remove pinned note");
     }
   };
-
   const handleRemoveScenario = async (artifact: Artifact) => {
     const targetSpaceId = spaceId;
     const ep = getCacheEpoch();
@@ -2775,13 +2715,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       toast.error((err as Error).message || "Could not remove calculator");
     }
   };
-
   const openDiverge = (m: Message) => {
     setDivergeMessage(m);
     setDivergePrompt("");
     setDivergeName("");
   };
-
   const submitDiverge = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!divergeMessage || diverging) return;
@@ -2826,7 +2764,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     }
     setDiverging(false);
   };
-
+  const [uploading, setUploading] = useState(false);
   const handleUploadFromAside = async (list: FileList) => {
     setUploading(true);
     try {
@@ -2841,11 +2779,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       setUploading(false);
     }
   };
-
   const closed = Boolean(space?.closed_at);
   const roomContext = useMemo(() => ({ spaceId, me, closed }), [spaceId, me, closed]);
   const [closing, setClosing] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const setClosed = async (what: typeof closingApi.close) => {
     setClosing(true);
     try {
@@ -2870,6 +2806,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       await setClosed(closingApi.close);
   };
   const reopenRoom = () => setClosed(closingApi.reopen);
+  const [exporting, setExporting] = useState(false);
   const exportRecord = async () => {
     setExporting(true);
     const making = closingApi.record(space!);
@@ -2881,7 +2818,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     await making.catch(() => undefined);
     setExporting(false);
   };
-
   const handleLeaveSpace = async () => {
     if (!space) return;
     if (
@@ -2902,7 +2838,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       toast.error((err as Error).message || "Could not leave space");
     }
   };
-
+  const [renameDraft, setRenameDraft] = useState("");
+  const renameOriginRef = useRef("");
   const savePersonalRename = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = renameDraft.trim();
@@ -2922,7 +2859,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       toast.error((err as Error).message || "Could not rename session");
     }
   };
-
   const openArtifact = (
     id: string,
     page?: number | null,
@@ -2967,27 +2903,23 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     if (opts?.confirmed) show();
     else ifDiscardable(show);
   };
-
   const returnThreadRef = useRef<Message | null>(null);
   const returnToThread = useCallback(() => {
     const thread = returnThreadRef.current;
     returnThreadRef.current = null;
     if (thread) setThreadRoot(thread);
   }, []);
-
   const closeArtifact = () => {
     setActiveArtifact(null);
     onArtifactRouteChange?.(undefined, undefined, undefined, { confirmed: true });
   };
-
-  const proofReturnFocusRef = useRef<HTMLElement | null>(null);
   const activeArtifactRef = useRef(activeArtifact);
   activeArtifactRef.current = activeArtifact;
   const initialArtifactIdRef = useRef(initialArtifactId);
   initialArtifactIdRef.current = initialArtifactId;
   const closeArtifactRef = useRef(closeArtifact);
   closeArtifactRef.current = closeArtifact;
-
+  const proofReturnFocusRef = useRef<HTMLElement | null>(null);
   const closeProof = useCallback(() => {
     setProofTarget(null);
     const prev = proofReturnFocusRef.current;
@@ -2996,7 +2928,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       window.requestAnimationFrame(() => prev.focus({ preventScroll: true }));
     }
   }, []);
-
   const openProof = useCallback((next: ProofTarget) => {
     ifDiscardable(() => {
       const cur = document.activeElement;
@@ -3015,7 +2946,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       setProofTarget(next);
     });
   }, []);
-
   const proofActionsApi = useMemo(
     () => ({
       openProof,
@@ -3025,7 +2955,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     }),
     [openProof, closeProof],
   );
-
   const liveProofTarget = useMemo<ProofTarget | null>(() => {
     if (!proofTarget) return null;
     const liveMsg =
@@ -3041,12 +2970,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       outdatedFiles: liveOutdated,
     };
   }, [proofTarget, messages, files]);
-
   const closeCitation = useCallback(() => {
     setCitationTarget(null);
     returnToThread();
   }, [returnToThread]);
-
   const showCitationPanel = (target: CitationTarget, fromThread: Message | null) => {
     ifDiscardable(() => {
       closeEvidencePanel({ force: true });
@@ -3060,7 +2987,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       setCitationTarget(target);
     });
   };
-
   const citationSeqRef = useRef(0);
   const openCitation = (target: CitationTarget, opts?: { fromThread?: Message | null }) => {
     const seq = ++citationSeqRef.current;
@@ -3091,7 +3017,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       openFile();
     }, showPanel);
   };
-
   const openShare = (m: Message) => {
     ifDiscardable(() => {
       citationSeqRef.current++;
@@ -3106,7 +3031,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       setShareMessage(m);
     });
   };
-
   const openThread = (m: Message) => {
     ifDiscardable(() => {
       citationSeqRef.current++;
@@ -3122,13 +3046,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
       markThreadSeen(m.message_id, m.last_reply_at);
     });
   };
-
   useEffect(() => {
     if (divergeMessage || inviteOpen || diffReq || lineageReq) {
       closeEvidencePanel();
     }
   }, [divergeMessage, inviteOpen, diffReq, lineageReq]);
-
   const rowActionRef = useRef({
     openCitation,
     openArtifact,
@@ -3159,7 +3081,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     onApprovalsChanged,
     spaceId,
   };
-
   const stableInspectCitation = useCallback((t: CitationTarget) => rowActionRef.current.openCitation(t), []);
   const stableOpenArtifact = useCallback((id: string) => rowActionRef.current.openArtifact(id), []);
   const stableOpenThread = useCallback((m: Message) => rowActionRef.current.openThread(m), []);
@@ -3183,13 +3104,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
   }, []);
   const stableRerun = useCallback((m: Message) => void rowActionRef.current.handleRerun(m), []);
   const stablePeople = useMemo(() => space?.people ?? [], [space?.people]);
-
   const mainTyping = useMemo(() => typing.filter((p) => !p.thread_root_id), [typing]);
   const threadTyping = useMemo(
     () => (liveThreadRoot ? typing.filter((p) => p.thread_root_id === liveThreadRoot.message_id) : []),
     [typing, liveThreadRoot],
   );
-
   const kindIcon =
     space?.kind === "personal" ? (
       <User size={15} className="text-muted-foreground" />
@@ -3198,13 +3117,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     ) : (
       <Lock size={15} className="text-muted-foreground" />
     );
-
   const starters = STARTERS[space?.kind ?? "personal"];
   const enabledSkills = skills.filter((s) => s.enabled).slice(0, 5);
   const hasCustomRightDrawer = Boolean(
     proofTarget || citationTarget || activeArtifact || shareMessage || threadRoot,
   );
-
+  const feedRef = useRef<HTMLDivElement>(null);
+  const [following, setFollowing] = useState(true);
+  const artifactDrawerRef = useRef<ArtifactDrawerHandle>(null);
+  const [dragOver, setDragOver] = useState(false);
   return (
     <SpaceContext value={roomContext}>
       <ProofActionsContext value={proofActionsApi}>

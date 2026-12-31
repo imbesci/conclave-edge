@@ -166,10 +166,9 @@ function RunTimelinePanel(props: PanelProps) {
   } = props;
   const { id, prompt, status } = run;
   const isActive = Boolean(status && !isOver(status));
-  const [now, setNow] = useState(Date.now);
   const handlers = useRef({ onOpen, onLineage, onStop });
   handlers.current = { onOpen, onLineage, onStop };
-
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!isActive) return;
     let timer: number | undefined;
@@ -186,7 +185,6 @@ function RunTimelinePanel(props: PanelProps) {
       document.removeEventListener("visibilitychange", go);
     };
   }, [isActive, id]);
-
   const savedSteps = state?.workflow?.steps;
   const activities = draft?.activities;
   const subagents = draft?.subagents;
@@ -203,7 +201,6 @@ function RunTimelinePanel(props: PanelProps) {
     const asking = (approvals ?? []).filter((a) => a.status === "pending" && agents.has(a.task_id));
     return [...new Set(asking.map((a) => a.task_id))];
   }, [approvals, id, subagents, steps]);
-
   const phase = draft?.phase;
   const hasWriting = Boolean(draft?.writing);
   const { tool: writingTool = "", lines: writingLines = 0, chars: writingChars } = draft?.writing ?? {};
@@ -211,7 +208,6 @@ function RunTimelinePanel(props: PanelProps) {
   const draftStartedAt = draft?.started_at;
   const updatedSec = Math.floor((draft?.updatedAt ?? 0) / 1000);
   const clockOffsetMs = draft?.serverClockOffsetMs ?? getServerClockOffsetMs();
-
   const createdAt = state?.created_at ?? run.createdAt;
   const endedAt = run.endedAt ?? state?.ended_at;
   const durationMs = state?.usage?.latency_ms;
@@ -270,7 +266,6 @@ function RunTimelinePanel(props: PanelProps) {
     clockOffsetMs,
     fittedWidth,
   ]);
-
   const canOpen = Boolean(onOpen);
   const canTrace = Boolean(onLineage);
   const canStop = isActive && Boolean(onStop);
@@ -311,7 +306,6 @@ function RunTimelinePanel(props: PanelProps) {
       ),
     [statusLabel, asks],
   );
-
   if (!card) return null;
   const { statusLabel: _, asks: __, ...shown } = card;
   return (
@@ -361,26 +355,21 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
     onCancelTask,
     onLineage,
   } = props;
-  const [open, setOpen] = useState(false);
-  const [chosen, setChosen] = useState<string>();
   const size = useWindowSize();
-
   const runs = runsOf(props);
   const going = runs.filter((r) => r.status && !isOver(r.status));
   const mine = going.filter((r) => r.requestedBy === props.me);
   const active = [...mine, ...going.filter((r) => !mine.includes(r))];
+  const [chosen, setChosen] = useState<string>();
   const run: ChatRun | undefined = active.find((r) => r.id === chosen) ?? active[0] ?? runs[0];
   const id = run?.id;
   const over = isOver(run?.status);
   const streaming = Boolean(run?.draft);
-
   const [lastDraft, setLastDraft] = useState(run?.draft);
   if (run?.draft && run.draft !== lastDraft) setLastDraft(run.draft);
   else if (lastDraft && lastDraft.task_id !== id) setLastDraft(undefined);
   const draft = run?.draft ?? (lastDraft?.task_id === id ? lastDraft : undefined);
-
   const state = useRunState(id, { active: !over, streaming, settle: over });
-
   const live = active.filter((r) => tasksFresh || r.draft);
   const agents = new Set<string | null | undefined>([
     ...live.map((r) => r.id),
@@ -395,7 +384,7 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
     (m) => m.kind === "question" && m.body.status === "pending" && agents.has(m.task_id),
   );
   const cue = live.length === 0 ? "idle" : asks || asksPerson ? "waiting" : "running";
-
+  const [open, setOpen] = useState(false);
   if (!run && open) setOpen(false);
   if (!run || !id) return null;
   const width = Math.min(inThread ? THREAD_WIDTH : ROOM_WIDTH, size.width - 2 * EDGE);
@@ -410,7 +399,6 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
         ? "run in progress"
         : "";
   const close = () => setOpen(false);
-
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>

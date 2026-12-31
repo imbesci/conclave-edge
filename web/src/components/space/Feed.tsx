@@ -365,18 +365,12 @@ export function ApprovalCard({
   paused?: boolean;
   onDecided?: (updated: Approval) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [localStatus, setLocalStatus] = useState(approval.status);
-  const [reason, setReason] = useState("");
-  const [sendCheckBlocked, setSendCheckBlocked] = useState(false);
   const [localReason, setLocalReason] = useState<string | null | undefined>(approval.decision_reason);
-
+  const [localStatus, setLocalStatus] = useState(approval.status);
   useEffect(() => {
     setLocalStatus(approval.status);
     setLocalReason(approval.decision_reason);
   }, [approval.status, approval.decision_reason]);
-
   const title = formatApprovalAction(approval.summary?.action, approval.tool);
   const detailText = approval.summary?.preview || approval.summary?.reason || approval.summary?.subject || "";
   const isPending = localStatus === "pending";
@@ -385,7 +379,8 @@ export function ApprovalCard({
   const confirm = approval.summary?.confirm as
     { fields: [string, string][]; text: string; link?: { label: string; href: string } } | undefined;
   const confirming = Boolean(confirm) && (approval.current_stage ?? 0) === 0;
-
+  const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState("");
   const decide = async (allow: boolean) => {
     if (busy) return;
     setBusy(true);
@@ -418,7 +413,8 @@ export function ApprovalCard({
       setBusy(false);
     }
   };
-
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [sendCheckBlocked, setSendCheckBlocked] = useState(false);
   if (approval.summary?.scoped) {
     const waitsFor = approval.summary.waiting_for ? String(approval.summary.waiting_for) : "";
     return (
@@ -433,11 +429,9 @@ export function ApprovalCard({
       </div>
     );
   }
-
   const isApproved = localStatus === "approved";
   const isRejected = localStatus === "denied" || localStatus === "declined" || localStatus === "expired";
   const blockTitle = sendCheckBlocked ? "Must pass source verification before approving" : undefined;
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 5 }}
@@ -834,11 +828,8 @@ export function AgentCard({
   onLineage?: (message: Message) => void;
   onRerun?: (message: Message) => void;
 }) {
-  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
-  const [copied, setCopied] = useState(false);
   const showAgentSteps = useShowAgentSteps();
   const canInlineVisuals = useFeature("inline_visuals");
-
   const text = String(message.body?.text ?? "");
   const sources: SourceCitation[] = Array.isArray(message.body?.sources) ? message.body.sources : [];
   const artifacts = useMemo<Artifact[]>(() => {
@@ -878,13 +869,11 @@ export function AgentCard({
     }
     return out;
   }, [message.body?.artifacts, message.created_at, message.task_id, files]);
-
   const citations = useMemo(() => indexCitations(text, sources, files), [text, sources, files]);
   const outdatedFiles = useMemo<OutdatedSourceNotice[]>(
     () => computeOutdatedSources(citations, files, message.created_at),
     [citations, files, message.created_at],
   );
-
   const { showCitations, targetOf, refOf } = useAnswerRefs(
     message,
     citations,
@@ -893,10 +882,8 @@ export function AgentCard({
     onInspectCitation,
     onOpenArtifact,
   );
-
   const calculations = useMemo(() => calculationsOf(message.body), [message.body]);
   const [openRun, setOpenRun] = useState<Calculation | null>(null);
-
   const sourceRef = useCallback(
     (id: string): SourceRef | null => {
       const at = calculations.runs.findIndex((c) => c.run_id === id);
@@ -913,7 +900,6 @@ export function AgentCard({
     },
     [calculations, refOf],
   );
-
   const inlineCharts = useMemo(() => {
     const out: { id: string; spec: ChartSpec }[] = [];
     for (const a of artifacts) {
@@ -927,7 +913,6 @@ export function AgentCard({
     }
     return out;
   }, [artifacts]);
-
   const scenarioArtifacts = useMemo(() => artifacts.filter(isScenarioArtifact), [artifacts]);
   const diagramArtifacts = useMemo(() => artifacts.filter(isDiagramArtifact), [artifacts]);
   const nonScenarioArtifacts = useMemo(
@@ -942,7 +927,7 @@ export function AgentCard({
       ),
     [artifacts],
   );
-
+  const [copied, setCopied] = useState(false);
   const copyAnswer = async () => {
     try {
       const named = withSourceList(text, citations, showCitations).replace(
@@ -959,7 +944,6 @@ export function AgentCard({
       toast.error("Could not copy to clipboard");
     }
   };
-
   const rawModel = String(message.body?.model_used || message.body?.model_id || "");
   const rawThinking = String(message.body?.thinking_level || "") as ThinkingLevel | "";
   const rawUsage = message.body?.usage as
@@ -977,7 +961,7 @@ export function AgentCard({
         .join(" · "),
     [rawModel, rawThinking, rawUsage, modelsCatalog],
   );
-
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
   return (
     <MessageVerificationScope message={message} citations={citations} outdatedFiles={outdatedFiles}>
       <MenuSlotContext.Provider value={menuSlot}>
@@ -1702,43 +1686,19 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
   ref,
 ) {
   const showAgentSteps = useShowAgentSteps();
-  const stackRef = useRef<HTMLDivElement>(null);
-  const nodeMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
-  const slotObserverRef = useRef<ResizeObserver | null>(null);
-  const heightMapRef = useRef<Map<string, number>>(new Map());
-  const anchorRef = useRef<{ id: string; offsetFromTop: number } | null>(null);
-  const pendingPrependRef = useRef<{
-    id: string;
-    offsetFromTop: number;
-    prevScrollHeight: number;
-    prevScrollTop: number;
-    attempts: number;
-  } | null>(null);
-  const pendingFocusRef = useRef<{ id: string; attempts: number; align: "center" | "top" } | null>(null);
-  const atBottomRef = useRef(true);
-  const suppressUntilRef = useRef(0);
-  const programmaticRef = useRef(false);
-  const programmaticTargetRef = useRef(0);
-  const progTimerRef = useRef<number | undefined>(undefined);
-  const bottomRafRef = useRef<number | null>(null);
-  const focusRafRef = useRef<number | null>(null);
-  const lastTopRef = useRef(0);
   const callbacksRef = useRef({ onNearTop, onNearBottom, onFollowChange });
   callbacksRef.current = { onNearTop, onNearBottom, onFollowChange };
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
-
-  const [scrollMargin, setScrollMargin] = useState(0);
-  const [layoutTick, setLayoutTick] = useState(0);
   const virtualized = messages.length > VIRTUAL_THRESHOLD;
-
+  const stackRef = useRef<HTMLDivElement>(null);
   const listTopInFeed = useCallback(() => {
     const feedEl = feedRef.current;
     const stackEl = stackRef.current;
     if (!feedEl || !stackEl) return 0;
     return stackEl.getBoundingClientRect().top - feedEl.getBoundingClientRect().top + feedEl.scrollTop;
   }, [feedRef]);
-
+  const [scrollMargin, setScrollMargin] = useState(0);
   useLayoutEffect(() => {
     if (!virtualized) return;
     const update = () => {
@@ -1752,13 +1712,11 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     ro.observe(parent);
     return () => ro.disconnect();
   }, [virtualized, messages.length, listTopInFeed]);
-
   const estimateSize = useCallback(
     (i: number) => (EST_HEIGHT[messagesRef.current[i]?.kind ?? "chat"] ?? 88) + ROW_GAP_PX,
     [],
   );
   const getItemKey = useCallback((i: number) => messagesRef.current[i]?.message_id ?? i, []);
-
   const virtualizer = useVirtualizer({
     enabled: virtualized,
     count: virtualized ? messages.length : 0,
@@ -1769,16 +1727,26 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     scrollMargin,
     initialRect: { width: 800, height: 800 },
   });
-
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false;
-
+  const bottomRafRef = useRef<number | null>(null);
   const cancelPendingBottomScroll = useCallback(() => {
     if (bottomRafRef.current !== null) {
       cancelAnimationFrame(bottomRafRef.current);
       bottomRafRef.current = null;
     }
   }, []);
-
+  const heightMapRef = useRef<Map<string, number>>(new Map());
+  const anchorRef = useRef<{ id: string; offsetFromTop: number } | null>(null);
+  const pendingPrependRef = useRef<{
+    id: string;
+    offsetFromTop: number;
+    prevScrollHeight: number;
+    prevScrollTop: number;
+    attempts: number;
+  } | null>(null);
+  const pendingFocusRef = useRef<{ id: string; attempts: number; align: "center" | "top" } | null>(null);
+  const atBottomRef = useRef(true);
+  const focusRafRef = useRef<number | null>(null);
   useEffect(() => {
     cancelPendingBottomScroll();
     heightMapRef.current.clear();
@@ -1798,7 +1766,6 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       }
     };
   }, [spaceId, cancelPendingBottomScroll]);
-
   const findVisibleAnchor = useCallback((): { id: string; offsetFromTop: number } | null => {
     const feedEl = feedRef.current;
     const stackEl = stackRef.current;
@@ -1812,7 +1779,10 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     }
     return null;
   }, [feedRef]);
-
+  const suppressUntilRef = useRef(0);
+  const programmaticRef = useRef(false);
+  const programmaticTargetRef = useRef(0);
+  const progTimerRef = useRef<number | undefined>(undefined);
   const setScrollTopProgrammatic = useCallback(
     (nextTop: number, suppressMs = 200) => {
       const feedEl = feedRef.current;
@@ -1830,7 +1800,6 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     },
     [feedRef],
   );
-
   const captureAnchor = useCallback(() => {
     cancelPendingBottomScroll();
     const feedEl = feedRef.current;
@@ -1846,7 +1815,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     };
     atBottomRef.current = false;
   }, [feedRef, findVisibleAnchor, cancelPendingBottomScroll]);
-
+  const [layoutTick, setLayoutTick] = useState(0);
   const scrollToMessage = useCallback(
     (messageId: string, opts?: { align?: "center" | "top" }) => {
       cancelPendingBottomScroll();
@@ -1856,7 +1825,6 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     },
     [cancelPendingBottomScroll],
   );
-
   const scrollToBottom = useCallback(
     (force = false) => {
       const feedEl = feedRef.current;
@@ -1876,7 +1844,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     },
     [feedRef, setScrollTopProgrammatic, cancelPendingBottomScroll],
   );
-
+  const nodeMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const getMessageTops = useCallback(
     (messageIds: readonly string[]): Map<string, number> => {
       const out = new Map<string, number>();
@@ -1901,14 +1869,13 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     },
     [feedRef, listTopInFeed, virtualized, virtualizer, scrollMargin],
   );
-
   useImperativeHandle(ref, () => ({ captureAnchor, scrollToMessage, scrollToBottom, getMessageTops }), [
     captureAnchor,
     scrollToMessage,
     scrollToBottom,
     getMessageTops,
   ]);
-
+  const slotObserverRef = useRef<ResizeObserver | null>(null);
   const registerSlot = useCallback(
     (messageId: string) => (el: HTMLDivElement | null) => {
       const prev = nodeMapRef.current.get(messageId);
@@ -1923,7 +1890,6 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     },
     [virtualized, virtualizer],
   );
-
   useEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => {
@@ -1960,7 +1926,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       slotObserverRef.current = null;
     };
   }, [feedRef, setScrollTopProgrammatic]);
-
+  const lastTopRef = useRef(0);
   useEffect(() => {
     const feedEl = feedRef.current;
     if (!feedEl) return;
@@ -1989,7 +1955,6 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     feedEl.addEventListener("scroll", handleScroll, { passive: true });
     return () => feedEl.removeEventListener("scroll", handleScroll);
   }, [feedRef, findVisibleAnchor, cancelPendingBottomScroll]);
-
   useEffect(() => {
     const feedEl = feedRef.current;
     const inner = stackRef.current?.parentElement;
@@ -2017,7 +1982,6 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       feedEl.removeEventListener("click", onClick, true);
     };
   }, [feedRef, setScrollTopProgrammatic, findVisibleAnchor, cancelPendingBottomScroll]);
-
   useLayoutEffect(() => {
     const feedEl = feedRef.current;
     if (!feedEl) return;
@@ -2096,7 +2060,6 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     listTopInFeed,
     setScrollTopProgrammatic,
   ]);
-
   const virtualItems = virtualized ? virtualizer.getVirtualItems() : [];
   const topSpacer =
     virtualized && virtualItems.length > 0 ? Math.max(0, virtualItems[0]!.start - scrollMargin) : 0;
@@ -2105,7 +2068,6 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       ? Math.max(0, virtualizer.getTotalSize() - (virtualItems[virtualItems.length - 1]!.end - scrollMargin))
       : 0;
   const renderIndices = virtualized ? virtualItems.map((vi) => vi.index) : messages.map((_, i) => i);
-
   return (
     <div
       ref={stackRef}

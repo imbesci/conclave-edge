@@ -70,28 +70,13 @@ export function InboxView({
   onNotificationsChanged,
 }: InboxViewProps) {
   const [data, setData] = useState<InboxData | undefined>(() => getCachedInbox());
-  const [loading, setLoading] = useState(!getCachedInbox());
-  const [filter, setFilter] = useState<InboxFilter>("all");
-  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
-  const [lineageId, setLineageId] = useState<string | null>(null);
-  const [citation, setCitation] = useState<CitationTarget | null>(null);
-  const [settledNotice, setSettledNotice] = useState<string | null>(null);
-
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [newCount, setNewCount] = useState(0);
-  const [settling, setSettling] = useState(false);
   const shownRef = useRef<InboxData | undefined>(data);
-  const loadSeqRef = useRef(0);
-  const busyRef = useRef(false);
-  const settleTimerRef = useRef<number | undefined>(undefined);
-
   const setQuestions = useCallback((change: (questions: AgentQuestion[]) => AgentQuestion[]) => {
     const now = shownRef.current;
     if (!now) return;
     shownRef.current = { ...now, questions: change(now.questions ?? []) };
     setData(shownRef.current);
   }, []);
-
   const followUp = useCallback(
     async (q: AgentQuestion) => {
       let ended: AgentQuestion | undefined;
@@ -109,7 +94,13 @@ export function InboxView({
     },
     [setQuestions],
   );
-
+  const [loading, setLoading] = useState(!getCachedInbox());
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [newCount, setNewCount] = useState(0);
+  const [settling, setSettling] = useState(false);
+  const loadSeqRef = useRef(0);
+  const busyRef = useRef(false);
+  const settleTimerRef = useRef<number | undefined>(undefined);
   const load = useCallback(async () => {
     const ep = getCacheEpoch();
     const seq = ++loadSeqRef.current;
@@ -151,7 +142,6 @@ export function InboxView({
       }
     }
   }, [followUp]);
-
   useEffect(() => {
     void load();
     const stopPoll = startVisibleInterval(() => {
@@ -163,10 +153,9 @@ export function InboxView({
       window.clearTimeout(settleTimerRef.current);
     };
   }, [load]);
-
   const onNotificationsChangedRef = useRef(onNotificationsChanged);
   onNotificationsChangedRef.current = onNotificationsChanged;
-
+  const [settledNotice, setSettledNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!focusApprovalId) {
       setSettledNotice(null);
@@ -204,7 +193,6 @@ export function InboxView({
       alive = false;
     };
   }, [focusApprovalId]);
-
   const approvals = data?.approvals ?? [];
   const featureRequests: FeatureChangeRequest[] = data?.feature_requests ?? [];
   const calculatorPromotions: CalculatorPromotion[] = data?.calculator_promotions ?? [];
@@ -227,12 +215,14 @@ export function InboxView({
   const questions = data?.questions ?? [];
   const openQuestions = questions.filter((q) => q.status === "pending").length;
   const totalCount = approvalTotal + questions.length + alerts.length + mentions.length;
-
+  const [filter, setFilter] = useState<InboxFilter>("all");
   const showApprovals = filter === "all" || filter === "approvals";
   const showQuestions = filter === "all" || filter === "questions";
   const showAlerts = filter === "all" || filter === "alerts";
   const showMentions = filter === "all" || filter === "mentions";
-
+  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
+  const [lineageId, setLineageId] = useState<string | null>(null);
+  const [citation, setCitation] = useState<CitationTarget | null>(null);
   return (
     <Page hub="inbox">
       {totalCount > 0 && (
@@ -686,11 +676,9 @@ function CalculatorPromotionInboxCard({
   paused?: boolean;
   onDecided: () => void;
 }) {
+  const currentStage = promotion.stages[promotion.current_stage];
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const currentStage = promotion.stages[promotion.current_stage];
-
   const decide = async (allow: boolean) => {
     if (busy || paused) return;
     setBusy(true);
@@ -711,7 +699,7 @@ function CalculatorPromotionInboxCard({
       setBusy(false);
     }
   };
-
+  const [reviewOpen, setReviewOpen] = useState(false);
   return (
     <>
       <div
@@ -787,11 +775,10 @@ function MemoryChangeInboxCard({
   paused: boolean;
   onDecided: () => void;
 }) {
+  const needsAttestation = request.request_kind !== "remove_active";
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [attested, setAttested] = useState(false);
-  const needsAttestation = request.request_kind !== "remove_active";
-
   const decide = async (allow: boolean) => {
     if (busy || paused) return;
     if (allow && needsAttestation && !attested) {
@@ -813,18 +800,15 @@ function MemoryChangeInboxCard({
       setBusy(false);
     }
   };
-
   const kindTitle: Record<MemoryChangeRequest["request_kind"], string> = {
     remove_active: "Agent memory removal",
     upgrade_room_directive: "Room directive confirmation",
     publish_space: "Publish memory to room",
     publish_division: "Publish memory to division",
   };
-
   const derivedTitle = Boolean(
     request.snapshot_body && isTitleDerivedFromBody(request.snapshot_title, request.snapshot_body),
   );
-
   return (
     <div
       className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]"

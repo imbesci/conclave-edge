@@ -106,25 +106,7 @@ export function useCalculatorDraft(
   navigate: (route: AppRoute, replace?: boolean) => void,
 ) {
   const { calcId, scenarioId, fromCalcId } = source;
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState("");
-  const [work, setWork] = useState<Work>(() => ({ doc: starterDocument(), tests: [], following: new Set() }));
-  const [details, setDetails] = useState<Details>(NO_DETAILS);
   const [calc, setCalc] = useState<LibraryCalculatorDetail | null>(null);
-  const [roomVersion, setRoomVersion] = useState<number | null>(null);
-  const [savedSig, setSavedSig] = useState("");
-  const [validation, setValidation] = useState<CalculatorValidateResult | null>(null);
-  const [lastValid, setLastValid] = useState<CalculatorValidateResult | null>(null);
-  const [validating, setValidating] = useState(false);
-  const [tryValues, setTryValues] = useState<Values>({});
-  const loadedCalc = useRef("");
-  const opened = useRef(0);
-  const savesRunning = useRef(new Map<string, Promise<unknown>>());
-  const slugTouched = useRef(false);
-  const validateSeq = useRef(0);
-  const dirty = useRef(false);
-
   const mode: BuilderMode = scenarioId
     ? "room"
     : calc?.scope === "personal"
@@ -132,10 +114,17 @@ export function useCalculatorDraft(
       : calc
         ? "copy"
         : "new";
+  const [work, setWork] = useState<Work>(() => ({ doc: starterDocument(), tests: [], following: new Set() }));
   const { doc, tests } = work;
+  const [details, setDetails] = useState<Details>(NO_DETAILS);
+  const [savedSig, setSavedSig] = useState("");
   const isDirty = Boolean(savedSig) && signature(work, details) !== savedSig;
+  const [saving, setSaving] = useState(false);
+  const dirty = useRef(false);
   dirty.current = isDirty && !saving;
-
+  const [roomVersion, setRoomVersion] = useState<number | null>(null);
+  const loadedCalc = useRef("");
+  const slugTouched = useRef(false);
   const adopt = useCallback((next: Loaded, fresh: boolean) => {
     setWork({ doc: next.doc, tests: next.tests, following: fresh ? followingNames(next.doc) : new Set() });
     loadedCalc.current = next.calc?.calc_id ?? "";
@@ -145,7 +134,13 @@ export function useCalculatorDraft(
     setSavedSig(signature(next, next.details));
     slugTouched.current = next.calc?.scope === "personal";
   }, []);
-
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState("");
+  const [validation, setValidation] = useState<CalculatorValidateResult | null>(null);
+  const [lastValid, setLastValid] = useState<CalculatorValidateResult | null>(null);
+  const [tryValues, setTryValues] = useState<Values>({});
+  const opened = useRef(0);
+  const savesRunning = useRef(new Map<string, Promise<unknown>>());
   useEffect(() => {
     if (calcId && loadedCalc.current === calcId) return;
     let alive = true;
@@ -169,20 +164,19 @@ export function useCalculatorDraft(
       alive = false;
     };
   }, [calcId, scenarioId, fromCalcId, adopt]);
-
   useEffect(
     () => () => {
       opened.current += 1;
     },
     [],
   );
-
   useEffect(
     () =>
       registerUnsavedSource(() => (dirty.current ? "This calculator has changes that are not saved." : null)),
     [],
   );
-
+  const [validating, setValidating] = useState(false);
+  const validateSeq = useRef(0);
   useEffect(() => {
     if (loading || failed) return;
     const seq = ++validateSeq.current;
@@ -203,7 +197,6 @@ export function useCalculatorDraft(
     }, 320);
     return () => window.clearTimeout(timer);
   }, [doc, tests, loading, failed]);
-
   useEffect(() => {
     setTryValues((prev) =>
       Object.fromEntries(
@@ -214,7 +207,6 @@ export function useCalculatorDraft(
       ),
     );
   }, [doc.inputs]);
-
   const engine = useMemo(() => {
     if (!lastValid?.document || !lastValid.order) return null;
     try {
@@ -233,7 +225,6 @@ export function useCalculatorDraft(
     }
   }, [engine, tryValues]);
   const results = useMemo(() => (engine && run ? engine.results(run) : []), [engine, run]);
-
   const valueOf = useCallback(
     (name: string): string | undefined => {
       const input = doc.inputs.find((i) => i.name === name);
@@ -257,7 +248,6 @@ export function useCalculatorDraft(
     },
     [run],
   );
-
   const issues = useMemo(
     () => placeIssues(validation?.valid === false ? validation.problems : [], doc),
     [validation, doc],
@@ -267,12 +257,10 @@ export function useCalculatorDraft(
     () => new Map((validation?.working ?? lastValid?.working ?? []).map((w) => [w.name, w.plain])),
     [validation, lastValid],
   );
-
   const perPeriod = useMemo(
     () => new Set(validation?.per_period ?? lastValid?.per_period ?? []),
     [validation, lastValid],
   );
-
   const change = useCallback((fn: (draft: Draft) => Draft) => setWork((w) => ({ ...w, ...fn(w) })), []);
   const changeDoc = useCallback(
     (fn: (doc: ScenarioDocument) => ScenarioDocument) => setWork((w) => ({ ...w, doc: fn(w.doc) })),
@@ -287,7 +275,6 @@ export function useCalculatorDraft(
     (next: ScenarioDocument) => setWork((w) => ({ ...w, doc: next, following: new Set() })),
     [],
   );
-
   const setTitle = useCallback(
     (title: string) => {
       changeDoc((d) => ({ ...d, title }));
@@ -299,7 +286,6 @@ export function useCalculatorDraft(
     if (patch.slug !== undefined) slugTouched.current = true;
     setDetails((d) => ({ ...d, ...patch }));
   }, []);
-
   const add = (kind: ItemKind): ItemRef => {
     const added = (kind === "input" ? addInput : kind === "table" ? addTable : addStep)(doc);
     const name = itemAt(added.doc, added.ref)!.name;
@@ -325,7 +311,6 @@ export function useCalculatorDraft(
       };
     });
   }, []);
-
   const stored = (saved: LibraryCalculatorDetail) => {
     const sent = work;
     const next = { doc: saved.document, tests: saved.test_cases || [] };
@@ -340,7 +325,6 @@ export function useCalculatorDraft(
         : { ...w, following: new Set() },
     );
   };
-
   const savePersonal = async (note: string) => {
     if (saving) return;
     const here = opened.current;
@@ -390,7 +374,6 @@ export function useCalculatorDraft(
       if (opened.current === here) setSaving(false);
     }
   };
-
   const saveRoom = async (note: string) => {
     if (!scenarioId || saving) return;
     const here = opened.current;
@@ -412,7 +395,6 @@ export function useCalculatorDraft(
       if (opened.current === here) setSaving(false);
     }
   };
-
   const refreshCalc = useCallback(() => {
     if (!calc) return;
     void calculatorLibraryApi
@@ -420,7 +402,6 @@ export function useCalculatorDraft(
       .then((fresh) => setCalc((shown) => (shown?.calc_id === fresh.calc_id ? fresh : shown)))
       .catch(() => undefined);
   }, [calc]);
-
   return {
     loading,
     failed,

@@ -38,24 +38,19 @@ export function FileSourcePicker({
   const source = sources.find((s) => s.source_id === sourceId) ?? sources[0];
   const [path, setPath] = useState<{ at: string; name: string }[]>([]);
   const at = path.at(-1)?.at ?? "";
-  const [q, setQ] = useState("");
-  const [items, setItems] = useState<SourceItem[]>([]);
-  const [more, setMore] = useState<string | null>(null);
-  const [state, setState] = useState<"loading" | "more" | "ready">("loading");
-  const [problem, setProblem] = useState("");
-  const [picked, setPicked] = useState<Map<string, SourceItem>>(new Map());
-  const [failed, setFailed] = useState<Map<string, string>>(new Map());
   const [bringing, setBringing] = useState<{ done: number; all: number } | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
-  const open = useRef(true);
-  const loading = useRef<AbortController | null>(null);
   const { modal, contentProps } = useDialogLayerProps({
     dismissOnOutside: !bringing,
     onEscapeKeyDown: (e) => {
       if (bringing) e.preventDefault();
     },
   });
-
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<SourceItem[]>([]);
+  const [more, setMore] = useState<string | null>(null);
+  const [state, setState] = useState<"loading" | "more" | "ready">("loading");
+  const [problem, setProblem] = useState("");
+  const loading = useRef<AbortController | null>(null);
   const load = useCallback(
     async (next = "") => {
       if (!source?.connected) return;
@@ -85,15 +80,16 @@ export function FileSourcePicker({
       loading.current?.abort();
     };
   }, [load, q]);
-
   const [before] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => () => before?.focus?.(), [before]);
+  const open = useRef(true);
   useEffect(() => {
     open.current = true;
     return () => {
       open.current = false;
     };
   }, []);
+  const [signingIn, setSigningIn] = useState(false);
   useEffect(
     () =>
       onSignIn(() => {
@@ -102,9 +98,9 @@ export function FileSourcePicker({
       }),
     [onSourcesChanged],
   );
-
+  const [picked, setPicked] = useState<Map<string, SourceItem>>(new Map());
+  const [failed, setFailed] = useState<Map<string, string>>(new Map());
   if (!source) return null;
-
   const signIn = async () => {
     const win = window.open("", SIGN_IN_WINDOW, "popup,width=520,height=680");
     setSigningIn(true);
@@ -128,7 +124,6 @@ export function FileSourcePicker({
       toast.error((err as Error).message);
     }
   };
-
   const choose = (id: string) => {
     setSourceId(id);
     setPath([]);
@@ -147,7 +142,6 @@ export function FileSourcePicker({
       for (const it of some) on ? next.set(it.at, it) : next.delete(it.at);
       return next;
     });
-
   const bring = async () => {
     const queue = [...picked.values()];
     const wrong = new Map<string, string>();
@@ -181,11 +175,9 @@ export function FileSourcePicker({
     setFailed(wrong);
     setPicked(new Map(queue.filter((it) => wrong.has(it.at)).map((it) => [it.at, it])));
   };
-
   const files = items.filter((i) => !i.folder && !i.problem);
   const allPicked = files.length > 0 && files.every((f) => picked.has(f.at));
   const n = picked.size;
-
   return (
     <Dialog.Root
       open

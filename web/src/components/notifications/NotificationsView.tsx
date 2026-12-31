@@ -73,25 +73,20 @@ export function NotificationsView({
   onChanged,
 }: NotificationsViewProps) {
   const activeTab: NotificationTab = tab ?? (settings ? "settings" : "list");
-
   const [items, setItems] = useState<NotificationItem[]>([]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const setTab = (next: NotificationTab) =>
+    navigate({ view: "notifications", tab: next, settings: next === "settings" });
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [category, setCategory] = useState("");
+  const filterKey = `${unreadOnly}|${category}`;
+  const shownFilter = useRef<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [busyAll, setBusyAll] = useState(false);
-
-  const setTab = (next: NotificationTab) =>
-    navigate({ view: "notifications", tab: next, settings: next === "settings" });
-
   const listSeq = useRef(0);
-  const filterKey = `${unreadOnly}|${category}`;
-  const shownFilter = useRef<string | null>(null);
-
   const loadList = useCallback(
     async (opts?: { append?: boolean; cursor?: string }) => {
       const append = Boolean(opts?.append);
@@ -159,11 +154,9 @@ export function NotificationsView({
     },
     [unreadOnly, category, filterKey],
   );
-
   useEffect(() => {
     if (activeTab === "list") void loadList();
   }, [activeTab, loadList, liveVersion]);
-
   const handleOpen = (item: NotificationItem) => {
     if (!item.read) {
       setItems((prev) =>
@@ -176,7 +169,6 @@ export function NotificationsView({
     }
     if (item.link) navigate(parseNotificationLink(item.link));
   };
-
   const mutateOne = async (item: NotificationItem, action: "read" | "unread" | "clear") => {
     try {
       await notificationsApi.mark({ ids: [item.notification_id], action });
@@ -194,7 +186,7 @@ export function NotificationsView({
       );
     }
   };
-
+  const [busyAll, setBusyAll] = useState(false);
   const handleMarkAllRead = async () => {
     if (busyAll) return;
     setBusyAll(true);
@@ -209,7 +201,6 @@ export function NotificationsView({
       setBusyAll(false);
     }
   };
-
   return (
     <Page
       {...(activeTab === "settings"

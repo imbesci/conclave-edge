@@ -32,20 +32,6 @@ export function useUnread({
   onFeaturesChanged,
   navigate,
 }: UseUnreadOptions) {
-  const [summary, setSummary] = useState<UnreadSummary>({
-    rooms: [],
-    notifications: 0,
-    approval_notifications: 0,
-    cap: 100,
-  });
-  const [liveVersion, setLiveVersion] = useState(0);
-
-  const liveRef = useRef<MeLiveHandle | null>(null);
-  const liveConnectedRef = useRef(false);
-  const probeTimesRef = useRef<number[]>([]);
-  const seenAlertsRef = useRef<Set<string>>(new Set());
-  const hydratedAlertsRef = useRef(false);
-  const unreadSeqRef = useRef({ asked: 0, shown: 0 });
   const callbacksRef = useRef({
     onAuthExpired,
     onRoomsChanged,
@@ -54,17 +40,21 @@ export function useUnread({
     navigate,
   });
   callbacksRef.current = { onAuthExpired, onRoomsChanged, onPendingChanged, onFeaturesChanged, navigate };
-
   const principalId = me?.principal_id ?? "";
   const principalIdRef = useRef(principalId);
   principalIdRef.current = principalId;
-
+  const [summary, setSummary] = useState<UnreadSummary>({
+    rooms: [],
+    notifications: 0,
+    approval_notifications: 0,
+    cap: 100,
+  });
+  const unreadSeqRef = useRef({ asked: 0, shown: 0 });
   const applySummary = useCallback((next: UnreadSummary) => {
     const seq = ++unreadSeqRef.current.asked;
     unreadSeqRef.current.shown = seq;
     setSummary(next);
   }, []);
-
   const refreshUnread = useCallback(async () => {
     if (!principalId) return;
     const pid = principalId;
@@ -76,7 +66,8 @@ export function useUnread({
       setSummary(data);
     } catch {}
   }, [principalId]);
-
+  const seenAlertsRef = useRef<Set<string>>(new Set());
+  const hydratedAlertsRef = useRef(false);
   const checkUrgentToasts = useCallback(
     async (seedOnly: boolean) => {
       try {
@@ -110,7 +101,10 @@ export function useUnread({
     },
     [refreshUnread],
   );
-
+  const [liveVersion, setLiveVersion] = useState(0);
+  const liveRef = useRef<MeLiveHandle | null>(null);
+  const liveConnectedRef = useRef(false);
+  const probeTimesRef = useRef<number[]>([]);
   useEffect(() => {
     if (!principalId || reauthOverlay) {
       liveRef.current?.close();
@@ -200,13 +194,11 @@ export function useUnread({
       if (liveRef.current === handle) liveRef.current = null;
     };
   }, [principalId, reauthOverlay, applySummary, refreshUnread, checkUrgentToasts]);
-
   const unreadBySpace = useMemo(() => {
     const map: Record<string, RoomUnread> = {};
     for (const r of summary.rooms) map[r.space_id] = r;
     return map;
   }, [summary.rooms]);
-
   const totalBadge = useMemo(() => {
     let roomCount = 0;
     for (const r of summary.rooms) {
@@ -216,7 +208,6 @@ export function useUnread({
     }
     return summary.notifications + roomCount;
   }, [summary]);
-
   useEffect(() => {
     if (!principalId || totalBadge <= 0) {
       document.title = "Conclave";
@@ -235,7 +226,6 @@ export function useUnread({
       }
     } catch {}
   }, [principalId, totalBadge, summary.cap]);
-
   const patchRoomLocal = useCallback((updated: RoomUnread) => {
     setSummary((prev) => {
       const rest = prev.rooms.filter((r) => r.space_id !== updated.space_id);
@@ -243,7 +233,6 @@ export function useUnread({
       return { ...prev, rooms: keep ? [...rest, updated] : rest };
     });
   }, []);
-
   const markRoomRead = useCallback(
     async (spaceId: string, messageId?: string) => {
       try {
@@ -255,7 +244,6 @@ export function useUnread({
     },
     [patchRoomLocal],
   );
-
   const markRoomUnread = useCallback(
     async (spaceId: string, messageId?: string) => {
       try {
@@ -271,7 +259,6 @@ export function useUnread({
     },
     [patchRoomLocal],
   );
-
   const toggleRoomMute = useCallback(
     async (spaceId: string, muted: boolean) => {
       try {
@@ -284,7 +271,6 @@ export function useUnread({
     },
     [patchRoomLocal],
   );
-
   const markThreadRead = useCallback(
     async (spaceId: string, threadRootId: string) => {
       try {
@@ -296,7 +282,6 @@ export function useUnread({
     },
     [patchRoomLocal],
   );
-
   return {
     unreadBySpace,
     notificationCount: summary.notifications,

@@ -194,32 +194,22 @@ export function MonitorFormModal({
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const resolveSpaceId = () =>
     fixedSpaceId || existing?.space_id || initialSpaceId || pickDefaultSpace(memberSpaces);
-
-  const [spaceId, setSpaceId] = useState(resolveSpaceId);
-  const [spacePeople, setSpacePeople] = useState<Person[]>([]);
-  const [requestText, setRequestText] = useState(initialRequest);
   const [form, setForm] = useState<FormState>(() => buildInitialForm(mode, existing, me));
-  const [draft, setDraft] = useState<MonitorDraft | null>(null);
-  const [draftBusy, setDraftBusy] = useState(false);
-  const [draftError, setDraftError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const userTouchedRef = useRef(false);
-  const renamingRef = useRef("");
-  const pollTimerRef = useRef<number | undefined>(undefined);
-  const draftRunRef = useRef(0);
-
   const tzChoices = useMemo(
     () => (TIMEZONES.includes(form.timezone) ? TIMEZONES : [form.timezone, ...TIMEZONES]),
     [form.timezone],
   );
-
+  const userTouchedRef = useRef(false);
   const touch = (updater: Partial<FormState> | ((prev: FormState) => FormState)) => {
     userTouchedRef.current = true;
     setForm((prev) => (typeof updater === "function" ? updater(prev) : { ...prev, ...updater }));
   };
-
+  const [spaceId, setSpaceId] = useState(resolveSpaceId);
+  const [requestText, setRequestText] = useState(initialRequest);
+  const [draft, setDraft] = useState<MonitorDraft | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftError, setDraftError] = useState("");
+  const [error, setError] = useState("");
   useEffect(() => {
     if (!open) return;
     userTouchedRef.current = false;
@@ -235,7 +225,7 @@ export function MonitorFormModal({
     if (mode !== "edit") setRequestText(initialRequest);
     setForm(buildInitialForm(mode, existing, me));
   }, [open, mode, existing?.monitor_id, fixedSpaceId, initialRequest, sourceMessageId]);
-
+  const [spacePeople, setSpacePeople] = useState<Person[]>([]);
   useEffect(() => {
     if (!open || !spaceId) return;
     let alive = true;
@@ -260,13 +250,14 @@ export function MonitorFormModal({
       alive = false;
     };
   }, [open, spaceId, me]);
-
+  const pollTimerRef = useRef<number | undefined>(undefined);
   const stopPolling = () => {
     if (pollTimerRef.current !== undefined) {
       window.clearTimeout(pollTimerRef.current);
       pollTimerRef.current = undefined;
     }
   };
+  const draftRunRef = useRef(0);
   useEffect(
     () => () => {
       draftRunRef.current += 1;
@@ -274,7 +265,6 @@ export function MonitorFormModal({
     },
     [open],
   );
-
   const applyProposal = (p: MonitorDraftProposal) => {
     setForm((prev) => ({
       ...prev,
@@ -306,7 +296,6 @@ export function MonitorFormModal({
       ...(p.on_changes ? { onChanges: p.on_changes } : {}),
     }));
   };
-
   const runDraft = async (sid: string, reqStr: string, msgId: string | null) => {
     if (!sid || (!reqStr.trim() && !msgId)) return;
     stopPolling();
@@ -363,14 +352,12 @@ export function MonitorFormModal({
       );
     }
   };
-
   useEffect(() => {
     if (!open || mode !== "create" || !autoDraft) return;
     const sid = fixedSpaceId || initialSpaceId || pickDefaultSpace(memberSpaces);
     if (sid && (sourceMessageId || initialRequest.trim()))
       void runDraft(sid, initialRequest, sourceMessageId);
   }, [open, mode, autoDraft, sourceMessageId, initialRequest, fixedSpaceId]);
-
   const changeSpace = (sid: string) => {
     draftRunRef.current += 1;
     stopPolling();
@@ -379,7 +366,7 @@ export function MonitorFormModal({
     setDraftError("");
     setSpaceId(sid);
   };
-
+  const renamingRef = useRef("");
   const followRename = (field: "subject" | "figure", typed: string, otherNames: string[]) => {
     const from = renamingRef.current;
     const to = typed.trim();
@@ -391,9 +378,8 @@ export function MonitorFormModal({
       conditions: prev.conditions.map((c) => (c[field] === from ? { ...c, [field]: to } : c)),
     }));
   };
-
+  const [saving, setSaving] = useState(false);
   if (!open) return null;
-
   const cleanSubjects = form.subjects.map((s) => s.trim()).filter(Boolean);
   const cleanFigures = form.figures
     .map((f) => ({ name: f.name.trim(), note: f.note.trim() }))
@@ -405,13 +391,11 @@ export function MonitorFormModal({
   };
   const docOnly = cleanFigures.length === 0 && form.conditions.every((c) => c.type === "new_document");
   const estimatedMonthly = docOnly ? 0 : CHECKS_PER_MONTH[form.every];
-
   const toggleList = <T,>(key: "onChanges" | "tellPeople", item: T) =>
     touch((prev) => {
       const list = prev[key] as unknown as T[];
       return { ...prev, [key]: list.includes(item) ? list.filter((x) => x !== item) : [...list, item] };
     });
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -480,7 +464,6 @@ export function MonitorFormModal({
       setSaving(false);
     }
   };
-
   return (
     <MonitorDialog
       open={open}

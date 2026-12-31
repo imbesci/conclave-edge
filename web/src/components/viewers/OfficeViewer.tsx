@@ -102,14 +102,32 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
   const { closed } = useSpace();
   const canInBrowserEditing = useFeature("in_browser_editing");
   const canDocReview = useFeature("document_review");
+  const blocksRef = useRef<DocumentBlock[]>(blocks);
+  blocksRef.current = blocks;
+  const openComments = useMemo(
+    () => comments.filter((c) => c.status === "open" && !c.deleted_at),
+    [comments],
+  );
+  const dirtyRef = useRef(false);
+  const [dirty, setDirty] = useState(false);
+  const updateDirty = (val: boolean) => {
+    dirtyRef.current = val;
+    setDirty(val);
+  };
+  useImperativeHandle(ref, () => ({
+    hasUnsavedChanges: () => dirtyRef.current,
+  }));
+  useEffect(
+    () =>
+      registerUnsavedSource(() =>
+        dirtyRef.current ? "You have unsaved edits in the Office document." : null,
+      ),
+    [],
+  );
   const mountRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<MountedHandle | undefined>(undefined);
   const unsubRef = useRef<(() => void) | undefined>(undefined);
   const mountSeqRef = useRef(0);
-  const dirtyRef = useRef(false);
-  const blocksRef = useRef<DocumentBlock[]>(blocks);
-  blocksRef.current = blocks;
-
   const [loading, setLoading] = useState(true);
   const [viewerReady, setViewerReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
@@ -120,11 +138,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
     version?: number;
   } | null>(null);
   const [editMode, setEditMode] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [saveNote, setSaveNote] = useState("");
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
-
   const [selectedAnchor, setSelectedAnchor] = useState<ReviewAnchor | null>(null);
   const [currentSlide, setCurrentSlide] = useState<number>(1);
   const [cell, setCell] = useState<SheetCell | null>(null);
@@ -136,29 +150,6 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
   const [zoom, setZoom] = useState(100);
   const [formulasShown, setFormulasShown] = useState(false);
   const [cameFrom, setCameFrom] = useState<SheetCell | null>(null);
-
-  const openComments = useMemo(
-    () => comments.filter((c) => c.status === "open" && !c.deleted_at),
-    [comments],
-  );
-
-  const updateDirty = (val: boolean) => {
-    dirtyRef.current = val;
-    setDirty(val);
-  };
-
-  useImperativeHandle(ref, () => ({
-    hasUnsavedChanges: () => dirtyRef.current,
-  }));
-
-  useEffect(
-    () =>
-      registerUnsavedSource(() =>
-        dirtyRef.current ? "You have unsaved edits in the Office document." : null,
-      ),
-    [],
-  );
-
   useEffect(() => {
     const el = mountRef.current;
     if (!artifactId || !el) return;
@@ -588,11 +579,9 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
       cleanup();
     };
   }, [artifactId, kind, fileName]);
-
   useEffect(() => {
     handleRef.current?.setDark?.(isDark);
   }, [isDark]);
-
   useEffect(() => {
     if (kind !== "xlsx" || loading || !viewerReady) return;
     if (focusAnchor?.kind === "cell" && (focusAnchor.range || focusAnchor.sheet)) return;
@@ -601,12 +590,10 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
       .map((c) => sheetQualifiedRef(c.anchor.sheet, String(c.anchor.range)));
     handleRef.current?.highlightCells?.(refs, false);
   }, [kind, loading, viewerReady, openComments, focusAnchor]);
-
   useEffect(() => {
     if (!focusAnchor || loading || !viewerReady) return;
     handleRef.current?.focusAnchor?.(focusAnchor);
   }, [focusAnchor, loading, viewerReady]);
-
   const handleCanvasMouseUp = () => {
     if (!onRequestComment || loading) return;
     const sel = window.getSelection();
@@ -633,7 +620,6 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
       });
     }
   };
-
   const toggleEditMode = () => {
     const next = !editMode;
     const losesEdits = !next && kind === "xlsx";
@@ -652,7 +638,8 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
           : null,
     );
   };
-
+  const [saving, setSaving] = useState(false);
+  const [saveNote, setSaveNote] = useState("");
   const saveNewVersion = async (onlyIfLatest = true) => {
     if (!handleRef.current?.exportBytes || saving) return;
     setSaving(true);
@@ -694,7 +681,6 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
       setSaving(false);
     }
   };
-
   const effectiveCommentAnchor: ReviewAnchor | null = useMemo(() => {
     if (kind === "pptx") {
       if (selectedAnchor?.kind === "slide" && selectedAnchor.slide === currentSlide) {
@@ -704,7 +690,6 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
     }
     return selectedAnchor;
   }, [kind, selectedAnchor, currentSlide]);
-
   const currentSlideComments = useMemo(
     () =>
       kind === "pptx"
@@ -712,11 +697,9 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
         : [],
     [kind, openComments, currentSlide],
   );
-
   const ready = !loading && viewerReady;
   const anchorLabel = formatAnchorLabel(effectiveCommentAnchor);
   const anchorPillText = kind === "xlsx" ? anchorLabel?.slice(anchorLabel.lastIndexOf("!") + 1) : anchorLabel;
-
   return (
     <div className="office-wrap">
       <div className="office-bar">

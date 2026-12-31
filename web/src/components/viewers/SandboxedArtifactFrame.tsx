@@ -32,19 +32,11 @@ export function SandboxedArtifactFrame({
   onClickCommentMark?: (commentId: string) => void;
 }) {
   const interactive = Boolean(onRequestComment);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [view, setView] = useState<"preview" | "source">("preview");
-  const [copied, setCopied] = useState(false);
-  const [picked, setPicked] = useState<ElementAnchor | null>(null);
-  const [loads, setLoads] = useState(0);
-
   const bridge = useMemo(
     () => (interactive ? { nonce: randomToken(), token: randomToken() } : undefined),
     [content, mode, interactive],
   );
-
   const srcDoc = useMemo(() => buildSandboxedSrcDoc(content, mode, bridge), [content, mode, bridge]);
-
   const elementMarks = useMemo(
     () =>
       (comments ?? [])
@@ -58,7 +50,8 @@ export function SandboxedArtifactFrame({
         .map((c) => ({ path: String(c.anchor.path), commentId: c.comment_id })),
     [comments],
   );
-
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [picked, setPicked] = useState<ElementAnchor | null>(null);
   useEffect(() => {
     if (!bridge) return;
     const onMsg = (ev: MessageEvent) => {
@@ -77,7 +70,8 @@ export function SandboxedArtifactFrame({
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
   }, [bridge, onClickCommentMark]);
-
+  const [view, setView] = useState<"preview" | "source">("preview");
+  const [loads, setLoads] = useState(0);
   useEffect(() => {
     if (!bridge || !loads || view !== "preview") return;
     iframeRef.current?.contentWindow?.postMessage(
@@ -85,7 +79,6 @@ export function SandboxedArtifactFrame({
       "*",
     );
   }, [bridge, loads, view, elementMarks]);
-
   useEffect(() => {
     if (!bridge || !loads || view !== "preview") return;
     if (
@@ -99,14 +92,13 @@ export function SandboxedArtifactFrame({
       );
     }
   }, [bridge, loads, view, focusAnchor]);
-
+  const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard?.writeText(content).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     });
   };
-
   return (
     <div className="sandbox-frame-wrap">
       <div className="sandbox-bar">

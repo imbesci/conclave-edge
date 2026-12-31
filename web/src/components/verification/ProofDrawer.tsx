@@ -131,25 +131,18 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
   const canDeskSignoff = useFeature("desk_signoff");
   const { message, focusedClaim, citations, outdatedFiles } = target;
   const contentText = String(message.body?.text ?? "");
-
   const { state, refreshFull, startCheck, updateLocal } = useAnswerVerification(
     canVerification || canDeskSignoff ? spaceId : "",
     canVerification || canDeskSignoff ? message.message_id : "",
     canVerification || canDeskSignoff ? contentText : "",
   );
-
-  const [width, setWidth] = useState<number>(readProofWidth);
-  const [resizing, setResizing] = useState(false);
-  const [loadingClaims, setLoadingClaims] = useState(false);
-  const [showVerified, setShowVerified] = useState(false);
-
   const actions = useVerificationActions({
     messageId: message.message_id,
     state,
     startCheck,
     updateLocal,
   });
-
+  const [loadingClaims, setLoadingClaims] = useState(false);
   useEffect(() => {
     if (!message.message_id || state?.claims !== undefined || state?.status === "none") return;
     let alive = true;
@@ -161,11 +154,11 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
       alive = false;
     };
   }, [message.message_id, state?.claims, state?.status, refreshFull]);
-
+  const [showVerified, setShowVerified] = useState(false);
   useEffect(() => {
     setShowVerified(false);
   }, [message.message_id]);
-
+  const [width, setWidth] = useState<number>(readProofWidth);
   const persistWidth = useCallback((w: number) => {
     const clamped = Math.max(320, Math.min(620, Math.round(w)));
     setWidth(clamped);
@@ -173,7 +166,7 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
       localStorage.setItem(PROOF_WIDTH_KEY, String(clamped));
     } catch {}
   }, []);
-
+  const [resizing, setResizing] = useState(false);
   const startResize = (e: React.PointerEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -190,13 +183,11 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
     window.addEventListener("pointerup", onEnd);
     window.addEventListener("pointercancel", onEnd);
   };
-
   const claims: VerifiedClaim[] = state?.claims ?? [];
   const byOrder = (a: VerifiedClaim, b: VerifiedClaim) => a.start - b.start || a.n - b.n;
   const flaggedClaims = useMemo(() => claims.filter((c) => !c.passes && !c.waiting).sort(byOrder), [claims]);
   const passingClaims = useMemo(() => claims.filter((c) => c.passes && !c.waiting).sort(byOrder), [claims]);
   const waitingClaims = useMemo(() => claims.filter((c) => c.waiting).sort(byOrder), [claims]);
-
   const activeClaim: VerifiedClaim | null = useMemo(() => {
     if (claims.length === 0) return null;
     if (focusedClaim != null) {
@@ -205,22 +196,17 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
     }
     return flaggedClaims[0] ?? passingClaims[0] ?? claims[0] ?? null;
   }, [claims, focusedClaim, flaggedClaims, passingClaims]);
-
   const flaggedIdx = activeClaim ? flaggedClaims.findIndex((c) => c.n === activeClaim.n) : -1;
-
   const selectClaim = (n: number) => {
     onSelectClaim(n);
     scrollAnswerToClaim(message.message_id, n);
   };
-
   const stepIssue = (delta: number) => {
     if (flaggedClaims.length === 0) return;
     const base = flaggedIdx >= 0 ? flaggedIdx : delta > 0 ? -1 : 0;
     selectClaim(flaggedClaims[(base + delta + flaggedClaims.length) % flaggedClaims.length]!.n);
   };
-
   const citedGroups = citations?.cited ?? [];
-
   const isWorking = canVerification && (state?.status === "queued" || state?.status === "checking");
   const hasCheckedClaims = canVerification && state?.status === "done" && state.total > 0;
   const allPassed = hasCheckedClaims && state.passed === state.total;
@@ -229,7 +215,6 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
   const myApproval = approvals.find((a) => a.mine);
   const canSignOff = Boolean(canDeskSignoff && state?.can_approve && !myApproval);
   const pendingCount = state?.pending ?? waitingClaims.length;
-
   const spotlightTone = activeClaim
     ? activeClaim.passes
       ? "border-[color-mix(in_srgb,var(--ok-line)_65%,var(--line))] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)]"
@@ -241,7 +226,6 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
             ? "border-[var(--warn-line)] bg-[color-mix(in_srgb,var(--warn-bg)_55%,var(--card))]"
             : "border-dashed border-[var(--line-strong)] bg-[var(--surface-subtle)]"
     : "";
-
   return (
     <aside
       className={cn("aside is-sidecard proof-drawer mobile-open", resizing && "sidebar-resizing")}

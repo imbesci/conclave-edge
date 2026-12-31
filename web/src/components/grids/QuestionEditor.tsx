@@ -43,11 +43,9 @@ export function SingleQuestionForm({
   onSubmit,
   onCancel,
 }: SingleQuestionFormProps) {
-  const [optionsText, setOptionsText] = useState(value.options.join("\n"));
   const rules = RULES_BY_TYPE[value.answer_type];
   const activeRule = value.flag_rule;
   const selectedRuleMeta = activeRule ? rules.find((r) => r.value === activeRule.when) : null;
-
   const setType = (nextType: AnswerType) => {
     const validWhens = new Set(RULES_BY_TYPE[nextType].map((r) => r.value));
     onChange({
@@ -58,7 +56,6 @@ export function SingleQuestionForm({
       flag_rule: activeRule && validWhens.has(activeRule.when) ? activeRule : null,
     });
   };
-
   const setRuleWhen = (whenStr: string) => {
     if (!whenStr) return onChange({ ...value, flag_rule: null });
     const when = whenStr as FlagRuleWhen;
@@ -70,7 +67,7 @@ export function SingleQuestionForm({
     };
     onChange({ ...value, flag_rule: next });
   };
-
+  const [optionsText, setOptionsText] = useState(value.options.join("\n"));
   return (
     <div className="rounded-[10px] border border-[var(--line)] bg-[var(--surface-subtle)] p-3 flex flex-col gap-2.5">
       <div className="grid grid-cols-[1fr_140px_110px] max-[680px]:grid-cols-1 gap-2">

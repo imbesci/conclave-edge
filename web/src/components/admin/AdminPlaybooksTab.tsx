@@ -69,13 +69,35 @@ export function AdminPlaybooksTab({
   const [divFilter, setDivFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [expandedRuns, setExpandedRuns] = useState<Record<string, PlaybookRun[]>>({});
-  const [loadingRunsId, setLoadingRunsId] = useState<string | null>(null);
+  useEffect(() => setVisibleLimit(PAGE_SIZE), [statusFilter, divFilter, search]);
+  const scheduleByPlaybook = useMemo(
+    () => new Map(schedules.filter((s) => s.playbook_id).map((s) => [s.playbook_id!, s])),
+    [schedules],
+  );
+  const counts = useMemo(() => {
+    let active = 0,
+      paused = 0;
+    for (const pb of playbooks) isPlaybookPaused(pb) ? paused++ : active++;
+    return { active, paused, all: playbooks.length };
+  }, [playbooks]);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return playbooks.filter((pb) => {
+      const paused = isPlaybookPaused(pb);
+      if ((statusFilter === "active" && paused) || (statusFilter === "paused" && !paused)) return false;
+      if (
+        divFilter !== "all" &&
+        (divFilter === "__firmwide__" ? Boolean(pb.division_id) : pb.division_id !== divFilter)
+      )
+        return false;
+      return !q || [pb.name, pb.slug, pb.description].some((s) => s.toLowerCase().includes(q));
+    });
+  }, [playbooks, statusFilter, divFilter, search]);
+  const shown = filtered.slice(0, visibleLimit);
+  const matchingDivSpaces = (divId: string) =>
+    spaces.filter((s) => s.kind === "division" && (divId ? s.division_id === divId : !s.division_id));
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Playbook | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     name: "",
     slug: "",
@@ -90,38 +112,6 @@ export function AdminPlaybooksTab({
     schedule_enabled: true,
     diff_threshold_pct: 5,
   });
-
-  useEffect(() => setVisibleLimit(PAGE_SIZE), [statusFilter, divFilter, search]);
-
-  const scheduleByPlaybook = useMemo(
-    () => new Map(schedules.filter((s) => s.playbook_id).map((s) => [s.playbook_id!, s])),
-    [schedules],
-  );
-  const counts = useMemo(() => {
-    let active = 0,
-      paused = 0;
-    for (const pb of playbooks) isPlaybookPaused(pb) ? paused++ : active++;
-    return { active, paused, all: playbooks.length };
-  }, [playbooks]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return playbooks.filter((pb) => {
-      const paused = isPlaybookPaused(pb);
-      if ((statusFilter === "active" && paused) || (statusFilter === "paused" && !paused)) return false;
-      if (
-        divFilter !== "all" &&
-        (divFilter === "__firmwide__" ? Boolean(pb.division_id) : pb.division_id !== divFilter)
-      )
-        return false;
-      return !q || [pb.name, pb.slug, pb.description].some((s) => s.toLowerCase().includes(q));
-    });
-  }, [playbooks, statusFilter, divFilter, search]);
-
-  const shown = filtered.slice(0, visibleLimit);
-  const matchingDivSpaces = (divId: string) =>
-    spaces.filter((s) => s.kind === "division" && (divId ? s.division_id === divId : !s.division_id));
-
   const openCreate = () => {
     setEditing(null);
     const defaultDiv = isPlatform ? "" : (adminDivisions[0] ?? "");
@@ -142,7 +132,6 @@ export function AdminPlaybooksTab({
     });
     setModalOpen(true);
   };
-
   const openEdit = (pb: Playbook) => {
     setEditing(pb);
     setForm({
@@ -161,7 +150,8 @@ export function AdminPlaybooksTab({
     });
     setModalOpen(true);
   };
-
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const savePlaybook = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.prompt_template.trim() || saving) return;
@@ -206,7 +196,7 @@ export function AdminPlaybooksTab({
       setSaving(false);
     }
   };
-
+  const [busyId, setBusyId] = useState<string | null>(null);
   const runOp = async (id: string, op: () => Promise<unknown>, okMsg: string, errMsg: string) => {
     setBusyId(id);
     try {
@@ -219,7 +209,8 @@ export function AdminPlaybooksTab({
       setBusyId(null);
     }
   };
-
+  const [expandedRuns, setExpandedRuns] = useState<Record<string, PlaybookRun[]>>({});
+  const [loadingRunsId, setLoadingRunsId] = useState<string | null>(null);
   const toggleRuns = async (pb: Playbook) => {
     if (expandedRuns[pb.playbook_id]) return setExpandedRuns(({ [pb.playbook_id]: _, ...rest }) => rest);
     setLoadingRunsId(pb.playbook_id);
@@ -232,7 +223,6 @@ export function AdminPlaybooksTab({
       setLoadingRunsId(null);
     }
   };
-
   return (
     <div data-testid="conclave-admin-playbooks-tab" className="flex flex-col gap-3">
       {notice && (

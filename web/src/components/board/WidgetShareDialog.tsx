@@ -37,11 +37,6 @@ export function WidgetShareDialog({
 }) {
   const [shares, setShares] = useState<WidgetShare[] | null>(null);
   const [problem, setProblem] = useState("");
-  const [kind, setKind] = useState<(typeof KINDS)[number]["kind"]>("layout");
-  const [picked, setPicked] = useState<ShareTarget[]>([]);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-
   const load = useCallback(async () => {
     try {
       setShares(await widgetsApi.shares(widget.widget_id));
@@ -51,7 +46,7 @@ export function WidgetShareDialog({
     }
   }, [widget.widget_id]);
   useEffect(() => void load(), [load]);
-
+  const [busy, setBusy] = useState(false);
   const run = async (what: () => Promise<unknown>, done: string) => {
     setBusy(true);
     try {
@@ -66,6 +61,9 @@ export function WidgetShareDialog({
       setBusy(false);
     }
   };
+  const [kind, setKind] = useState<(typeof KINDS)[number]["kind"]>("layout");
+  const [picked, setPicked] = useState<ShareTarget[]>([]);
+  const [reason, setReason] = useState("");
   const share = async () => {
     const body = { kind, targets: picked.map((t) => t.target), reason: reason.trim() };
     if (
@@ -98,11 +96,9 @@ export function WidgetShareDialog({
       () => toast.success("Link copied"),
       () => toast.error("Could not copy the link."),
     );
-
   const current = (shares ?? []).filter((s) => s.status === "pending" || s.status === "approved");
   const past = (shares ?? []).filter((s) => s.status === "declined" || s.status === "expired").slice(0, 3);
   const waiting = kind === "connected" && current.some((s) => s.status === "pending");
-
   return (
     <Modal
       open

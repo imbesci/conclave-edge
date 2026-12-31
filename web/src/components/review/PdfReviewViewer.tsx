@@ -32,18 +32,11 @@ export function PdfReviewViewer({
   onRequestComment,
   onClickCommentMark,
 }: PdfReviewViewerProps) {
-  const [page, setPage] = useState(1);
   const [focus, setFocus] = useState<{ page: number | null; seq: number; quoted: boolean }>({
     page: initialPage ?? null,
     seq: 0,
     quoted: true,
   });
-  const [regionMode, setRegionMode] = useState(false);
-  const [drag, setDrag] = useState<{ page: number; x0: number; y0: number; x1: number; y1: number } | null>(
-    null,
-  );
-  const [notFound, setNotFound] = useState(false);
-
   const goTo = (p: number, quoted = false) => setFocus((f) => ({ page: p, seq: f.seq + 1, quoted }));
   useEffect(() => {
     if (initialPage && initialPage >= 1) goTo(initialPage, true);
@@ -53,12 +46,10 @@ export function PdfReviewViewer({
       goTo(focusAnchor.page);
     }
   }, [focusAnchor]);
-
   const quotes = useMemo(
     () => (highlight?.trim() && focus.quoted ? [{ quote: highlight, page: initialPage, active: true }] : []),
     [highlight, focus.quoted, initialPage],
   );
-
   const openHere = useMemo(
     () => comments.filter((c) => c.status === "open" && !c.deleted_at && c.anchor?.kind === "page"),
     [comments],
@@ -71,7 +62,10 @@ export function PdfReviewViewer({
     }
     return Array.from(pages.entries()).sort((a, b) => a[0] - b[0]);
   }, [openHere]);
-
+  const [regionMode, setRegionMode] = useState(false);
+  const [drag, setDrag] = useState<{ page: number; x0: number; y0: number; x1: number; y1: number } | null>(
+    null,
+  );
   const finishDrag = (page: number, end: { x0: number; y0: number; x1: number; y1: number }) => {
     const x = Math.max(0, Math.min(1, Math.min(end.x0, end.x1)));
     const y = Math.max(0, Math.min(1, Math.min(end.y0, end.y1)));
@@ -92,7 +86,6 @@ export function PdfReviewViewer({
       onRequestComment?.({ kind: "page", page });
     }
   };
-
   const toRel = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return { x: 0, y: 0 };
@@ -101,7 +94,8 @@ export function PdfReviewViewer({
       y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
     };
   };
-
+  const [page, setPage] = useState(1);
+  const [notFound, setNotFound] = useState(false);
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
       {(commentedPages.length > 0 || notFound) && (

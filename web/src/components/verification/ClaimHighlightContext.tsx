@@ -62,12 +62,10 @@ export function MessageVerificationScope({
     shouldLoad ? message.message_id : "",
     shouldLoad ? contentKey : "",
   );
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [focusedClaim, setFocusedClaim] = useState<number | null>(null);
-
   const isInspecting = Boolean(activeProof && activeProof.message.message_id === message.message_id);
+  const [focusedClaim, setFocusedClaim] = useState<number | null>(null);
   const activeClaim = isInspecting ? (activeProof?.focusedClaim ?? null) : focusedClaim;
-
+  const [panelOpen, setPanelOpen] = useState(false);
   const focusClaim = useCallback(
     (n: number | null) => {
       if (proofActions) {
@@ -87,12 +85,10 @@ export function MessageVerificationScope({
     },
     [proofActions, message, citations, outdatedFiles, state?.claims, refreshFull],
   );
-
   const flagged = useMemo(
     () => (canVerification && state?.status === "done" ? (state.flagged ?? []) : []),
     [canVerification, state],
   );
-
   const spans = useMemo<ClaimSpan[]>(() => {
     if (!canVerification || !state) return [];
     if (state.status !== "done" && state.status !== "checking") return [];
@@ -113,7 +109,6 @@ export function MessageVerificationScope({
     }
     return [];
   }, [state]);
-
   const value = useMemo<ScopeValue>(
     () => ({
       message,
@@ -152,7 +147,6 @@ export function MessageVerificationScope({
       updateLocal,
     ],
   );
-
   return <VerificationScopeContext.Provider value={value}>{children}</VerificationScopeContext.Provider>;
 }
 

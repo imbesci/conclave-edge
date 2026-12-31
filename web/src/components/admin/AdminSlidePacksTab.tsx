@@ -42,35 +42,9 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
   const [res, setRes] = useState<SlidePacksListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [scopeFilter, setScopeFilter] = useState<"all" | SlidePackScope>("all");
-  const [query, setQuery] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [details, setDetails] = useState<Record<string, SlidePackDetail>>({});
-  const [iconQuery, setIconQuery] = useState("");
-
-  const [showCreate, setShowCreate] = useState(false);
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugEdited, setSlugEdited] = useState(false);
   const [scope, setScope] = useState<SlidePackScope>("global");
   const [divisionId, setDivisionId] = useState("");
   const [groupId, setGroupId] = useState("");
-  const [spaceId, setSpaceId] = useState("");
-  const [whenToUse, setWhenToUse] = useState("");
-  const [description, setDescription] = useState("");
-  const [brandName, setBrandName] = useState("");
-  const [footerText, setFooterText] = useState("");
-  const [logoPosition, setLogoPosition] = useState<LogoPosition>("top_right");
-  const [isDefault, setIsDefault] = useState(false);
-  const [templateFile, setTemplateFile] = useState<File | null>(null);
-  const [logoLightFile, setLogoLightFile] = useState<File | null>(null);
-  const [logoDarkFile, setLogoDarkFile] = useState<File | null>(null);
-  const [fontFiles, setFontFiles] = useState<File[]>([]);
-  const [submitting, setSubmitting] = useState(false);
-
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -94,10 +68,10 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
       setLoading(false);
     }
   }, []);
-
   useEffect(() => void load(), [load]);
-
   const packs = res?.slide_packs ?? [];
+  const [scopeFilter, setScopeFilter] = useState<"all" | SlidePackScope>("all");
+  const [query, setQuery] = useState("");
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return packs.filter((p) => {
@@ -108,7 +82,6 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
       return hay.includes(q);
     });
   }, [packs, scopeFilter, query]);
-
   const counts = useMemo(
     () => ({
       all: packs.length,
@@ -119,14 +92,15 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
     }),
     [packs],
   );
-
   const canCreate = Boolean(
     res?.can_manage_global ||
     (res?.manageable_divisions.length ?? 0) > 0 ||
     (res?.manageable_groups.length ?? 0) > 0 ||
     spaces.length > 0,
   );
-
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, SlidePackDetail>>({});
+  const [iconQuery, setIconQuery] = useState("");
   async function toggleExpand(packId: string) {
     if (expandedId === packId) {
       setExpandedId(null);
@@ -143,7 +117,8 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
       }
     }
   }
-
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   async function handleSetDefault(pack: SlidePack, nextDefault: boolean) {
     setBusyId(pack.pack_id);
     setError(null);
@@ -165,7 +140,6 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
       setBusyId(null);
     }
   }
-
   async function handleToggleEnabled(pack: SlidePack) {
     setBusyId(pack.pack_id);
     setError(null);
@@ -178,7 +152,6 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
       setBusyId(null);
     }
   }
-
   async function handleArchive(pack: SlidePack) {
     setBusyId(pack.pack_id);
     setError(null);
@@ -193,7 +166,22 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
       setBusyId(null);
     }
   }
-
+  const [showCreate, setShowCreate] = useState(false);
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [spaceId, setSpaceId] = useState("");
+  const [whenToUse, setWhenToUse] = useState("");
+  const [description, setDescription] = useState("");
+  const [brandName, setBrandName] = useState("");
+  const [footerText, setFooterText] = useState("");
+  const [logoPosition, setLogoPosition] = useState<LogoPosition>("top_right");
+  const [isDefault, setIsDefault] = useState(false);
+  const [templateFile, setTemplateFile] = useState<File | null>(null);
+  const [logoLightFile, setLogoLightFile] = useState<File | null>(null);
+  const [logoDarkFile, setLogoDarkFile] = useState<File | null>(null);
+  const [fontFiles, setFontFiles] = useState<File[]>([]);
+  const [submitting, setSubmitting] = useState(false);
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     if (!templateFile) {
@@ -254,7 +242,6 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
       setSubmitting(false);
     }
   }
-
   return (
     <div className="flex flex-col gap-4" data-testid="admin-slide-packs-tab">
       <div className="flex flex-wrap items-start justify-between gap-3">

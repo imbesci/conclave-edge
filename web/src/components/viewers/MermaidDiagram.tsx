@@ -860,15 +860,12 @@ async function rasterizeSvgToBlob(svg: SVGSVGElement, mimeType: "image/png" | "i
 export const MermaidDiagram = forwardRef<MermaidDiagramHandle, { code: string; title?: string }>(
   function MermaidDiagram({ code, title }, ref) {
     const parsed = useMemo(() => parseMermaid(code), [code]);
-    const [showSource, setShowSource] = useState(false);
-    const svgRef = useRef<SVGSVGElement>(null);
-
     const fileSlug =
       (title || "diagram")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "") || "diagram";
-
+    const svgRef = useRef<SVGSVGElement>(null);
     useImperativeHandle(
       ref,
       () => ({
@@ -887,14 +884,12 @@ export const MermaidDiagram = forwardRef<MermaidDiagramHandle, { code: string; t
       }),
       [],
     );
-
     const exportSvg = () => {
       const svg = svgRef.current;
       if (!svg) return;
       const { xml } = buildStandaloneSvg(svg, true);
       triggerBlobDownload(new Blob([xml], { type: "image/svg+xml;charset=utf-8" }), `${fileSlug}.svg`);
     };
-
     const exportRaster = async (fmt: "png" | "jpeg") => {
       const svg = svgRef.current;
       if (!svg) return;
@@ -905,7 +900,7 @@ export const MermaidDiagram = forwardRef<MermaidDiagramHandle, { code: string; t
         toast.error((err as Error).message || `Could not export ${fmt.toUpperCase()}.`);
       }
     };
-
+    const [showSource, setShowSource] = useState(false);
     return (
       <div className="mermaid-card" data-testid="conclave-mermaid">
         <div className="chart-head">

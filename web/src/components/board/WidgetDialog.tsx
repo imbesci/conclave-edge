@@ -104,12 +104,8 @@ export function WidgetDialog({
   const [sources, setSources] = useState<WidgetSources | null>(null);
   const [problem, setProblem] = useState("");
   const [draft, setDraft] = useState<WidgetDraft | null>(null);
-  const [offers, setOffers] = useState<OriginDraft[] | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
-  const [shared, setShared] = useState<WidgetShare[] | null>(null);
   const [share, setShare] = useState<WidgetShare>();
-  const [busy, setBusy] = useState(false);
-
   useEffect(() => {
     if (!open) return;
     setProblem("");
@@ -128,7 +124,6 @@ export function WidgetDialog({
       .then(setSources)
       .catch((err) => setProblem((err as Error).message || "Couldn't load what there is to show."));
   }, [open, widget]);
-
   const pickShared = (s: WidgetShare, fields: WidgetSources["fields"]) => {
     if (!s.content || s.kind === "board") return;
     setShare(s);
@@ -140,6 +135,7 @@ export function WidgetDialog({
     setDraft(s.kind === "layout" ? draftFromLayout(s.content!, fields) : s.content);
   };
   const browsing = open && !widget && !from;
+  const [shared, setShared] = useState<WidgetShare[] | null>(null);
   useEffect(() => {
     if (!browsing) return;
     let live = true;
@@ -163,7 +159,6 @@ export function WidgetDialog({
     if (found) pickShared(found, sources.fields);
     else setProblem("This widget isn't shared with you, or not any more.");
   }, [browsing, shareId, shared, sources]);
-
   const origin = from && JSON.stringify(from);
   const pick = (offer: OriginDraft) => {
     if (offer.problem !== undefined) return;
@@ -171,6 +166,7 @@ export function WidgetDialog({
     setNotes(offer.notes);
     setDraft({ title, spec, size, refresh_minutes });
   };
+  const [offers, setOffers] = useState<OriginDraft[] | null>(null);
   useEffect(() => {
     if (!open || !origin) return;
     let live = true;
@@ -194,7 +190,7 @@ export function WidgetDialog({
       live = false;
     };
   }, [open, origin]);
-
+  const [busy, setBusy] = useState(false);
   const save = async (d: WidgetDraft) => {
     setBusy(true);
     try {
@@ -203,7 +199,6 @@ export function WidgetDialog({
       setBusy(false);
     }
   };
-
   const title = widget ? "Edit widget" : from ? "Add to Home" : draft ? "New widget" : "Add a widget";
   return (
     <Modal

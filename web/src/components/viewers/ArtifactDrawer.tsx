@@ -185,12 +185,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
 ) {
   const { me: ctxMe, closed: ctxClosed } = useSpace();
   const me = meProp || ctxMe;
-  const [fetchedPeople, setFetchedPeople] = useState<Person[]>([]);
   const [fetchedClosed, setFetchedClosed] = useState(false);
   const closed = Boolean(ctxClosed) || fetchedClosed;
   const roomContext = useMemo(() => ({ spaceId, me, closed }), [spaceId, me, closed]);
-  const drawerRef = useRef<HTMLElement>(null);
-
+  const [fetchedPeople, setFetchedPeople] = useState<Person[]>([]);
   useEffect(() => {
     if ((people && people.length > 0) || !spaceId) {
       setFetchedPeople([]);
@@ -213,65 +211,24 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       alive = false;
     };
   }, [spaceId, people]);
-
   const effectivePeople = people && people.length > 0 ? people : fetchedPeople;
-  const officeRef = useRef<OfficeViewerHandle>(null);
-  const directEditorRef = useRef<DirectEditorHandle>(null);
-  const embeddedDiagramRef = useRef<EmbeddedDiagramPanelHandle>(null);
-  const mermaidRef = useRef<MermaidDiagramHandle>(null);
   const canInlineVisuals = useFeature("inline_visuals");
   const canDiagrams = useFeature("diagrams");
   const canInBrowserEditing = useFeature("in_browser_editing");
   const canDocReview = useFeature("document_review");
   const canVerification = useFeature("verification");
-  const loadSeqRef = useRef(0);
-  const quoteMissedRef = useRef(-1);
-
-  const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
   const detailRef = useRef<ArtifactDetail | undefined>(undefined);
+  const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
   detailRef.current = detail;
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [tab, setTab] = useState<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">(
-    "preview",
-  );
-  const [officeAlive, setOfficeAlive] = useState(false);
-  const [directEditorAlive, setDirectEditorAlive] = useState(false);
-
   const [loadedText, setLoadedText] = useState<string | null>(null);
   const textContent = loadedText ?? "";
-  const [textInexact, setTextInexact] = useState(false);
-  const [failedContentId, setFailedContentId] = useState<string | null>(null);
-  const [contentTry, setContentTry] = useState(0);
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const [contentLoading, setContentLoading] = useState(false);
-
-  const [blocks, setBlocks] = useState<DocumentBlock[]>([]);
-  const [trackedChanges, setTrackedChanges] = useState<TrackedChange[]>([]);
-  const [trackedLoading, setTrackedLoading] = useState(false);
-  const [reviews, setReviews] = useState<ArtifactReview[]>([]);
-  const reviewsRef = useRef<ArtifactReview[]>([]);
-  const [pendingAnchor, setPendingAnchor] = useState<ReviewAnchor | null>(null);
-  const [selectedCommentId, setSelectedCommentId] = useState<string | null>(initialCommentId ?? null);
-  const [focusAnchor, setFocusAnchor] = useState<ReviewAnchor | null>(null);
-
-  const [drawerWidth, setDrawerWidth] = useState<number>(() => readInitialWidth(layout === "panel"));
-  const [maxDrawerWidth, setMaxDrawerWidth] = useState<number>(1100);
-  const [overlayMode, setOverlayMode] = useState<boolean>(false);
-  const [resizing, setResizing] = useState(false);
-
-  const [reviseOpen, setReviseOpen] = useState(false);
-  const [revisePrompt, setRevisePrompt] = useState("");
-  const [reviseRole, setReviseRole] = useState<ReviewRole>("lead");
-  const [includeComments, setIncludeComments] = useState(true);
-  const [revising, setRevising] = useState(false);
   const [selectedDiagramElements, setSelectedDiagramElements] = useState<SelectedDiagramElement[]>([]);
-  const [scopeDiagramSelection, setScopeDiagramSelection] = useState(true);
-
   useEffect(() => {
     setSelectedDiagramElements([]);
   }, [artifactId]);
-
+  const officeRef = useRef<OfficeViewerHandle>(null);
+  const directEditorRef = useRef<DirectEditorHandle>(null);
+  const embeddedDiagramRef = useRef<EmbeddedDiagramPanelHandle>(null);
   const getDirtyReason = useCallback((): string | null => {
     if (officeRef.current?.hasUnsavedChanges()) {
       return "You have unsaved edits in the Office document.";
@@ -284,14 +241,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     }
     return null;
   }, []);
-
   const ifDocDiscardable = useCallback(
     (proceed: () => void) => ifDiscardable(proceed, getDirtyReason),
     [getDirtyReason],
   );
-
   useImperativeHandle(ref, () => ({ ifDiscardable: ifDocDiscardable }), [ifDocDiscardable]);
-
+  const drawerRef = useRef<HTMLElement>(null);
   const computeBounds = useCallback(() => {
     if (layout === "panel") return { maxW: Math.max(320, window.innerWidth), shouldOverlay: false };
     const shellW =
@@ -304,7 +259,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       : Math.max(MIN_WIDTH, Math.min(1200, shellW - minChatW));
     return { maxW, shouldOverlay };
   }, [layout]);
-
+  const [drawerWidth, setDrawerWidth] = useState<number>(() => readInitialWidth(layout === "panel"));
+  const [maxDrawerWidth, setMaxDrawerWidth] = useState<number>(1100);
   const persistWidth = useCallback(
     (w: number) => {
       const { maxW } = computeBounds();
@@ -320,7 +276,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     },
     [computeBounds, layout],
   );
-
+  const [overlayMode, setOverlayMode] = useState<boolean>(false);
   useEffect(() => {
     if (layout === "embedded") return;
     const syncBounds = () => {
@@ -339,7 +295,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       ro?.disconnect();
     };
   }, [computeBounds, layout]);
-
+  const [resizing, setResizing] = useState(false);
   const startResize = (e: React.PointerEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -354,10 +310,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
   };
-
-  const [full, setFull] = useState(false);
   const onFullChangeRef = useRef(onFullChange);
   onFullChangeRef.current = onFullChange;
+  const [full, setFull] = useState(false);
   useEffect(() => {
     onFullChangeRef.current?.(full);
   }, [full]);
@@ -380,11 +335,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       window.removeEventListener("keydown", onKey, true);
     };
   }, [full, layout]);
-
   const requestClose = useCallback(() => {
     ifDocDiscardable(onClose);
   }, [ifDocDiscardable, onClose]);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (escapeDisabled || e.defaultPrevented) return;
@@ -398,7 +351,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [escapeDisabled, requestClose]);
-
+  const loadSeqRef = useRef(0);
   const refreshComments = useCallback(async () => {
     const seq = loadSeqRef.current;
     invalidateArtifactDetail(artifactId);
@@ -408,7 +361,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setDetail((d) => (d ? { ...d, comments: fresh } : d));
     } catch {}
   }, [spaceId, artifactId]);
-
+  const [reviews, setReviews] = useState<ArtifactReview[]>([]);
+  const reviewsRef = useRef<ArtifactReview[]>([]);
   const refreshReviews = useCallback(async () => {
     const seq = loadSeqRef.current;
     try {
@@ -426,12 +380,25 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       reviewsRef.current = fresh;
     } catch {}
   }, [spaceId, artifactId]);
-
   const refreshCommentsRef = useRef(refreshComments);
   refreshCommentsRef.current = refreshComments;
   const refreshReviewsRef = useRef(refreshReviews);
   refreshReviewsRef.current = refreshReviews;
-
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [tab, setTab] = useState<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">(
+    "preview",
+  );
+  const [officeAlive, setOfficeAlive] = useState(false);
+  const [directEditorAlive, setDirectEditorAlive] = useState(false);
+  const [textInexact, setTextInexact] = useState(false);
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [blocks, setBlocks] = useState<DocumentBlock[]>([]);
+  const [trackedChanges, setTrackedChanges] = useState<TrackedChange[]>([]);
+  const [trackedLoading, setTrackedLoading] = useState(false);
+  const [pendingAnchor, setPendingAnchor] = useState<ReviewAnchor | null>(null);
+  const [selectedCommentId, setSelectedCommentId] = useState<string | null>(initialCommentId ?? null);
+  const [focusAnchor, setFocusAnchor] = useState<ReviewAnchor | null>(null);
   useEffect(() => {
     if (!spaceId || !artifactId) return;
     const seq = ++loadSeqRef.current;
@@ -576,7 +543,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     highlight,
     jump,
   ]);
-
+  const quoteMissedRef = useRef(-1);
   const showWordsInstead = (art: Artifact) => {
     if (quoteMissedRef.current === loadSeqRef.current) return;
     quoteMissedRef.current = loadSeqRef.current;
@@ -584,8 +551,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
   };
   const showWordsInsteadRef = useRef(showWordsInstead);
   showWordsInsteadRef.current = showWordsInstead;
-
   const loadedArtifact = detail?.artifact;
+  const [failedContentId, setFailedContentId] = useState<string | null>(null);
+  const [contentTry, setContentTry] = useState(0);
+  const [contentLoading, setContentLoading] = useState(false);
   useEffect(() => {
     const art = loadedArtifact;
     if (!art || art.artifact_id !== artifactId) return;
@@ -641,18 +610,15 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setContentLoading(false);
     };
   }, [artifactId, loadedArtifact, tab, blobUrl, loadedText, contentTry]);
-
   useEffect(() => {
     if (!blobUrl) return;
     return () => URL.revokeObjectURL(blobUrl);
   }, [blobUrl]);
-
   useEffect(() => {
     if (liveRefreshTick === 0 || !detailRef.current) return;
     void refreshCommentsRef.current();
     void refreshReviewsRef.current();
   }, [liveRefreshTick]);
-
   const pollMs = reviews.some((r) => r.status === "running" || r.status === "applying")
     ? 2000
     : reviews.some((r) => r.status === "ready")
@@ -665,7 +631,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       void refreshComments();
     }, pollMs);
   }, [pollMs, refreshReviews, refreshComments]);
-
   const artifact = detail?.artifact;
   const versions = detail?.versions ?? [];
   const chunks = detail?.chunks ?? [];
@@ -678,19 +643,16 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
   const isOffice = mode === "docx" || mode === "xlsx" || mode === "pptx";
   const textFailed = mode !== "image" && failedContentId === artifactId;
   const canDirectEdit = canInBrowserEditing && DIRECT_EDIT_MODES.has(mode) && !contentLoading && !closed;
-
   const chartSpec: ChartSpec | undefined = useMemo(() => {
     if (mode !== "chart" || !textContent) return undefined;
     return parseChartSpec(textContent) ?? undefined;
   }, [mode, textContent]);
-
   const prevVersion = useMemo(() => {
     if (!artifact || versions.length < 2) return undefined;
     const sorted = [...versions].sort((a, b) => a.version - b.version);
     const idx = sorted.findIndex((v) => v.artifact_id === artifact.artifact_id);
     return idx > 0 ? sorted[idx - 1] : undefined;
   }, [artifact, versions]);
-
   const handleSwitchTab = useCallback(
     (next: typeof tab, then?: () => void) => {
       if (next === tab) {
@@ -719,7 +681,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     },
     [tab, isOffice, canDirectEdit, officeAlive, directEditorAlive, ifDocDiscardable],
   );
-
   const handleSwitchVersion = (nextId: string) => {
     if (nextId === artifactId) return;
     ifDocDiscardable(() => {
@@ -728,7 +689,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       onSelectArtifact(nextId);
     });
   };
-
   const handleRequestComment = useCallback(
     (anchor: ReviewAnchor) => {
       setPendingAnchor(anchor);
@@ -736,9 +696,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     },
     [handleSwitchTab],
   );
-
   const onRequestComment = closed || !canDocReview ? undefined : handleRequestComment;
-
   const handleClickCommentMark = useCallback(
     (commentId: string) => {
       if (!canDocReview) return;
@@ -747,7 +705,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     },
     [canDocReview, handleSwitchTab],
   );
-
   useEffect(() => {
     if (tab === "edit" && !canInBrowserEditing) {
       setDirectEditorAlive(false);
@@ -758,7 +715,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setTab("preview");
     }
   }, [tab, canInBrowserEditing, canDocReview, canVerification]);
-
   const handleSelectComment = useCallback(
     (comment: ArtifactComment) => {
       setSelectedCommentId(comment.comment_id);
@@ -769,7 +725,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     },
     [handleSwitchTab],
   );
-
+  const [reviseOpen, setReviseOpen] = useState(false);
+  const [revisePrompt, setRevisePrompt] = useState("");
+  const [reviseRole, setReviseRole] = useState<ReviewRole>("lead");
+  const [includeComments, setIncludeComments] = useState(true);
+  const [revising, setRevising] = useState(false);
+  const [scopeDiagramSelection, setScopeDiagramSelection] = useState(true);
   const submitRevision = async (instructionOverride?: string) => {
     const rawInstruction = (instructionOverride ?? revisePrompt).trim();
     if (!rawInstruction || revising) return;
@@ -799,7 +760,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setRevising(false);
     }
   };
-
+  const mermaidRef = useRef<MermaidDiagramHandle>(null);
   const handleDownloadVisual = async (fmt: "png" | "jpeg") => {
     if (!artifact) return;
     if (tab !== "preview") {
@@ -831,13 +792,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       toast.error((err as Error).message || `Could not export ${fmt.toUpperCase()}.`);
     }
   };
-
   const toggleExpand = () => {
     const { maxW } = computeBounds();
     const wide = Math.max(MIN_WIDTH, maxW);
     persistWidth(drawerWidth >= wide - 40 ? Math.min(DEFAULT_WIDTH, maxW) : wide);
   };
-
   return (
     <SpaceContext value={roomContext}>
       <aside

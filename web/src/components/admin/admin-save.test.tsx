@@ -264,15 +264,13 @@ describe("saving platform settings", () => {
 
   it("marks an enabled model that can't run here, and asks again after a save", async () => {
     const models = (unavailable: string[]) =>
-      vi
-        .spyOn(api, "models")
-        .mockResolvedValue({
-          provider: "bedrock",
-          default_model: "",
-          specialist_model: "",
-          models: [],
-          unavailable,
-        });
+      vi.spyOn(api, "models").mockResolvedValue({
+        provider: "bedrock",
+        default_model: "",
+        specialist_model: "",
+        models: [],
+        unavailable,
+      });
     const bedrock = { model_provider: "bedrock", lead_model: "bed.rock-v1:0" } as const;
     models(["bed.rock-v1:0"]);
     const { rerender } = render(tab(config(bedrock)));

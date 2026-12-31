@@ -131,14 +131,10 @@ export function MemoryPreflightDrawer({
   onClose,
   onManageMemories,
 }: MemoryPreflightDrawerProps) {
+  const effectivePrompt = (prompt ?? draftText ?? "").trim() || undefined;
   const [data, setData] = useState<EligibleMemoriesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [exclusionsOpen, setExclusionsOpen] = useState(false);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-
-  const effectivePrompt = (prompt ?? draftText ?? "").trim() || undefined;
-
   const load = useCallback(async () => {
     if (!open) return;
     setLoading(true);
@@ -155,11 +151,10 @@ export function MemoryPreflightDrawer({
       setLoading(false);
     }
   }, [open, spaceId, threadRootId, effectivePrompt]);
-
   useEffect(() => {
     void load();
   }, [load]);
-
+  const panelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!open) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -200,9 +195,8 @@ export function MemoryPreflightDrawer({
       previouslyFocused?.focus();
     };
   }, [open, onClose]);
-
+  const [exclusionsOpen, setExclusionsOpen] = useState(false);
   if (!open) return null;
-
   const drawerContent = (
     <div
       role="dialog"
@@ -508,6 +502,5 @@ export function MemoryPreflightDrawer({
       </div>
     </div>
   );
-
   return typeof document !== "undefined" ? createPortal(drawerContent, document.body) : drawerContent;
 }

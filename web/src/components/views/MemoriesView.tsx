@@ -60,59 +60,8 @@ const VALID_TABS = new Set<MemoriesTab>([
 export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }: MemoriesViewProps) {
   const startTab: MemoriesTab =
     initialTab && VALID_TABS.has(initialTab as MemoriesTab) ? (initialTab as MemoriesTab) : "personal";
-  const [tab, setTab] = useState<MemoriesTab>(startTab);
-  const [scopeFilter, setScopeFilter] = useState<PersonalScopeFilter>("all");
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [memories, setMemories] = useState<GovernedMemory[]>([]);
-  const [shares, setShares] = useState<{ incoming: MemoryShare[]; outgoing: MemoryShare[] }>({
-    incoming: [],
-    outgoing: [],
-  });
-  const [requests, setRequests] = useState<MemoryChangeRequest[]>([]);
-  const [attestedReqs, setAttestedReqs] = useState<Record<string, boolean>>({});
-  const loadSeqRef = useRef(0);
-  const [autoEnabled, setAutoEnabled] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(focusMemoryId ?? null);
-  const [detail, setDetail] = useState<MemoryDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-
-  const [creating, setCreating] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newBody, setNewBody] = useState("");
-  const [newKind, setNewKind] = useState<MemoryKind>("preference");
-  const [newAuthority, setNewAuthority] = useState<MemoryAuthority>("directive");
-  const [newSubjectKey, setNewSubjectKey] = useState("");
-  const [newKeywords, setNewKeywords] = useState("");
-  const [newOptIn, setNewOptIn] = useState(false);
-  const [savingNew, setSavingNew] = useState(false);
-
-  const [editing, setEditing] = useState(false);
-  const [editTitle, setEditTitle] = useState("");
-  const [editBody, setEditBody] = useState("");
-  const [editKeywords, setEditKeywords] = useState("");
-  const [editAuthority, setEditAuthority] = useState<MemoryAuthority>("directive");
-  const [editOptIn, setEditOptIn] = useState(false);
-  const [savingEdit, setSavingEdit] = useState(false);
-  const [promotingPersonal, setPromotingPersonal] = useState(false);
-
-  const [shareOpen, setShareOpen] = useState(false);
-  const [shareRecipients, setShareRecipients] = useState("");
-  const [shareNote, setShareNote] = useState("");
-  const [sharing, setSharing] = useState(false);
-
-  const [publishOpen, setPublishOpen] = useState(false);
-  const [publishKind, setPublishKind] = useState<
-    "publish_division" | "publish_space" | "upgrade_room_directive"
-  >("publish_division");
-  const [publishTargetId, setPublishTargetId] = useState("");
-  const [publishAuthority, setPublishAuthority] = useState<MemoryAuthority>("directive");
-  const [publishRationale, setPublishRationale] = useState("");
-  const [publishing, setPublishing] = useState(false);
-  const [divisions, setDivisions] = useState<Array<{ division_id: string; display_name: string }>>([]);
-  const [people, setPeople] = useState<Person[]>([]);
-
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -122,7 +71,16 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     const timer = window.setTimeout(() => setDebouncedQuery(trimmed), 250);
     return () => window.clearTimeout(timer);
   }, [query]);
-
+  const [memories, setMemories] = useState<GovernedMemory[]>([]);
+  const [shares, setShares] = useState<{ incoming: MemoryShare[]; outgoing: MemoryShare[] }>({
+    incoming: [],
+    outgoing: [],
+  });
+  const [requests, setRequests] = useState<MemoryChangeRequest[]>([]);
+  const loadSeqRef = useRef(0);
+  const [autoEnabled, setAutoEnabled] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [editAuthority, setEditAuthority] = useState<MemoryAuthority>("directive");
   const loadAll = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     setLoading(true);
@@ -148,21 +106,21 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       if (loadSeqRef.current === seq) setLoading(false);
     }
   }, [debouncedQuery]);
-
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
-
+  const [tab, setTab] = useState<MemoriesTab>(startTab);
   useEffect(() => {
     if (initialTab && VALID_TABS.has(initialTab as MemoriesTab)) {
       setTab(initialTab as MemoriesTab);
     }
   }, [initialTab]);
-
+  const [selectedId, setSelectedId] = useState<string | null>(focusMemoryId ?? null);
   useEffect(() => {
     if (focusMemoryId) setSelectedId(focusMemoryId);
   }, [focusMemoryId]);
-
+  const [divisions, setDivisions] = useState<Array<{ division_id: string; display_name: string }>>([]);
+  const [people, setPeople] = useState<Person[]>([]);
   useEffect(() => {
     void api
       .divisions?.()
@@ -173,7 +131,15 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       .then((p) => setPeople(p ?? []))
       .catch(() => undefined);
   }, []);
-
+  const [detail, setDetail] = useState<MemoryDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [editKeywords, setEditKeywords] = useState("");
+  const [editOptIn, setEditOptIn] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
   const loadDetail = useCallback(async (id: string) => {
     setDetailLoading(true);
     setEditing(false);
@@ -194,12 +160,10 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       setDetailLoading(false);
     }
   }, []);
-
   useEffect(() => {
     if (selectedId) void loadDetail(selectedId);
     else setDetail(null);
   }, [selectedId, loadDetail]);
-
   const personalMemories = useMemo(
     () =>
       memories.filter(
@@ -241,7 +205,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     [memories],
   );
   const pendingRequests = useMemo(() => requests.filter((r) => r.status === "pending"), [requests]);
-
+  const [scopeFilter, setScopeFilter] = useState<PersonalScopeFilter>("all");
   const visibleMemories = useMemo(() => {
     if (tab === "personal") {
       if (scopeFilter === "personal") {
@@ -257,7 +221,15 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     if (tab === "candidates") return candidateMemories;
     return [];
   }, [tab, scopeFilter, personalMemories, spaceMemories, divisionMemories, candidateMemories]);
-
+  const [creating, setCreating] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newBody, setNewBody] = useState("");
+  const [newKind, setNewKind] = useState<MemoryKind>("preference");
+  const [newAuthority, setNewAuthority] = useState<MemoryAuthority>("directive");
+  const [newSubjectKey, setNewSubjectKey] = useState("");
+  const [newKeywords, setNewKeywords] = useState("");
+  const [newOptIn, setNewOptIn] = useState(false);
+  const [savingNew, setSavingNew] = useState(false);
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newBody.trim() || savingNew) return;
@@ -292,7 +264,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       setSavingNew(false);
     }
   };
-
+  const [promotingPersonal, setPromotingPersonal] = useState(false);
   const handlePromoteSessionToPersonal = async (d: MemoryDetail) => {
     if (promotingPersonal) return;
     setPromotingPersonal(true);
@@ -316,7 +288,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       setPromotingPersonal(false);
     }
   };
-
+  const [savingEdit, setSavingEdit] = useState(false);
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detail || savingEdit) return;
@@ -342,7 +314,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       setSavingEdit(false);
     }
   };
-
   const handleConfirmCandidate = async (m: GovernedMemory) => {
     let confirmUntrusted = false;
     if (m.untrusted) {
@@ -364,7 +335,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       toast.error((err as Error).message || "Could not confirm memory");
     }
   };
-
   const handleUndo = async (m: GovernedMemory) => {
     try {
       const res = await memoriesApi.undo(m.memory_id);
@@ -375,7 +345,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       toast.error((err as Error).message || "Could not undo memory");
     }
   };
-
   const handleDelete = async (m: GovernedMemory) => {
     const scopeNote =
       m.scope === "personal" || m.scope === "session"
@@ -397,7 +366,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       toast.error((err as Error).message || "Could not delete memory");
     }
   };
-
+  const [shareRecipients, setShareRecipients] = useState("");
+  const [shareNote, setShareNote] = useState("");
+  const [sharing, setSharing] = useState(false);
   const handleShareSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detail || sharing) return;
@@ -423,7 +394,13 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       setSharing(false);
     }
   };
-
+  const [publishKind, setPublishKind] = useState<
+    "publish_division" | "publish_space" | "upgrade_room_directive"
+  >("publish_division");
+  const [publishTargetId, setPublishTargetId] = useState("");
+  const [publishAuthority, setPublishAuthority] = useState<MemoryAuthority>("directive");
+  const [publishRationale, setPublishRationale] = useState("");
+  const [publishing, setPublishing] = useState(false);
   const handlePublishSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detail || publishing) return;
@@ -448,7 +425,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       setPublishing(false);
     }
   };
-
   const handleRespondShare = async (sh: MemoryShare, action: "accept" | "reaccept" | "decline" | "mute") => {
     try {
       await memoriesApi.respondShare(sh.share_id, action);
@@ -464,7 +440,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       toast.error((err as Error).message || "Could not update share");
     }
   };
-
+  const [attestedReqs, setAttestedReqs] = useState<Record<string, boolean>>({});
   const handleDecideRequest = async (req: MemoryChangeRequest, allow: boolean) => {
     const needsAttest = req.request_kind !== "remove_active";
     if (allow && needsAttest && !attestedReqs[req.request_id]) {
@@ -482,11 +458,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       toast.error((err as Error).message || "Could not decide request");
     }
   };
-
   const nonPersonalSpaces = useMemo(() => spaces.filter((s) => s.kind !== "personal" && !s.closed), [spaces]);
   const detailDerived = detail ? isTitleDerivedFromBody(detail.title, detail.body) : false;
   const detailScope = detail ? memoryScopeMeta(detail.effective_scope || detail.scope) : null;
-
   return (
     <Page
       testId="conclave-memories-view"

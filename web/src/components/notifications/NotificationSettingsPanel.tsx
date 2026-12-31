@@ -107,24 +107,17 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
   const canExternalNotifications = useFeature("external_notifications");
   const canTeams = useFeature("microsoft_teams");
   const canDigest = useFeature("digest");
-  const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [pushEndpoint, setPushEndpoint] = useState<string | null>(null);
-  const [pushBusy, setPushBusy] = useState(false);
-  const [unlinking, setUnlinking] = useState<string | null>(null);
-
   const patch = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
-
+  const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const hydrate = useCallback((s: NotificationSettings) => {
     setSettings(s);
     setDraft(toDraft(s));
   }, []);
-
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [pushEndpoint, setPushEndpoint] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -142,11 +135,9 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
       setLoading(false);
     }
   }, [hydrate, me]);
-
   useEffect(() => {
     void load();
   }, [load]);
-
   const timeZones = useMemo(() => getTimeZones(draft?.time_zone ?? "UTC"), [draft?.time_zone]);
   const rawChannels = settings?.channels ?? [];
   const availableChannels = canExternalNotifications
@@ -156,7 +147,6 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
   const chatOffers = canTeams
     ? rawChannels.filter((c): c is typeof c & { id: "teams" } => c.id === "teams")
     : [];
-
   const toggleMatrix = (catId: string, ch: OutsideChannel) =>
     setDraft((prev) =>
       prev
@@ -172,7 +162,8 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
           }
         : prev,
     );
-
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving || !draft) return;
@@ -193,7 +184,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
       setSaving(false);
     }
   };
-
+  const [pushBusy, setPushBusy] = useState(false);
   const handleTogglePush = async () => {
     if (!settings?.push_key || pushBusy) return;
     setPushBusy(true);
@@ -216,7 +207,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
       setPushBusy(false);
     }
   };
-
+  const [unlinking, setUnlinking] = useState<string | null>(null);
   const handleUnlinkChat = async (provider: "teams") => {
     const label = CHANNEL_LABELS[provider];
     if (
@@ -240,7 +231,6 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
       setUnlinking(null);
     }
   };
-
   if (loading && !settings) {
     return (
       <div className="empty-card" aria-live="polite">
@@ -249,7 +239,6 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
       </div>
     );
   }
-
   if (error) {
     return (
       <div className="alert-box flex flex-wrap items-center justify-between gap-3" role="alert">
@@ -260,12 +249,9 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
       </div>
     );
   }
-
   if (!settings || !draft) return null;
-
   const permDenied =
     typeof window !== "undefined" && "Notification" in window && Notification.permission === "denied";
-
   return (
     <form
       onSubmit={(e) => void handleSave(e)}

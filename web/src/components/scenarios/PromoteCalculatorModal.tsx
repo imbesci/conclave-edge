@@ -38,7 +38,8 @@ export function PromoteCalculatorModal({
         : sharedSpaces.length > 0
           ? "space"
           : "global";
-
+  const figuresBefore = (calculator.required_for ?? []).join(", ");
+  const [submitting, setSubmitting] = useState(false);
   const [targetScope, setTargetScope] = useState<PromotionScope>(initialScope);
   const [targetDivisionId, setTargetDivisionId] = useState(
     calculator.division_id || divisions[0]?.division_id || "",
@@ -46,15 +47,6 @@ export function PromoteCalculatorModal({
   const [targetGroupId, setTargetGroupId] = useState(calculator.group_id || groups[0]?.group_id || "");
   const [targetSpaceId, setTargetSpaceId] = useState(calculator.space_id || sharedSpaces[0]?.space_id || "");
   const [targetSlug, setTargetSlug] = useState(calculator.slug);
-  const [whenToUse, setWhenToUse] = useState(calculator.when_to_use || "");
-  const [desiredDiscoverable, setDesiredDiscoverable] = useState(
-    isEnableDiscovery ? true : calculator.agent_discoverable,
-  );
-  const figuresBefore = (calculator.required_for ?? []).join(", ");
-  const [figures, setFigures] = useState(figuresBefore);
-  const [rationale, setRationale] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
   const canSubmit =
     !submitting &&
     Boolean(targetSlug.trim()) &&
@@ -62,7 +54,12 @@ export function PromoteCalculatorModal({
       (targetScope === "division" && Boolean(targetDivisionId)) ||
       (targetScope === "group" && Boolean(targetGroupId)) ||
       (targetScope === "space" && Boolean(targetSpaceId)));
-
+  const [whenToUse, setWhenToUse] = useState(calculator.when_to_use || "");
+  const [desiredDiscoverable, setDesiredDiscoverable] = useState(
+    isEnableDiscovery ? true : calculator.agent_discoverable,
+  );
+  const [figures, setFigures] = useState(figuresBefore);
+  const [rationale, setRationale] = useState("");
   const handleSubmit = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
@@ -99,7 +96,6 @@ export function PromoteCalculatorModal({
       setSubmitting(false);
     }
   };
-
   return (
     <ScDialog
       open

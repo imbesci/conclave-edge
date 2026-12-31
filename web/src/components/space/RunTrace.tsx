@@ -391,9 +391,6 @@ export function RunThinkingTrace({
   stepsUnavailable = false,
   onOpenChange,
 }: RunThinkingTraceProps) {
-  const [showToolDetails, setShowToolDetails] = useState(false);
-  const [openSubagentSteps, setOpenSubagentSteps] = useState<Record<string, boolean>>({});
-
   const draftPhase = draft?.phase;
   const writingTool = draft?.writing?.tool;
   const writingLines = draft?.writing?.lines;
@@ -401,7 +398,6 @@ export function RunThinkingTrace({
   const writingPreview = isActive && draftPhase === "writing" ? draft?.writing?.preview : undefined;
   const thinkingText = draft?.thinking ?? "";
   const quiet = useQuietFlag(isActive, draft?.updatedAt);
-
   const nestedItems = useMemo(() => nestSteps(steps, rootTaskId, subagents), [steps, rootTaskId, subagents]);
   const subagentRuns = useMemo(
     () =>
@@ -418,7 +414,6 @@ export function RunThinkingTrace({
     [nestedItems],
   );
   const hasSubagents = subagentRuns.length > 0;
-
   const writingSummary = useMemo(
     () =>
       writingTool != null && writingLines != null
@@ -426,7 +421,6 @@ export function RunThinkingTrace({
         : null,
     [writingTool, writingLines, writingChars],
   );
-
   const effectiveOutcome: RunOutcome =
     runOutcome ??
     (isActive
@@ -437,7 +431,6 @@ export function RunThinkingTrace({
           : "failed"
         : "done");
   const isRunFailed = !isActive && effectiveOutcome === "failed";
-
   const thinkingSteps = useMemo(
     () =>
       buildRunThinkingSteps(steps, {
@@ -464,17 +457,16 @@ export function RunThinkingTrace({
       hasSubagents,
     ],
   );
-
   const failedStepCount = useMemo(
     () => steps.filter((s) => !isStepRunning(s) && (s.status === "failed" || Boolean(s.error))).length,
     [steps],
   );
-
   const hasThinkingText = Boolean(thinkingText.trim());
   const isStopped =
     Boolean(stoppedLabel) || effectiveOutcome === "failed" || effectiveOutcome === "cancelled";
   const status = isActive ? "thinking" : isStopped ? "error" : "done";
-
+  const [showToolDetails, setShowToolDetails] = useState(false);
+  const [openSubagentSteps, setOpenSubagentSteps] = useState<Record<string, boolean>>({});
   if (
     !isActive &&
     !isStopped &&
@@ -485,25 +477,21 @@ export function RunThinkingTrace({
   ) {
     return null;
   }
-
   const subagentOpen: OpenSteps = {
     isOpen: (id) => Boolean(openSubagentSteps[id]),
     setOpen: (id, next) =>
       setOpenSubagentSteps((prev) => (Boolean(prev[id]) === next ? prev : { ...prev, [id]: next })),
   };
-
   const headerMeta =
     isRunFailed && failedStepCount > 0 ? (
       <span className="shrink-0 text-[12px] font-medium tabular-nums text-destructive dark:text-red-400">
         · {failedStepCount} failed
       </span>
     ) : undefined;
-
   const inspectableSteps = hasSubagents ? leadStepsOnly : steps;
   const hasExtraBody = Boolean(
     hasSubagents || writingPreview || hasThinkingText || inspectableSteps.length > 0 || lazyExpandable,
   );
-
   return (
     <div className="working-line-wrap">
       <ThinkingState

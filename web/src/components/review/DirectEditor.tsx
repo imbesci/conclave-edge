@@ -114,45 +114,28 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
   ref,
 ) {
   const isChart = mode === "chart";
-  const textAreaRef = useRef<HTMLTextAreaElement>(null);
-
-  const [title, setTitle] = useState(artifact.title || artifact.name);
   const [content, setContent] = useState(initialContent);
   const [chart, setChart] = useState<ChartSpec>(() =>
     isChart ? normalizeChartForEditor(initialContent) : normalizeChartForEditor(""),
   );
-  const [view, setView] = useState<"split" | "write" | "preview">(() =>
-    typeof window !== "undefined" && window.innerWidth <= 760 ? "write" : "split",
-  );
-  const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<{ reason: string; artifactId: string; version: number } | null>(
-    null,
-  );
-  const [comparing, setComparing] = useState(false);
-
   const serialized = useMemo(() => {
     if (!isChart) return content;
     return JSON.stringify(chart, null, 2);
   }, [isChart, content, chart]);
-
   const initialSerialized = useMemo(() => {
     if (!isChart) return initialContent;
     return JSON.stringify(normalizeChartForEditor(initialContent), null, 2);
   }, [isChart, initialContent]);
-
+  const [title, setTitle] = useState(artifact.title || artifact.name);
   const dirty = serialized !== initialSerialized || title.trim() !== (artifact.title || artifact.name).trim();
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
-
   useImperativeHandle(ref, () => ({ hasUnsavedChanges: () => dirtyRef.current }), []);
-
   useEffect(
     () => registerUnsavedSource(() => (dirtyRef.current ? "You have unsaved edits to this document." : null)),
     [],
   );
-
+  const textAreaRef = useRef<HTMLTextAreaElement>(null);
   const wrapSelection = (before: string, after = "", fallback = "text") => {
     const el = textAreaRef.current;
     if (!el) return;
@@ -166,7 +149,12 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
       el.setSelectionRange(start + before.length, start + before.length + selected.length);
     }, 0);
   };
-
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ reason: string; artifactId: string; version: number } | null>(
+    null,
+  );
   const save = async (overwrite = false) => {
     if (saving) return;
     setSaving(true);
@@ -199,7 +187,7 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
       setSaving(false);
     }
   };
-
+  const [comparing, setComparing] = useState(false);
   const compareWithLatest = async () => {
     if (!conflict || comparing) return;
     setComparing(true);
@@ -216,9 +204,7 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
       setComparing(false);
     }
   };
-
   const xKey = chart.xKey || "label";
-
   const addSeries = () => {
     if (chart.series.length >= 8) {
       toast.error("Charts support up to 8 series.");
@@ -235,7 +221,6 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
       data: prev.data.map((row) => ({ ...row, [key]: 0 })),
     }));
   };
-
   const removeSeries = (key: string) => {
     if (chart.series.length <= 1) return;
     setChart((prev) => ({
@@ -248,7 +233,6 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
       }),
     }));
   };
-
   const addRow = () => {
     if (chart.data.length >= 200) {
       toast.error("Charts support up to 200 data points.");
@@ -258,12 +242,13 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
     for (const s of chart.series) row[s.key] = 0;
     setChart((prev) => ({ ...prev, data: [...prev.data, row] }));
   };
-
   const removeRow = (rowIdx: number) => {
     if (chart.data.length <= 1) return;
     setChart((prev) => ({ ...prev, data: prev.data.filter((_, i) => i !== rowIdx) }));
   };
-
+  const [view, setView] = useState<"split" | "write" | "preview">(() =>
+    typeof window !== "undefined" && window.innerWidth <= 760 ? "write" : "split",
+  );
   return (
     <div className="flex h-full min-h-[460px] flex-col" data-testid="direct-editor">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--panel)] px-3 py-2">

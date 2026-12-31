@@ -61,18 +61,8 @@ export function ExtractedTextTab({
   const [win, setWin] = useState<FileTextWindow | null>(null);
   const [chunks, setChunks] = useState<FileTextChunk[]>(fallbackChunks);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState<"before" | "after" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pageInput, setPageInput] = useState(initialPage ? String(initialPage) : "");
-  const [findInput, setFindInput] = useState("");
-  const [activeFind, setActiveFind] = useState("");
-  const [matchIdx, setMatchIdx] = useState(0);
-  const [retrying, setRetrying] = useState(false);
-
   const reqSeqRef = useRef(0);
-  const movedRef = useRef(false);
-  const targetRef = useRef<HTMLDivElement>(null);
-
   const loadWindow = useCallback(
     async (opts: { page?: number; from_ord?: number; find?: string } = {}, fallbackOrd?: number | null) => {
       const seq = ++reqSeqRef.current;
@@ -111,7 +101,6 @@ export function ExtractedTextTab({
     },
     [spaceId, artifactId],
   );
-
   const initialWindowOpts = useMemo(() => {
     if (initialPage && initialPage >= 1) return { page: initialPage };
     const needle = highlight?.trim();
@@ -119,7 +108,11 @@ export function ExtractedTextTab({
     if (initialOrd != null && initialOrd >= 0) return { from_ord: Math.max(0, initialOrd - 1) };
     return {};
   }, [initialPage, initialOrd, highlight]);
-
+  const [pageInput, setPageInput] = useState(initialPage ? String(initialPage) : "");
+  const [findInput, setFindInput] = useState("");
+  const [activeFind, setActiveFind] = useState("");
+  const [matchIdx, setMatchIdx] = useState(0);
+  const movedRef = useRef(false);
   useEffect(() => {
     setPageInput(initialPage ? String(initialPage) : "");
     setFindInput("");
@@ -128,7 +121,6 @@ export function ExtractedTextTab({
     movedRef.current = false;
     void loadWindow(initialWindowOpts, initialOrd);
   }, [loadWindow, initialPage, initialOrd, initialWindowOpts]);
-
   const stillReading = win?.state === "waiting" || win?.state === "reading";
   const shownRef = useRef(chunks);
   shownRef.current = chunks;
@@ -169,9 +161,7 @@ export function ExtractedTextTab({
       stopPoll();
     };
   }, [stillReading, spaceId, artifactId, initialWindowOpts, initialOrd, loadWindow]);
-
   const activeHighlight = activeFind || highlight || null;
-
   const targetChunkId = useMemo(() => {
     if (!chunks.length) return undefined;
     if (activeHighlight) {
@@ -194,11 +184,11 @@ export function ExtractedTextTab({
     if (initialOrd != null && initialOrd >= 0) return chunks.find((c) => c.ord === initialOrd)?.chunk_id;
     return undefined;
   }, [chunks, activeHighlight, activeFind, initialPage, initialOrd, pageInput, win?.matches, matchIdx]);
-
+  const targetRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (targetChunkId) targetRef.current?.scrollIntoView({ block: "center" });
   }, [targetChunkId]);
-
+  const [retrying, setRetrying] = useState(false);
   const handleJumpPage = (e: React.FormEvent) => {
     e.preventDefault();
     const p = Number(pageInput);
@@ -207,7 +197,6 @@ export function ExtractedTextTab({
     setActiveFind("");
     void loadWindow({ page: p });
   };
-
   const handleFind = (e: React.FormEvent) => {
     e.preventDefault();
     const q = findInput.trim();
@@ -216,7 +205,6 @@ export function ExtractedTextTab({
     setMatchIdx(0);
     void loadWindow(q ? { find: q } : {});
   };
-
   const jumpToMatch = (idx: number) => {
     const matches = win?.matches ?? [];
     if (!matches.length) return;
@@ -224,7 +212,7 @@ export function ExtractedTextTab({
     setMatchIdx(bounded);
     void loadWindow({ from_ord: Math.max(0, matches[bounded]!.ord - 1), find: activeFind });
   };
-
+  const [loadingMore, setLoadingMore] = useState<"before" | "after" | null>(null);
   const loadEdge = async (dir: "before" | "after") => {
     if (!chunks.length || loadingMore) return;
     movedRef.current = true;
@@ -253,7 +241,6 @@ export function ExtractedTextTab({
       setLoadingMore(null);
     }
   };
-
   const handleReadAgain = async () => {
     if (retrying) return;
     setRetrying(true);
@@ -267,9 +254,7 @@ export function ExtractedTextTab({
       setRetrying(false);
     }
   };
-
   const maxPage = win?.page_count || win?.last_page_with_text || undefined;
-
   return (
     <div className="p-3.5 flex flex-col gap-2.5">
       <div className="flex flex-wrap gap-2 items-center p-2.5 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)]">

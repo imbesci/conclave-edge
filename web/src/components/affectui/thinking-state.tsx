@@ -215,17 +215,16 @@ const StepRow = memo(function StepRow({
   onSourceClick?: (source: ThinkingSource, step: ThinkingStep) => void;
   reducedMotion: boolean;
 }) {
-  const [showAllSources, setShowAllSources] = useState(false);
   const sources = useMemo(() => dedupeSources(step.sources), [step.sources]);
   const limit = normalizePositiveInt(step.maxVisibleSources, maxVisibleSources);
   const hasOverflow = sources.length > limit;
+  const [showAllSources, setShowAllSources] = useState(false);
   const visibleSources = showAllSources ? sources : sources.slice(0, limit);
   const hiddenCount = Math.max(0, sources.length - limit);
   const isSearchStep = step.kind === "search" || (step.kind === undefined && sources.length > 0);
   const hasLargeMarker = Boolean(step.icon || isSearchStep);
   const isActive = step.status === "active";
   const isError = step.status === "error";
-
   const renderRailMarker = () => {
     if (step.icon) {
       return (
@@ -279,7 +278,6 @@ const StepRow = memo(function StepRow({
     }
     return <span aria-hidden="true" className="h-[4.5px] w-[4.5px] rounded-full bg-muted-foreground/75" />;
   };
-
   return (
     <motion.li
       layout={reducedMotion ? false : "position"}
@@ -422,16 +420,12 @@ export function ThinkingState({
   const isDone = status === "done";
   const isError = status === "error";
   const maxVisibleSources = normalizePositiveInt(maxVisibleSourcesProp, 4);
-
-  const [openState, setOpenState] = useState(defaultOpen);
-  const [bodyAnimating, setBodyAnimating] = useState(false);
-
-  const prevStatusRef = useRef<ThinkingStateStatus>(status);
   const onOpenChangeRef = useRef(onOpenChange);
   useLayoutEffect(() => {
     onOpenChangeRef.current = onOpenChange;
   });
-
+  const [openState, setOpenState] = useState(defaultOpen);
+  const prevStatusRef = useRef<ThinkingStateStatus>(status);
   useLayoutEffect(() => {
     const prev = prevStatusRef.current;
     prevStatusRef.current = status;
@@ -440,15 +434,13 @@ export function ThinkingState({
       onOpenChangeRef.current?.(false);
     }
   }, [status, collapseOnDone, openProp]);
-
   const parsedStart = parseStartMs(startedAt);
+  const prevExplicitStartRef = useRef<number | null>(parsedStart);
   const [anchorMs, setAnchorMs] = useState<number | null>(() =>
     isThinking ? (parsedStart ?? Date.now()) : null,
   );
   const [capturedSeconds, setCapturedSeconds] = useState<number | null>(null);
   const prevThinkingRef = useRef<boolean>(isThinking);
-  const prevExplicitStartRef = useRef<number | null>(parsedStart);
-
   useLayoutEffect(() => {
     const wasThinking = prevThinkingRef.current;
     const explicitStartChanged = parsedStart !== null && parsedStart !== prevExplicitStartRef.current;
@@ -471,22 +463,18 @@ export function ThinkingState({
       }
     }
   }, [isThinking, parsedStart, anchorMs]);
-
   const hasSteps = steps.length > 0;
   const hasBody = hasSteps || Boolean(children);
   const canToggle = collapsible && hasBody;
   const open = canToggle ? (openProp ?? openState) : hasBody;
-
   const toggleOpen = () => {
     if (!canToggle) return;
     const next = !open;
     if (openProp === undefined) setOpenState(next);
     onOpenChange?.(next);
   };
-
   const allSources = useMemo(() => dedupeSources(steps.flatMap((s) => s.sources ?? [])), [steps]);
   const activeStep = useMemo(() => [...steps].reverse().find((s) => s.status === "active"), [steps]);
-
   const controlledSec =
     elapsedSecondsProp !== undefined && Number.isFinite(elapsedSecondsProp)
       ? Math.max(0, Math.floor(elapsedSecondsProp))
@@ -494,7 +482,6 @@ export function ThinkingState({
   const fixedDurationSec =
     durationMs != null && Number.isFinite(durationMs) ? Math.max(0, Math.floor(durationMs / 1000)) : null;
   const completedSeconds = controlledSec ?? fixedDurationSec ?? capturedSeconds;
-
   const resolvedTitle = isDone
     ? typeof doneLabel === "function"
       ? completedSeconds !== null
@@ -504,10 +491,8 @@ export function ThinkingState({
     : isError
       ? errorLabel
       : title;
-
   const labelEmbedsDuration = isDone && typeof doneLabel === "function" && completedSeconds !== null;
   const timerClass = "shrink-0 text-[13px] font-normal tabular-nums text-muted-foreground";
-
   const renderTimer = () => {
     if (!showTimer || labelEmbedsDuration) return null;
     if (controlledSec !== null) {
@@ -529,7 +514,6 @@ export function ThinkingState({
     }
     return null;
   };
-
   const activeAnnouncement = activeStep ? (activeStep.announcement ?? activeStep.label) : undefined;
   const srAnnouncement = isThinking
     ? activeAnnouncement
@@ -538,7 +522,6 @@ export function ThinkingState({
     : completedSeconds !== null && !labelEmbedsDuration
       ? `${resolvedTitle} (${formatThinkingElapsed(completedSeconds)})`
       : resolvedTitle;
-
   const headerIcon = isThinking ? (
     <MatrixLoader size={14} active />
   ) : isError ? (
@@ -551,7 +534,6 @@ export function ThinkingState({
       className="shrink-0 text-emerald-600 dark:text-emerald-400"
     />
   );
-
   const headerContent = (
     <span className="inline-flex min-w-0 items-center gap-[12px]">
       <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">{headerIcon}</span>
@@ -580,7 +562,7 @@ export function ThinkingState({
       )}
     </span>
   );
-
+  const [bodyAnimating, setBodyAnimating] = useState(false);
   return (
     <div
       role="group"

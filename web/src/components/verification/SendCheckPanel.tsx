@@ -49,17 +49,11 @@ export function SendCheckPanel({
   const ctxSpace = useSpace();
   const effectiveSpaceId = spaceId || ctxSpace.spaceId;
   const applicable = kind === "release" || !tool || tool.startsWith("actions.");
+  const onBlockingRef = useRef(onBlockingChange);
+  onBlockingRef.current = onBlockingChange;
   const [data, setData] = useState<SendCheckView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [acceptingN, setAcceptingN] = useState<number | null>(null);
-  const [acceptReason, setAcceptReason] = useState("");
-  const [busyN, setBusyN] = useState<number | null>(null);
-  const [retrying, setRetrying] = useState(false);
-
-  const onBlockingRef = useRef(onBlockingChange);
-  onBlockingRef.current = onBlockingChange;
-
   const applyView = useCallback((res: SendCheckView) => {
     setData(res);
     setError(null);
@@ -67,7 +61,6 @@ export function SendCheckPanel({
     onBlockingRef.current?.(blocked, blocked ? res.message : undefined);
     if (res.state === "needs_look") setExpanded(true);
   }, []);
-
   const load = useCallback(async () => {
     if (!applicable || !subjectId) return;
     try {
@@ -85,11 +78,9 @@ export function SendCheckPanel({
       }
     }
   }, [applicable, kind, subjectId, applyView]);
-
   useEffect(() => {
     void load();
   }, [load]);
-
   useEffect(() => {
     if (!applicable || !subjectId) return;
     const key = `${kind}:${subjectId}`;
@@ -104,14 +95,15 @@ export function SendCheckPanel({
       if (set && set.size === 0) sendCheckListeners.delete(key);
     };
   }, [applicable, kind, subjectId, applyView]);
-
   useEffect(() => {
     if (!applicable || !isPending || data?.state !== "waiting") return;
     return startVisibleInterval(() => void load(), 2500);
   }, [applicable, isPending, data?.state, load]);
-
+  const [acceptingN, setAcceptingN] = useState<number | null>(null);
+  const [acceptReason, setAcceptReason] = useState("");
+  const [busyN, setBusyN] = useState<number | null>(null);
+  const [retrying, setRetrying] = useState(false);
   if (!applicable) return null;
-
   if (error) {
     return (
       <div
@@ -131,15 +123,12 @@ export function SendCheckPanel({
       </div>
     );
   }
-
   if (!data || !data.required) return null;
-
   const claims: VerifiedClaim[] = data.claims ?? [];
   const total = data.check?.total ?? claims.length;
   const passed = data.check?.passed ?? claims.filter((c) => c.passes).length;
   const acceptedCount = claims.filter((c) => !c.passes && c.accepted_reason).length;
   const openFailing = claims.filter((c) => !c.passes && !c.accepted_reason);
-
   const handleAccept = async (e: React.FormEvent, n: number) => {
     e.preventDefault();
     const clean = acceptReason.trim();
@@ -158,7 +147,6 @@ export function SendCheckPanel({
       setBusyN(null);
     }
   };
-
   const handleRetry = async () => {
     if (retrying) return;
     setRetrying(true);
@@ -173,7 +161,6 @@ export function SendCheckPanel({
       setRetrying(false);
     }
   };
-
   const boxTone =
     data.state === "passed"
       ? "border-[var(--ok-line)] bg-[var(--ok-bg)]"
@@ -182,7 +169,6 @@ export function SendCheckPanel({
         : data.state === "failed"
           ? "border-[var(--alert-line)] bg-[var(--alert-bg)]"
           : "border-[var(--line)] bg-[var(--bg)]";
-
   return (
     <div
       className={cn("mt-2 flex flex-col gap-2 rounded-lg border px-3 py-2.5", boxTone)}

@@ -138,40 +138,21 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
   const isPlatformAdmin = can(me, "automations.manage");
   const adminDivisions = useMemo(() => new Set(divisionsWith(me, "automations.manage")), [me]);
   const canManageAdmin = isPlatformAdmin || adminDivisions.size > 0;
-
-  const [tab, setTab] = useState<WorkflowsTab>("agents");
-  const [workflows, setWorkflows] = useState<WorkflowAgent[]>([]);
-  const [sources, setSources] = useState<EventSource[]>([]);
-  const [busEvents, setBusEvents] = useState<BusEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  const [inspectWf, setInspectWf] = useState<WorkflowAgent | null>(null);
-  const [inspectRuns, setInspectRuns] = useState<WorkflowRun[]>([]);
-  const [inspectState, setInspectState] = useState<WorkflowStateEntry[]>([]);
-
+  const spaceName = (id?: string | null) => spaces.find((s) => s.space_id === id)?.name || id || "";
   const [wfModalOpen, setWfModalOpen] = useState(false);
-  const [wfSaving, setWfSaving] = useState(false);
   const [wfForm, setWfForm] = useState(EMPTY_WORKFLOW);
   const [editing, setEditing] = useState<WorkflowAgent | null>(null);
-
-  const spaceName = (id?: string | null) => spaces.find((s) => s.space_id === id)?.name || id || "";
-
   const openNewWorkflow = () => {
     if (editing) setWfForm(EMPTY_WORKFLOW);
     setEditing(null);
     setWfModalOpen(true);
   };
-
   const openEditWorkflow = (wf: WorkflowAgent) => {
     setWfForm(formOf(wf));
     setEditing(wf);
     setWfModalOpen(true);
   };
-
   const defaultAdminDiv = useMemo(() => [...adminDivisions][0] ?? "", [adminDivisions]);
-  const [srcModalOpen, setSrcModalOpen] = useState(false);
-  const [srcSaving, setSrcSaving] = useState(false);
   const [srcForm, setSrcForm] = useState({
     source_id: "",
     display_name: "",
@@ -188,7 +169,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
     idempotency_path: "",
     secret: "",
   });
-
+  const [srcModalOpen, setSrcModalOpen] = useState(false);
   const openNewSourceModal = () => {
     setSrcForm((f) => ({
       ...f,
@@ -197,7 +178,6 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
     }));
     setSrcModalOpen(true);
   };
-
   const selectableSourceDivisions = useMemo(() => {
     const ids = new Set<string>();
     for (const s of spaces) {
@@ -208,12 +188,10 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
     for (const d of adminDivisions) ids.add(d);
     return [...ids].sort();
   }, [spaces, isPlatformAdmin, adminDivisions]);
-
   const selectableSourceSpaces = useMemo(() => {
     const div = srcForm.division_id || (!isPlatformAdmin ? defaultAdminDiv : "");
     return spaces.filter((s) => !s.archived_at && s.kind !== "personal" && (!div || s.division_id === div));
   }, [spaces, srcForm.division_id, isPlatformAdmin, defaultAdminDiv]);
-
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const divisionSpaces = useMemo(
     () =>
@@ -225,7 +203,10 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       ),
     [spaces, isPlatformAdmin, adminDivisions],
   );
-
+  const [workflows, setWorkflows] = useState<WorkflowAgent[]>([]);
+  const [sources, setSources] = useState<EventSource[]>([]);
+  const [busEvents, setBusEvents] = useState<BusEvent[]>([]);
+  const [loading, setLoading] = useState(true);
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -243,12 +224,11 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     void loadAll();
   }, [loadAll, me.principal_id]);
-
   const found = Boolean(focusWorkflowId) && workflows.some((w) => w.workflow_id === focusWorkflowId);
+  const [tab, setTab] = useState<WorkflowsTab>("agents");
   useEffect(() => {
     if (!found || !focusWorkflowId) return;
     setTab("agents");
@@ -256,10 +236,11 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       .querySelector(`[data-workflow-id="${CSS.escape(focusWorkflowId)}"]`)
       ?.scrollIntoView({ block: "center" });
   }, [found, focusWorkflowId]);
-
   const activeAgents = useMemo(() => workflows.filter((w) => w.scope !== "template"), [workflows]);
   const templates = useMemo(() => workflows.filter((w) => w.scope === "template"), [workflows]);
-
+  const [inspectWf, setInspectWf] = useState<WorkflowAgent | null>(null);
+  const [inspectRuns, setInspectRuns] = useState<WorkflowRun[]>([]);
+  const [inspectState, setInspectState] = useState<WorkflowStateEntry[]>([]);
   const openInspect = async (wf: WorkflowAgent) => {
     setInspectWf(wf);
     setInspectRuns([]);
@@ -275,7 +256,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       toast.error((err as Error).message || "Could not load workflow details");
     }
   };
-
+  const [busyId, setBusyId] = useState<string | null>(null);
   const handleToggleEnabled = async (wf: WorkflowAgent) => {
     setBusyId(wf.workflow_id);
     try {
@@ -288,7 +269,6 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       setBusyId(null);
     }
   };
-
   const handleRunNow = async (wf: WorkflowAgent) => {
     setBusyId(wf.workflow_id);
     try {
@@ -302,7 +282,6 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       setBusyId(null);
     }
   };
-
   const handleDeleteWorkflow = async (wf: WorkflowAgent) => {
     const ok = await confirmDialog({
       title: `Delete "${wf.name}"?`,
@@ -323,7 +302,6 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       setBusyId(null);
     }
   };
-
   const handleInstantiate = async (tpl: WorkflowAgent, scope: "user" | "space", spaceId?: string) => {
     setBusyId(tpl.workflow_id);
     try {
@@ -340,7 +318,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       setBusyId(null);
     }
   };
-
+  const [wfSaving, setWfSaving] = useState(false);
   const handleSaveWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wfForm.name.trim() || wfSaving) return;
@@ -390,7 +368,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       setWfSaving(false);
     }
   };
-
+  const [srcSaving, setSrcSaving] = useState(false);
   const handleCreateSource = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!srcForm.display_name.trim() || srcSaving) return;
@@ -431,7 +409,6 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       setSrcSaving(false);
     }
   };
-
   const copyIngestUrl = (sourceId: string) => {
     const url = `${window.location.origin}/api/events/ingest/${encodeURIComponent(sourceId)}`;
     void navigator.clipboard.writeText(url).then(
@@ -439,7 +416,6 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       () => toast.info(url),
     );
   };
-
   return (
     <Page
       hub="workflows"

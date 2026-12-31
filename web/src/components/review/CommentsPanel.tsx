@@ -141,14 +141,10 @@ function MentionTextarea({
   onSubmitShortcut?: () => void;
   autoFocus?: boolean;
 }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
-  const [idx, setIdx] = useState(0);
-
   useEffect(() => {
     if (!value) setMention(null);
   }, [value]);
-
   const candidates = useMemo(() => {
     if (!mention) return [];
     const q = mention.query.toLowerCase();
@@ -158,7 +154,7 @@ function MentionTextarea({
       )
       .slice(0, 6);
   }, [mention, people]);
-
+  const [idx, setIdx] = useState(0);
   const detect = (val: string, cursor: number) => {
     const m = /(?:^|\s)@([a-zA-Z0-9._-]*)$/.exec(val.slice(0, cursor));
     if (!m) return setMention(null);
@@ -166,7 +162,7 @@ function MentionTextarea({
     setMention({ start: cursor - query.length - 1, query });
     setIdx(0);
   };
-
+  const ref = useRef<HTMLTextAreaElement>(null);
   const apply = (p: Person) => {
     if (!mention) return;
     const cursor = ref.current?.selectionStart ?? value.length;
@@ -178,7 +174,6 @@ function MentionTextarea({
       ref.current?.setSelectionRange(pos, pos);
     }, 0);
   };
-
   return (
     <div className="relative">
       {mention && candidates.length > 0 && (
@@ -315,39 +310,17 @@ export function CommentsPanel({
   onCompareVersions,
 }: CommentsPanelProps) {
   const { closed } = useSpace();
-  const [filter, setFilter] = useState<"all" | "open" | "resolved">("all");
-  const [draftBody, setDraftBody] = useState("");
-  const [manualAnchorRef, setManualAnchorRef] = useState("");
-  const [posting, setPosting] = useState(false);
-
-  const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
-  const [replyDraft, setReplyDraft] = useState("");
-  const [postingReply, setPostingReply] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState("");
-  const [savingEdit, setSavingEdit] = useState(false);
-
-  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
-  const [applyOpen, setApplyOpen] = useState(false);
-  const [applyInstruction, setApplyInstruction] = useState("");
-  const [applyRole, setApplyRole] = useState<ReviewRole>("lead");
-  const [applying, setApplying] = useState(false);
-  const [cancellingId, setCancellingId] = useState<string | null>(null);
-  const [applyError, setApplyError] = useState<string | null>(null);
-
-  const [sourceDocs, setSourceDocs] = useState<SourceDocumentCandidate[]>([]);
-  const [selectedSourceId, setSelectedSourceId] = useState<string>("");
-
   const otherPeople = useMemo(() => people.filter((p) => p.principal_id !== me), [people, me]);
   const openComments = useMemo(
     () => comments.filter((c) => c.status === "open" && !c.deleted_at),
     [comments],
   );
   const resolvedComments = useMemo(() => comments.filter((c) => c.status === "resolved"), [comments]);
+  const [filter, setFilter] = useState<"all" | "open" | "resolved">("all");
   const visibleComments =
     filter === "open" ? openComments : filter === "resolved" ? resolvedComments : comments;
   const versionById = useMemo(() => new Map(versions.map((v) => [v.artifact_id, v])), [versions]);
-
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     const valid = new Set(openComments.map((c) => c.comment_id));
     setCheckedIds((prev) => {
@@ -355,7 +328,8 @@ export function CommentsPanel({
       return next.size === prev.size ? prev : next;
     });
   }, [openComments]);
-
+  const [sourceDocs, setSourceDocs] = useState<SourceDocumentCandidate[]>([]);
+  const [selectedSourceId, setSelectedSourceId] = useState<string>("");
   useEffect(() => {
     if (mode !== "pdf") {
       setSourceDocs([]);
@@ -377,13 +351,11 @@ export function CommentsPanel({
       alive = false;
     };
   }, [spaceId, artifact.artifact_id, mode]);
-
   const latestReview = reviews[0] ?? null;
   const activeReview = reviews.find((r) => ["running", "ready", "applying"].includes(r.status)) ?? null;
   const canApplyDirectly = APPLYABLE_MODES.has(mode);
   const canApplyToSource = mode === "pdf" && sourceDocs.length > 0;
   const canApply = canApplyDirectly || canApplyToSource;
-
   useEffect(() => {
     if (selectedCommentId) {
       document
@@ -391,7 +363,9 @@ export function CommentsPanel({
         ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }, [selectedCommentId]);
-
+  const [draftBody, setDraftBody] = useState("");
+  const [manualAnchorRef, setManualAnchorRef] = useState("");
+  const [posting, setPosting] = useState(false);
   const submitComment = async () => {
     const trimmed = draftBody.trim();
     if (!trimmed || posting) return;
@@ -410,7 +384,9 @@ export function CommentsPanel({
       setPosting(false);
     }
   };
-
+  const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
+  const [postingReply, setPostingReply] = useState(false);
   const submitReply = async (parentId: string) => {
     const trimmed = replyDraft.trim();
     if (!trimmed || postingReply) return;
@@ -426,7 +402,9 @@ export function CommentsPanel({
       setPostingReply(false);
     }
   };
-
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
   const submitEdit = async (commentId: string) => {
     const trimmed = editDraft.trim();
     if (!trimmed || savingEdit) return;
@@ -443,7 +421,6 @@ export function CommentsPanel({
       setSavingEdit(false);
     }
   };
-
   const toggleStatus = async (c: ArtifactComment) => {
     try {
       await reviewApi.setCommentStatus(
@@ -457,7 +434,6 @@ export function CommentsPanel({
       toast.error((err as Error).message || "Could not update comment");
     }
   };
-
   const deleteComment = async (c: ArtifactComment) => {
     if (
       !(await confirmDialog({
@@ -476,7 +452,6 @@ export function CommentsPanel({
       toast.error((err as Error).message || "Could not delete comment");
     }
   };
-
   const toggleChecked = (id: string) =>
     setCheckedIds((prev) => {
       const next = new Set(prev);
@@ -484,16 +459,18 @@ export function CommentsPanel({
       else next.add(id);
       return next;
     });
-
   const toggleAllOpen = () =>
     setCheckedIds(
       checkedIds.size === openComments.length ? new Set() : new Set(openComments.map((c) => c.comment_id)),
     );
-
   const applyIds = checkedIds.size > 0 ? Array.from(checkedIds) : openComments.map((c) => c.comment_id);
   const applyCount = Math.min(applyIds.length, MAX_APPLY);
-
   const canModelPicker = useFeature("model_picker");
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [applyInstruction, setApplyInstruction] = useState("");
+  const [applyRole, setApplyRole] = useState<ReviewRole>("lead");
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
   const startApply = async () => {
     const ids = applyIds;
     const targetArtifactId = mode === "pdf" ? selectedSourceId : artifact.artifact_id;
@@ -527,7 +504,7 @@ export function CommentsPanel({
       setApplying(false);
     }
   };
-
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const cancelReview = async (reviewId: string) => {
     if (cancellingId === reviewId) return;
     setCancellingId(reviewId);
@@ -548,7 +525,6 @@ export function CommentsPanel({
       setCancellingId((cur) => (cur === reviewId ? null : cur));
     }
   };
-
   const reapplyReview = async (reviewId: string) => {
     try {
       await reviewApi.reapplyReview(spaceId, reviewId);
@@ -558,12 +534,10 @@ export function CommentsPanel({
       toast.error((err as Error).message || "Could not reapply edits");
     }
   };
-
   const anchorLabel = formatAnchorLabel(pendingAnchor);
   const latestRunning = Boolean(
     latestReview && ["running", "ready", "applying"].includes(latestReview.status),
   );
-
   return (
     <div className="flex flex-col gap-3 p-3.5" data-testid="review-comments-panel">
       {!closed && (

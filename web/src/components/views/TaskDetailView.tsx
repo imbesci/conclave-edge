@@ -30,20 +30,13 @@ type TaskDetailViewProps = {
 };
 
 export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetailViewProps) {
+  const busyRef = useRef(false);
   const [details, setDetails] = useState<TaskDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [steerText, setSteerText] = useState("");
-  const [steerMode, setSteerMode] = useState<"steer" | "follow_up">("steer");
-  const [steering, setSteering] = useState(false);
-  const [citation, setCitation] = useState<CitationTarget | null>(null);
-  const [lineageOpen, setLineageOpen] = useState(false);
   const [sourcedMemories, setSourcedMemories] = useState<TaskSourcedMemory[]>([]);
-
   const [decidable, setDecidable] = useState<Set<string>>(new Set());
   const seqRef = useRef(0);
-  const busyRef = useRef(false);
-
   const load = useCallback(async () => {
     const seq = ++seqRef.current;
     busyRef.current = true;
@@ -71,7 +64,6 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
       if (seqRef.current === seq) busyRef.current = false;
     }
   }, [taskId]);
-
   useEffect(() => {
     setDetails(null);
     setDecidable(new Set());
@@ -82,7 +74,6 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
       seqRef.current += 1;
     };
   }, [load]);
-
   const finished = details !== null && FINISHED.includes(details.task.status);
   useEffect(() => {
     if (finished) return;
@@ -90,12 +81,10 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
       if (!busyRef.current) void load();
     }, 3000);
   }, [load, finished]);
-
   const groupedSources = useMemo(
     () => groupCitations(details?.sources ?? [], details?.artifacts ?? []),
     [details?.sources, details?.artifacts],
   );
-
   const steps = useMemo(() => {
     const saved = details?.workflow?.steps ?? [];
     const rootTaskId = saved[0]?.rootTaskId ?? taskId;
@@ -123,10 +112,11 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
             ],
     );
   }, [details, taskId]);
-
   const status = details?.task.status ?? "";
   const isActive = Boolean(details) && !finished;
-
+  const [steerText, setSteerText] = useState("");
+  const [steerMode, setSteerMode] = useState<"steer" | "follow_up">("steer");
+  const [steering, setSteering] = useState(false);
   const sendSteer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!steerText.trim() || steering) return;
@@ -142,7 +132,6 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
       setSteering(false);
     }
   };
-
   const cancelTask = async () => {
     try {
       await api.cancelRun(taskId);
@@ -152,7 +141,8 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
       toast.error((err as Error).message || "Could not stop task");
     }
   };
-
+  const [citation, setCitation] = useState<CitationTarget | null>(null);
+  const [lineageOpen, setLineageOpen] = useState(false);
   return (
     <Page
       testId="conclave-task-detail"

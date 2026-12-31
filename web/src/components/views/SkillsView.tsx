@@ -43,27 +43,12 @@ const EMPTY_FORM = {
 };
 
 export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewProps) {
-  const gridRef = useRef<HTMLDivElement>(null);
-  const [highlightedSkillId, setHighlightedSkillId] = useState<string | null>(null);
+  const isPlatform = can(me, "skills.manage");
+  const adminDivisions = divisionsWith(me, "skills.manage");
+  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const [skills, setSkills] = useState<Skill[]>(() => getCachedSkills() ?? []);
   const [divisions, setDivisions] = useState<Division[]>([]);
   const [loading, setLoading] = useState(!getCachedSkills());
-  const [search, setSearch] = useState("");
-  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "division" | "personal">("all");
-  const [kindFilter, setKindFilter] = useState<"all" | "skill" | "template">("all");
-
-  const [editModal, setEditModal] = useState<{ editing?: Skill } | null>(null);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
-
-  const [useModal, setUseModal] = useState<Skill | null>(null);
-  const [useSpaceId, setUseSpaceId] = useState("");
-
-  const isPlatform = can(me, "skills.manage");
-  const adminDivisions = divisionsWith(me, "skills.manage");
-
-  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
-
   const load = async () => {
     const ep = getCacheEpoch();
     try {
@@ -75,11 +60,11 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
       setLoading(false);
     }
   };
-
   useEffect(() => {
     void load();
   }, []);
-
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [highlightedSkillId, setHighlightedSkillId] = useState<string | null>(null);
   useEffect(() => {
     if (!focusSkillId || !skills.some((s) => s.skill_id === focusSkillId)) return;
     setHighlightedSkillId(focusSkillId);
@@ -88,7 +73,9 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
     const timer = window.setTimeout(() => setHighlightedSkillId(null), 3500);
     return () => window.clearTimeout(timer);
   }, [focusSkillId, skills]);
-
+  const [search, setSearch] = useState("");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "division" | "personal">("all");
+  const [kindFilter, setKindFilter] = useState<"all" | "skill" | "template">("all");
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return skills.filter((s) => {
@@ -103,7 +90,8 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
       );
     });
   }, [skills, search, scopeFilter, kindFilter]);
-
+  const [editModal, setEditModal] = useState<{ editing?: Skill } | null>(null);
+  const [form, setForm] = useState(EMPTY_FORM);
   const openCreate = () => {
     setForm({
       ...EMPTY_FORM,
@@ -111,7 +99,6 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
     });
     setEditModal({});
   };
-
   const openEdit = (sk: Skill) => {
     setForm({
       slug: sk.slug,
@@ -128,7 +115,7 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
     });
     setEditModal({ editing: sk });
   };
-
+  const [saving, setSaving] = useState(false);
   const saveSkill = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.instructions.trim() || saving) return;
@@ -170,7 +157,6 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
       setSaving(false);
     }
   };
-
   const deleteSkill = async (sk: Skill) => {
     if (!(await confirmDialog({ title: `Delete skill /${sk.slug}?`, confirm: "Delete", danger: true })))
       return;
@@ -182,7 +168,6 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
       toast.error((err as Error).message || "Could not delete skill");
     }
   };
-
   const spacesFor = (sk: Skill) =>
     memberSpaces.filter(
       (s) =>
@@ -191,26 +176,24 @@ export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewP
           ? s.kind === "personal"
           : s.kind === "division" && s.division_id === sk.division_id),
     );
-
+  const [useModal, setUseModal] = useState<Skill | null>(null);
+  const [useSpaceId, setUseSpaceId] = useState("");
   const openUse = (sk: Skill) => {
     setUseSpaceId(spacesFor(sk)[0]?.space_id ?? "");
     setUseModal(sk);
   };
-
   const goToSpace = (e: React.FormEvent) => {
     e.preventDefault();
     if (!useModal || !useSpaceId) return;
     setUseModal(null);
     onUseSkill(useModal, useSpaceId);
   };
-
   const addParam = () => {
     setForm((f) => ({
       ...f,
       parameters: [...f.parameters, { name: "", label: "", type: "text", required: false, placeholder: "" }],
     }));
   };
-
   return (
     <Page
       hub="skills"

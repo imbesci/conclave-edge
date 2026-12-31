@@ -45,16 +45,13 @@ export function RoomFilePicker({
   emptyText,
   reloadKey = 0,
 }: RoomFilePickerProps) {
-  const [query, setQuery] = useState("");
+  const filesRef = useRef<RoomFileItem[]>([]);
   const [files, setFiles] = useState<RoomFileItem[]>([]);
+  filesRef.current = files;
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [selectingAll, setSelectingAll] = useState(false);
   const runRef = useRef(0);
-  const filesRef = useRef<RoomFileItem[]>([]);
-  filesRef.current = files;
-
   const load = useCallback(
     async (q: string, count: number, quiet = false): Promise<RoomFileItem[] | null> => {
       const run = ++runRef.current;
@@ -88,17 +85,15 @@ export function RoomFilePicker({
     },
     [spaceId],
   );
-
+  const [query, setQuery] = useState("");
   const trimmed = query.trim();
   useEffect(() => {
     const t = window.setTimeout(() => void load(trimmed, PAGE), trimmed ? 200 : 0);
     return () => window.clearTimeout(t);
   }, [load, trimmed]);
-
   useEffect(() => {
     if (reloadKey > 0) void load(trimmed, Math.max(PAGE, filesRef.current.length), true);
   }, [reloadKey]);
-
   const stillReading = files.some((f) => f.text_state === "waiting" || f.text_state === "reading");
   useEffect(() => {
     if (!stillReading) return;
@@ -107,14 +102,12 @@ export function RoomFilePicker({
       2500,
     );
   }, [stillReading, load, trimmed]);
-
   const offered = useMemo(() => files.filter((f) => !exclude.has(f.artifact_id)), [files, exclude]);
   const more = files.length < Math.min(total, MAX_FILES);
-
   useEffect(() => {
     if (!loading && !failed && more && offered.length === 0) void load(trimmed, files.length + PAGE, true);
   }, [loading, failed, more, offered.length, files.length, load, trimmed]);
-
+  const [selectingAll, setSelectingAll] = useState(false);
   const selectAll = async () => {
     setSelectingAll(true);
     const list = more ? await load(trimmed, MAX_FILES, true) : files;
@@ -124,7 +117,6 @@ export function RoomFilePicker({
     }
     setSelectingAll(false);
   };
-
   const chosen = new Set(selected);
   return (
     <div className="flex flex-col gap-2" data-testid="room-file-picker">

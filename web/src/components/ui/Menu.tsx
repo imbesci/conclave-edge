@@ -29,13 +29,12 @@ export function Menu({
   slotRef?: (el: HTMLElement | null) => void;
   children?: ReactNode;
 }) {
+  const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [up, setUp] = useState(false);
   const [shiftX, setShiftX] = useState(0);
   const wrap = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-
   useLayoutEffect(() => {
     if (!open || !button.current || !list.current) {
       setShiftX(0);
@@ -58,7 +57,6 @@ export function Menu({
     else if (naturalRight > maxRight) dx = maxRight - naturalRight;
     setShiftX(Math.round(dx));
   }, [open, align]);
-
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => {
@@ -88,7 +86,6 @@ export function Menu({
       document.removeEventListener("keydown", key, true);
     };
   }, [open]);
-
   return (
     <span ref={wrap} className={cn("menu-wrap", open && "is-open", className)}>
       <button

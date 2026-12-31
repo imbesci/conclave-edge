@@ -151,7 +151,6 @@ export function Sidebar(p: SidebarProps) {
   }, [mine]);
   const closed = useMemo(() => mine.filter((s) => s.kind !== "personal" && s.archived_at), [mine]);
   const [open, setOpen] = useState({ archived: false, closed: false });
-  const [expandedAll, setExpandedAll] = useState({ chats: false, spaces: false });
   const reveal = (next: Partial<typeof open>) => {
     const now = { ...open, ...next };
     setOpen(now);
@@ -167,7 +166,6 @@ export function Sidebar(p: SidebarProps) {
   );
   const otherNotifications = Math.max(0, p.notifications - (p.approvalNotifications ?? 0));
   const waiting = p.approvals + otherNotifications;
-
   const unreadOf = (s: Space) => p.unreadBySpace[s.space_id];
   const isUnread = (s: Space) => {
     const r = unreadOf(s);
@@ -221,7 +219,7 @@ export function Sidebar(p: SidebarProps) {
     isUnread(s) ||
     s.activity_state === "working" ||
     s.activity_state === "needs_input";
-
+  const [expandedAll, setExpandedAll] = useState({ chats: false, spaces: false });
   const chatAndSpaceLists = (
     <div className="nav-lists">
       <Section
@@ -306,7 +304,6 @@ export function Sidebar(p: SidebarProps) {
       />
     </div>
   );
-
   if (p.mobileOpen) {
     return (
       <nav
@@ -390,7 +387,6 @@ export function Sidebar(p: SidebarProps) {
       </nav>
     );
   }
-
   return (
     <nav
       ref={p.navRef}
@@ -703,9 +699,9 @@ function SpaceRow({
   onRename?: (name: string) => void;
   onArchive?: () => void;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
   const working = space.activity_state === "working";
   const needsYou = space.activity_state === "needs_input";
+  const [draft, setDraft] = useState<string | null>(null);
   const save = () => {
     if (draft !== null) onRename?.(draft);
     setDraft(null);
@@ -833,7 +829,6 @@ function AccountMenu({
 }: SidebarProps & { rail: boolean }) {
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     boxRef.current?.querySelector<HTMLButtonElement>(".nav-menu button")?.focus();
@@ -843,6 +838,7 @@ function AccountMenu({
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
   }, [open]);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!open) return;
     if (e.key === "Escape") {

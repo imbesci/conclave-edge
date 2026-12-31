@@ -515,10 +515,10 @@ export function QuestionCard({
   const { me, closed } = useSpace();
   const { question_id: id, spec } = question;
   const titleId = useId();
-  const [form, setForm] = useState<QuestionForm>(() => readQuestionForm(me, id));
-  const [busy, setBusy] = useState(false);
-  const [problems, setProblems] = useState<{ question: string | null; reason: string }[]>([]);
   const [settled, setSettled] = useState<AgentQuestion | null>(null);
+  const shown = question.status === "pending" && settled ? settled : question;
+  const open = shown.status === "pending";
+  const wasOpenRef = useRef(open);
   const [notSent, setNotSent] = useState(false);
   const [said, setSaid] = useState("");
   const cardRef = useRef<HTMLDivElement>(null);
@@ -526,11 +526,6 @@ export function QuestionCard({
   const withinRef = useRef(false);
   const touchedRef = useRef(false);
   const busyRef = useRef(false);
-
-  const shown = question.status === "pending" && settled ? settled : question;
-  const open = shown.status === "pending";
-  const wasOpenRef = useRef(open);
-
   useEffect(() => {
     if (open) return;
     dropQuestionForm(me, id);
@@ -542,7 +537,8 @@ export function QuestionCard({
     if (withinRef.current && (!at || at === document.body || cardRef.current?.contains(at)))
       settledRef.current?.focus({ preventScroll: true });
   }, [open, me, id]);
-
+  const [form, setForm] = useState<QuestionForm>(() => readQuestionForm(me, id));
+  const [problems, setProblems] = useState<{ question: string | null; reason: string }[]>([]);
   const change = (part: QuestionForm) => {
     touchedRef.current = true;
     const next = { ...form, ...part };
@@ -550,7 +546,6 @@ export function QuestionCard({
     setProblems([]);
     saveQuestionForm(me, id, next);
   };
-
   const showProblems = (found: typeof problems) => {
     setProblems(found);
     const first = found[0]?.question;
@@ -560,7 +555,7 @@ export function QuestionCard({
         : cardRef.current?.querySelector(".q-field"),
     );
   };
-
+  const [busy, setBusy] = useState(false);
   const send = async (answer: QuestionAnswer) => {
     if (busyRef.current || paused) return;
     busyRef.current = true;
@@ -591,7 +586,6 @@ export function QuestionCard({
       setBusy(false);
     }
   };
-
   const submit = () => {
     const filled =
       spec.kind === "rank" && !form.order ? { ...form, order: spec.options?.map((o) => o.id) } : form;
@@ -599,7 +593,6 @@ export function QuestionCard({
     if (checked.answer) void send(checked.answer);
     else showProblems(checked.problems);
   };
-
   const whole = problems.find((p) => !p.question)?.reason;
   const blocked = busy || paused;
   const corrected = Object.values(form.items ?? {}).some((i) => i.keep === false);
@@ -610,7 +603,6 @@ export function QuestionCard({
       {busy ? "Sending…" : label}
     </Button>
   );
-
   return (
     <div
       ref={cardRef}

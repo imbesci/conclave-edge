@@ -12,21 +12,6 @@ type SpaceInviteModalProps = {
 };
 
 export function SpaceInviteModal({ space, onClose, onInvited }: SpaceInviteModalProps) {
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Person[]>([]);
-  const [searching, setSearching] = useState(false);
-
-  const [checkingId, setCheckingId] = useState<string | null>(null);
-  const [blocked, setBlocked] = useState<{
-    person: Person;
-    reason: string;
-  } | null>(null);
-  const [error, setError] = useState<string | undefined>(undefined);
-
-  const [wcPurpose, setWcPurpose] = useState("");
-  const [wcHours, setWcHours] = useState(72);
-  const [wcSubmitting, setWcSubmitting] = useState(false);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -37,7 +22,9 @@ export function SpaceInviteModal({ space, onClose, onInvited }: SpaceInviteModal
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Person[]>([]);
+  const [searching, setSearching] = useState(false);
   useEffect(() => {
     let active = true;
     setSearching(true);
@@ -60,7 +47,13 @@ export function SpaceInviteModal({ space, onClose, onInvited }: SpaceInviteModal
       window.clearTimeout(timer);
     };
   }, [query, space.members]);
-
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<{
+    person: Person;
+    reason: string;
+  } | null>(null);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [wcSubmitting, setWcSubmitting] = useState(false);
   const attemptInvite = async (person: Person) => {
     setError(undefined);
     setBlocked(null);
@@ -84,7 +77,8 @@ export function SpaceInviteModal({ space, onClose, onInvited }: SpaceInviteModal
       setCheckingId(null);
     }
   };
-
+  const [wcPurpose, setWcPurpose] = useState("");
+  const [wcHours, setWcHours] = useState(72);
   const submitWallCrossing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!blocked || !wcPurpose.trim() || wcSubmitting) return;
@@ -100,7 +94,6 @@ export function SpaceInviteModal({ space, onClose, onInvited }: SpaceInviteModal
       setWcSubmitting(false);
     }
   };
-
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="Invite teammate" onClick={onClose}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>

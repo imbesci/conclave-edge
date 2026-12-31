@@ -142,36 +142,15 @@ export function SpaceThreadDrawer({
   onApprovalDecided,
   onQuestionAnswered,
 }: SpaceThreadDrawerProps) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const fetchSeqRef = useRef(0);
-  const typingTimerRef = useRef<number | undefined>(undefined);
-  const typingOnRef = useRef(false);
-  const latestReplyStampRef = useRef<string | null | undefined>(rootMessage.last_reply_at);
-  const loadedRepliesRef = useRef(false);
-
   const isPersonal = spaceKind === "personal";
-
-  const [replies, setReplies] = useState<Message[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const draftKey = threadDraftKey(me, rootMessage.message_id);
   const [text, setText] = useState(() => readDraft(draftKey).text);
   useEffect(() => {
     saveDraft(draftKey, { text, files: [], artifacts: [] });
   }, [draftKey, text]);
-  const [audience, setAudience] = useState<AudienceMode>(() =>
-    loadRoomAudience(me, spaceId, spaceKind, people.length),
-  );
-  const [role, setRole] = useState<ReviewRole>("lead");
-  const [checkAnswer, setCheckAnswer] = useState(false);
-  const [pendingTaskIds, setPendingTaskIds] = useState<string[]>([]);
-  const [rootExpanded, setRootExpanded] = useState(false);
   const effectiveFocusId = focusMessageId ?? focusReplyId ?? null;
-  const [focusedReplyId, setFocusedReplyId] = useState<string | null>(effectiveFocusId);
-  const focusScrolledRef = useRef<string | null>(null);
-  const [showingOlder, setShowingOlder] = useState(false);
   const showingOlderRef = useRef(false);
+  const [showingOlder, setShowingOlder] = useState(false);
   showingOlderRef.current = showingOlder;
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -188,13 +167,6 @@ export function SpaceThreadDrawer({
       }),
     [draftKey],
   );
-  const newestForRef = useRef<string | null>(null);
-
-  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
-  const [mentionIdx, setMentionIdx] = useState(0);
-  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
-  const [threadNotice, setThreadNotice] = useState("");
-
   const rootText = String(rootMessage.body?.text ?? rootMessage.body?.prompt ?? "").trim();
   const rootAuthorName =
     rootMessage.kind === "agent"
@@ -202,7 +174,9 @@ export function SpaceThreadDrawer({
         ? "Agent"
         : "Conclave Agent"
       : String(rootMessage.body?.author_name || nameOf(people, rootMessage.author));
-
+  const [audience, setAudience] = useState<AudienceMode>(() =>
+    loadRoomAudience(me, spaceId, spaceKind, people.length),
+  );
   const chooseAudience = useCallback(
     (next: AudienceMode) => {
       if (isPersonal) return;
@@ -211,7 +185,8 @@ export function SpaceThreadDrawer({
     },
     [isPersonal, me, spaceId],
   );
-
+  const typingTimerRef = useRef<number | undefined>(undefined);
+  const typingOnRef = useRef(false);
   const signalTyping = useCallback(
     (active: boolean) => {
       if (!onTypingChange) return;
@@ -233,21 +208,30 @@ export function SpaceThreadDrawer({
     },
     [onTypingChange],
   );
-
   useEffect(() => {
     return () => {
       window.clearTimeout(typingTimerRef.current);
       if (typingOnRef.current) onTypingChange?.(false);
     };
   }, [onTypingChange]);
-
+  const scrollRef = useRef<HTMLDivElement>(null);
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => {
       const el = scrollRef.current;
       if (el) el.scrollTop = el.scrollHeight;
     });
   }, []);
-
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const latestReplyStampRef = useRef<string | null | undefined>(rootMessage.last_reply_at);
+  const loadedRepliesRef = useRef(false);
+  const [replies, setReplies] = useState<Message[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pendingTaskIds, setPendingTaskIds] = useState<string[]>([]);
+  const [rootExpanded, setRootExpanded] = useState(false);
+  const newestForRef = useRef<string | null>(null);
+  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
+  const [threadNotice, setThreadNotice] = useState("");
   useEffect(() => {
     setReplies([]);
     setPendingTaskIds([]);
@@ -263,7 +247,6 @@ export function SpaceThreadDrawer({
     setAudience(loadRoomAudience(me, spaceId, spaceKind, people.length));
     inputRef.current?.focus();
   }, [me, spaceId, spaceKind, rootMessage.message_id]);
-
   useEffect(() => {
     if (isPersonal) return;
     const onKey = (e: KeyboardEvent) => {
@@ -276,7 +259,7 @@ export function SpaceThreadDrawer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [isPersonal, audience, chooseAudience]);
-
+  const fetchSeqRef = useRef(0);
   const fetchReplies = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
     try {
@@ -330,7 +313,8 @@ export function SpaceThreadDrawer({
       }
     }
   }, [spaceId, rootMessage.message_id, rootMessage.last_reply_at, effectiveFocusId, onThreadSeen]);
-
+  const [focusedReplyId, setFocusedReplyId] = useState<string | null>(effectiveFocusId);
+  const focusScrolledRef = useRef<string | null>(null);
   const showNewest = useCallback(async () => {
     newestForRef.current = effectiveFocusId;
     focusScrolledRef.current = effectiveFocusId;
@@ -338,13 +322,10 @@ export function SpaceThreadDrawer({
     await fetchReplies();
     scrollToBottom();
   }, [effectiveFocusId, fetchReplies, scrollToBottom]);
-
   const hasActiveRun = pendingTaskIds.length > 0 || streams.length > 0;
-
   useEffect(() => {
     void fetchReplies();
   }, [fetchReplies, replyCountHint, liveMessageTick]);
-
   useEffect(() => {
     if (typeof document === "undefined") return;
     const onVis = () => {
@@ -355,14 +336,12 @@ export function SpaceThreadDrawer({
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [onThreadSeen, rootMessage.message_id]);
-
   useEffect(() => {
     const intervalMs = hasActiveRun ? 1500 : 8000;
     return startVisibleInterval(() => {
       void fetchReplies();
     }, intervalMs);
   }, [fetchReplies, hasActiveRun]);
-
   const streamingIds = streams.map((s) => s.task_id).join(" ");
   useEffect(() => {
     if (pendingTaskIds.length === 0) return;
@@ -382,7 +361,6 @@ export function SpaceThreadDrawer({
     pendingTaskIds.forEach(check);
     return () => stops.forEach((stop) => stop());
   }, [pendingTaskIds, streamingIds, fetchReplies]);
-
   useEffect(() => {
     if (effectiveFocusId && focusScrolledRef.current !== effectiveFocusId) {
       const target =
@@ -400,7 +378,7 @@ export function SpaceThreadDrawer({
     }
     scrollToBottom();
   }, [replies.length, streams.length, scrollToBottom, effectiveFocusId]);
-
+  const [role, setRole] = useState<ReviewRole>("lead");
   const effectiveAudience = useMemo(
     () => previewAudience(text, isPersonal ? "agent" : audience, role, spaceKind, people),
     [text, isPersonal, audience, role, spaceKind, people],
@@ -412,7 +390,6 @@ export function SpaceThreadDrawer({
     [people],
   );
   const filesKey = useMemo(() => files.map((f) => f.artifact_id).join(","), [files]);
-
   useEffect(() => {
     if (!spaceId || spaceKind === "personal" || !rootMessage.message_id) {
       setHiddenFrom([]);
@@ -450,9 +427,8 @@ export function SpaceThreadDrawer({
     willAskAgent,
     effectiveRole,
   ]);
-
   const hiddenIds = useMemo(() => new Set(hiddenFrom.map((p) => p.principal_id)), [hiddenFrom]);
-
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const mentionCandidates = useMemo(() => {
     if (!mention) return [];
     const q = mention.query.toLowerCase();
@@ -466,7 +442,7 @@ export function SpaceThreadDrawer({
       .filter((i) => !q || i.label.toLowerCase().includes(q) || i.detail.toLowerCase().includes(q))
       .slice(0, 6);
   }, [mention, people, me, hiddenIds]);
-
+  const [mentionIdx, setMentionIdx] = useState(0);
   const detectMention = (val: string, cursor: number) => {
     const before = val.slice(0, cursor);
     const m = /(?:^|\s)@([a-zA-Z0-9._-]*)$/.exec(before);
@@ -477,7 +453,6 @@ export function SpaceThreadDrawer({
     setMention({ start: cursor - (m[1]?.length ?? 0) - 1, query: m[1] ?? "" });
     setMentionIdx(0);
   };
-
   const applyMention = (item: { label: string }) => {
     if (!mention) return;
     const cursor = inputRef.current?.selectionStart ?? text.length;
@@ -490,17 +465,14 @@ export function SpaceThreadDrawer({
       inputRef.current?.setSelectionRange(pos, pos);
     }, 0);
   };
-
   const pendingReplies = useThreadPendingReplies(me, rootMessage.message_id);
   useEffect(() => mountThreadOwner(me, rootMessage.message_id), [me, rootMessage.message_id]);
-
   useEffect(() => {
     pruneThreadPendingReplies(me, rootMessage.message_id, (p) => {
       if (p.status !== "sent") return false;
       return hasMatchingCanonicalMessage(p, replies);
     });
   }, [me, rootMessage.message_id, replies]);
-
   const dispatchReply = async (entry: PendingThreadReply) => {
     updateThreadPendingReply(entry.me, entry.rootMessageId, entry.clientId, {
       status: "sending",
@@ -555,7 +527,7 @@ export function SpaceThreadDrawer({
       failThreadPendingReply(entry, msg);
     }
   };
-
+  const [checkAnswer, setCheckAnswer] = useState(false);
   const sendReply = async () => {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -582,7 +554,6 @@ export function SpaceThreadDrawer({
     scrollToBottom();
     void dispatchReply(entry);
   };
-
   const copyThreadLink = () => {
     const url = `${window.location.origin}/spaces/${encodeURIComponent(spaceId)}/messages/${encodeURIComponent(rootMessage.message_id)}?thread=${encodeURIComponent(rootMessage.message_id)}`;
     void navigator.clipboard
@@ -590,7 +561,6 @@ export function SpaceThreadDrawer({
       .then(() => toast.success("Thread link copied"))
       .catch(() => toast.error("Could not copy link"));
   };
-
   const visiblePendingReplies = useMemo(
     () => pendingReplies.filter((p) => !hasMatchingCanonicalMessage(p, replies)),
     [pendingReplies, replies],
@@ -609,7 +579,6 @@ export function SpaceThreadDrawer({
     () => pendingTaskIds.filter((id) => !streamingTaskIds.has(id) && !pendingOptimisticTaskIds.has(id)),
     [pendingTaskIds, streamingTaskIds, pendingOptimisticTaskIds],
   );
-
   const showAgentSteps = useShowAgentSteps();
   const showAnswering = unstreamedPendingIds.some(
     (id) => showAgentSteps || !replies.some((m) => m.kind === "task" && m.task_id === id),
@@ -628,7 +597,6 @@ export function SpaceThreadDrawer({
     onInspectCitation,
     onOpenArtifact,
   );
-
   return (
     <aside className="aside thread-drawer" data-testid="conclave-thread-drawer" aria-label="Message thread">
       <div className="drawer-head">

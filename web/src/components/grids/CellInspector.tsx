@@ -71,14 +71,11 @@ export function CellInspector({
   const { editing, setEditing } = cell.form;
   const [showNotes, setShowNotes] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const asideRef = useRef<HTMLElement>(null);
-  const formWrapRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     setShowNotes(false);
     setShowHistory(false);
   }, [rowId, columnId]);
-
+  const asideRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 899px)").matches) {
       asideRef.current?.focus({ preventScroll: true });
@@ -99,7 +96,7 @@ export function CellInspector({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [editing, setEditing, onClose]);
-
+  const formWrapRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!editing) return;
     const el = formWrapRef.current;
@@ -108,7 +105,6 @@ export function CellInspector({
       preventScroll: true,
     });
   }, [editing]);
-
   const answer = d?.answer;
   const isCorrected = answer?.kind === "correction";
   const isConfirmed = answer?.kind === "confirmation";
@@ -117,7 +113,6 @@ export function CellInspector({
   const evidenceList = answer?.evidence?.length ? answer.evidence : (d?.agent_answer?.evidence ?? []);
   const hasMissingEvidence = evidenceList.some((e) => Boolean(e.missing));
   const checkFailed = Boolean(answer?.check_flag) || hasMissingEvidence;
-
   const proof = d
     ? describeCellProof({
         checkedByPerson: isCorrected ? "correction" : isConfirmed ? "confirmation" : "",
@@ -133,12 +128,10 @@ export function CellInspector({
         hasMissingEvidence,
       })
     : null;
-
   const showFindingUpfront = Boolean(
     d && (d.flag || d.error || hasMissingEvidence || proof?.tone === "warn" || proof?.tone === "alert"),
   );
   const reasons = answer?.reasons ?? [];
-
   return (
     <aside
       ref={asideRef}

@@ -39,19 +39,13 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
     typeof preferences.extras?.digest_sensitivity === "number"
       ? Math.max(0, Math.min(100, Math.round(preferences.extras.digest_sensitivity)))
       : 50;
-
-  const [tab, setTab] = useState<DigestTab>("active");
   const [sensitivity, setSensitivity] = useState<number>(savedSensitivity);
-  const [items, setItems] = useState<DigestItem[]>([]);
-  const [suppressed, setSuppressed] = useState<number>(0);
-  const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const saveTimerRef = useRef<number | null>(null);
-
   useEffect(() => {
     setSensitivity(savedSensitivity);
   }, [savedSensitivity]);
-
+  const [items, setItems] = useState<DigestItem[]>([]);
+  const [suppressed, setSuppressed] = useState<number>(0);
+  const [loading, setLoading] = useState(true);
   const load = useCallback(async (score: number, statusTab: DigestTab) => {
     setLoading(true);
     try {
@@ -68,18 +62,17 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
       setLoading(false);
     }
   }, []);
-
+  const [tab, setTab] = useState<DigestTab>("active");
   useEffect(() => {
     void load(sensitivity, tab);
   }, [load, sensitivity, tab, me.principal_id]);
-
+  const saveTimerRef = useRef<number | null>(null);
   useEffect(
     () => () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     },
     [],
   );
-
   const handleSensitivityChange = (next: number) => {
     const clamped = Math.max(0, Math.min(100, next));
     setSensitivity(clamped);
@@ -88,7 +81,7 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
       void updatePreferences({ extras: { digest_sensitivity: clamped } }).catch(() => undefined);
     }, 350);
   };
-
+  const [busyId, setBusyId] = useState<string | null>(null);
   const setItemStatus = async (item: DigestItem, status: "active" | "saved" | "dismissed" | "acted") => {
     if (busyId) return;
     setBusyId(item.item_id);
@@ -106,16 +99,13 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
       setBusyId(null);
     }
   };
-
   const runSuggestedAction = async (item: DigestItem) => {
     const prompt = (item.suggested_prompt || `Follow up on: ${item.title}\n\n${item.summary}`).trim();
     void api.updateDigestItem(item.item_id, "acted").catch(() => undefined);
     onAskAgent(prompt);
   };
-
   const scoreTone = (score: number): "success" | "warning" | "default" =>
     score >= 80 ? "success" : score >= 55 ? "warning" : "default";
-
   return (
     <Page
       hub="digest"

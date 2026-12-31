@@ -1241,7 +1241,6 @@ export function AgentSwimlaneCard({
   const tooltipId = `${uid}-lane-tooltip`;
   const clipId = `${uid}-connector-clip`;
   const reducedMotion = Boolean(useReducedMotion());
-
   const labels = useMemo<SwimlaneLabels>(
     () => ({
       ...DEFAULT_LABELS,
@@ -1253,14 +1252,12 @@ export function AgentSwimlaneCard({
     }),
     [labelsProp],
   );
-
   const safeRate =
     typeof playbackRate === "number" && Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1;
   const safeLoopStart =
     typeof loopStart === "number" && Number.isFinite(loopStart) && loopStart >= 0 ? loopStart : 0;
   const safeLaneHeight =
     typeof laneHeight === "number" && Number.isFinite(laneHeight) && laneHeight >= 32 ? laneHeight : 44;
-
   const totalDuration = useMemo(() => {
     if (
       typeof totalDurationProp === "number" &&
@@ -1276,19 +1273,14 @@ export function AgentSwimlaneCard({
     }
     return maxEnd > 0 ? maxEnd : 25;
   }, [totalDurationProp, tasks]);
-
   const [expandedState, setExpandedState] = useState(defaultExpanded);
   const isExpanded = collapsible ? (expandedProp ?? expandedState) : true;
-  const [isMorphing, setIsMorphing] = useState(false);
-  const prevExpandedRef = useRef(isExpanded);
-
   const toggleExpanded = useCallback(() => {
     if (!collapsible) return;
     const next = !isExpanded;
     if (expandedProp === undefined) setExpandedState(next);
     onExpandedChange?.(next);
   }, [collapsible, isExpanded, expandedProp, onExpandedChange]);
-
   const parsedStartMs = parseTimestampMs(startedAt);
   const [liveTime, setLiveTime] = useState<number>(() => {
     if (typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)) {
@@ -1300,7 +1292,6 @@ export function AgentSwimlaneCard({
     }
     return 0;
   });
-
   useEffect(() => {
     if (typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)) {
       setLiveTime(Math.max(0, currentTimeProp));
@@ -1320,12 +1311,10 @@ export function AgentSwimlaneCard({
       setLiveTime(next);
     }
   }, [currentTimeProp, status, totalDuration, parsedStartMs, safeRate, loop, safeLoopStart]);
-
   const liveAnchorRef = useRef<{ wallMs: number; baseSec: number }>({
     wallMs: Date.now(),
     baseSec: liveTime,
   });
-
   useEffect(() => {
     if (!live || status !== "running" || currentTimeProp !== undefined) return;
     const nowWall = Date.now();
@@ -1382,26 +1371,24 @@ export function AgentSwimlaneCard({
     safeLoopStart,
     isExpanded,
   ]);
-
   const currentTime =
     typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)
       ? Math.max(0, currentTimeProp)
       : status === "done"
         ? Math.max(liveTime, totalDuration)
         : liveTime;
-
   const normalizedTasks = useMemo(
     () => normalizeSwimlaneTasks(tasks, Math.max(totalDuration, currentTime)),
     [tasks, totalDuration, currentTime],
   );
-
   const [hoveredLaneState, setHoveredLaneState] = useState<string | null>(null);
   const hoveredLaneId = hoveredLaneIdProp !== undefined ? hoveredLaneIdProp : hoveredLaneState;
   const onLaneHoverRef = useRef(onLaneHover);
   useLayoutEffect(() => {
     onLaneHoverRef.current = onLaneHover;
   });
-
+  const [isMorphing, setIsMorphing] = useState(false);
+  const prevExpandedRef = useRef(isExpanded);
   useLayoutEffect(() => {
     if (prevExpandedRef.current !== isExpanded) {
       prevExpandedRef.current = isExpanded;
@@ -1417,7 +1404,6 @@ export function AgentSwimlaneCard({
     }
     return undefined;
   }, [isExpanded, hoveredLaneIdProp]);
-
   const handleLaneEnter = (lane: SwimlaneAgent) => {
     if (hoveredLaneIdProp === undefined) setHoveredLaneState(lane.id);
     onLaneHover?.(lane);
@@ -1426,10 +1412,8 @@ export function AgentSwimlaneCard({
     if (hoveredLaneIdProp === undefined) setHoveredLaneState(null);
     onLaneHover?.(null);
   };
-
-  const bodyMeasureRef = useRef<HTMLDivElement>(null);
   const [measuredBodyHeight, setMeasuredBodyHeight] = useState<number | "auto">("auto");
-
+  const bodyMeasureRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = bodyMeasureRef.current;
     if (!el) return;
@@ -1443,12 +1427,9 @@ export function AgentSwimlaneCard({
     ro.observe(el);
     return () => ro.disconnect();
   }, [isExpanded, lanes.length, tasks.length, showFooter]);
-
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuContentRef = useRef<HTMLDivElement>(null);
   const hasMenuAction = Boolean((menuItems && menuItems.length > 0) || onMenuClick);
   const shouldShowMenu = showMenuProp ?? hasMenuAction;
-
+  const menuContentRef = useRef<HTMLDivElement>(null);
   const focusMenuItemAt = (index: number) => {
     const buttons = Array.from(
       menuContentRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
@@ -1457,7 +1438,6 @@ export function AgentSwimlaneCard({
     const wrapped = ((index % buttons.length) + buttons.length) % buttons.length;
     buttons[wrapped]?.focus();
   };
-
   const handleMenuKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const buttons = Array.from(
       menuContentRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
@@ -1478,18 +1458,8 @@ export function AgentSwimlaneCard({
       focusMenuItemAt(buttons.length - 1);
     }
   };
-
   const viewportRef = useRef<HTMLDivElement>(null);
-  const axisScrollRef = useRef<HTMLDivElement>(null);
-  const verticalScrollRef = useRef<HTMLDivElement>(null);
-
   const [viewportWidth, setViewportWidth] = useState<number>(344);
-  const [scrollLeft, setScrollLeft] = useState<number>(0);
-  const [verticalScrollTop, setVerticalScrollTop] = useState<number>(0);
-  const [userPanned, setUserPanned] = useState<boolean>(false);
-  const programmaticScrollRef = useRef<boolean>(false);
-  const prevTimeForLoopRef = useRef<number>(currentTime);
-
   useLayoutEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
@@ -1503,25 +1473,20 @@ export function AgentSwimlaneCard({
     ro.observe(el);
     return () => ro.disconnect();
   }, [isExpanded]);
-
   const safePps =
     typeof pixelsPerSecond === "number" && Number.isFinite(pixelsPerSecond) && pixelsPerSecond > 0
       ? pixelsPerSecond
       : 22;
-
   const effectivePps = useMemo(() => {
     if (!fitToWidth) return Math.max(4, safePps);
     const usable = Math.max(120, viewportWidth - LEFT_ORIGIN_PAD - 24);
     return usable / Math.max(totalDuration, 1);
   }, [fitToWidth, safePps, viewportWidth, totalDuration]);
-
   const timeToX = useCallback((t: number) => LEFT_ORIGIN_PAD + t * effectivePps, [effectivePps]);
-
   const canvasWidth = useMemo(() => {
     const contentEnd = timeToX(totalDuration) + (fitToWidth ? 24 : RIGHT_END_PAD);
     return Math.max(viewportWidth, Math.ceil(contentEnd));
   }, [timeToX, totalDuration, fitToWidth, viewportWidth]);
-
   const maxScrollLeft = Math.max(0, canvasWidth - viewportWidth);
   const canPanTimeline = interactiveTimeline && !fitToWidth && maxScrollLeft > 0;
   const playheadX = timeToX(clampValue(currentTime, 0, totalDuration));
@@ -1530,12 +1495,38 @@ export function AgentSwimlaneCard({
     const focalX = viewportWidth * 0.68;
     return clampValue(playheadX - focalX, 0, maxScrollLeft);
   }, [fitToWidth, autoFollowPlayhead, viewportWidth, playheadX, maxScrollLeft]);
-
   const maxScrollLeftRef = useRef(maxScrollLeft);
   maxScrollLeftRef.current = maxScrollLeft;
   const targetFollowScrollRef = useRef(targetFollowScroll);
   targetFollowScrollRef.current = targetFollowScroll;
-
+  const lastAxisSyncedRef = useRef<number | null>(null);
+  const axisScrollRef = useRef<HTMLDivElement>(null);
+  const syncAxisScrollLeft = useCallback((sl: number) => {
+    const axis = axisScrollRef.current;
+    if (!axis) return;
+    const axisMax = axis.scrollWidth - axis.clientWidth;
+    const target = axisMax > 0 ? clampValue(sl, 0, axisMax) : sl;
+    if (Math.abs(axis.scrollLeft - target) > 0.5) {
+      lastAxisSyncedRef.current = target;
+      axis.scrollLeft = target;
+    }
+  }, []);
+  const windowDragCleanupRef = useRef<(() => void) | null>(null);
+  const detachWindowDragListeners = useCallback(() => {
+    windowDragCleanupRef.current?.();
+    windowDragCleanupRef.current = null;
+  }, []);
+  const suppressClickTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      detachWindowDragListeners();
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
+    };
+  }, [detachWindowDragListeners]);
+  const [userPanned, setUserPanned] = useState<boolean>(false);
   const [isPanning, setIsPanning] = useState(false);
   const dragRef = useRef<{
     pointerId: number;
@@ -1548,38 +1539,6 @@ export function AgentSwimlaneCard({
     wasPanned: boolean;
     captureEl: HTMLDivElement;
   } | null>(null);
-  const windowDragCleanupRef = useRef<(() => void) | null>(null);
-  const suppressPillClickRef = useRef(false);
-  const suppressClickTimerRef = useRef<number | null>(null);
-  const dragScrollTargetRef = useRef<number | null>(null);
-  const lastAxisSyncedRef = useRef<number | null>(null);
-
-  const syncAxisScrollLeft = useCallback((sl: number) => {
-    const axis = axisScrollRef.current;
-    if (!axis) return;
-    const axisMax = axis.scrollWidth - axis.clientWidth;
-    const target = axisMax > 0 ? clampValue(sl, 0, axisMax) : sl;
-    if (Math.abs(axis.scrollLeft - target) > 0.5) {
-      lastAxisSyncedRef.current = target;
-      axis.scrollLeft = target;
-    }
-  }, []);
-
-  const detachWindowDragListeners = useCallback(() => {
-    windowDragCleanupRef.current?.();
-    windowDragCleanupRef.current = null;
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      detachWindowDragListeners();
-      if (suppressClickTimerRef.current !== null) {
-        window.clearTimeout(suppressClickTimerRef.current);
-        suppressClickTimerRef.current = null;
-      }
-    };
-  }, [detachWindowDragListeners]);
-
   useEffect(() => {
     if (fitToWidth || !isExpanded) {
       setUserPanned(false);
@@ -1588,14 +1547,15 @@ export function AgentSwimlaneCard({
       setIsPanning(false);
     }
   }, [fitToWidth, isExpanded, detachWindowDragListeners]);
-
+  const prevTimeForLoopRef = useRef<number>(currentTime);
   useEffect(() => {
     if (currentTime < prevTimeForLoopRef.current - 1) {
       setUserPanned(false);
     }
     prevTimeForLoopRef.current = currentTime;
   }, [currentTime]);
-
+  const [scrollLeft, setScrollLeft] = useState<number>(0);
+  const programmaticScrollRef = useRef<boolean>(false);
   useLayoutEffect(() => {
     if (!isExpanded) return;
     const vp = viewportRef.current;
@@ -1616,7 +1576,7 @@ export function AgentSwimlaneCard({
       programmaticScrollRef.current = false;
     }
   }, [isExpanded, fitToWidth, autoFollowPlayhead, userPanned, targetFollowScroll, syncAxisScrollLeft]);
-
+  const dragScrollTargetRef = useRef<number | null>(null);
   const handleViewportScroll = () => {
     const vp = viewportRef.current;
     if (!vp) return;
@@ -1637,7 +1597,6 @@ export function AgentSwimlaneCard({
       }
     }
   };
-
   const handleAxisScroll = () => {
     const axis = axisScrollRef.current;
     const vp = viewportRef.current;
@@ -1662,7 +1621,6 @@ export function AgentSwimlaneCard({
       }
     }
   };
-
   const jumpToPlayhead = useCallback(() => {
     setUserPanned(false);
     dragScrollTargetRef.current = null;
@@ -1674,7 +1632,7 @@ export function AgentSwimlaneCard({
     setScrollLeft(targetFollowScroll);
     programmaticScrollRef.current = false;
   }, [targetFollowScroll, syncAxisScrollLeft]);
-
+  const suppressPillClickRef = useRef(false);
   const finishPanDrag = useCallback(
     (pointerId?: number) => {
       const drag = dragRef.current;
@@ -1718,7 +1676,6 @@ export function AgentSwimlaneCard({
     },
     [detachWindowDragListeners, autoFollowPlayhead, fitToWidth],
   );
-
   const applyPanMove = useCallback(
     (clientX: number, buttons: number, pointerId: number) => {
       const drag = dragRef.current;
@@ -1761,7 +1718,7 @@ export function AgentSwimlaneCard({
     },
     [finishPanDrag, detachWindowDragListeners, syncAxisScrollLeft, autoFollowPlayhead],
   );
-
+  const verticalScrollRef = useRef<HTMLDivElement>(null);
   const handleStagePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (dragRef.current) finishPanDrag();
     suppressPillClickRef.current = false;
@@ -1824,15 +1781,12 @@ export function AgentSwimlaneCard({
       };
     }
   };
-
   const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     applyPanMove(e.clientX, e.buttons, e.pointerId);
   };
-
   const handleStagePointerEnd = (e: PointerEvent<HTMLDivElement>) => {
     finishPanDrag(e.pointerId);
   };
-
   const handleStageClickCapture = (e: MouseEvent<HTMLDivElement>) => {
     if (!suppressPillClickRef.current) return;
     suppressPillClickRef.current = false;
@@ -1846,10 +1800,7 @@ export function AgentSwimlaneCard({
       e.stopPropagation();
     }
   };
-
   const isScrubActive = Boolean(scrubbable && onSeek);
-  const scrubPointerIdRef = useRef<number | null>(null);
-
   const seekFromClientX = useCallback(
     (clientX: number) => {
       if (!isScrubActive || !onSeek) return;
@@ -1863,7 +1814,7 @@ export function AgentSwimlaneCard({
     },
     [isScrubActive, onSeek, effectivePps, totalDuration],
   );
-
+  const scrubPointerIdRef = useRef<number | null>(null);
   const handleAxisPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (!isScrubActive || e.button !== 0) return;
     e.stopPropagation();
@@ -1873,7 +1824,6 @@ export function AgentSwimlaneCard({
     } catch {}
     seekFromClientX(e.clientX);
   };
-
   const handleAxisPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!isScrubActive || scrubPointerIdRef.current !== e.pointerId) return;
     if (e.pointerType === "mouse" && (e.buttons & 1) === 0) {
@@ -1882,7 +1832,6 @@ export function AgentSwimlaneCard({
     }
     seekFromClientX(e.clientX);
   };
-
   const handleAxisPointerEnd = (e: PointerEvent<HTMLDivElement>) => {
     if (scrubPointerIdRef.current === e.pointerId) {
       scrubPointerIdRef.current = null;
@@ -1893,7 +1842,6 @@ export function AgentSwimlaneCard({
       } catch {}
     }
   };
-
   const handleAxisKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!isScrubActive || !onSeek) return;
     const step = e.shiftKey ? 5 : 1;
@@ -1913,17 +1861,13 @@ export function AgentSwimlaneCard({
       onSeek(next);
     }
   };
-
   const fadeLeft = !fitToWidth && scrollLeft > 2;
   const fadeRight = !fitToWidth && maxScrollLeft - scrollLeft > 2;
-
   const packed = useMemo(
     () => packLaneSubTracks(lanes, normalizedTasks, safeLaneHeight, effectivePps),
     [lanes, normalizedTasks, safeLaneHeight, effectivePps],
   );
-
   const laneIndexMap = useMemo(() => new Map(lanes.map((l, i) => [l.id, i])), [lanes]);
-
   const pillBoxes = useMemo(() => {
     const limits = computePillRightLimits(normalizedTasks, packed.taskSubTrack, timeToX);
     const boxes = new Map<string, { left: number; width: number }>();
@@ -1933,7 +1877,6 @@ export function AgentSwimlaneCard({
     }
     return boxes;
   }, [normalizedTasks, packed.taskSubTrack, timeToX]);
-
   const connectors = useMemo(
     () =>
       computeConnectors({
@@ -1946,7 +1889,6 @@ export function AgentSwimlaneCard({
       }),
     [handoffs, normalizedTasks, packed.taskCenterY, timeToX, pillBoxes],
   );
-
   const tickInterval = useMemo(
     () =>
       typeof tickIntervalProp === "number" && Number.isFinite(tickIntervalProp) && tickIntervalProp > 0
@@ -1954,7 +1896,6 @@ export function AgentSwimlaneCard({
         : chooseAutoTickInterval(effectivePps),
     [tickIntervalProp, effectivePps],
   );
-
   const visibleTicks = useMemo(() => {
     const out: number[] = [];
     const safeInterval = Math.max(0.5, tickInterval);
@@ -1970,12 +1911,10 @@ export function AgentSwimlaneCard({
     }
     return out;
   }, [tickInterval, scrollLeft, viewportWidth, effectivePps, totalDuration, timeToX, canvasWidth]);
-
   const derivedMetrics = useMemo(
     () => computeSwimlaneMetrics(normalizedTasks, handoffs, currentTime),
     [normalizedTasks, handoffs, currentTime],
   );
-
   const resolvedProgress = useMemo(() => {
     if (typeof progressProp === "number" && Number.isFinite(progressProp)) {
       return clampValue(progressProp, 0, 100);
@@ -1990,7 +1929,6 @@ export function AgentSwimlaneCard({
     }
     return 0;
   }, [progressProp, status, totalDuration, currentTime, normalizedTasks]);
-
   const activeLaneId = useMemo(
     () => resolveActiveLaneId(lanes, normalizedTasks, currentTime, activeLaneIdProp),
     [lanes, normalizedTasks, currentTime, activeLaneIdProp],
@@ -2000,13 +1938,11 @@ export function AgentSwimlaneCard({
     lanes.findIndex((l) => l.id === activeLaneId),
   );
   const activeLane = lanes[activeLaneIndex] ?? lanes[0];
-
   const resolvedRuntimeSec =
     typeof runtimeSecondsProp === "number" && Number.isFinite(runtimeSecondsProp)
       ? Math.max(0, Math.floor(runtimeSecondsProp))
       : Math.max(0, Math.floor(currentTime));
   const runtimeLabel = formatRuntime(resolvedRuntimeSec);
-
   const isLaneActive = useCallback(
     (lane: SwimlaneAgent): boolean => {
       if (lane.status) return lane.status === "active";
@@ -2017,7 +1953,6 @@ export function AgentSwimlaneCard({
     },
     [status, normalizedTasks, currentTime],
   );
-
   const renderLaneGlyph = (
     lane: SwimlaneAgent,
     index: number,
@@ -2057,7 +1992,6 @@ export function AgentSwimlaneCard({
       </span>
     );
   };
-
   const resolvedFooterMetrics = useMemo<SwimlaneMetric[]>(() => {
     if (metrics) return metrics;
     const list: SwimlaneMetric[] = [];
@@ -2123,18 +2057,15 @@ export function AgentSwimlaneCard({
 
     return hidden.size ? list.filter((m) => !hidden.has(m.id)) : list;
   }, [metrics, hiddenMetrics, priority, handoffsMetric, stepsMetric, derivedMetrics, runtimeLabel, labels]);
-
   const safeMaxAvatars = Math.max(1, Math.floor(maxCompactAvatars));
   const compactAvatars = lanes.slice(0, safeMaxAvatars);
   const overflowAvatarCount = Math.max(0, lanes.length - compactAvatars.length);
-
   const playheadDotColor =
     status === "error"
       ? "var(--asc-playhead-error)"
       : status === "paused"
         ? "var(--asc-playhead-paused)"
         : "var(--asc-playhead)";
-
   const surfaceStyle =
     variant === "elevated"
       ? {
@@ -2150,26 +2081,23 @@ export function AgentSwimlaneCard({
             backgroundColor: "var(--asc-surface-subtle)",
             border: "1px solid var(--asc-border)",
           };
-
   const sharedTransition = reducedMotion ? { duration: 0 } : isMorphing ? MORPH_SPRING : { duration: 0 };
   const layoutDep = `${isExpanded ? "e" : "c"}-${activeLaneId ?? ""}`;
-
   const hoveredLane = hoveredLaneId ? lanes.find((l) => l.id === hoveredLaneId) : null;
   const hoveredLaneIdx = hoveredLane ? (laneIndexMap.get(hoveredLane.id) ?? -1) : -1;
-
   const lanesBodyHeight = packed.totalLanesHeight + 8;
   const lanesScrollMaxHeight =
     maxVisibleLanes && lanes.length > maxVisibleLanes
       ? packed.laneHeights.slice(0, maxVisibleLanes).reduce((a, b) => a + b, 0) + 8
       : undefined;
-
+  const [verticalScrollTop, setVerticalScrollTop] = useState<number>(0);
   const tooltipTop =
     hoveredLaneIdx >= 0 ? AXIS_HEIGHT + (packed.laneIconCenters[hoveredLaneIdx] ?? 0) - verticalScrollTop : 0;
   const tooltipVisible =
     Boolean(hoveredLane && hoveredLaneIdx >= 0) &&
     (!lanesScrollMaxHeight ||
       (tooltipTop >= AXIS_HEIGHT - 6 && tooltipTop <= AXIS_HEIGHT + lanesScrollMaxHeight + 6));
-
+  const [menuOpen, setMenuOpen] = useState(false);
   return (
     <LayoutGroup id={uid}>
       <section

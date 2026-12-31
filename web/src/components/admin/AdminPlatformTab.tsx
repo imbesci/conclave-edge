@@ -199,28 +199,11 @@ export function AdminPlatformTab({
   onChanged,
 }: AdminPlatformTabProps) {
   const [form, setForm] = useState<PlatformForm>(EMPTY_PLATFORM);
-  const baseRef = useRef<{ version: number; form: PlatformForm } | null>(null);
   const formRef = useRef(form);
   formRef.current = form;
-
-  const [othersChanged, setOthersChanged] = useState(false);
-  const [open, setOpen] = useState<Open | null>(null);
-  const [sample, setSample] = useState("");
-  const [builtInModes, setBuiltInModes] = useState<Record<string, string>>({});
-  const [poolTab, setPoolTab] = useState<ModelPoolProvider | null>(null);
-  const [reason, setReason] = useState("");
-  const [savingConfig, setSavingConfig] = useState(false);
-  const [openrouterKey, setOpenrouterKey] = useState("");
-  const [savingKey, setSavingKey] = useState(false);
-
-  const [flagged, setFlagged] = useState<{ unavailable: string[]; unpriced: string[] }>({
-    unavailable: [],
-    unpriced: [],
-  });
-
   const set = <K extends keyof PlatformForm>(field: K, value: PlatformForm[K]) =>
     setForm((f) => ({ ...f, [field]: value }));
-
+  const [builtInModes, setBuiltInModes] = useState<Record<string, string>>({});
   useEffect(() => {
     api
       .agentModes()
@@ -229,8 +212,11 @@ export function AdminPlatformTab({
       )
       .catch(() => undefined);
   }, []);
-
   const version = platform?.version;
+  const [flagged, setFlagged] = useState<{ unavailable: string[]; unpriced: string[] }>({
+    unavailable: [],
+    unpriced: [],
+  });
   useEffect(() => {
     let current = true;
     api
@@ -243,7 +229,7 @@ export function AdminPlatformTab({
       current = false;
     };
   }, [version]);
-
+  const baseRef = useRef<{ version: number; form: PlatformForm } | null>(null);
   const takeOver = useCallback((latest: PlatformConfig): boolean => {
     const base = baseRef.current;
     const fresh = platformForm(latest);
@@ -258,11 +244,11 @@ export function AdminPlatformTab({
     baseRef.current = { version: latest.version, form: fresh };
     return mine;
   }, []);
-
+  const [othersChanged, setOthersChanged] = useState(false);
   useEffect(() => {
     if (platform && takeOver(platform)) setOthersChanged(true);
   }, [platform, takeOver]);
-
+  const [poolTab, setPoolTab] = useState<ModelPoolProvider | null>(null);
   const chooseProvider = (next: string) => {
     setPoolTab(null);
     setForm((f) => {
@@ -276,7 +262,6 @@ export function AdminPlatformTab({
       return { ...form, lead_model: lead, specialist_model: specialist };
     });
   };
-
   const changed = baseRef.current ? changedFields(baseRef.current.form, form) : [];
   const unsaved = changed.length > 0;
   useEffect(
@@ -287,7 +272,6 @@ export function AdminPlatformTab({
     [unsaved],
   );
   const changedNames = [...new Set(changed.map((f) => FIELD_NAMES[f] ?? f))];
-
   const { servers, failed: noCatalog } = useToolCatalog(connectors);
   const tools = useMemo(
     () =>
@@ -307,8 +291,8 @@ export function AdminPlatformTab({
       : servers && tools
         ? choiceInWords(servers, tools, "off")
         : [...form.disabled_servers, ...form.disabled_tools].join(", ");
-
   const exportCheck = readExportPattern(form.export_deny_regex);
+  const [sample, setSample] = useState("");
   const exportTrial = tryExportPattern(form.export_deny_regex, sample);
   const setExport = (ticked: string[], own: string) =>
     set("export_deny_regex", writeExportPattern(ticked, own));
@@ -316,13 +300,13 @@ export function AdminPlatformTab({
     ...EXPORT_CHECKS.filter((c) => exportCheck.ticked.includes(c.id)).map((c) => c.label),
     ...(exportCheck.own.trim() ? ["your own pattern"] : []),
   ].join(", ");
-
+  const [reason, setReason] = useState("");
   const discard = () => {
     if (baseRef.current) setForm(baseRef.current.form);
     setReason("");
     setOthersChanged(false);
   };
-
+  const [savingConfig, setSavingConfig] = useState(false);
   const savePlatformConfig = async () => {
     const base = baseRef.current;
     if (!(may.models || may.safety) || savingConfig || !base) return;
@@ -400,7 +384,7 @@ export function AdminPlatformTab({
       setSavingConfig(false);
     }
   };
-
+  const [savingKey, setSavingKey] = useState(false);
   const runKeyOp = async (op: () => Promise<unknown>, okMsg: string, errMsg: string) => {
     setSavingKey(true);
     try {
@@ -413,13 +397,12 @@ export function AdminPlatformTab({
       setSavingKey(false);
     }
   };
-
   const orSecret = secrets?.openrouter;
+  const [open, setOpen] = useState<Open | null>(null);
   const prompt = PROMPT_ROLES.find((p) => p.id === open);
   const promptText = prompt ? form[promptKey(prompt.id)] : "";
   const builtIn = prompt?.group === "mode" ? builtInModes[prompt.id] : undefined;
   const mayEdit = may.models || may.safety;
-
   const choosing = POOL_PROVIDERS.filter((p) => !form.model_provider || p.id === form.model_provider);
   const pools = choosing.map((p) => ({ ...p, models: readPool(form, p.id) }));
   const shownPool = poolTab ?? (isPoolProvider(form.model_provider) ? form.model_provider : "openrouter");
@@ -463,7 +446,6 @@ export function AdminPlatformTab({
       </select>
     );
   };
-
   const thinkingPicker = (field: "lead_thinking_level" | "subagent_thinking_level", label: string) => (
     <select
       aria-label={label}
@@ -508,7 +490,7 @@ export function AdminPlatformTab({
       Done
     </Button>
   );
-
+  const [openrouterKey, setOpenrouterKey] = useState("");
   return (
     <div data-testid="conclave-admin-platform-tab" className="flex flex-col">
       {othersChanged && (

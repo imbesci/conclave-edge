@@ -137,10 +137,6 @@ export function SearchView({
   onAskAgent,
   onAuthExpired,
 }: SearchViewProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const seqRef = useRef(0);
-  const peopleSuggestSeqRef = useRef(0);
-
   const openedAs = JSON.stringify([openedCount, initialPersonId, initialSpaceId]);
   const [saved] = useState<SearchMemory | null>(() =>
     lastSearch && lastSearch.key === openedAs && lastSearch.owner === me.principal_id ? lastSearch : null,
@@ -156,24 +152,6 @@ export function SearchView({
   }));
   const setFilter = <K extends keyof SearchFilters>(key: K, value: SearchFilters[K]) =>
     setFilters((prev) => ({ ...prev, [key]: value }));
-
-  const [allSpaces, setAllSpaces] = useState<Space[]>(spaces);
-  const [peopleOptions, setPeopleOptions] = useState<SearchPersonSuggestion[]>([]);
-  const [inlinePeople, setInlinePeople] = useState<SearchPersonSuggestion[]>([]);
-  const [suggestIdx, setSuggestIdx] = useState(0);
-  const [suggestOpen, setSuggestOpen] = useState(false);
-
-  const [groups, setGroups] = useState<SearchGroup[]>(saved?.groups ?? []);
-  const [appliedFilters, setAppliedFilters] = useState<SearchResponse["filters"]>([]);
-  const [problems, setProblems] = useState<string[]>([]);
-  const [incomplete, setIncomplete] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [loadingMoreKind, setLoadingMoreKind] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [permissionLost, setPermissionLost] = useState<"auth" | "denied" | "space" | null>(null);
-  const [hasSearched, setHasSearched] = useState(false);
-  const [retryTick, setRetryTick] = useState(0);
-
   const {
     query,
     kind: selectedKind,
@@ -183,15 +161,16 @@ export function SearchView({
     before: beforeDate,
     sort,
   } = filters;
-
+  const [groups, setGroups] = useState<SearchGroup[]>(saved?.groups ?? []);
   useEffect(() => {
     lastSearch = { key: openedAs, owner: me.principal_id, ...filters, groups };
   }, [openedAs, me.principal_id, filters, groups]);
-
+  const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
-
+  const [allSpaces, setAllSpaces] = useState<Space[]>(spaces);
+  const [peopleOptions, setPeopleOptions] = useState<SearchPersonSuggestion[]>([]);
   useEffect(() => {
     setAllSpaces(spaces);
     let alive = true;
@@ -207,10 +186,10 @@ export function SearchView({
       alive = false;
     };
   }, [spaces]);
-
   const memberSpaces = useMemo(() => allSpaces.filter((s) => s.member), [allSpaces]);
   const activeFilter = useMemo(() => detectFilterToken(query), [query]);
-
+  const peopleSuggestSeqRef = useRef(0);
+  const [inlinePeople, setInlinePeople] = useState<SearchPersonSuggestion[]>([]);
   useEffect(() => {
     if (!activeFilter || activeFilter.op !== "from") {
       setInlinePeople([]);
@@ -229,7 +208,7 @@ export function SearchView({
       ctrl.abort();
     };
   }, [activeFilter?.op, activeFilter?.prefix]);
-
+  const [suggestOpen, setSuggestOpen] = useState(false);
   const suggestions: FilterSuggestion[] = useMemo(
     () =>
       activeFilter && suggestOpen
@@ -237,12 +216,10 @@ export function SearchView({
         : [],
     [activeFilter, suggestOpen, memberSpaces, inlinePeople],
   );
-
+  const [suggestIdx, setSuggestIdx] = useState(0);
   useEffect(() => setSuggestIdx(0), [suggestions.length, activeFilter?.op, activeFilter?.prefix]);
-
   const trimmed = query.trim();
   const hasAnyCriteria = Boolean(trimmed || selectedKind || spaceId || personId || afterDate || beforeDate);
-
   const buildPayload = useCallback(
     (overrides: { kinds?: string[]; limit: number; cursor?: string }) => ({
       q: trimmed,
@@ -255,7 +232,16 @@ export function SearchView({
     }),
     [trimmed, spaceId, personId, afterDate, beforeDate, sort],
   );
-
+  const seqRef = useRef(0);
+  const [appliedFilters, setAppliedFilters] = useState<SearchResponse["filters"]>([]);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [incomplete, setIncomplete] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadingMoreKind, setLoadingMoreKind] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [permissionLost, setPermissionLost] = useState<"auth" | "denied" | "space" | null>(null);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   useEffect(() => {
     const seq = ++seqRef.current;
     setLoadingMoreKind(null);
@@ -332,7 +318,6 @@ export function SearchView({
     retryTick,
     onAuthExpired,
   ]);
-
   const loadMore = useCallback(
     async (group: SearchGroup) => {
       if (!group.next || loadingMoreKind) return;
@@ -374,7 +359,6 @@ export function SearchView({
     },
     [buildPayload, loadingMoreKind, onAuthExpired],
   );
-
   const clearAllFilters = () => {
     setFilters((prev) => ({
       query: prev.query,
@@ -388,11 +372,9 @@ export function SearchView({
     setPermissionLost(null);
     setError(null);
   };
-
   const hasActiveFilters = Boolean(
     selectedKind || spaceId || personId || afterDate || beforeDate || sort !== "best",
   );
-
   const openHit = (e: React.MouseEvent, hit: SearchHit) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
     e.preventDefault();
@@ -402,7 +384,6 @@ export function SearchView({
     }
     navigate(hrefToRoute(hitHref(hit)));
   };
-
   const pickSuggestion = (sug: FilterSuggestion) => {
     if (!activeFilter) return;
     setFilters((prev) => ({
@@ -412,7 +393,6 @@ export function SearchView({
     setSuggestOpen(false);
     inputRef.current?.focus();
   };
-
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || suggestions.length === 0) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -428,9 +408,7 @@ export function SearchView({
       setSuggestOpen(false);
     }
   };
-
   const plainQuery = stripFilterTokens(trimmed);
-
   return (
     <Page
       title="Search"

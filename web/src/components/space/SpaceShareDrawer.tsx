@@ -27,20 +27,15 @@ export function SpaceShareDrawer({
     () => allSpaces.filter((s) => s.member && s.space_id !== currentSpaceId && !s.archived_at),
     [allSpaces, currentSpaceId],
   );
-
   const originalText = String(message.body?.text ?? "");
   const lastMsgIdRef = useRef<string | null>(null);
-
   const [targetId, setTargetId] = useState<string>("");
-  const [submitting, setSubmitting] = useState(false);
   const [sharedToName, setSharedToName] = useState<string | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
   const [blockedByLabel, setBlockedByLabel] = useState(false);
   const [showReleaseForm, setShowReleaseForm] = useState(false);
   const [redactedText, setRedactedText] = useState(originalText);
   const [justification, setJustification] = useState("");
-  const [requestingRelease, setRequestingRelease] = useState(false);
-
   useEffect(() => {
     if (lastMsgIdRef.current !== message.message_id) {
       lastMsgIdRef.current = message.message_id;
@@ -55,15 +50,13 @@ export function SpaceShareDrawer({
       );
     }
   }, [message.message_id, message.body, destinations]);
-
   useEffect(() => {
     if (!targetId && destinations.length > 0) {
       setTargetId(destinations[0]!.space_id);
     }
   }, [targetId, destinations]);
-
   const targetSpace = destinations.find((d) => d.space_id === targetId);
-
+  const [submitting, setSubmitting] = useState(false);
   const handleShare = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetId || submitting) return;
@@ -89,7 +82,7 @@ export function SpaceShareDrawer({
       setSubmitting(false);
     }
   };
-
+  const [requestingRelease, setRequestingRelease] = useState(false);
   const handleRequestRelease = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetId || !redactedText.trim() || !justification.trim() || requestingRelease) {
@@ -107,7 +100,6 @@ export function SpaceShareDrawer({
       setRequestingRelease(false);
     }
   };
-
   return (
     <aside
       className="aside share-drawer"

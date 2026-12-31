@@ -259,17 +259,14 @@ type CitationDrawerProps = {
 export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact }: CitationDrawerProps) {
   const { spaceId } = useSpace();
   const hasHome = useFeature("board");
-  const [at, setAt] = useState<Located | undefined>(undefined);
-  const [error, setError] = useState<string | undefined>(undefined);
   const [step, setStep] = useState<{ target: CitationTarget; ref: string } | null>(null);
-  const passageRef = useRef<HTMLDivElement>(null);
-
   const wanted = useMemo<CitationTarget>(() => {
     const source =
       step?.target === target ? target.allSources?.find((s) => s.object_ref === step.ref) : undefined;
     return source ? { ...target, source, allSources: undefined } : target;
   }, [target, step]);
-
+  const [at, setAt] = useState<Located | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
   useEffect(() => {
     let live = true;
     setError(undefined);
@@ -285,14 +282,13 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
       live = false;
     };
   }, [wanted]);
-
+  const passageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = passageRef.current;
     const mark = box?.querySelector<HTMLElement>("mark");
     if (!box) return;
     box.scrollTop = mark ? Math.max(0, mark.offsetTop - Math.round(box.clientHeight * 0.3)) : 0;
   }, [at]);
-
   const passages = useMemo(
     () =>
       (target.allSources ?? [])
@@ -301,7 +297,6 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
     [target.allSources],
   );
   const here = at ? passages.findIndex((s) => s.object_ref === at.source.object_ref) : -1;
-
   const cancelPrefetch = useRef<((abort?: boolean) => void) | null>(null);
   useEffect(() => () => cancelPrefetch.current?.(true), []);
   const prefetchFile = (on: boolean) => {
@@ -311,14 +306,12 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
         ? schedulePrefetchDocument(spaceId, target.artifactId, { name: target.label })
         : null;
   };
-
   const citation: CitationEvidence | undefined = at?.citation;
   const evidence = citation?.evidence ?? {};
   const text = String(evidence["text"] ?? "");
   const isMemory = citation?.kind === "memory" || citation?.server === "memory";
   const place = at ? placeOf(at) : "";
   const about = [evidence["client"], evidence["date"]].filter(Boolean).join(" · ");
-
   return (
     <aside
       className="drawer wide cite-panel"

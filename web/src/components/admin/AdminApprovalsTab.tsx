@@ -169,13 +169,8 @@ export function AdminApprovalsTab({
   adminDivisions,
   onChanged,
 }: AdminApprovalsTabProps) {
-  const [section, setSection] = useState<"rules" | "tools">("rules");
   const [toolRows, setToolRows] = useState<ToolApprovalEntry[]>([]);
   const [toolsLoading, setToolsLoading] = useState(false);
-  const [toolModeFilter, setToolModeFilter] = useState<"all" | "required" | "none" | "overridden">("all");
-  const [toolSearch, setToolSearch] = useState("");
-  const [busyTool, setBusyTool] = useState<string | null>(null);
-
   const loadToolApprovals = useCallback(async () => {
     setToolsLoading(true);
     try {
@@ -186,11 +181,9 @@ export function AdminApprovalsTab({
       setToolsLoading(false);
     }
   }, []);
-
   useEffect(() => {
     void loadToolApprovals();
   }, [loadToolApprovals]);
-
   const toolCounts = useMemo(() => {
     let required = 0,
       none = 0,
@@ -202,7 +195,8 @@ export function AdminApprovalsTab({
     }
     return { all: toolRows.length, required, none, overridden };
   }, [toolRows]);
-
+  const [toolModeFilter, setToolModeFilter] = useState<"all" | "required" | "none" | "overridden">("all");
+  const [toolSearch, setToolSearch] = useState("");
   const groupedTools = useMemo(() => {
     const q = toolSearch.trim().toLowerCase();
     const groups = new Map<string, { server_id: string; server_label: string; items: ToolApprovalEntry[] }>();
@@ -227,7 +221,7 @@ export function AdminApprovalsTab({
     }
     return [...groups.values()];
   }, [toolRows, toolModeFilter, toolSearch]);
-
+  const [busyTool, setBusyTool] = useState<string | null>(null);
   const toggleToolApproval = async (row: ToolApprovalEntry) => {
     const nextMode = row.effective_mode === "required" ? "none" : "required";
     setBusyTool(row.tool);
@@ -252,7 +246,6 @@ export function AdminApprovalsTab({
       setBusyTool(null);
     }
   };
-
   const resetToolApproval = async (row: ToolApprovalEntry) => {
     setBusyTool(row.tool);
     try {
@@ -267,18 +260,6 @@ export function AdminApprovalsTab({
       setBusyTool(null);
     }
   };
-
-  const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
-  const [tierFilter, setTierFilter] = useState<"all" | "platform" | "compliance" | "division">("all");
-  const [divFilter, setDivFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<ApprovalPolicy | null>(null);
-  const [saving, setSaving] = useState(false);
-
   const { servers: catalog, failed: noCatalog } = useToolCatalog(platform);
   const servers = useMemo(() => catalog ?? [], [catalog]);
   const nameOfTool = (pattern: string) => toolInWords(servers, pattern) ?? humanToolName(pattern);
@@ -299,45 +280,11 @@ export function AdminApprovalsTab({
       .filter((id) => !groups.some((g) => g.group_id === id))
       .map((id) => ({ id, label: id, about: "Not in the directory" })),
   ];
-
   const defaultTier: PolicyFormState["owner_tier"] = isPlatform
     ? "platform"
     : isCompliance
       ? "compliance"
       : "division";
-  const [form, setForm] = useState<PolicyFormState>({
-    name: "",
-    description: "",
-    owner_tier: defaultTier,
-    division_id: adminDivisions[0] ?? "",
-    space_kind: "",
-    space_id: "",
-    tool_pattern: "actions.email_send",
-    require_when_untrusted_only: false,
-    label_groups: [],
-    arg_rules: {},
-    ttl_minutes: "",
-    stages: [{ role: "requester" }],
-    enabled: true,
-  });
-
-  const [simOpen, setSimOpen] = useState(false);
-  const [sim, setSim] = useState({
-    tool: "actions.email_send",
-    spaceKind: "private" as "personal" | "private" | "division",
-    division: "",
-    untrusted: false,
-    labels: [] as string[],
-    to: "",
-    subject: "",
-    bytes: undefined as number | undefined,
-  });
-  const [simRunning, setSimRunning] = useState(false);
-  const [simResult, setSimResult] = useState<{
-    required: boolean;
-    matched_policies: { policy_id: string; name: string; owner_tier: string }[];
-    stages: { role: string; division_id?: string; role_id?: string }[];
-  } | null>(null);
   const [roles, setRoles] = useState<ApprovalRole[] | null>(null);
   const nameOfRole = (id?: string) => roles?.find((r) => r.role_id === id)?.name ?? id;
   useEffect(() => {
@@ -346,16 +293,18 @@ export function AdminApprovalsTab({
       .then(setRoles)
       .catch(() => setRoles([]));
   }, []);
-
+  const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
+  const [tierFilter, setTierFilter] = useState<"all" | "platform" | "compliance" | "division">("all");
+  const [divFilter, setDivFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   useEffect(() => setVisibleLimit(PAGE_SIZE), [statusFilter, tierFilter, divFilter, search]);
-
   const counts = useMemo(() => {
     let active = 0,
       paused = 0;
     for (const p of policies) p.enabled ? active++ : paused++;
     return { active, paused, all: policies.length };
   }, [policies]);
-
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return policies.filter((p) => {
@@ -373,17 +322,30 @@ export function AdminApprovalsTab({
       );
     });
   }, [policies, statusFilter, tierFilter, divFilter, search]);
-
   const shown = filtered.slice(0, visibleLimit);
-
+  const [form, setForm] = useState<PolicyFormState>({
+    name: "",
+    description: "",
+    owner_tier: defaultTier,
+    division_id: adminDivisions[0] ?? "",
+    space_kind: "",
+    space_id: "",
+    tool_pattern: "actions.email_send",
+    require_when_untrusted_only: false,
+    label_groups: [],
+    arg_rules: {},
+    ttl_minutes: "",
+    stages: [{ role: "requester" }],
+    enabled: true,
+  });
   const setRule = (key: string, value: unknown) =>
     setForm((f) => {
       const { [key]: _, ...rest } = f.arg_rules;
       return { ...f, arg_rules: value === undefined ? rest : { ...rest, [key]: value } };
     });
-
   const domain = form.arg_rules.external_domain || (form.arg_rules.external_domain === "" ? "" : undefined);
-
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<ApprovalPolicy | null>(null);
   const openCreate = () => {
     setEditing(null);
     const divId = adminDivisions[0] ?? divisions[0]?.division_id ?? "";
@@ -414,7 +376,6 @@ export function AdminApprovalsTab({
     });
     setModalOpen(true);
   };
-
   const openEdit = (p: ApprovalPolicy, duplicate = false) => {
     setEditing(duplicate ? null : p);
     const manageableTier =
@@ -441,7 +402,22 @@ export function AdminApprovalsTab({
     });
     setModalOpen(true);
   };
-
+  const [simOpen, setSimOpen] = useState(false);
+  const [sim, setSim] = useState({
+    tool: "actions.email_send",
+    spaceKind: "private" as "personal" | "private" | "division",
+    division: "",
+    untrusted: false,
+    labels: [] as string[],
+    to: "",
+    subject: "",
+    bytes: undefined as number | undefined,
+  });
+  const [simResult, setSimResult] = useState<{
+    required: boolean;
+    matched_policies: { policy_id: string; name: string; owner_tier: string }[];
+    stages: { role: string; division_id?: string; role_id?: string }[];
+  } | null>(null);
   const openSimulatorFor = (p?: ApprovalPolicy) => {
     setSimResult(null);
     if (p) {
@@ -456,7 +432,8 @@ export function AdminApprovalsTab({
     }
     setSimOpen(true);
   };
-
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const savePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.tool_pattern || saving) return;
@@ -501,7 +478,7 @@ export function AdminApprovalsTab({
       setSaving(false);
     }
   };
-
+  const [busyId, setBusyId] = useState<string | null>(null);
   const toggleEnabled = async (p: ApprovalPolicy) => {
     setBusyId(p.policy_id);
     try {
@@ -516,7 +493,6 @@ export function AdminApprovalsTab({
       setBusyId(null);
     }
   };
-
   const deletePolicy = async (p: ApprovalPolicy) => {
     setBusyId(p.policy_id);
     try {
@@ -529,7 +505,7 @@ export function AdminApprovalsTab({
       setBusyId(null);
     }
   };
-
+  const [simRunning, setSimRunning] = useState(false);
   const runSimulation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sim.tool.trim() || simRunning) return;
@@ -555,7 +531,6 @@ export function AdminApprovalsTab({
       setSimRunning(false);
     }
   };
-
   const simKillSwitchWarning = useMemo(() => {
     if (!platform || !sim.tool.trim()) return null;
     const tool = sim.tool.trim();
@@ -570,7 +545,6 @@ export function AdminApprovalsTab({
     }
     return null;
   }, [platform, sim.tool, servers]);
-
   const heldBy = (st: StageDraft): number | undefined => {
     const holders = roles?.find((r) => r.role_id === st.role_id)?.holders;
     if (!holders) return undefined;
@@ -578,7 +552,6 @@ export function AdminApprovalsTab({
     if (!division) return Object.values(holders).reduce((a, b) => a + b, 0);
     return (holders["*"] ?? 0) + (holders[division] ?? 0);
   };
-
   const plainEnglishPreview = useMemo(() => {
     const where = form.space_id
       ? `in ${spaces.find((x) => x.space_id === form.space_id)?.name ?? form.space_id}`
@@ -590,7 +563,7 @@ export function AdminApprovalsTab({
     const who = form.stages.map((s) => stageWords(s, nameOfRole(s.role_id))).join(", then ");
     return `When an agent wants to use “${nameOfTool(form.tool_pattern)}” ${where}${kind}${when}, these people approve first: ${who || "nobody"}.`;
   }, [form, roles, servers, spaces, divisions]);
-
+  const [section, setSection] = useState<"rules" | "tools">("rules");
   return (
     <div data-testid="conclave-admin-approvals-tab" className="flex flex-col gap-3">
       {notice && (

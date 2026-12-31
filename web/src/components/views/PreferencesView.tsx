@@ -57,12 +57,7 @@ export function PreferencesView({ me, modelsCatalog, onOpenNotifications }: Pref
   const showAgentSteps = useShowAgentSteps();
   const showCitations = useShowCitations();
   const hasBoard = useFeature("board");
-  const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [savedFlag, setSavedFlag] = useState(false);
   const [connections, setConnections] = useState<UserConnectorConnection[]>([]);
-  const [tokenInputs, setTokenInputs] = useState<Record<string, string>>({});
-  const [connBusy, setConnBusy] = useState<string | null>(null);
-
   const loadConnections = useCallback(() => {
     if (!canCustomConnectors) {
       setConnections([]);
@@ -73,11 +68,11 @@ export function PreferencesView({ me, modelsCatalog, onOpenNotifications }: Pref
       .then(setConnections)
       .catch(() => setConnections([]));
   }, [canCustomConnectors]);
-
   useEffect(() => {
     loadConnections();
   }, [loadConnections, me.principal_id]);
-
+  const [tokenInputs, setTokenInputs] = useState<Record<string, string>>({});
+  const [connBusy, setConnBusy] = useState<string | null>(null);
   const handleSaveToken = async (serverId: string) => {
     const raw = (tokenInputs[serverId] ?? "").trim();
     if (!raw || connBusy) return;
@@ -93,7 +88,6 @@ export function PreferencesView({ me, modelsCatalog, onOpenNotifications }: Pref
       setConnBusy(null);
     }
   };
-
   const handleDisconnect = async (serverId: string) => {
     if (connBusy) return;
     setConnBusy(serverId);
@@ -107,14 +101,14 @@ export function PreferencesView({ me, modelsCatalog, onOpenNotifications }: Pref
       setConnBusy(null);
     }
   };
-
   const modelChoices = useMemo(() => {
     const list = modelsCatalog?.models ?? [];
     const cur = preferences.default_model.trim();
     const hasCur = Boolean(cur && list.some((m) => m.id === cur));
     return { list, cur, hasCur };
   }, [modelsCatalog, preferences.default_model]);
-
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [savedFlag, setSavedFlag] = useState(false);
   const persist = async (key: string, patch: UserPreferencesPatch) => {
     setSavingKey(key);
     try {
@@ -129,13 +123,11 @@ export function PreferencesView({ me, modelsCatalog, onOpenNotifications }: Pref
       setSavingKey(null);
     }
   };
-
   const handleThemePick = (next: ThemePreference) => {
     setThemePref(next);
     setSavedFlag(true);
     window.setTimeout(() => setSavedFlag(false), 1800);
   };
-
   return (
     <Page
       title="Preferences"

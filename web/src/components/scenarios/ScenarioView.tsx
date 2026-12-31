@@ -102,19 +102,14 @@ function NumberField({
   onChange: (next: number) => void;
   onProblemChange?: (problem: string | null) => void;
 }) {
-  const [draft, setDraft] = useState(() => String(value));
-  const [editing, setEditing] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const beforeRef = useRef(value);
-  const lastOwnRef = useRef(value);
-  const cancelledRef = useRef(false);
   const onProbRef = useRef(onProblemChange);
   onProbRef.current = onProblemChange;
-
+  const [problem, setProblem] = useState<string | null>(null);
   const report = useCallback((next: string | null) => {
     setProblem(next);
     onProbRef.current?.(next);
   }, []);
+  const lastOwnRef = useRef(value);
   const commit = useCallback(
     (next: number) => {
       if (lastOwnRef.current === next && value === next) return;
@@ -123,7 +118,8 @@ function NumberField({
     },
     [onChange, value],
   );
-
+  const [draft, setDraft] = useState(() => String(value));
+  const [editing, setEditing] = useState(false);
   useEffect(() => {
     if (value !== lastOwnRef.current) {
       lastOwnRef.current = value;
@@ -131,9 +127,9 @@ function NumberField({
       report(null);
     }
   }, [value, editing, report]);
-
   const scalarSpec = useMemo(() => ({ ...input, per_period: false }), [input]);
-
+  const beforeRef = useRef(value);
+  const cancelledRef = useRef(false);
   return (
     <input
       id={id}
@@ -214,19 +210,14 @@ function DateField({
   onChange: (next: string) => void;
   onProblemChange?: (problem: string | null) => void;
 }) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const editingRef = useRef(false);
-  const beforeRef = useRef(value);
-  const lastOwnRef = useRef(value);
-  const cancelledRef = useRef(false);
   const onProbRef = useRef(onProblemChange);
   onProbRef.current = onProblemChange;
-
+  const [problem, setProblem] = useState<string | null>(null);
   const report = useCallback((next: string | null) => {
     setProblem(next);
     onProbRef.current?.(next);
   }, []);
+  const lastOwnRef = useRef(value);
   const commit = useCallback(
     (next: string) => {
       if (lastOwnRef.current === next && value === next) return;
@@ -235,7 +226,8 @@ function DateField({
     },
     [onChange, value],
   );
-
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const editingRef = useRef(false);
   useEffect(() => {
     if (value !== lastOwnRef.current) {
       lastOwnRef.current = value;
@@ -244,9 +236,9 @@ function DateField({
       report(null);
     }
   }, [value, report]);
-
   const scalarSpec = useMemo(() => ({ ...input, per_period: false }), [input]);
-
+  const beforeRef = useRef(value);
+  const cancelledRef = useRef(false);
   return (
     <input
       ref={inputRef}
@@ -323,7 +315,6 @@ function ScalarInputControl({
   spaceId: string;
   onChange: (next: InputValue) => void;
 }) {
-  const [problem, setProblem] = useState<string | null>(null);
   const id = `sc-in-${input.name}`;
   const isNumeric = NUMERIC_TYPES.has(input.type);
   const unitSuffix =
@@ -334,7 +325,7 @@ function ScalarInputControl({
         : input.type === "multiple"
           ? "x"
           : input.unit || "";
-
+  const [problem, setProblem] = useState<string | null>(null);
   return (
     <div className={cn(INPUT_ROW_CLS, isChanged && "border-[var(--accent-line)] bg-[var(--accent-bg)]")}>
       <div className="flex items-baseline justify-between gap-2">
@@ -521,36 +512,8 @@ type PendingSave = {
 
 export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps & { scenarioId: string }) {
   const canUserAuthor = useFeature("calculators");
-  const [detail, setDetail] = useState<ScenarioDetail | null>(null);
-  const [roomScenarios, setRoomScenarios] = useState<ScenarioSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [errorKind, setErrorKind] = useState<"none" | "access" | "error">("none");
-  const [errorMsg, setErrorMsg] = useState("");
-
-  const [values, setValues] = useState<Values>({});
-  const [activeCaseName, setActiveCaseName] = useState("Base case");
-  const [detailTab, setDetailTab] = useState<"working" | "sources" | "periods">("working");
-  const [compareOpen, setCompareOpen] = useState(true);
-
-  const [saveModalMode, setSaveModalMode] = useState<"closed" | "case" | "base">("closed");
-  const [caseName, setCaseName] = useState("");
-  const [saveNote, setSaveNote] = useState("");
-  const [postToRoom, setPostToRoom] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [openingConflictVersion, setOpeningConflictVersion] = useState(false);
-  const [versionConflict, setVersionConflict] = useState<{
-    conflict: ScenarioVersionConflict;
-    pending: PendingSave;
-  } | null>(null);
-  const [exporting, setExporting] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [templateModalOpen, setTemplateModalOpen] = useState(false);
-
-  const shownIdRef = useRef<string | null>(null);
-  const loadSeq = useRef(0);
   const roomListSeq = useRef(0);
-
+  const [roomScenarios, setRoomScenarios] = useState<ScenarioSummary[]>([]);
   const refreshRoomList = useCallback((spaceId: string) => {
     const seq = ++roomListSeq.current;
     void scenariosApi
@@ -558,7 +521,22 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       .then((list) => roomListSeq.current === seq && setRoomScenarios(list))
       .catch(() => roomListSeq.current === seq && setRoomScenarios([]));
   }, []);
-
+  const [detail, setDetail] = useState<ScenarioDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorKind, setErrorKind] = useState<"none" | "access" | "error">("none");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [values, setValues] = useState<Values>({});
+  const [activeCaseName, setActiveCaseName] = useState("Base case");
+  const [detailTab, setDetailTab] = useState<"working" | "sources" | "periods">("working");
+  const [saveModalMode, setSaveModalMode] = useState<"closed" | "case" | "base">("closed");
+  const [versionConflict, setVersionConflict] = useState<{
+    conflict: ScenarioVersionConflict;
+    pending: PendingSave;
+  } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const shownIdRef = useRef<string | null>(null);
+  const loadSeq = useRef(0);
   const loadScenario = useCallback(
     async (id: string) => {
       const seq = ++loadSeq.current;
@@ -599,7 +577,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     },
     [refreshRoomList],
   );
-
   useEffect(() => {
     if (shownIdRef.current === scenarioId) {
       loadSeq.current++;
@@ -608,11 +585,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     }
     void loadScenario(scenarioId);
   }, [scenarioId, loadScenario]);
-
   useEffect(() => {
     if (saveModalMode !== "closed" || templateModalOpen || versionConflict) closeEvidencePanel();
   }, [saveModalMode, templateModalOpen, versionConflict]);
-
   const engine = useMemo(() => {
     if (!detail) return null;
     try {
@@ -621,14 +596,12 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       return null;
     }
   }, [detail]);
-
   const liveRun = useMemo(() => (engine ? engine.run(values) : null), [engine, values]);
   const liveResults = useMemo(() => (engine && liveRun ? engine.results(liveRun) : []), [engine, liveRun]);
   const liveGrid = useMemo(
     () => (engine && liveRun && detail?.document.sensitivity ? engine.grid(liveRun) : null),
     [engine, liveRun, detail],
   );
-
   const changedInputs = useMemo(() => {
     const out = new Set<string>();
     for (const inp of detail?.document.inputs ?? []) {
@@ -637,7 +610,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     return out;
   }, [detail, values]);
   const hasChanges = changedInputs.size > 0;
-
   const groupedInputs = useMemo(() => {
     const groups: { name: string; items: ScenarioInputDoc[] }[] = [];
     for (const inp of detail?.document.inputs ?? []) {
@@ -648,7 +620,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     }
     return groups;
   }, [detail]);
-
   const applyCase = (name: string, overrides: Values) => {
     if (!detail) return;
     const next: Values = {};
@@ -658,7 +629,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     setActiveCaseName(name);
   };
   const resetToBase = () => applyCase("Base case", {});
-
+  const [caseName, setCaseName] = useState("");
+  const [saveNote, setSaveNote] = useState("");
+  const [postToRoom, setPostToRoom] = useState(false);
   const openSaveModal = (mode: "case" | "base") => {
     setVersionConflict(null);
     setSaveModalMode(mode);
@@ -666,7 +639,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     setSaveNote("");
     setPostToRoom(false);
   };
-
+  const [saving, setSaving] = useState(false);
   const executeSave = async (pending: PendingSave, overwriteNewer = false) => {
     setSaving(true);
     const before = shownIdRef.current;
@@ -718,7 +691,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       setSaving(false);
     }
   };
-
+  const [openingConflictVersion, setOpeningConflictVersion] = useState(false);
   const handleOpenConflictVersion = async () => {
     if (!detail || !versionConflict || openingConflictVersion) return;
     setOpeningConflictVersion(true);
@@ -740,7 +713,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       setOpeningConflictVersion(false);
     }
   };
-
   const handleSaveVersion = async () => {
     if (!detail || saving) return;
     if (saveModalMode === "case") {
@@ -785,7 +757,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       },
     });
   };
-
   const handleDeleteCase = async (nameToDelete: string) => {
     if (!detail || saving) return;
     if (
@@ -807,7 +778,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       payload: { cases: remaining, note: `Removed case "${nameToDelete}"`, base_version: detail.version },
     });
   };
-
+  const [removing, setRemoving] = useState(false);
   const handleRemoveFromRoom = async () => {
     if (!detail || saving || removing) return;
     const ok = await confirmDialog({
@@ -835,7 +806,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       setRemoving(false);
     }
   };
-
   const handleCopyLink = async () => {
     if (!detail) return;
     try {
@@ -849,7 +819,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       toast.error("Could not copy link.");
     }
   };
-
+  const [exporting, setExporting] = useState(false);
   const handleExportExcel = async () => {
     if (!detail || exporting) return;
     setExporting(true);
@@ -876,7 +846,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       setExporting(false);
     }
   };
-
   const comparisonColumns = useMemo(() => {
     if (!detail || !engine) return [];
     const baseValues: Values = Object.fromEntries(
@@ -913,7 +882,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       cols.push({ key: "__current__", label: "Your sliders", sub: "Unsaved", values, results: liveResults });
     return cols;
   }, [detail, engine, values, liveRun, liveResults]);
-
   const variedComparisonInputs = useMemo(
     () =>
       !detail || comparisonColumns.length <= 1
@@ -923,7 +891,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
           ),
     [detail, comparisonColumns],
   );
-
+  const [compareOpen, setCompareOpen] = useState(true);
   if (loading) {
     return (
       <div className={SC_PAGE}>
@@ -935,7 +903,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       </div>
     );
   }
-
   if (errorKind !== "none" || !detail || !engine || !liveRun) {
     return (
       <div className={SC_PAGE}>
@@ -965,7 +932,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       </div>
     );
   }
-
   const doc = detail.document;
   const isOlderVersion = Boolean(
     detail.latest_scenario_id && detail.latest_scenario_id !== detail.scenario_id,
@@ -986,7 +952,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       : tone === "bad"
         ? "bg-[var(--alert-bg)] text-[var(--alert-ink)] font-semibold"
         : "";
-
   return (
     <div className={SC_PAGE} data-testid="scenario-view">
       <div className={SC_INNER}>

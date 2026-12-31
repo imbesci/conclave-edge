@@ -25,11 +25,6 @@ export function TeamBoardDialog({
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [problem, setProblem] = useState("");
   const [on, setOn] = useState<Set<string>>(new Set(board?.sources.map((s) => s.source)));
-  const [title, setTitle] = useState(board?.title ?? "");
-  const [picked, setPicked] = useState<ShareTarget[]>(board?.targets ?? []);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-
   useEffect(() => {
     let live = true;
     widgetsApi
@@ -48,8 +43,9 @@ export function TeamBoardDialog({
       live = false;
     };
   }, []);
-
   const chosen = (choices ?? []).filter((c) => on.has(c.id)).map((c) => c.id);
+  const [title, setTitle] = useState(board?.title ?? "");
+  const [picked, setPicked] = useState<ShareTarget[]>(board?.targets ?? []);
   const missing = !title.trim()
     ? "Give the board a name."
     : !chosen.length
@@ -59,6 +55,8 @@ export function TeamBoardDialog({
         : !picked.length
           ? "Choose who it is for."
           : "";
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
   const ask = async () => {
     if (missing) return void toast.error(missing);
     setBusy(true);
@@ -79,7 +77,6 @@ export function TeamBoardDialog({
       setBusy(false);
     }
   };
-
   return (
     <Modal
       open

@@ -35,31 +35,20 @@ export function useCellAnswer({
   onAskAgain: AskAgain;
   quiet?: boolean;
 }) {
-  const [detail, setDetail] = useState<GridCellDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const [editing, setEditing] = useState(false);
-  const [editStated, setEditStated] = useState(true);
-  const [editValue, setEditValue] = useState("");
-  const [editReason, setEditReason] = useState("");
-  const [editSource, setEditSource] = useState<{ quote: string; page: number | null } | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [rerunning, setRerunning] = useState(false);
-
   const cellKey = `${gridId}:${rowId}:${columnId}`;
   const activeCellKeyRef = useRef(cellKey);
   activeCellKeyRef.current = cellKey;
-  const loadSeqRef = useRef(0);
-  const shownRef = useRef<GridCellDetail | null>(null);
   const [justChanged, setJustChanged] = useState(false);
+  const [detail, setDetail] = useState<GridCellDetail | null>(null);
   useEffect(() => {
     if (!justChanged) return;
     const timer = window.setTimeout(() => setJustChanged(false), 1500);
     return () => window.clearTimeout(timer);
   }, [justChanged, detail]);
-  const lastSigRef = useRef<string | undefined>(cellSignature);
-
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
+  const shownRef = useRef<GridCellDetail | null>(null);
   const load = useCallback(
     async (silent = false) => {
       const reqKey = `${gridId}:${rowId}:${columnId}`;
@@ -85,7 +74,10 @@ export function useCellAnswer({
     },
     [gridId, rowId, columnId],
   );
-
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
+  const lastSigRef = useRef<string | undefined>(cellSignature);
   useEffect(() => {
     activeCellKeyRef.current = `${gridId}:${rowId}:${columnId}`;
     loadSeqRef.current += 1;
@@ -99,16 +91,17 @@ export function useCellAnswer({
     setRerunning(false);
     void load(false);
   }, [gridId, rowId, columnId, load]);
-
   useEffect(() => {
     if (cellSignature === lastSigRef.current) return;
     lastSigRef.current = cellSignature;
     void load(true);
   }, [cellSignature, load]);
-
   const currentDetail =
     detail && detail.row.row_id === rowId && detail.column.column_id === columnId ? detail : null;
-
+  const [editStated, setEditStated] = useState(true);
+  const [editValue, setEditValue] = useState("");
+  const [editReason, setEditReason] = useState("");
+  const [editSource, setEditSource] = useState<{ quote: string; page: number | null } | null>(null);
   const startCorrect = (from?: { value: string; quote: string; page: number | null }) => {
     if (!currentDetail) return;
     setEditSource(from ? { quote: from.quote, page: from.page } : null);
@@ -133,7 +126,6 @@ export function useCellAnswer({
       setEditValue(ans.display || "");
     }
   };
-
   const submitChange = async (action: "correct" | "confirm" | "withdraw"): Promise<boolean> => {
     if (saving || !currentDetail) return false;
     const reqKey = `${gridId}:${rowId}:${columnId}`;
@@ -197,7 +189,6 @@ export function useCellAnswer({
       }
     }
   };
-
   const handleRerunCell = async () => {
     if (rerunning || !currentDetail) return;
     const reqKey = `${gridId}:${rowId}:${columnId}`;
@@ -230,7 +221,6 @@ export function useCellAnswer({
       }
     }
   };
-
   const handleReadFileAgain = async () => {
     if (!currentDetail) return;
     const reqKey = `${gridId}:${rowId}:${columnId}`;
@@ -244,7 +234,6 @@ export function useCellAnswer({
       toast.error((err as Error).message || "Could not queue file to read again");
     }
   };
-
   return {
     detail: currentDetail,
     loading,

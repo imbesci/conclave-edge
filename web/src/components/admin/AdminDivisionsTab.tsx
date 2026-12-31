@@ -111,35 +111,11 @@ export function AdminDivisionsTab({
   platform,
   onChanged,
 }: AdminDivisionsTabProps) {
-  const [search, setSearch] = useState("");
-  const [modeFilter, setModeFilter] = useState<"all" | "per_person" | "strict">("all");
-  const [editDiv, setEditDiv] = useState<Division | null>(null);
-  const [divForm, setDivForm] = useState<DivisionForm>(() => divisionForm({}));
-  const [divChanged, setDivChanged] = useState(false);
-  const [savingDiv, setSavingDiv] = useState(false);
-
-  const [createSpaceDiv, setCreateSpaceDiv] = useState<Division | null>(null);
-  const [spaceForm, setSpaceForm] = useState({
-    name: "",
-    admission: [] as string[][],
-    barriers: [] as string[],
-    label_mode: "per_person" as Mode,
-  });
-  const [creatingSpace, setCreatingSpace] = useState(false);
-
-  const [admSpace, setAdmSpace] = useState<Space | null>(null);
-  const [adm, setAdm] = useState({ rule: [] as string[][], mode: "per_person" as Mode });
-  const [admPreview, setAdmPreview] = useState<{
-    current_members: number;
-    would_remove_count: number;
-    running_tasks_to_cancel: number;
-    permitted_labels_before: number;
-    permitted_labels_after: number;
-  } | null>(null);
-  const [admBusy, setAdmBusy] = useState(false);
-
   const { servers: catalog, failed: noCatalog } = useToolCatalog(divisions);
   const servers = useMemo(() => catalog && catalog.filter((s) => !s.firm_only), [catalog]);
+  const [editDiv, setEditDiv] = useState<Division | null>(null);
+  const [createSpaceDiv, setCreateSpaceDiv] = useState<Division | null>(null);
+  const [admSpace, setAdmSpace] = useState<Space | null>(null);
   const openId = editDiv?.division_id ?? createSpaceDiv?.division_id ?? admSpace?.division_id ?? null;
   const [choices, setChoices] = useState<{ of: string; from: DivisionChoices | null } | null>(null);
   useEffect(() => {
@@ -162,7 +138,8 @@ export function AdminDivisionsTab({
   );
   const firmStrict = platform?.default_label_mode === "strict";
   const roomStrictOnly = firmStrict || owner?.label_mode === "strict";
-
+  const [search, setSearch] = useState("");
+  const [modeFilter, setModeFilter] = useState<"all" | "per_person" | "strict">("all");
   const filteredDivisions = useMemo(() => {
     const q = search.trim().toLowerCase();
     return divisions.filter((d) => {
@@ -174,7 +151,9 @@ export function AdminDivisionsTab({
       );
     });
   }, [divisions, divisionSpaces, search, modeFilter]);
-
+  const [divForm, setDivForm] = useState<DivisionForm>(() => divisionForm({}));
+  const [divChanged, setDivChanged] = useState(false);
+  const [savingDiv, setSavingDiv] = useState(false);
   const saveDiv = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editDiv || savingDiv) return;
@@ -215,7 +194,13 @@ export function AdminDivisionsTab({
       setSavingDiv(false);
     }
   };
-
+  const [spaceForm, setSpaceForm] = useState({
+    name: "",
+    admission: [] as string[][],
+    barriers: [] as string[],
+    label_mode: "per_person" as Mode,
+  });
+  const [creatingSpace, setCreatingSpace] = useState(false);
   const submitCreateSpace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createSpaceDiv || !spaceForm.name.trim() || creatingSpace) return;
@@ -238,12 +223,19 @@ export function AdminDivisionsTab({
       setCreatingSpace(false);
     }
   };
-
+  const [adm, setAdm] = useState({ rule: [] as string[][], mode: "per_person" as Mode });
   const admissionPayload = () => ({
     admission: adm.rule.filter((line) => line.length > 0),
     label_mode: adm.mode,
   });
-
+  const [admPreview, setAdmPreview] = useState<{
+    current_members: number;
+    would_remove_count: number;
+    running_tasks_to_cancel: number;
+    permitted_labels_before: number;
+    permitted_labels_after: number;
+  } | null>(null);
+  const [admBusy, setAdmBusy] = useState(false);
   const runAdmission = async (apply: boolean) => {
     if (!admSpace || admBusy) return;
     if (admissionPayload().admission.length === 0) return void toast.error("Choose who can join.");
@@ -267,7 +259,6 @@ export function AdminDivisionsTab({
       setAdmBusy(false);
     }
   };
-
   return (
     <div data-testid="conclave-admin-divisions-tab" className="flex flex-col gap-3">
       <AdminFilterBar

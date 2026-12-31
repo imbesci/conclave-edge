@@ -34,8 +34,6 @@ export function TeamBoardView({
     [boardId],
   );
   const { board, problem, stale, reading, refresh, load, apply } = useWidgets(get, read);
-  const [changing, setChanging] = useState(false);
-
   const end = async (shareId: string, live: boolean) => {
     const yes = await confirmDialog({
       title: live ? `Stop sharing “${board?.title}”?` : "Withdraw this request?",
@@ -61,9 +59,9 @@ export function TeamBoardView({
       () => toast.success("Link copied"),
       () => toast.error("Could not copy the link."),
     );
-
   const widgets = board?.widgets ?? [];
   const names = board?.targets.map((t) => t.name).join(", ");
+  const [changing, setChanging] = useState(false);
   return (
     <Page
       title={board?.title ?? "Board"}

@@ -15,11 +15,6 @@ export function ArtifactDeskApproval({ artifact }: { artifact: Artifact }) {
 
 function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
   const [data, setData] = useState<DeskApprovalList | null>(null);
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-
   const load = useCallback(async () => {
     try {
       const res = await verificationApi.getDeskApprovals("artifact", artifact.artifact_id);
@@ -28,11 +23,11 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
       setData(null);
     }
   }, [artifact.artifact_id]);
-
   useEffect(() => {
     void load();
   }, [load]);
-
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
@@ -53,13 +48,12 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
       window.removeEventListener("keydown", onKey, true);
     };
   }, [open]);
-
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
   if (!data) return null;
-
   const approvals = data.approvals ?? [];
   const mine = approvals.find((a) => a.mine);
   const canApprove = data.can_approve && !mine;
-
   const approve = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || !canApprove) return;
@@ -75,7 +69,6 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
       setBusy(false);
     }
   };
-
   const withdraw = async (id: string) => {
     if (
       !(await confirmDialog({
@@ -97,7 +90,6 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
       setBusy(false);
     }
   };
-
   return (
     <div
       ref={rootRef}

@@ -98,20 +98,14 @@ export function TextReviewViewer({
   onRequestComment,
   onClickCommentMark,
 }: TextReviewViewerProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [selectionAnchor, setSelectionAnchor] = useState<TextAnchor | CellAnchor | null>(null);
-  const [csvSortCol, setCsvSortCol] = useState<number | null>(null);
-  const [csvSortDir, setCsvSortDir] = useState<"asc" | "desc">("asc");
-
   const openComments = useMemo(
     () => comments.filter((c) => c.status === "open" && !c.deleted_at),
     [comments],
   );
-
+  const [selectionAnchor, setSelectionAnchor] = useState<TextAnchor | CellAnchor | null>(null);
   useEffect(() => {
     setSelectionAnchor(null);
   }, [content, mode]);
-
   const markdownMarks = useMemo<QuoteMark[]>(() => {
     if (mode !== "markdown") return [];
     const out: QuoteMark[] = openComments
@@ -125,10 +119,9 @@ export function TextReviewViewer({
     if (highlight?.trim()) out.push({ id: "cited", quote: highlight, cited: true });
     return out;
   }, [mode, openComments, selectedCommentId, highlight]);
-
   const missingRef = useRef(onQuoteMissing);
   missingRef.current = onQuoteMissing;
-
+  const containerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!containerRef.current) return;
     if (focusAnchor) {
@@ -152,7 +145,6 @@ export function TextReviewViewer({
       else if (content) missingRef.current?.();
     }
   }, [focusAnchor, selectedCommentId, highlight, mode, content]);
-
   const handleTextSelection = () => {
     if (mode === "csv") return;
     const sel = window.getSelection();
@@ -168,7 +160,6 @@ export function TextReviewViewer({
       ...(hit ? { start: hit[0], end: hit[1] } : {}),
     });
   };
-
   const prettyJson = useMemo(() => {
     if (mode !== "json" || !content) return content;
     try {
@@ -177,7 +168,6 @@ export function TextReviewViewer({
       return content;
     }
   }, [mode, content]);
-
   const markedPlainSegments = useMemo(() => {
     if (mode !== "text" && mode !== "json") return null;
     const src = mode === "json" ? prettyJson : content;
@@ -211,7 +201,8 @@ export function TextReviewViewer({
     if (pos < src.length) out.push({ kind: "plain", text: src.slice(pos) });
     return out;
   }, [mode, content, prettyJson, openComments, highlight]);
-
+  const [csvSortCol, setCsvSortCol] = useState<number | null>(null);
+  const [csvSortDir, setCsvSortDir] = useState<"asc" | "desc">("asc");
   const csvData = useMemo(() => {
     if (mode !== "csv" || !content) return null;
     const text = content.replace(/^\uFEFF/, "");
@@ -236,14 +227,12 @@ export function TextReviewViewer({
     }
     return { header, body };
   }, [mode, content, csvSortCol, csvSortDir]);
-
   const focusRow =
     focusAnchor?.kind === "cell" ? Number(/\d+/.exec(String(focusAnchor.range ?? ""))?.[0] ?? 0) : 0;
   const csvRowsShown = Math.max(
     CSV_ROWS_SHOWN,
     (csvData?.body.findIndex((r) => r.rowNo === focusRow) ?? -1) + 21,
   );
-
   const csvCommentByCell = useMemo(() => {
     const map = new Map<string, ArtifactComment>();
     for (const c of openComments) {
@@ -254,7 +243,6 @@ export function TextReviewViewer({
     }
     return map;
   }, [openComments]);
-
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       {onRequestComment && selectionAnchor && (

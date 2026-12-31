@@ -52,21 +52,15 @@ export const EmbeddedDiagramPanel = forwardRef<
   { artifact, content, isLatest = true, readOnly = false, onSaved, onSelectVersion, onSelectionChange },
   ref,
 ) {
-  const canvasRef = useRef<DiagramCanvasHandle>(null);
-  const dirtyRef = useRef(false);
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
-  const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<DiagramConnectionStatus>(isLatest ? "connecting" : "offline");
-  const [collabs, setCollabs] = useState<DiagramCollaboratorWire[]>([]);
-  const [conflict, setConflict] = useState<DiagramVersionConflict | null>(null);
-
   useEffect(() => {
     return registerUnsavedSource(() =>
       dirtyRef.current ? "You have unsaved diagram edits in this panel." : null,
     );
   }, []);
-
+  const canvasRef = useRef<DiagramCanvasHandle>(null);
   useImperativeHandle(
     ref,
     () => ({
@@ -87,7 +81,6 @@ export const EmbeddedDiagramPanel = forwardRef<
     }),
     [],
   );
-
   const parsedState = useMemo<{ doc: DiagramDocument | null; error: string | null }>(() => {
     if (!content || !content.trim()) {
       return { doc: null, error: "Diagram content is still loading or unavailable." };
@@ -113,10 +106,11 @@ export const EmbeddedDiagramPanel = forwardRef<
       return { doc: null, error: "Could not parse diagram JSON — saving is disabled to prevent data loss." };
     }
   }, [content, artifact.title, artifact.name]);
-
+  const [status, setStatus] = useState<DiagramConnectionStatus>(isLatest ? "connecting" : "offline");
   const livePaused = status === "paused" || status === "expired" || status === "revoked";
   const canEdit = Boolean(parsedState.doc && isLatest && !readOnly && !livePaused);
-
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState<DiagramVersionConflict | null>(null);
   const handleSave = async (overwriteNewer = false) => {
     if (saving || !canvasRef.current || !parsedState.doc || !canEdit) return;
     setSaving(true);
@@ -159,7 +153,6 @@ export const EmbeddedDiagramPanel = forwardRef<
       setSaving(false);
     }
   };
-
   const handleRemoteVersion = useCallback(
     (ev: RemoteVersionEvent) => {
       if (ev.artifact_id && ev.artifact_id !== artifact.artifact_id) {
@@ -169,9 +162,8 @@ export const EmbeddedDiagramPanel = forwardRef<
     },
     [artifact.artifact_id, onSelectVersion],
   );
-
+  const [collabs, setCollabs] = useState<DiagramCollaboratorWire[]>([]);
   const uniqueCount = useMemo(() => new Set(collabs.map((c) => c.principal_id)).size, [collabs]);
-
   if (parsedState.error || !parsedState.doc) {
     return (
       <div className="relative flex size-full min-h-[460px] flex-col" data-testid="embedded-diagram-panel">
@@ -185,7 +177,6 @@ export const EmbeddedDiagramPanel = forwardRef<
       </div>
     );
   }
-
   return (
     <div className="relative flex size-full min-h-[460px] flex-col" data-testid="embedded-diagram-panel">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--card)] px-2.5 py-1.5">

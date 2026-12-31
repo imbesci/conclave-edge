@@ -120,15 +120,6 @@ export function AdminConnectorsTab({
 }: AdminConnectorsTabProps) {
   const canCustomConnectors = useFeature("custom_connectors");
   const canExternalFileSources = useFeature("external_file_sources");
-  const [connSearch, setConnSearch] = useState("");
-  const [connModal, setConnModal] = useState<{ editing?: ConnectorConfig } | null>(null);
-  const [connSaving, setConnSaving] = useState(false);
-  const [connSecretInput, setConnSecretInput] = useState("");
-  const [connSecretBusy, setConnSecretBusy] = useState(false);
-  const [refreshingId, setRefreshingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [connForm, setConnForm] = useState<ConnectorForm>(EMPTY_CONN);
-
   const visibleConnectors = useMemo(
     () =>
       canCustomConnectors
@@ -136,7 +127,7 @@ export function AdminConnectorsTab({
         : connectors.filter((c) => KNOWN_SERVERS.includes(c.server_id) || c.enabled),
     [connectors, canCustomConnectors],
   );
-
+  const [connSearch, setConnSearch] = useState("");
   const filteredConnectors = useMemo(() => {
     const q = connSearch.trim().toLowerCase();
     return q
@@ -145,7 +136,9 @@ export function AdminConnectorsTab({
         )
       : visibleConnectors;
   }, [visibleConnectors, connSearch]);
-
+  const [connModal, setConnModal] = useState<{ editing?: ConnectorConfig } | null>(null);
+  const [connSecretInput, setConnSecretInput] = useState("");
+  const [connForm, setConnForm] = useState<ConnectorForm>(EMPTY_CONN);
   const openConnEdit = (c?: ConnectorConfig) => {
     setConnForm(
       c
@@ -173,7 +166,7 @@ export function AdminConnectorsTab({
     setConnSecretInput("");
     setConnModal(c ? { editing: c } : {});
   };
-
+  const [connSaving, setConnSaving] = useState(false);
   const saveConnector = async (e: React.FormEvent) => {
     e.preventDefault();
     const sid = connForm.server_id.trim().toLowerCase();
@@ -222,7 +215,7 @@ export function AdminConnectorsTab({
       setConnSaving(false);
     }
   };
-
+  const [connSecretBusy, setConnSecretBusy] = useState(false);
   const clearConnectorSecret = async (serverId: string) => {
     if (connSecretBusy) return;
     setConnSecretBusy(true);
@@ -239,7 +232,7 @@ export function AdminConnectorsTab({
       setConnSecretBusy(false);
     }
   };
-
+  const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const refreshConnectorTools = async (serverId: string) => {
     if (refreshingId) return;
     setRefreshingId(serverId);
@@ -254,7 +247,7 @@ export function AdminConnectorsTab({
       setRefreshingId(null);
     }
   };
-
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const deleteConnector = async (serverId: string) => {
     if (deletingId) return;
     const yes = await confirmDialog({
@@ -276,7 +269,6 @@ export function AdminConnectorsTab({
       setDeletingId(null);
     }
   };
-
   const set = (patch: Partial<ConnectorForm>) => setConnForm((f) => ({ ...f, ...patch }));
   const editing = connModal?.editing;
   const losesKey =
@@ -292,7 +284,6 @@ export function AdminConnectorsTab({
       .filter((t) => !(editing?.catalog_tools ?? []).some((x) => `${editing!.server_id}.${x.name}` === t))
       .map((t) => ({ id: t, label: t, about: "Not in its list of tools now" })),
   ];
-
   return (
     <div data-testid="conclave-admin-connectors-tab" className="flex flex-col gap-4">
       {mayEdit && canExternalFileSources && <FileSourcesSection />}

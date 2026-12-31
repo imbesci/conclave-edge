@@ -23,16 +23,11 @@ type ConnectChatViewProps = {
 };
 
 export function ConnectChatView({ provider, me, navigate }: ConnectChatViewProps) {
+  const label = CHANNEL_LABELS[provider];
   const tokenRef = useRef<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ChatLinkPreview | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [confirmed, setConfirmed] = useState<ChatLinkConfirm | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  const label = CHANNEL_LABELS[provider];
-
   useEffect(() => {
     const rawHash = window.location.hash.replace(/^#/, "").trim();
     if (rawHash) {
@@ -67,7 +62,8 @@ export function ConnectChatView({ provider, me, navigate }: ConnectChatViewProps
       alive = false;
     };
   }, [provider]);
-
+  const [confirming, setConfirming] = useState(false);
+  const [confirmed, setConfirmed] = useState<ChatLinkConfirm | null>(null);
   const handleConfirm = async () => {
     if (!tokenRef.current || confirming) return;
     setConfirming(true);
@@ -81,7 +77,7 @@ export function ConnectChatView({ provider, me, navigate }: ConnectChatViewProps
       setConfirming(false);
     }
   };
-
+  const [copied, setCopied] = useState(false);
   const copyCode = async () => {
     if (!confirmed?.code) return;
     try {
@@ -93,7 +89,6 @@ export function ConnectChatView({ provider, me, navigate }: ConnectChatViewProps
       toast.error("Could not copy code");
     }
   };
-
   return (
     <div className="page-view" data-testid="conclave-connect-chat">
       <div className="page-inner max-w-[560px]">

@@ -603,13 +603,11 @@ export function coerceDocument(raw: unknown): ScenarioDocument | null {
   if (!doc.charts.length) delete doc.charts;
   if (!Array.isArray(raw.cases)) delete doc.cases;
   else
-    doc.cases = raw.cases
-      .filter(isRecord)
-      .map((c) => ({
-        ...c,
-        name: typeof c.name === "string" ? c.name : "Case",
-        values: isRecord(c.values) ? c.values : {},
-      })) as ScenarioDocument["cases"];
+    doc.cases = raw.cases.filter(isRecord).map((c) => ({
+      ...c,
+      name: typeof c.name === "string" ? c.name : "Case",
+      values: isRecord(c.values) ? c.values : {},
+    })) as ScenarioDocument["cases"];
   const s = raw.sensitivity;
   const side = (x: unknown) => (isRecord(x) && typeof x.input === "string" ? { ...x, input: x.input } : null);
   if (isRecord(s) && typeof s.output === "string" && side(s.rows) && side(s.columns)) {

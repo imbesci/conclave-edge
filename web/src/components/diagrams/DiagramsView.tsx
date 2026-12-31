@@ -16,23 +16,9 @@ const DG_CARD_CLS =
 const DG_META_CLS = "mt-auto flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--muted-text)]";
 
 export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
-  const [items, setItems] = useState<DiagramSummary[]>([]);
-  const [templates, setTemplates] = useState<DiagramTemplate[]>([]);
-  const [loadingTemplates, setLoadingTemplates] = useState(true);
-  const [loadingItems, setLoadingItems] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [spaceFilter, setSpaceFilter] = useState<string>("all");
-  const [startingTemplate, setStartingTemplate] = useState<string | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newTemplateId, setNewTemplateId] = useState("blank");
-  const [newSpaceId, setNewSpaceId] = useState("");
-  const [creating, setCreating] = useState(false);
-
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const [defaultSpaceId, setDefaultSpaceId] = useState<string>(() => pickDefaultSpace(memberSpaces));
-
+  const [newSpaceId, setNewSpaceId] = useState("");
   useEffect(() => {
     if (!defaultSpaceId && memberSpaces[0]) {
       setDefaultSpaceId(pickDefaultSpace(memberSpaces));
@@ -41,7 +27,11 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       setNewSpaceId(pickDefaultSpace(memberSpaces));
     }
   }, [defaultSpaceId, newSpaceId, memberSpaces]);
-
+  const [items, setItems] = useState<DiagramSummary[]>([]);
+  const [templates, setTemplates] = useState<DiagramTemplate[]>([]);
+  const [loadingTemplates, setLoadingTemplates] = useState(true);
+  const [loadingItems, setLoadingItems] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const loadAll = useCallback(() => {
     setLoadingTemplates(true);
     setLoadingItems(true);
@@ -57,11 +47,11 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       .catch((err) => setError((err as Error).message || "Could not load diagrams."))
       .finally(() => setLoadingItems(false));
   }, []);
-
   useEffect(() => {
     loadAll();
   }, [loadAll]);
-
+  const [query, setQuery] = useState("");
+  const [spaceFilter, setSpaceFilter] = useState<string>("all");
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((item) => {
@@ -74,7 +64,7 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       );
     });
   }, [items, query, spaceFilter]);
-
+  const [startingTemplate, setStartingTemplate] = useState<string | null>(null);
   const quickStartTemplate = async (templateId: string) => {
     const sid = spaceFilter !== "all" ? spaceFilter : defaultSpaceId || pickDefaultSpace(memberSpaces);
     if (!sid) {
@@ -92,7 +82,10 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       setStartingTemplate(null);
     }
   };
-
+  const [modalOpen, setModalOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newTemplateId, setNewTemplateId] = useState("blank");
+  const [creating, setCreating] = useState(false);
   const handleCreateCustom = async (e: React.FormEvent) => {
     e.preventDefault();
     const sid = newSpaceId || defaultSpaceId || pickDefaultSpace(memberSpaces);
@@ -117,7 +110,6 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       setCreating(false);
     }
   };
-
   return (
     <Page
       title="Diagrams"

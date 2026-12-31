@@ -34,10 +34,8 @@ export function RoomVerificationSetting({
   variant?: "section" | "footer";
 }) {
   const { setting, loading, error, reload, saveMode } = useRoomVerificationSetting(spaceId);
-  const [saving, setSaving] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const checks = useAnswerChecks();
-
+  const [saving, setSaving] = useState(false);
   const onSelect = async (mode: VerificationMode) => {
     if (!setting || !setting.can_change || saving || setting.mode === mode) return;
     setSaving(true);
@@ -50,7 +48,6 @@ export function RoomVerificationSetting({
       setSaving(false);
     }
   };
-
   const body =
     loading && !setting ? (
       <div className="lbl">Loading setting…</div>
@@ -104,9 +101,8 @@ export function RoomVerificationSetting({
         )}
       </div>
     ) : null;
-
+  const [expanded, setExpanded] = useState(false);
   if (!checks && setting?.effective !== "required") return null;
-
   if (variant === "footer") {
     const isOn = Boolean(setting && setting.effective !== "off");
     const isRequired = setting?.effective === "required";
@@ -175,7 +171,6 @@ export function RoomVerificationSetting({
       </div>
     );
   }
-
   return (
     <AsideSection
       id="checking"
