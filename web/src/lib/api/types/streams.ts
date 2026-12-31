@@ -1,0 +1,107 @@
+export type StreamActivity = {
+  step_id: string;
+  tool: string;
+  label: string;
+  role: string;
+  status: string;
+  args_preview?: string;
+  detail?: string;
+  error?: string;
+  agent_task_id?: string;
+  parent_task_id?: string | null;
+  child_task_id?: string | null;
+  title?: string;
+  queued_at?: string;
+  started_at?: string;
+  ended_at?: string;
+};
+
+export type StreamSubagent = {
+  task_id: string;
+  parent_task_id?: string | null;
+  role: string;
+  status: string;
+  step_count: number;
+  brief?: string;
+  detail?: string;
+  error?: string;
+  last_step_label?: string;
+  title?: string;
+  spawned_from_step_id?: string;
+  queued_at?: string;
+  started_at?: string;
+  ended_at?: string;
+  first_step_id?: string;
+  last_step_id?: string;
+};
+
+export type StreamSteer = {
+  steer_id: string;
+  author: string;
+  text: string;
+  mode?: "steer" | "follow_up";
+  applied: boolean;
+};
+
+export type StreamEvent = {
+  type: "stream";
+  kind: "snapshot" | "token" | "thinking" | "writing" | "activity" | "subagent" | "steer" | "clear";
+  task_id: string;
+  space_id: string;
+  epoch?: number;
+  role?: string;
+  thread_root_id?: string | null;
+  seq?: number;
+  text?: string;
+  delta?: string;
+  thinking?: string;
+  reset?: boolean;
+  step_id?: string;
+  tool?: string;
+  label?: string;
+  status?: string;
+  args_preview?: string;
+  detail?: string;
+  error?: string;
+  steer_id?: string;
+  author?: string;
+  mode?: "steer" | "follow_up";
+  applied?: boolean;
+  activities?: StreamActivity[];
+  steers?: StreamSteer[];
+  lines?: number;
+  chars?: number;
+  preview?: string;
+  phase?: string;
+  writing?: { tool: string; lines: number; chars?: number; preview?: string } | null;
+  agent_task_id?: string;
+  parent_task_id?: string | null;
+  child_task_id?: string | null;
+  subagents?: StreamSubagent[];
+  step_count?: number;
+  title?: string;
+  queued_at?: string;
+  started_at?: string;
+  ended_at?: string;
+  subagent?: StreamSubagent;
+  run_started_at?: string;
+  server_time?: string;
+};
+
+export type StreamDraft = {
+  task_id: string;
+  role: string;
+  thread_root_id?: string | null;
+  text: string;
+  thinking: string;
+  activities: StreamActivity[];
+  steers: StreamSteer[];
+  subagents?: StreamSubagent[];
+  subagentStepIds?: Record<string, string[]>;
+  phase?: string;
+  writing?: { tool: string; lines: number; chars?: number; preview?: string } | null;
+  seq: number;
+  updatedAt?: number;
+  started_at?: string;
+  serverClockOffsetMs?: number;
+};
