@@ -1,12 +1,58 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from collections.abc import Container
+from typing import NamedTuple
 
 from openpyxl.utils import get_column_letter
 
 from edge_api.office.workbook_check.cells import _parse_cell_ref, _strip_strings
 from edge_api.office.workbook_check.limits import _AGG_FUNC_RE, _EXT_LINK_RE, _REF_RE
+
+
+class Reference(NamedTuple):
+    """A cell or a range that a formula refers to. `text` is how the formula writes it."""
+
+    sheet: str
+    first_row: int
+    first_col: int
+    last_row: int
+    last_col: int
+    text: str = ""
+
+    @property
+    def area(self) -> tuple[str, int, int, int, int]:
+        return self[:5]
+
+    @property
+    def is_range(self) -> bool:
+        return ":" in self.text
+
+    @property
+    def is_down_a_column(self) -> bool:
+        return self.first_col == self.last_col and self.last_row > self.first_row
+
+    @property
+    def is_along_a_row(self) -> bool:
+        return self.first_row == self.last_row and self.last_col > self.first_col
+
+    @property
+    def size(self) -> int:
+        return (self.last_row - self.first_row + 1) * (self.last_col - self.first_col + 1)
+
+    def covers_row(self, sheet: str, row: int) -> bool:
+        return self.sheet == sheet and self.first_row <= row <= self.last_row
+
+    def covers_col(self, sheet: str, col: int) -> bool:
+        return self.sheet == sheet and self.first_col <= col <= self.last_col
+
+    def covers(self, sheet: str, row: int, col: int) -> bool:
+        return self.covers_row(sheet, row) and self.covers_col(sheet, col)
+
+
+def blank_out_links(formula: str) -> str:
+    """The formula with links to other workbooks replaced by as many spaces."""
+    return _EXT_LINK_RE.sub(lambda m: " " * len(m.group(0)), formula)
 
 
 def _r1c1_signature(formula: str, row: int, col: int) -> str:
@@ -38,68 +84,37 @@ def _r1c1_signature(formula: str, row: int, col: int) -> str:
     return re.sub(r"\s+", "", out).upper()
 
 
-def _parse_refs(
-    formula: str, default_sheet: str, valid_sheets: set[str]
-) -> list[tuple[str, int, int, int, int, str]]:
-    """Return ``(sheet, r1, c1, r2, c2, raw_match)`` for every valid in-workbook cell/range ref."""
-    cleaned = _EXT_LINK_RE.sub(lambda m: " " * len(m.group(0)), _strip_strings(formula))
-    refs: list[tuple[str, int, int, int, int, str]] = []
-    for m in _REF_RE.finditer(cleaned):
-        q_sheet, u_sheet, start_tok, end_tok = m.groups()
-        if q_sheet is not None:
-            sname = q_sheet.replace("''", "'")
-        elif u_sheet is not None:
-            sname = u_sheet
-        else:
-            sname = default_sheet
-        if sname not in valid_sheets:
+def _parse_refs(formula: str, default_sheet: str, valid_sheets: Container[str]) -> list[Reference]:
+    """Return every valid cell or range reference to a sheet of this workbook."""
+    refs: list[Reference] = []
+    for match in _REF_RE.finditer(blank_out_links(_strip_strings(formula))):
+        quoted_sheet, plain_sheet, first, last = match.groups()
+        sheet = quoted_sheet.replace("''", "'") if quoted_sheet is not None else plain_sheet or default_sheet
+        start = _parse_cell_ref(first)
+        end = _parse_cell_ref(last) if last else start
+        if sheet not in valid_sheets or not start or not end:
             continue
-        p1 = _parse_cell_ref(start_tok)
-        if not p1:
-            continue
-        _, c1, _, r1 = p1
-        if end_tok:
-            p2 = _parse_cell_ref(end_tok)
-            if not p2:
-                continue
-            _, c2, _, r2 = p2
-            r_lo, r_hi = min(r1, r2), max(r1, r2)
-            c_lo, c_hi = min(c1, c2), max(c1, c2)
-        else:
-            r_lo = r_hi = r1
-            c_lo = c_hi = c1
-        refs.append((sname, r_lo, c_lo, r_hi, c_hi, m.group(0)))
+        cols = sorted((start[1], end[1]))
+        rows = sorted((start[3], end[3]))
+        refs.append(Reference(sheet, rows[0], cols[0], rows[1], cols[1], match.group(0)))
     return refs
 
 
 def _split_top_level_args(text: str) -> list[str]:
+    masked = _strip_strings(text)
     args: list[str] = []
     depth = 0
-    in_str = False
     start = 0
-    i = 0
-    while i < len(text):
-        ch = text[i]
-        if in_str:
-            if ch == '"':
-                if i + 1 < len(text) and text[i + 1] == '"':
-                    i += 2
-                    continue
-                in_str = False
-        elif ch == '"':
-            in_str = True
-        elif ch == "(":
+    for at, char in enumerate(masked):
+        if char == "(":
             depth += 1
-        elif ch == ")":
+        elif char == ")":
             depth = max(0, depth - 1)
-        elif ch == "," and depth == 0:
-            args.append(text[start:i].strip())
-            start = i + 1
-        i += 1
-    tail = text[start:].strip()
-    if tail:
-        args.append(tail)
-    return args
+        elif char == "," and depth == 0:
+            args.append(text[start:at].strip())
+            start = at + 1
+    last = text[start:].strip()
+    return [*args, last] if last else args
 
 
 def _iter_agg_calls(formula: str) -> list[tuple[str, list[str]]]:
@@ -120,53 +135,3 @@ def _iter_agg_calls(formula: str) -> list[tuple[str, list[str]]]:
             inner = formula[m.end() : pos - 1]
             calls.append((func, _split_top_level_args(inner)))
     return calls
-
-
-def _tarjan_cycles(
-    adj: dict[tuple[str, int, int], set[tuple[str, int, int]]],
-) -> list[list[tuple[str, int, int]]]:
-    """Iterative Tarjan SCC returning every cycle (SCC of size > 1 or self-loop)."""
-    index_counter = 0
-    indices: dict[tuple[str, int, int], int] = {}
-    lowlink: dict[tuple[str, int, int], int] = {}
-    on_stack: set[tuple[str, int, int]] = set()
-    stack: list[tuple[str, int, int]] = []
-    cycles: list[list[tuple[str, int, int]]] = []
-
-    for start in adj:
-        if start in indices:
-            continue
-        call_stack: list[tuple[tuple[str, int, int], Any]] = [(start, iter(adj.get(start, ())))]
-        indices[start] = lowlink[start] = index_counter
-        index_counter += 1
-        stack.append(start)
-        on_stack.add(start)
-
-        while call_stack:
-            v, it = call_stack[-1]
-            try:
-                w = next(it)
-                if w not in indices:
-                    indices[w] = lowlink[w] = index_counter
-                    index_counter += 1
-                    stack.append(w)
-                    on_stack.add(w)
-                    call_stack.append((w, iter(adj.get(w, ()))))
-                elif w in on_stack:
-                    lowlink[v] = min(lowlink[v], indices[w])
-            except StopIteration:
-                call_stack.pop()
-                if lowlink[v] == indices[v]:
-                    scc: list[tuple[str, int, int]] = []
-                    while True:
-                        w = stack.pop()
-                        on_stack.remove(w)
-                        scc.append(w)
-                        if w == v:
-                            break
-                    if len(scc) > 1 or v in adj.get(v, ()):
-                        cycles.append(scc)
-                if call_stack:
-                    parent = call_stack[-1][0]
-                    lowlink[parent] = min(lowlink[parent], lowlink[v])
-    return cycles

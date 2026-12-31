@@ -173,7 +173,7 @@ def test_realistic_clean_models_have_no_alarms(name: str, builder):
 
 def test_figures_that_depend_on_cells_past_the_reading_limits_are_not_called_stale(monkeypatch):
     from edge_api.office.scenario_workbook import _with_values
-    from edge_api.office.workbook_check import analyzing
+    from edge_api.office.workbook_check import limits
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -193,7 +193,7 @@ def test_figures_that_depend_on_cells_past_the_reading_limits_are_not_called_sta
         return {(f["kind"], f["cell"]) for f in report.findings}
 
     assert found() == {("stale_cached_value", "B4"), ("empty_or_text_ref", "B4")}
-    monkeypatch.setattr(analyzing, "MAX_CELLS", 6)
+    monkeypatch.setattr(limits, "MAX_CELLS", 6)
     assert found() == {("stale_cached_value", "B4"), ("empty_or_text_ref", "B4")}
 
 
