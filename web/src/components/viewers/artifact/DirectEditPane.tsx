@@ -1,3 +1,4 @@
+import type { DrawerTab } from "@/components/viewers/artifact/artifact-types";
 import { type DirectEditorHandle, DirectEditor } from "@/components/review/editor/DirectEditor";
 import { type DiffResult, type Artifact, invalidateArtifactDetail } from "@/lib/api";
 import type { RefObject, Dispatch, SetStateAction } from "react";
@@ -10,7 +11,7 @@ type DirectEditPaneProps = {
   textContent: string;
   directEditorRef: RefObject<DirectEditorHandle | null>;
   tab: "edit" | "comments";
-  setTab: Dispatch<SetStateAction<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">>;
+  setTab: Dispatch<SetStateAction<DrawerTab>>;
   setDirectEditorAlive: Dispatch<SetStateAction<boolean>>;
   artifact: Artifact & { space_id: string; epoch: number; label_ids: number[] };
   mode: string;

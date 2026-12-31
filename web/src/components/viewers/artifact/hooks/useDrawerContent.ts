@@ -1,3 +1,4 @@
+import type { DrawerTab } from "@/components/viewers/artifact/artifact-types";
 import { type ArtifactDetail, getCachedSpace, api, type Artifact } from "@/lib/api";
 import { blockWithQuote, findable } from "@/lib/files/doc-blocks";
 import { reviewApi } from "@/lib/review/review-api";
@@ -13,7 +14,7 @@ type FocusInitialLocationOptions = {
   initialOrd: number | null;
   initialFocusAnchor: ReviewAnchor | null;
   highlight: string | null;
-  setTab: Dispatch<SetStateAction<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">>;
+  setTab: Dispatch<SetStateAction<DrawerTab>>;
   setFocusAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
   m: string;
   hasExtracted: boolean;
@@ -73,7 +74,7 @@ type UseDrawerContentOptions = {
   setFocusAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
   setLoading: Dispatch<SetStateAction<boolean>>;
   setError: Dispatch<SetStateAction<string | undefined>>;
-  setTab: Dispatch<SetStateAction<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">>;
+  setTab: Dispatch<SetStateAction<DrawerTab>>;
   setOfficeAlive: Dispatch<SetStateAction<boolean>>;
   setDirectEditorAlive: Dispatch<SetStateAction<boolean>>;
   setTextInexact: Dispatch<SetStateAction<boolean>>;

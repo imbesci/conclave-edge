@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatSwimlaneRuntime, formatSwimlaneTick } from "../agent-swimlane-card";
+import { formatSwimlaneRuntime, formatSwimlaneTick } from "../logic/swimlane-formats";
 import { computeConnectors } from "../logic/compute-connectors";
 import { resolveActiveLaneId } from "../hooks/useSwimlaneLayout";
 import { normalizeSwimlaneTasks } from "../hooks/useSwimlaneTimeline";

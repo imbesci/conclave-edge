@@ -1,3 +1,4 @@
+import type { DrawerTab } from "@/components/viewers/artifact/artifact-types";
 import type { EmbeddedDiagramPanelHandle } from "@/components/diagrams/card/EmbeddedDiagramPanel";
 import { type Artifact, type ArtifactComment, api } from "@/lib/api";
 import { triggerBlobDownload } from "@/lib/diagrams/diagrams-api";
@@ -13,7 +14,7 @@ type UseRevisionRequestOptions = {
   onRevised: ((ev: { task_id: string }) => void) | undefined;
   selectedDiagramElements: SelectedDiagramElement[];
   embeddedDiagramRef: RefObject<EmbeddedDiagramPanelHandle | null>;
-  tab: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments";
+  tab: DrawerTab;
   artifact: (Artifact & { space_id: string; epoch: number; label_ids: number[] }) | undefined;
   openComments: ArtifactComment[];
   mode: string;

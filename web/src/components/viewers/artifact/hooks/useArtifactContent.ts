@@ -1,3 +1,4 @@
+import type { DrawerTab } from "@/components/viewers/artifact/artifact-types";
 import { type ArtifactDetail, api } from "@/lib/api";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useEffect } from "react";
 import { toast } from "sonner";
@@ -9,7 +10,7 @@ type UseArtifactContentOptions = {
   loadedText: string | null;
   setLoadedText: Dispatch<SetStateAction<string | null>>;
   loadSeqRef: RefObject<number>;
-  tab: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments";
+  tab: DrawerTab;
   setTextInexact: Dispatch<SetStateAction<boolean>>;
   blobUrl: string | null;
   setBlobUrl: Dispatch<SetStateAction<string | null>>;

@@ -1,21 +1,8 @@
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import "./agent-swimlane-card.css";
-import type {
-  SwimlaneTone,
-  SwimlaneCardStatus,
-  SwimlaneAgent,
-  SwimlaneTask,
-  SwimlaneHandoff,
-  SwimlaneProgressVariant,
-  SwimlaneMenuItem,
-  SwimlanePriorityConfig,
-  SwimlaneMetric,
-  SwimlaneDefaultMetricId,
-  SwimlaneLabels,
-  SwimlaneCardVariant,
-} from "./swimlane-types";
+import type { SwimlaneHandoff } from "./swimlane-types";
 import { LEFT_ORIGIN_PAD, AXIS_HEIGHT } from "./swimlane-constants";
 import { renderJumpToLive } from "./logic/jump-to-live";
 import { clampValue } from "./logic/clamp-value";
@@ -30,69 +17,9 @@ import { MetricsFooter } from "./MetricsFooter";
 import { useTimelineNavigation } from "./hooks/useTimelineNavigation";
 import { renderCompactRow } from "./logic/render-compact-row";
 import { SwimlaneViewport } from "./SwimlaneViewport";
-
-export type AgentSwimlaneCardProps = {
-  title: string;
-  subtitle?: string;
-  icon?: ReactNode;
-  iconTone?: SwimlaneTone;
-  status?: SwimlaneCardStatus;
-  lanes: SwimlaneAgent[];
-  tasks: SwimlaneTask[];
-  handoffs?: SwimlaneHandoff[];
-  currentTime?: number;
-  totalDuration?: number;
-  startedAt?: number | string;
-  live?: boolean;
-  playbackRate?: number;
-  loop?: boolean;
-  loopStart?: number;
-  progress?: number;
-  progressVariant?: SwimlaneProgressVariant;
-  showProgress?: boolean;
-  showPercentage?: boolean;
-  showStatusBadge?: boolean;
-  menuItems?: SwimlaneMenuItem[];
-  onMenuClick?: () => void;
-  showMenu?: boolean;
-  headerActions?: ReactNode;
-  collapsible?: boolean;
-  defaultExpanded?: boolean;
-  expanded?: boolean;
-  onExpandedChange?: (expanded: boolean) => void;
-  activeLaneId?: string;
-  maxCompactAvatars?: number;
-  maxVisibleLanes?: number;
-  pixelsPerSecond?: number;
-  fitToWidth?: boolean;
-  tickInterval?: number;
-  formatTick?: (seconds: number) => string;
-  showPlayhead?: boolean;
-  autoFollowPlayhead?: boolean;
-  interactiveTimeline?: boolean;
-  scrubbable?: boolean;
-  onSeek?: (seconds: number) => void;
-  laneHeight?: number;
-  priority?: SwimlanePriorityConfig;
-  runtimeSeconds?: number;
-  formatRuntime?: (seconds: number) => string;
-  handoffsMetric?: { completed: number; total: number } | string;
-  stepsMetric?: { completed: number; total: number } | string;
-  metrics?: SwimlaneMetric[];
-  hiddenMetrics?: readonly SwimlaneDefaultMetricId[];
-  showFooter?: boolean;
-  footer?: ReactNode;
-  renderSource?: (source: string, state: { muted: boolean }) => ReactNode;
-  labels?: Partial<SwimlaneLabels>;
-  variant?: SwimlaneCardVariant;
-  theme?: "auto" | "light" | "dark";
-  hoveredLaneId?: string | null;
-  onTaskClick?: (task: SwimlaneTask) => void;
-  onTaskHover?: (task: SwimlaneTask | null) => void;
-  onLaneClick?: (lane: SwimlaneAgent) => void;
-  onLaneHover?: (lane: SwimlaneAgent | null) => void;
-  className?: string;
-};
+import { StageDragPads } from "./StageDragPads";
+import { formatSwimlaneRuntime, formatSwimlaneTick } from "./logic/swimlane-formats";
+import type { AgentSwimlaneCardProps } from "./agent-swimlane-card-props";
 
 const EMPTY_HANDOFFS: SwimlaneHandoff[] = [];
 
@@ -103,23 +30,6 @@ const MORPH_SPRING = {
   damping: 33,
   mass: 0.88,
 };
-
-export function formatSwimlaneTick(seconds: number): string {
-  const s = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds)) : 0;
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${String(rem).padStart(2, "0")}`;
-}
-
-export function formatSwimlaneRuntime(seconds: number): string {
-  const s = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
-  if (s < 60) return `${s} s`;
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  if (m < 60) return `${m}m ${String(rem).padStart(2, "0")}s`;
-  const h = Math.floor(m / 60);
-  return `${h}h ${String(m % 60).padStart(2, "0")}m`;
-}
 
 export function AgentSwimlaneCard({
   title,
@@ -276,7 +186,6 @@ export function AgentSwimlaneCard({
     setUserPanned,
     isScrubActive,
   });
-  const { handleAxisPointerDown, handleAxisPointerMove, handleAxisPointerEnd } = axisScrub;
   const fadeLeft = !fitToWidth && scrollLeft > 2;
   const fadeRight = !fitToWidth && maxScrollLeft - scrollLeft > 2;
   const swimlaneLayout = useSwimlaneLayout({
@@ -410,38 +319,11 @@ export function AgentSwimlaneCard({
                         isPanning && "ui-asc-panning",
                       )}
                     >
-                      {isScrubActive ? (
-                        <div
-                          aria-hidden="true"
-                          data-scrub-axis="true"
-                          data-testid="swimlane-scrub-pad-top"
-                          onPointerDown={handleAxisPointerDown}
-                          onPointerMove={handleAxisPointerMove}
-                          onPointerUp={handleAxisPointerEnd}
-                          onPointerCancel={handleAxisPointerEnd}
-                          onLostPointerCapture={handleAxisPointerEnd}
-                          className="absolute -top-[10px] left-[36px] right-0 h-[10px] cursor-ew-resize"
-                        />
-                      ) : canPanTimeline ? (
-                        <div
-                          aria-hidden="true"
-                          data-testid="swimlane-pan-pad-top"
-                          className="absolute -top-[10px] left-[36px] -right-[10px] h-[10px] cursor-grab active:cursor-grabbing"
-                        />
-                      ) : null}
-                      {canPanTimeline && (
-                        <>
-                          <div
-                            aria-hidden="true"
-                            data-testid="swimlane-pan-pad-bottom"
-                            className="absolute -bottom-[10px] left-[36px] -right-[10px] h-[10px] cursor-grab active:cursor-grabbing"
-                          />
-                          <div
-                            aria-hidden="true"
-                            className="absolute bottom-0 -right-[10px] top-0 w-[10px] cursor-grab active:cursor-grabbing"
-                          />
-                        </>
-                      )}
+                      <StageDragPads
+                        isScrubActive={isScrubActive}
+                        canPanTimeline={canPanTimeline}
+                        axisScrub={axisScrub}
+                      />
 
                       <TimelineAxis
                         formatTick={formatTick}

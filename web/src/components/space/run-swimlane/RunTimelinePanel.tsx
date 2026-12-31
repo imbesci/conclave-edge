@@ -1,7 +1,5 @@
-import {
-  AgentSwimlaneCard,
-  type AgentSwimlaneCardProps,
-} from "@/components/affectui/swimlane/agent-swimlane-card";
+import { AgentSwimlaneCard } from "@/components/affectui/swimlane/agent-swimlane-card";
+import type { AgentSwimlaneCardProps } from "@/components/affectui/swimlane/agent-swimlane-card-props";
 import { type SwimlaneDefaultMetricId } from "@/components/affectui/swimlane/swimlane-types";
 import { SourceGlyph } from "@/components/affectui/source-badge/SourceGlyph";
 import type { RunState, StreamDraft, Approval, Artifact } from "@/lib/api";

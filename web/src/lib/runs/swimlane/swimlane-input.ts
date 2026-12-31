@@ -1,4 +1,4 @@
-import type { AgentSwimlaneCardProps } from "@/components/affectui/swimlane/agent-swimlane-card";
+import type { AgentSwimlaneCardProps } from "@/components/affectui/swimlane/agent-swimlane-card-props";
 import type {
   SwimlaneCardStatus,
   SwimlaneAgent,

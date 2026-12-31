@@ -1,3 +1,4 @@
+import type { DrawerTab } from "@/components/viewers/artifact/artifact-types";
 import type { ArtifactDetail } from "@/lib/api";
 import type { ReviewAnchor } from "@/lib/review/review-types";
 import { startVisibleInterval } from "@/lib/interface/visibility-poll";
@@ -29,8 +30,8 @@ type UseDrawerPreviewOptions = {
   setFocusAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
   setLoading: Dispatch<SetStateAction<boolean>>;
   setError: Dispatch<SetStateAction<string | undefined>>;
-  tab: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments";
-  setTab: Dispatch<SetStateAction<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">>;
+  tab: DrawerTab;
+  setTab: Dispatch<SetStateAction<DrawerTab>>;
   setOfficeAlive: Dispatch<SetStateAction<boolean>>;
   setDirectEditorAlive: Dispatch<SetStateAction<boolean>>;
 };

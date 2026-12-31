@@ -1,3 +1,4 @@
+import type { DrawerTab } from "@/components/viewers/artifact/artifact-types";
 import type { Artifact, ArtifactVersion, ChunkRow, ArtifactComment } from "@/lib/api";
 import type { TrackedChange } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
@@ -7,7 +8,7 @@ import { FileDiff, Pencil } from "lucide-react";
 type ArtifactTabsProps = {
   canDocReview: boolean;
   canVerification: boolean;
-  tab: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments";
+  tab: DrawerTab;
   trackedChanges: TrackedChange[];
   artifact: Artifact & { space_id: string; epoch: number; label_ids: number[] };
   versions: ArtifactVersion[];
@@ -15,10 +16,7 @@ type ArtifactTabsProps = {
   openComments: ArtifactComment[];
   mode: string;
   canDirectEdit: boolean;
-  handleSwitchTab: (
-    next: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments",
-    then?: () => void,
-  ) => void;
+  handleSwitchTab: (next: DrawerTab, then?: () => void) => void;
   handleSwitchVersion: (nextId: string) => void;
 };
 export function ArtifactTabs({

@@ -1,3 +1,4 @@
+import type { DrawerTab } from "@/components/viewers/artifact/artifact-types";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import {
@@ -14,12 +15,7 @@ import { type ReviewAnchor, type ReviewRole } from "@/lib/review/review-types";
 import { SpaceContext, useSpace } from "@/lib/rooms/space-context";
 import { useFeature } from "@/lib/account/feature-flags";
 import { cn } from "@/lib/utils";
-import { CommentsPanel } from "../../review/comments/CommentsPanel";
-import { TrackedChangesPanel } from "../../review/tracked-changes/TrackedChangesPanel";
 import "../../review/review.css";
-import { Button } from "@/components/ui/Button";
-import { ExtractedTextTab } from "../../grids/extracted-text/ExtractedTextTab";
-import { WorkbookCheckPanel } from "../../verification/artifact/WorkbookCheckPanel";
 import { useDrawerSize } from "./hooks/useDrawerSize";
 import { MIN_WIDTH, DEFAULT_WIDTH } from "./drawer-width";
 import { ArtifactRevisePanel } from "./ArtifactRevisePanel";
@@ -35,6 +31,8 @@ import { ArtifactHead } from "./ArtifactHead";
 import { ArtifactToolbar } from "./ArtifactToolbar";
 import { OfficePreviewPane } from "./OfficePreviewPane";
 import { ArtifactPreviewBody } from "./ArtifactPreviewBody";
+import { ArtifactNotices } from "./ArtifactNotices";
+import { ArtifactReviewPane } from "./ArtifactReviewPane";
 import { DirectEditPane } from "./DirectEditPane";
 import { useDrawerPreview } from "./hooks/useDrawerPreview";
 
@@ -133,7 +131,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     setDetail,
     requestClose,
   });
-  const { refreshComments, reviews, refreshReviews } = artifactReviews;
+  const { refreshComments, refreshReviews } = artifactReviews;
   const refreshCommentsRef = useRef(refreshComments);
   refreshCommentsRef.current = refreshComments;
   const refreshReviewsRef = useRef(refreshReviews);
@@ -141,9 +139,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
   const [focusAnchor, setFocusAnchor] = useState<ReviewAnchor | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [tab, setTab] = useState<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">(
-    "preview",
-  );
+  const [tab, setTab] = useState<DrawerTab>("preview");
   const [officeAlive, setOfficeAlive] = useState(false);
   const [directEditorAlive, setDirectEditorAlive] = useState(false);
   const drawerPreview = useDrawerPreview({
@@ -178,13 +174,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     textInexact,
     blocks,
     trackedChanges,
-    trackedLoading,
-    pendingAnchor,
     setPendingAnchor,
-    selectedCommentId,
     setSelectedCommentId,
     failedContentId,
-    setContentTry,
     contentLoading,
   } = drawerPreview;
   const artifact = detail?.artifact;
@@ -195,6 +187,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     () => comments.filter((c) => c.status === "open" && !c.deleted_at),
     [comments],
   );
+  const openArtifact = loading || error ? undefined : artifact;
   const mode = effectiveRenderMode(artifact);
   const isOffice = mode === "docx" || mode === "xlsx" || mode === "pptx";
   const textFailed = mode !== "image" && failedContentId === artifactId;
@@ -331,105 +324,63 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         )}
 
         <div className={cn("artifact-body", isOffice && tab === "preview" && "is-office")}>
-          {loading && (
-            <div className="office-loading">
-              <span className="dot running" />
-              <span>Loading document…</span>
-            </div>
-          )}
-          {error && (
-            <div className="alert-box" style={{ margin: 14 }}>
-              {error}
-            </div>
-          )}
-
-          {!loading &&
-            !error &&
-            artifact &&
-            isOffice &&
-            (tab === "preview" || (tab === "comments" && officeAlive)) && (
-              <OfficePreviewPane
-                spaceId={spaceId}
-                onSelectArtifact={onSelectArtifact}
-                onVersionSaved={onVersionSaved}
-                officeRef={officeRef}
-                tab={tab}
-                setOfficeAlive={setOfficeAlive}
-                blocks={blocks}
-                focusAnchor={focusAnchor}
-                artifact={artifact}
-                comments={comments}
-                mode={mode}
-                handleSwitchVersion={handleSwitchVersion}
-                onRequestComment={onRequestComment}
-                handleClickCommentMark={handleClickCommentMark}
-              />
-            )}
-
-          {!loading &&
-            !error &&
-            artifact &&
-            (tab === "preview" || tab === "edit") &&
-            !contentLoading &&
-            textFailed && (
-              <div className="alert-box" role="alert" style={{ margin: 14 }}>
-                <div style={{ marginBottom: 8 }}>
-                  This file's text could not be loaded, so it can't be shown or edited yet.
-                </div>
-                <Button size="sm" variant="outline" onClick={() => setContentTry((n) => n + 1)}>
-                  Try again
-                </Button>
-              </div>
-            )}
-          {!loading && !error && artifact && tab === "edit" && textInexact && (
-            <div className="alert-box" role="alert" style={{ margin: 14 }}>
-              This file isn't valid UTF-8 text and can't be edited here. Save it as UTF-8 and upload it again
-              to edit it.
-            </div>
-          )}
-          {!loading && !error && artifact && tab === "edit" && contentLoading && (
-            <div className="office-loading">
-              <span className="dot running" />
-              <span>Loading text…</span>
-            </div>
+          {openArtifact && isOffice && (tab === "preview" || (tab === "comments" && officeAlive)) && (
+            <OfficePreviewPane
+              spaceId={spaceId}
+              onSelectArtifact={onSelectArtifact}
+              onVersionSaved={onVersionSaved}
+              officeRef={officeRef}
+              tab={tab}
+              setOfficeAlive={setOfficeAlive}
+              blocks={blocks}
+              focusAnchor={focusAnchor}
+              artifact={openArtifact}
+              comments={comments}
+              mode={mode}
+              handleSwitchVersion={handleSwitchVersion}
+              onRequestComment={onRequestComment}
+              handleClickCommentMark={handleClickCommentMark}
+            />
           )}
 
-          {!loading &&
-            !error &&
-            artifact &&
-            tab === "preview" &&
-            !isOffice &&
-            (contentLoading || !textFailed) && (
-              <ArtifactPreviewBody
-                spaceId={spaceId}
-                initialPage={initialPage}
-                highlight={highlight}
-                onVersionSaved={onVersionSaved}
-                closed={closed}
-                canInlineVisuals={canInlineVisuals}
-                canDiagrams={canDiagrams}
-                textContent={textContent}
-                setSelectedDiagramElements={setSelectedDiagramElements}
-                embeddedDiagramRef={embeddedDiagramRef}
-                focusAnchor={focusAnchor}
-                drawerPreview={drawerPreview}
-                artifact={artifact}
-                versions={versions}
-                chunks={chunks}
-                comments={comments}
-                mode={mode}
-                chartSpec={chartSpec}
-                handleSwitchVersion={handleSwitchVersion}
-                onRequestComment={onRequestComment}
-                handleClickCommentMark={handleClickCommentMark}
-                setScopeDiagramSelection={setScopeDiagramSelection}
-                mermaidRef={mermaidRef}
-              />
-            )}
+          <ArtifactNotices
+            loading={loading}
+            error={error}
+            hasArtifact={Boolean(artifact)}
+            tab={tab}
+            textFailed={textFailed}
+            drawerPreview={drawerPreview}
+          />
 
-          {!loading &&
-            !error &&
-            artifact &&
+          {openArtifact && tab === "preview" && !isOffice && (contentLoading || !textFailed) && (
+            <ArtifactPreviewBody
+              spaceId={spaceId}
+              initialPage={initialPage}
+              highlight={highlight}
+              onVersionSaved={onVersionSaved}
+              closed={closed}
+              canInlineVisuals={canInlineVisuals}
+              canDiagrams={canDiagrams}
+              textContent={textContent}
+              setSelectedDiagramElements={setSelectedDiagramElements}
+              embeddedDiagramRef={embeddedDiagramRef}
+              focusAnchor={focusAnchor}
+              drawerPreview={drawerPreview}
+              artifact={openArtifact}
+              versions={versions}
+              chunks={chunks}
+              comments={comments}
+              mode={mode}
+              chartSpec={chartSpec}
+              handleSwitchVersion={handleSwitchVersion}
+              onRequestComment={onRequestComment}
+              handleClickCommentMark={handleClickCommentMark}
+              setScopeDiagramSelection={setScopeDiagramSelection}
+              mermaidRef={mermaidRef}
+            />
+          )}
+
+          {openArtifact &&
             canDirectEdit &&
             loadedText !== null &&
             !textInexact &&
@@ -444,77 +395,40 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 tab={tab}
                 setTab={setTab}
                 setDirectEditorAlive={setDirectEditorAlive}
-                artifact={artifact}
+                artifact={openArtifact}
                 mode={mode}
                 handleSwitchVersion={handleSwitchVersion}
               />
             )}
 
-          {!loading && !error && artifact && canDocReview && tab === "changes" && mode === "docx" && (
-            <TrackedChangesPanel
+          {openArtifact && (
+            <ArtifactReviewPane
               spaceId={spaceId}
-              artifactId={artifact.artifact_id}
-              version={artifact.version ?? 1}
-              changes={trackedChanges}
-              loading={trackedLoading}
-              onSettled={(created) => {
-                onVersionSaved?.(created);
-                onSelectArtifact(created.artifact_id);
-                setTab("preview");
-              }}
-              onOpenVersion={handleSwitchVersion}
-            />
-          )}
-
-          {!loading && !error && artifact && tab === "extracted" && (
-            <ExtractedTextTab
-              spaceId={spaceId}
-              artifactId={artifact.artifact_id}
+              me={me}
+              artifact={openArtifact}
               mode={mode}
+              tab={tab}
+              setTab={setTab}
+              canDocReview={canDocReview}
+              canVerification={canVerification}
               initialPage={initialPage}
               initialOrd={initialOrd}
               highlight={highlight}
-              fallbackChunks={chunks}
-              onRequestComment={onRequestComment}
-            />
-          )}
-
-          {!loading && !error && artifact && canVerification && tab === "formulas" && mode === "xlsx" && (
-            <WorkbookCheckPanel
-              artifactId={artifact.artifact_id}
-              onJumpToCell={(sheet, cell) => {
-                handleSwitchTab("preview", () =>
-                  setFocusAnchor({
-                    kind: "cell",
-                    ...(sheet ? { sheet } : {}),
-                    range: cell || "",
-                  }),
-                );
-              }}
-            />
-          )}
-
-          {!loading && !error && artifact && canDocReview && tab === "comments" && (
-            <CommentsPanel
-              spaceId={spaceId}
-              me={me}
-              artifact={artifact}
-              mode={mode}
+              chunks={chunks}
               versions={versions}
               comments={comments}
-              reviews={reviews}
               people={effectivePeople}
               textContent={textContent}
-              blocks={blocks}
               chartSpec={chartSpec}
               modelPref={modelPref}
-              pendingAnchor={pendingAnchor}
-              selectedCommentId={selectedCommentId}
-              onClearPendingAnchor={() => setPendingAnchor(null)}
+              drawerPreview={drawerPreview}
+              artifactReviews={artifactReviews}
+              versionSwitching={versionSwitching}
+              setFocusAnchor={setFocusAnchor}
+              onRequestComment={onRequestComment}
               onSelectComment={handleSelectComment}
-              onCommentsChanged={() => void refreshComments()}
-              onReviewsChanged={() => void refreshReviews()}
-              onOpenVersion={handleSwitchVersion}
+              onVersionSaved={onVersionSaved}
+              onSelectArtifact={onSelectArtifact}
               onCompareVersions={onCompareVersions}
             />
           )}

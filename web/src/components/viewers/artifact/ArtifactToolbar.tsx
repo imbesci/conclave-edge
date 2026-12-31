@@ -1,3 +1,4 @@
+import type { DrawerTab } from "@/components/viewers/artifact/artifact-types";
 import { ArtifactActionSlots } from "@/components/slots/artifact-slots";
 import { Menu, MenuItem } from "@/components/ui/Menu";
 import { Button } from "@/components/ui/Button";
@@ -117,7 +118,7 @@ type ArtifactToolbarProps = {
   canDocReview: boolean;
   canVerification: boolean;
   selectedDiagramElements: SelectedDiagramElement[];
-  tab: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments";
+  tab: DrawerTab;
   trackedChanges: TrackedChange[];
   artifact: Artifact & { space_id: string; epoch: number; label_ids: number[] };
   versions: ArtifactVersion[];

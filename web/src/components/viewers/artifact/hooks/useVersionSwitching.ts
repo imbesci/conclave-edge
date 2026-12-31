@@ -1,3 +1,4 @@
+import type { DrawerTab } from "@/components/viewers/artifact/artifact-types";
 import type { Artifact, ArtifactVersion } from "@/lib/api";
 import type { ReviewAnchor } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, useMemo, useCallback } from "react";
@@ -6,8 +7,8 @@ type UseVersionSwitchingOptions = {
   artifactId: string;
   onSelectArtifact: (artifactId: string) => void;
   ifDocDiscardable: (proceed: () => void) => void;
-  tab: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments";
-  setTab: Dispatch<SetStateAction<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">>;
+  tab: DrawerTab;
+  setTab: Dispatch<SetStateAction<DrawerTab>>;
   officeAlive: boolean;
   setOfficeAlive: Dispatch<SetStateAction<boolean>>;
   directEditorAlive: boolean;
