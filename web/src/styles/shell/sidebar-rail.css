@@ -1,0 +1,193 @@
+@layer components {
+  .whisper-rail {
+    width: 56px;
+    flex: none;
+    padding: 13px 0 12px;
+    background: var(--panel);
+    border-right: 1px solid var(--sidebar-border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    position: relative;
+    z-index: 2;
+  }
+  .whisper-rail-icons {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 4px;
+  }
+  .whisper-rail-icons::-webkit-scrollbar,
+  .page-tabs::-webkit-scrollbar,
+  .turn-rail-track::-webkit-scrollbar,
+  .answer-chips::-webkit-scrollbar,
+  .tab-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .whisper-brand {
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #2563eb, #4f46e5);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 8px;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
+    transition:
+      transform 120ms ease,
+      opacity 120ms ease;
+  }
+  .whisper-brand:hover {
+    opacity: 0.94;
+  }
+  .whisper-brand:active {
+    transform: scale(0.96);
+  }
+  .whisper-btn {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease,
+      border-color 120ms ease;
+  }
+  .whisper-btn:hover {
+    background: var(--sidebar-accent);
+    color: var(--text);
+  }
+  .whisper-btn.on {
+    background: var(--card);
+    color: var(--text);
+    border-color: var(--line);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  }
+  .whisper-sep {
+    width: 24px;
+    height: 1px;
+    background: var(--sidebar-border);
+    margin: 4px 0;
+    flex: none;
+  }
+  .whisper-drawer {
+    flex: 1;
+    min-width: 0;
+    padding: 13px 10px 10px;
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .whisper-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 4px 10px 8px;
+    flex: none;
+  }
+  .whisper-drawer-brand {
+    font-size: 14px;
+    font-weight: 640;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .whisper-drawer-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .whisper-new-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--soft);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease,
+      border-color 120ms ease;
+  }
+  .whisper-new-btn:hover {
+    background: var(--surface-subtle);
+    color: var(--text);
+    border-color: var(--line-strong);
+  }
+  .whisper-drawer-foot {
+    flex: none;
+    margin-top: auto;
+    padding: 10px 6px 2px 8px;
+    border-top: 1px solid var(--sidebar-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .whisper-foot-btn,
+  .whisper-foot-kbd {
+    border: 0;
+    background: transparent;
+    padding: 2px 4px;
+    border-radius: 5px;
+    color: var(--muted-text);
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    transition:
+      color 120ms ease,
+      background-color 120ms ease;
+  }
+  .whisper-foot-btn:hover,
+  .whisper-foot-kbd:hover {
+    color: var(--text);
+    background: var(--sidebar-accent);
+  }
+  .whisper-foot-kbd {
+    font-family: var(--font-sans);
+    letter-spacing: 0.02em;
+  }
+
+  .nav-top,
+  .nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .nav-top {
+    flex: none;
+  }
+  .nav-lists {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    margin: 0 -6px;
+    padding: 0 6px 12px;
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+}

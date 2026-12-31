@@ -1,0 +1,135 @@
+html[data-density="compact"] .ri {
+  min-height: 26px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  font-size: 12.5px;
+}
+html[data-density="compact"] .policy-card {
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+[data-sonner-toast][data-styled="true"].conclave-toast {
+  padding-inline-end: 38px;
+}
+[data-sonner-toast][data-styled="true"].conclave-toast [data-close-button].conclave-toast-close {
+  inset-inline-start: auto;
+  inset-inline-end: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: currentColor;
+  opacity: 0.78;
+}
+[data-sonner-toast][data-styled="true"].conclave-toast [data-close-button].conclave-toast-close:hover,
+[data-sonner-toast][data-styled="true"].conclave-toast
+  [data-close-button].conclave-toast-close:focus-visible {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+[data-sonner-toaster],
+.evidence-panel,
+.evidence-modal-layer,
+.confirm-overlay,
+[data-testid="conclave-reauth-overlay"] {
+  pointer-events: auto;
+}
+
+.run-trace .ui-tool,
+.run-trace .ui-tool-group {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  min-width: 0;
+  max-width: 100%;
+}
+.run-trace .ui-tool__head,
+.run-trace .ui-tool-group__head {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 7px;
+  margin-left: -7px;
+  gap: 7px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--soft);
+}
+.run-trace .ui-tool__head:hover,
+.run-trace .ui-tool-group__head:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.run-trace .ui-tool__icon {
+  width: 15px;
+  height: 15px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted-text);
+}
+.run-trace .ui-tool__icon > svg {
+  width: 13px;
+  height: 13px;
+}
+.run-trace .ui-tool__main {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.run-trace .ui-tool__name {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--soft);
+}
+.run-trace .ui-tool__head:hover .ui-tool__name,
+.run-trace .ui-tool[data-open] > .ui-tool__head .ui-tool__name {
+  color: var(--text);
+}
+.run-trace .ui-tool__status {
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted-text);
+}
+.run-trace .ui-tool__ok {
+  width: 12px;
+  height: 12px;
+  color: var(--muted-text);
+  opacity: 0.7;
+}
+.run-trace .ui-tool__chevron {
+  width: 12px;
+  height: 12px;
+  opacity: 0.4;
+}
+.run-trace .ui-tool__head:hover .ui-tool__chevron,
+.run-trace .ui-tool[data-open] > .ui-tool__head .ui-tool__chevron,
+.run-trace .ui-tool-group__head:hover .ui-tool__chevron,
+.run-trace .ui-tool-group[data-open] > .ui-tool-group__head .ui-tool__chevron {
+  opacity: 0.9;
+}
+.run-trace .ui-tool__sections {
+  margin: 4px 0 8px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+.run-trace .ui-tool-group__label {
+  font-weight: 450;
+}
+.run-trace .ui-tool-group__list {
+  gap: 1px;
+  margin: 2px 0 6px 6px;
+  padding: 2px 0 2px 14px;
+  border-top: 0;
+  border-left: 1px solid var(--line);
+}

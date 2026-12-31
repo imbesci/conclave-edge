@@ -1,0 +1,201 @@
+@layer components {
+  .sec {
+    font-size: 10.5px;
+    color: var(--muted-text);
+    margin: 11px 8px 3px;
+    font-weight: 600;
+  }
+  .nav-sec {
+    margin-top: 14px;
+  }
+  .whisper-drawer .nav-sec:first-child {
+    margin-top: 2px;
+  }
+  .nav-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 26px;
+    padding: 0 2px 0 9px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-text);
+  }
+  .nav-sec-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted-text);
+    font-size: 11.5px;
+    font-weight: 580;
+    cursor: pointer;
+  }
+  .nav-sec-title:hover,
+  .nav-more:hover {
+    color: var(--text);
+  }
+  .nav-sec-chev {
+    opacity: 0;
+    transition:
+      transform 140ms ease,
+      opacity 140ms ease;
+  }
+  .nav-sec-chev.is-open {
+    transform: rotate(90deg);
+  }
+  .nav-sec-chev:not(.is-open),
+  .nav-sec-head:hover .nav-sec-chev,
+  .nav-sec-title:focus-visible .nav-sec-chev {
+    opacity: 1;
+  }
+  .nav-more,
+  .nav-empty {
+    align-self: flex-start;
+    min-height: 26px;
+    padding: 0 8px 0 9px;
+    border: 0;
+    background: transparent;
+    color: var(--muted-text);
+    font-size: 12px;
+    line-height: 26px;
+    text-align: left;
+  }
+  .nav-more {
+    cursor: pointer;
+  }
+  .nav-filter {
+    width: 100%;
+    height: 28px;
+    margin: 1px 0;
+    padding: 0 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+  }
+  .nav-filter:focus {
+    outline: none;
+    border-color: var(--ring);
+  }
+
+  .ri {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 29px;
+    width: 100%;
+    padding: 0 8px;
+    border-radius: 7px;
+    font-size: 13px;
+    color: var(--soft);
+    text-decoration: none;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    text-align: left;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease;
+  }
+  .nav .ri {
+    min-height: 31px;
+    gap: 8px;
+    padding: 0 9px;
+    border-radius: 8px;
+  }
+  .nav .ri > svg {
+    flex: none;
+    color: var(--muted-text);
+  }
+  .nav .ri.on > svg {
+    color: var(--text);
+  }
+  .ri:hover {
+    background: var(--sidebar-accent);
+    color: var(--text);
+  }
+  .ri[aria-current="page"] {
+    background: var(--selected);
+    color: var(--text);
+    font-weight: 550;
+  }
+  .nav.is-whisper .ri.on {
+    background: var(--card);
+    color: var(--text);
+    font-weight: 560;
+  }
+  .nav .ri.is-unread {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .ri.add {
+    color: var(--accent-ink);
+    font-weight: 500;
+  }
+  .ri .join {
+    margin-left: auto;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--accent-ink);
+    background: var(--accent-bg);
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+  .ri-lbl {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+  }
+  .ri-slot {
+    flex: none;
+    width: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted-text);
+  }
+  .ri-badge {
+    font-size: 10.5px;
+    font-weight: 650;
+    padding: 0 6px;
+    height: 18px;
+    line-height: 18px;
+    border-radius: 999px;
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+  }
+  .ri-badge.warn {
+    background: var(--warn-bg);
+    color: var(--warn-ink);
+    border: 1px solid var(--warn-line);
+  }
+  .unread-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--brand-accent);
+    box-shadow: 0 0 0 2px var(--accent-bg);
+    margin-left: auto;
+  }
+  .nav-needs-you {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--warn-line);
+  }
+  .nav-kbd {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    color: var(--muted-text);
+  }
+}

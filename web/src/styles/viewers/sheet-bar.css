@@ -1,0 +1,59 @@
+@layer components {
+  .sheet-zoom {
+    display: inline-flex;
+    align-items: center;
+  }
+  .sheet-zoom > .sheet-zoom-now {
+    min-width: 46px;
+    color: var(--soft);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sheet-foot {
+    display: flex;
+    align-items: stretch;
+    flex: none;
+    min-height: 32px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+  }
+  .sheet-tabs {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .sheet-tab {
+    flex: none;
+    padding: 0 12px;
+    border: 0;
+    border-right: 1px solid var(--line);
+    background: none;
+    color: var(--soft);
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .sheet-tab:hover {
+    color: var(--text);
+  }
+  .sheet-tab[aria-pressed="true"] {
+    box-shadow: inset 0 2px 0 var(--accent-ink);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .sheet-sums {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 14px;
+    padding: 0 12px;
+    color: var(--soft);
+    font-variant-numeric: tabular-nums;
+  }
+  .sheet-sums b {
+    color: var(--text);
+    font-weight: 600;
+  }
+}

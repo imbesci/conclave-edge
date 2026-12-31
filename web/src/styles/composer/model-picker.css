@@ -1,0 +1,192 @@
+@layer components {
+  .model-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 8px;
+    font-size: 12.5px;
+    font-weight: 500;
+    min-width: 0;
+    flex: 0 1 auto;
+    max-width: 100%;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .model-trigger > svg {
+    flex-shrink: 0;
+    color: var(--muted-text);
+  }
+  .model-trigger-lbl {
+    min-width: 56px;
+    max-width: 170px;
+  }
+  .model-trigger[data-short] {
+    flex: none;
+  }
+  .model-picker-group.is-compact {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    gap: 0;
+  }
+  .model-trigger.is-compact {
+    height: 30px;
+    padding: 0 8px;
+    gap: 4px;
+    border-radius: 999px;
+    font-size: 12.5px;
+  }
+  .model-trigger.is-compact .model-trigger-lbl {
+    min-width: 0;
+    max-width: 155px;
+  }
+  .model-think-chip {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+    flex: none;
+  }
+
+  .model-popover,
+  .composer-sheet-pop {
+    z-index: 80;
+    max-width: calc(100vw - 24px);
+    max-height: var(--radix-popover-content-available-height);
+    border: 1px solid var(--line-strong);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: var(--shadow-float);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .model-popover {
+    width: 340px;
+    border-radius: 12px;
+  }
+  .composer-sheet-pop {
+    min-width: 224px;
+    max-width: calc(100vw - 20px);
+    padding: 6px;
+    border-radius: 14px;
+    gap: 2px;
+  }
+  .mode-sheet-pop {
+    width: 284px;
+  }
+  .model-pop-head {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+  }
+  .model-pop-list {
+    max-height: 280px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .model-pop-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 4px;
+  }
+  .model-pop-glabel {
+    padding: 2px 8px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted-text);
+  }
+  .model-pop-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .model-pop-item:hover {
+    background: var(--surface-subtle);
+  }
+  .model-pop-item:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .model-pop-item:focus-visible {
+    outline: none;
+    background: var(--surface-subtle);
+    box-shadow: inset 0 0 0 1.5px var(--ring);
+  }
+  .model-pop-item.is-on {
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+  }
+  .model-mini-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--surface-subtle);
+    color: var(--muted-text);
+  }
+  .model-pop-think {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .model-pop-think-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-text);
+  }
+  .model-pop-think-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .model-think-opt {
+    height: 32px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--soft);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .model-think-opt:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .model-think-opt:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  .model-think-opt.is-on {
+    border-color: var(--accent-line);
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+}

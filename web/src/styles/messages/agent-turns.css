@@ -1,0 +1,121 @@
+@layer components {
+  .ai-turn {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0;
+    width: 100%;
+    margin-inline: auto;
+    min-width: 0;
+  }
+  .ai-turn.task-run {
+    gap: 4px;
+  }
+  .ai-turn.note {
+    background: var(--surface-subtle);
+    border: 1px dashed var(--line-strong);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .ai-body {
+    padding-left: 0;
+    margin-top: 2px;
+    font-size: 15px;
+    line-height: 1.66;
+    color: var(--text);
+    min-width: 0;
+    max-width: 100%;
+  }
+  .ai-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    margin-top: 4px;
+    padding-left: 0;
+    margin-left: -7px;
+    transition: opacity 140ms ease;
+  }
+  .ai-actions .turn-model-meta {
+    margin-left: auto;
+  }
+  .turn-model-meta {
+    font-size: 11px;
+    color: var(--muted-text);
+    padding: 0 2px;
+  }
+  .ai-act-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 7px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-text);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease;
+  }
+  .ai-act-btn:hover {
+    background: var(--surface-subtle);
+    color: var(--text);
+  }
+  .ai-act-btn.is-active {
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+  }
+  .ai-act-btn.is-active:hover {
+    background: color-mix(in srgb, var(--brand-accent) 16%, transparent);
+    color: var(--accent-ink);
+  }
+  .ai-act-btn.is-icon {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    justify-content: center;
+    position: relative;
+  }
+  .ai-act-btn.is-icon > .n {
+    font-size: 11.5px;
+  }
+  .ai-act-btn.is-icon:has(> .n) {
+    width: auto;
+    padding: 0 7px;
+  }
+  .msg-chat-actions .ai-act-btn.is-icon {
+    width: 26px;
+    height: 26px;
+  }
+  .ai-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--accent-bg);
+    border: 1px solid var(--accent-line);
+    color: var(--accent-ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ai-avatar.is-live {
+    background: var(--brand-accent);
+    border-color: var(--brand-accent);
+    color: #fff;
+  }
+  .stream-live-shell {
+    position: relative;
+  }
+
+  .feed-list-stack:has(> [data-task-streaming="true"]:last-child) + [data-testid="conclave-stream-card"] {
+    margin-top: -14px;
+  }
+  .thread-msg-slot:has(> .task-turn) + [data-testid="conclave-stream-card"] {
+    margin-top: -4px;
+  }
+}

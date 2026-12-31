@@ -1,0 +1,120 @@
+@layer components {
+  .aside-foot {
+    flex: none;
+    border-top: 1px solid var(--line);
+    background: var(--card);
+    padding: 8px 14px;
+  }
+  .aside-verif-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .aside-verif-drawer .aside-card {
+    background: var(--surface-subtle);
+    border-color: var(--line);
+  }
+  .aside-verif-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 28px;
+  }
+  .aside-verif-trigger {
+    flex: 1;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 28px;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: var(--soft);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 540;
+    text-align: left;
+    cursor: pointer;
+  }
+  .aside-verif-trigger:hover {
+    color: var(--text);
+  }
+  .aside-verif-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    min-height: 24px;
+    border-radius: 999px;
+    border: 1px solid var(--accent-line);
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    flex: none;
+  }
+  .aside-verif-pill.is-muted {
+    border-color: var(--line-strong);
+    background: var(--surface-subtle);
+    color: var(--muted-text);
+  }
+  .aside-verif-chev {
+    color: var(--muted-text);
+    transition: transform 140ms ease;
+  }
+  .aside-verif-chev.is-open {
+    transform: rotate(180deg);
+  }
+  .aside-verif-sw {
+    position: relative;
+    width: 36px;
+    height: 28px;
+    margin: -4px -2px;
+    border: 0;
+    background: transparent;
+    flex: none;
+    cursor: pointer;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .aside-verif-sw::before {
+    content: "";
+    width: 32px;
+    height: 18px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-subtle);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease;
+  }
+  .aside-verif-sw::after {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 5px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--muted-text);
+    transition:
+      transform 140ms ease,
+      background-color 140ms ease;
+  }
+  .aside-verif-sw.is-on::before {
+    background: var(--brand-accent);
+    border-color: transparent;
+  }
+  .aside-verif-sw.is-on::after {
+    transform: translateX(14px);
+    background: #fff;
+  }
+  .aside-verif-sw:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}

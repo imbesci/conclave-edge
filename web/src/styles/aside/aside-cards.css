@@ -1,0 +1,259 @@
+@layer components {
+  .sidecard-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .sidecard-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 24px;
+  }
+  .sidecard-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted-text);
+  }
+  .sidecard-title-warn {
+    color: var(--warn-ink);
+  }
+  .sidecard-head-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .sidecard-head .icon-tiny {
+    width: 24px;
+    height: 24px;
+    position: relative;
+  }
+  .sidecard-head .icon-tiny.is-on {
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+  }
+  .sidecard-list,
+  .aside-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sidecard-empty {
+    font-size: 12px;
+    color: var(--muted-text);
+    padding: 2px 0;
+    line-height: 1.45;
+  }
+  .sidecard-more-btn {
+    align-self: flex-start;
+    border: 0;
+    background: transparent;
+    padding: 3px 2px;
+    color: var(--accent-ink);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .sidecard-more-btn:hover {
+    text-decoration: underline;
+  }
+  .sidecard-file-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface-subtle) 55%, transparent);
+    padding-right: 4px;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
+  }
+  .sidecard-file-row:hover,
+  .sidecard-calc-card:hover,
+  .sidecard-run-row:hover {
+    background: var(--surface-subtle);
+    border-color: var(--line-strong);
+  }
+  .aside-file-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .aside-file-main:hover {
+    color: var(--accent-ink);
+  }
+  .sidecard-file-row .aside-file-main {
+    padding: 8px 9px;
+  }
+  .sidecard-file-row .aside-file-main:hover {
+    color: var(--text);
+    text-decoration: none;
+  }
+  .sidecard-file-row .aside-file-main > svg {
+    color: var(--muted-text);
+  }
+  .sidecard-file-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sidecard-file-name {
+    font-size: 12.5px;
+    font-weight: 520;
+    color: var(--text);
+  }
+  .sidecard-file-sub {
+    font-size: 11px;
+    color: var(--muted-text);
+    flex: none;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .sidecard-calc-card {
+    width: 100%;
+    text-align: left;
+    padding: 11px 12px;
+    border-radius: 11px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface-subtle) 55%, transparent);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
+  }
+  .sidecard-calc-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .sidecard-calc-title {
+    min-width: 0;
+    flex: 1;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .sidecard-calc-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted-text);
+    flex: none;
+  }
+  .sidecard-calc-nums {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .sidecard-calc-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .sidecard-calc-k {
+    font-size: 10.5px;
+    color: var(--muted-text);
+  }
+  .sidecard-calc-v {
+    font-size: 14.5px;
+    font-weight: 640;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .sidecard-pin-card {
+    padding: 9px 11px;
+    border-radius: 10px;
+    border-left: 2px solid var(--brand-accent);
+    background: color-mix(in srgb, var(--surface-subtle) 50%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .sidecard-pin-card.is-search-focus {
+    background: var(--accent-bg);
+  }
+  .sidecard-pin-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sidecard-pin-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .sidecard-pin-body {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--soft);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .sidecard-run-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface-subtle) 45%, transparent);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
+  }
+  .sidecard-bridge-card,
+  .sidecard-form-card {
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .sidecard-input,
+  .sidecard-textarea {
+    border-radius: 7px;
+    border: 1px solid var(--input);
+    background: var(--card);
+    color: var(--text);
+    font-size: 12px;
+  }
+  .sidecard-input {
+    height: 30px;
+    padding: 0 9px;
+  }
+  .sidecard-textarea {
+    padding: 7px 9px;
+    font-family: inherit;
+    resize: vertical;
+  }
+}

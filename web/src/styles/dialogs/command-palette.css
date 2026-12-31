@@ -1,0 +1,27 @@
+@layer components {
+  .cmdk-shell {
+    width: 100%;
+    max-width: 560px;
+    border-radius: 14px;
+    border: 1px solid var(--line-strong);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: var(--shadow-float);
+    overflow: hidden;
+  }
+  .cmdk-kbd {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-subtle);
+    color: var(--muted-text);
+  }
+  .cmdk-empty {
+    padding: 24px 12px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--muted-text);
+  }
+}

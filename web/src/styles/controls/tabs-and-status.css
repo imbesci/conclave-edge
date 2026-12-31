@@ -1,0 +1,195 @@
+@layer components {
+  .tab-strip {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+  }
+  .tab-strip > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted-text);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease,
+      border-color 110ms ease;
+  }
+  .tab-strip > button:hover {
+    color: var(--text);
+    background: var(--surface-subtle);
+  }
+  .tab-strip > button.on {
+    background: var(--surface-subtle);
+    color: var(--text);
+    font-weight: 600;
+    border-color: var(--line-strong);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+  .seg,
+  .tab-strip.compact,
+  .mon-tabs,
+  .admin-seg {
+    display: inline-flex;
+    flex: none;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 2px;
+    width: auto;
+    height: 32px;
+    max-width: 100%;
+    padding: 2px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--seg);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .seg > button,
+  .tab-strip.compact > button,
+  .mon-tab,
+  .admin-seg-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-text);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 120ms ease;
+  }
+  .seg > button:hover,
+  .tab-strip.compact > button:hover,
+  .mon-tab:hover,
+  .admin-seg-btn:hover {
+    background: transparent;
+    color: var(--text);
+  }
+  .seg > button.on,
+  .tab-strip.compact > button.on,
+  .mon-tab.is-active,
+  .admin-seg-btn.is-active {
+    background: var(--seg-on);
+    color: var(--text);
+    font-weight: 550;
+    box-shadow: 0 1px 2px rgba(9, 9, 11, 0.12);
+  }
+  .seg-count,
+  .mon-tab-count,
+  .mon-tab.is-active .mon-tab-count,
+  .admin-seg-btn .admin-tab-count {
+    padding: 0;
+    background: transparent;
+    color: var(--muted-text);
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .safe-note {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-line);
+    color: var(--ok-ink);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .alert-box {
+    padding: 11px 14px;
+    border-radius: 10px;
+    background: var(--alert-bg);
+    border: 1px solid var(--alert-line);
+    color: var(--alert-ink);
+    font-size: 13.5px;
+    line-height: 1.5;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .cite-passage {
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface-subtle);
+    font-size: 12.5px;
+    line-height: 1.5;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 31px;
+    padding: 3px 8px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--line);
+    margin-bottom: 5px;
+    transition:
+      background-color 110ms ease,
+      border-color 110ms ease;
+  }
+  .row button {
+    margin-left: auto;
+  }
+  .empty {
+    font-size: 13px;
+    color: var(--muted-text);
+    padding: 4px 10px;
+  }
+  .email-body {
+    margin: 0;
+    padding: 12px;
+    max-height: 320px;
+    overflow-y: auto;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 13.5px;
+    color: var(--text);
+    white-space: pre-wrap;
+    line-height: 1.55;
+  }
+  .person-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 13.5px;
+    background: var(--card);
+    color: var(--text);
+  }
+  .person-row.blocked {
+    border-color: var(--alert-line);
+    background: var(--alert-bg);
+  }
+}

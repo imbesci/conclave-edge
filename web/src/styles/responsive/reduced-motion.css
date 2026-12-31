@@ -1,0 +1,10 @@
+@layer components {
+  @media (prefers-reduced-motion: reduce) {
+    .nav {
+      transition: none;
+    }
+    .stream-caret {
+      animation: none;
+    }
+  }
+}

@@ -1,0 +1,191 @@
+@layer components {
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(9, 9, 11, 0.42);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 85;
+  }
+  .evidence-modal-layer .overlay {
+    z-index: 100;
+  }
+  .overlay.cmdk-overlay {
+    z-index: 105;
+  }
+  .overlay.confirm-overlay {
+    z-index: 130;
+    align-items: center;
+  }
+  .dialog {
+    width: 100%;
+    max-width: 460px;
+    max-height: 90dvh;
+    overflow-y: auto;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-shadow: var(--shadow-float);
+  }
+  .dialog h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .confirm-dialog {
+    max-width: 400px;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .confirm-dialog p {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--soft);
+  }
+  .confirm-actions,
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .confirm-actions {
+    margin-top: 12px;
+  }
+  .opt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 13.5px;
+    background: var(--card);
+    color: var(--text);
+    cursor: pointer;
+    transition:
+      border-color 120ms ease,
+      background-color 120ms ease;
+  }
+  .opt:hover {
+    background: var(--surface-subtle);
+  }
+  .opt.selected {
+    border-color: var(--brand-accent);
+    background: var(--accent-bg);
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--soft);
+  }
+  .field input,
+  .field-area {
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 400;
+    background: var(--card);
+    color: var(--text);
+    transition:
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+  .field input {
+    height: 36px;
+    padding: 0 11px;
+  }
+  .field-area {
+    padding: 8px 11px;
+  }
+  .field input:focus,
+  .field-area:focus {
+    outline: none;
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 16%, transparent);
+  }
+  .pick {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+  .error {
+    color: var(--destructive);
+    font-size: 12.5px;
+    margin: 0;
+  }
+  .modal-form {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .form-field input,
+  .form-field select,
+  .form-field textarea {
+    border-radius: 8px;
+    border: 1px solid var(--input);
+    background: var(--card);
+    color: var(--text);
+    padding: 7px 10px;
+    font-size: 13px;
+    font-family: inherit;
+  }
+  .form-field input,
+  .form-field select {
+    height: 34px;
+    padding: 0 10px;
+  }
+  .form-field select:not([multiple]) {
+    width: 100%;
+    max-width: none;
+  }
+  .form-row-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .form-row-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .param-builder-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 92px auto auto;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+  .param-builder-row input:not([type="checkbox"]),
+  .param-builder-row select {
+    height: 30px;
+    min-width: 0;
+    width: 100%;
+    border-radius: 6px;
+    border: 1px solid var(--input);
+    background: var(--card);
+    color: var(--text);
+    padding: 0 8px;
+    font-size: 12px;
+  }
+}

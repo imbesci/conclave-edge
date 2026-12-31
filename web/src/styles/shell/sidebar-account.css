@@ -1,0 +1,176 @@
+@layer components {
+  .session-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    border-radius: 7px;
+  }
+  .session-item.is-archived {
+    opacity: 0.65;
+  }
+  .session-item .ri {
+    padding-right: 9px;
+  }
+  .session-hover-acts {
+    position: absolute;
+    right: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    padding: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .session-item:hover .session-hover-acts,
+  .session-item:focus-within .session-hover-acts {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .session-item:has(.session-hover-acts):hover .ri,
+  .session-item:has(.session-hover-acts):focus-within .ri {
+    padding-right: 56px;
+  }
+  .icon-tiny {
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .icon-tiny:hover {
+    background: var(--sidebar-accent);
+    color: var(--text);
+  }
+
+  .me {
+    margin-top: auto;
+    padding: 9px 6px 2px;
+    border-top: 1px solid var(--sidebar-border);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .me button {
+    margin-left: auto;
+  }
+  .nav .me {
+    position: relative;
+    flex: none;
+    margin: 0 -8px;
+    padding: 8px 8px 0;
+  }
+  .nav .me button {
+    margin-left: 0;
+  }
+  .nav-account {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    height: 36px;
+    padding: 0 8px 0 5px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .nav-account > svg {
+    color: var(--muted-text);
+  }
+  .nav-account:hover,
+  .nav-account[aria-expanded="true"] {
+    background: var(--sidebar-accent);
+  }
+  .nav-account.on {
+    background: var(--selected);
+  }
+  .nav-menu {
+    position: absolute;
+    z-index: 40;
+    left: 8px;
+    bottom: calc(100% - 2px);
+    width: max(calc(100% - 16px), 208px);
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--popover);
+    box-shadow: var(--shadow-float);
+  }
+  .nav-menu-sep {
+    height: 1px;
+    margin: 5px 3px;
+    background: var(--line);
+  }
+  .nav.is-whisper .whisper-rail .me {
+    width: 100%;
+    margin: auto 0 0;
+    padding: 8px 0 0;
+    border-top: 0;
+    justify-content: center;
+  }
+  .nav.is-whisper .whisper-rail .nav-account {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 999px;
+    justify-content: center;
+  }
+  .nav.is-whisper .whisper-rail .nav-account .av {
+    width: 30px;
+    height: 30px;
+    font-size: 11px;
+  }
+  .nav.is-whisper .whisper-rail .nav-menu {
+    left: calc(100% + 6px);
+    bottom: 0;
+    width: 214px;
+    z-index: 60;
+  }
+  .nav-rail-dot {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--brand-accent);
+    box-shadow: 0 0 0 2px var(--panel);
+  }
+  .nav-rail-dot.is-warn {
+    background: var(--warn-line);
+  }
+  .nav-rail-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--brand-accent);
+    color: #fff;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 2px var(--panel);
+  }
+  .nav-rail-badge.is-warn {
+    background: var(--warn-line);
+    color: #18181b;
+  }
+}

@@ -1,0 +1,93 @@
+@layer components {
+  @media (hover: hover) {
+    .ai-actions {
+      opacity: 0.78;
+    }
+    .ai-turn:hover .ai-actions,
+    .ai-actions:focus-within {
+      opacity: 1;
+    }
+    .msg-chat-actions:not(:has(.is-active)) {
+      opacity: 0;
+    }
+    .msg-chat-actions:focus-within {
+      opacity: 1;
+    }
+    .sidecard-row-act {
+      opacity: 0;
+      transition: opacity 120ms ease;
+    }
+    .sidecard-file-row:hover .sidecard-row-act,
+    .sidecard-pin-card:hover .sidecard-row-act,
+    .sidecard-calc-card:hover .sidecard-row-act,
+    .sidecard-row-act:focus-visible {
+      opacity: 1;
+    }
+  }
+  @media (hover: hover) and (min-width: 700px) {
+    .is-link > .list-row-actions {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      margin: 0;
+      padding: 2px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--card);
+      box-shadow: var(--shadow-card);
+      opacity: 0;
+    }
+    .is-link:hover > .list-row-actions,
+    .is-link:focus-within > .list-row-actions {
+      opacity: 1;
+    }
+  }
+  @media (hover: none) {
+    .nav-kbd {
+      display: none;
+    }
+    .nav .session-item.is-active .session-hover-acts {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .nav .session-item.is-active:has(.session-hover-acts) .ri {
+      padding-right: 56px;
+    }
+  }
+  @media (pointer: coarse) {
+    .menu-item {
+      min-height: 40px;
+    }
+    .ai-act-btn.is-icon {
+      width: 34px;
+      height: 34px;
+    }
+    .icon-tiny {
+      width: 30px;
+      height: 30px;
+    }
+    .nav-sec-head {
+      height: 32px;
+    }
+    .nav-sec-title,
+    .nav-more {
+      min-height: 30px;
+      line-height: 30px;
+    }
+    .page-back {
+      height: 30px;
+    }
+    .page-more summary {
+      display: inline-flex;
+      align-items: center;
+      min-height: 30px;
+    }
+    .evidence-link {
+      min-height: 28px;
+      padding: 2px 8px;
+    }
+    .nav .session-item.is-active:has(.session-hover-acts) .ri {
+      padding-right: 68px;
+    }
+  }
+}

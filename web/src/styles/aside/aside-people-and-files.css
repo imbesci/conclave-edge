@@ -1,0 +1,112 @@
+@layer components {
+  .aside-card {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .aside-person-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 2px;
+  }
+  .aside-group {
+    padding: 4px 0;
+  }
+  .aside-group + .aside-group {
+    border-top: 1px solid var(--line-soft, var(--line));
+  }
+  .aside-group-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 0 4px 0 0;
+  }
+  .aside-group-toggle {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .aside-group-toggle:disabled {
+    color: var(--muted-text);
+    font-weight: 500;
+    cursor: default;
+  }
+  .aside-group-count,
+  .aside-group-note {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .aside-group-note {
+    white-space: nowrap;
+    padding-right: 4px;
+  }
+  .aside-group-chevron {
+    color: var(--muted-text);
+    opacity: 0;
+    transition:
+      transform 120ms ease,
+      opacity 120ms ease;
+  }
+  .aside-group.is-open .aside-group-chevron {
+    transform: rotate(90deg);
+  }
+  .aside-group:not(.is-open) .aside-group-chevron,
+  .aside-group-head:hover .aside-group-chevron,
+  .aside-group-toggle:focus-visible .aside-group-chevron {
+    opacity: 1;
+  }
+  .aside-group-actions {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .aside-group-actions .icon-tiny {
+    width: 26px;
+    height: 26px;
+    position: relative;
+  }
+  .aside-group-body {
+    padding: 2px 0 8px;
+  }
+  .aside-group .aside-list {
+    gap: 1px;
+  }
+  .aside-file-meta {
+    display: flex;
+    align-items: center;
+    gap: 4px 8px;
+    flex-wrap: wrap;
+  }
+
+  .aside.thread-drawer,
+  .aside.share-drawer {
+    flex: 0 0 min(440px, 44vw);
+    width: min(440px, 44vw);
+    min-width: 320px;
+    max-width: 520px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+}

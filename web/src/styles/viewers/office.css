@@ -1,0 +1,183 @@
+@layer components {
+  .sandbox-frame-wrap,
+  .office-wrap {
+    flex: 1 1 0%;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--card);
+  }
+  .sandbox-frame-wrap {
+    min-height: 380px;
+  }
+  .office-wrap {
+    min-height: 0;
+    height: 100%;
+  }
+  .sandbox-bar,
+  .office-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 7px 10px;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--line);
+  }
+  .office-bar .btn[aria-pressed="true"] {
+    border-color: var(--accent-line);
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+  }
+  .sandbox-iframe,
+  .sandbox-source {
+    margin: 0;
+    padding: 12px;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+    background: var(--surface-subtle);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    flex: 1;
+  }
+  .office-canvas {
+    flex: 1 1 0%;
+    min-height: 0;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+  }
+  .office-canvas {
+    --xlsx-highlight-fill: rgb(250 204 21 / 45%);
+  }
+  .office-canvas.kind-docx {
+    overflow: auto;
+  }
+  .office-canvas.kind-pptx {
+    display: flex;
+    flex-direction: column;
+  }
+  .office-canvas.kind-pptx > div {
+    flex: 1 1 0%;
+    min-height: 0;
+    height: 100%;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 0;
+  }
+  .office-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0%;
+    min-height: 0;
+  }
+  .office-stage > .office-loading {
+    position: absolute;
+    inset: 0;
+    background: var(--card);
+  }
+  .office-loading {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 120px;
+    padding: 16px;
+    font-size: 13px;
+    color: var(--muted-text);
+  }
+  .office-note-input {
+    height: 30px;
+    width: 160px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    padding: 0 8px;
+    font: inherit;
+    font-size: 12px;
+    background: var(--card);
+    color: var(--text);
+  }
+
+  .formula-bar {
+    display: flex;
+    align-items: stretch;
+    flex: none;
+    min-height: 32px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12.5px;
+  }
+  .formula-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-width: 76px;
+    padding: 0 10px;
+    border-right: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .formula-fx {
+    display: flex;
+    align-items: center;
+    padding: 0 2px 0 10px;
+    color: var(--muted-text);
+    font-family: Georgia, serif;
+    font-style: italic;
+  }
+  .formula-text {
+    flex: 1;
+    min-width: 0;
+    max-height: 88px;
+    overflow: auto;
+    padding: 6px 8px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  input.formula-text {
+    border: 0;
+    background: transparent;
+    color: var(--text);
+  }
+  input.formula-text:focus-visible,
+  .sheet-tab:focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: -2px;
+  }
+  .formula-hint {
+    color: var(--muted-text);
+    font-family: var(--font-sans, inherit);
+  }
+  .formula-ref {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--accent-ink);
+    font: inherit;
+    cursor: pointer;
+  }
+  .formula-ref:hover,
+  .formula-ref:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .formula-back {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 12px;
+  }
+}
