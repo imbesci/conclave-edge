@@ -338,7 +338,7 @@ def test_entra_jwt_cache_hits_eviction_and_l1_skips_group_remapping(monkeypatch)
 
 
 def test_edge_obs_scrub_text_matches_unguarded_regex_parity():
-    import conclave_edge_obs as obs
+    from conclave_edge_obs import everything as obs
 
     def _unguarded_scrub(text: str) -> str:
         out = obs._DSN_PASSWORD_RE.sub(r"\1[REDACTED]\2", text)
