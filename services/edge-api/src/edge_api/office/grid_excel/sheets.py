@@ -1,24 +1,7 @@
-"""Build an institutional Excel workbook from a review grid's exported data.
-
-Includes four sheets:
-- Summary: per-column live Excel formulas (counts, Not stated, COUNTIF flags, AVERAGE/MIN/MAX/SUM for numbers,
-  Yes/No counts, earliest/latest dates) that recalculate when any cell in Answers or Flags changes.
-- Answers: typed values with Excel number/date formats, frozen File column and header row, flag fills, per-row
-  live flag counts, and internal hyperlinks (`#Sources!A<row>`) to each answer's source row.
-- Sources: the quoted passages, page/sheet/cell locations, confidence, flags, and person corrections.
-- Flags: matching row×column grid of flag reasons, powering live COUNTIF formulas on Summary and Answers.
-
-Untrusted text starting with `=`, `+`, `-`, `@` (or control characters) is neutralized so it never becomes a formula.
-"""
-
 from __future__ import annotations
 
-import datetime as dt
-import io
-import re
 from typing import Any
 
-from openpyxl import Workbook
 from openpyxl.comments import Comment
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
@@ -33,66 +16,12 @@ from edge_api.office.excel_common import FONT_HEADER as _FONT_HEADER
 from edge_api.office.excel_common import FONT_LINK as _FONT_LINK
 from edge_api.office.excel_common import FONT_MUTED as _FONT_MUTED
 from edge_api.office.excel_common import FONT_SUB as _FONT_SUB
-from edge_api.office.excel_common import FONT_TITLE as _FONT_TITLE
 from edge_api.office.excel_common import HEADER_FILL as _HEADER_FILL
 from edge_api.office.excel_common import THIN_BORDER as _BORDER
-from edge_api.office.excel_common import TOTAL_BORDER as _TOTAL_BORDER
-from edge_api.office.excel_common import TOTAL_FILL as _TOTAL_FILL
 from edge_api.office.excel_common import ZEBRA_FILL as _ZEBRA_FILL
-from edge_api.office.excel_common import clean_excel_text, safe_excel_text
-from edge_api.office.excel_common import set_col_widths as _set_col_widths
+from edge_api.office.excel_common import safe_excel_text
 from edge_api.office.excel_common import write_text_cell as _write_text_cell
-
-
-def _decimals(values: list[Any], least: int) -> int:
-    """Enough decimals to show every figure as it was read, up to four."""
-    nums = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
-    return max([least, *(len(f"{v:.4f}".rstrip("0").partition(".")[2]) for v in nums)])
-
-
-def _number_format(unit: str, values: list[Any] = (), least: int = 0) -> str:
-    """Excel number format for a column's stored numeric unit (core stores % as e.g. 4.5, not 0.045)."""
-
-    def digits(usual: int) -> str:
-        d = _decimals(values, max(usual, least))
-        return "0." + "0" * d if d else "0"
-
-    u = " ".join(clean_excel_text(unit, max_len=20).split())
-    if not u:
-        return f"#,##{digits(0)}"
-    low = u.casefold().replace(" ", "")
-    if low in ("%", "percent", "pct"):
-        return f'{digits(2)}"%"'
-    if low in ("bps", "bp", "basispoints"):
-        return f'#,##{digits(0)}" bps"'
-    if low in ("x", "times"):
-        return f'{digits(2)}"x"'
-    if u[0] in "$€£¥":
-        sym = u[0]
-        rest = u[1:].strip().replace('"', "")
-        return f'"{sym}"#,##{digits(1)}"{rest}"' if rest else f'"{sym}"#,##{digits(2)}'
-    clean_unit = u.replace('"', "")
-    return f'#,##{digits(0)}" {clean_unit}"'
-
-
-def _parse_iso_date(val: Any) -> dt.date | None:
-    if not isinstance(val, str):
-        return None
-    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", val.strip())
-    if not m:
-        return None
-    try:
-        return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-    except ValueError:
-        return None
-
-
-def _source_location(src: dict[str, Any]) -> str:
-    if src.get("cell"):
-        return f"{src['sheet']}!{src['cell']}" if src.get("sheet") else str(src["cell"])
-    if src.get("page"):
-        return f"Page {src['page']}"
-    return str(src.get("sheet") or "")
+from edge_api.office.grid_excel.values import _number_format, _parse_iso_date, _source_location
 
 
 def _write_headers(
@@ -394,93 +323,3 @@ def _write_summary(
                 cell.alignment = Alignment(horizontal="left", vertical="center")
             if idx % 2 == 1:
                 cell.fill = _ZEBRA_FILL
-
-
-def build_grid_workbook(payload: dict[str, Any]) -> bytes:
-    """Render core's `/v1/grids/{grid_id}/export` payload as `.xlsx` bytes."""
-    wb = Workbook()
-    ws_summary = wb.active
-    assert ws_summary is not None
-    ws_summary.title = "Summary"
-    ws_answers = wb.create_sheet("Answers")
-    ws_sources = wb.create_sheet("Sources")
-    ws_flags = wb.create_sheet("Flags")
-
-    title = safe_excel_text(payload.get("title") or "Review grid", max_len=200)
-    space_name = safe_excel_text(payload.get("space_name") or "", max_len=160)
-    columns: list[dict[str, Any]] = list(payload.get("columns") or [])
-    rows: list[dict[str, Any]] = list(payload.get("rows") or [])
-    num_cols = len(columns)
-    num_rows = len(rows)
-    last_ans_row = num_rows + 1
-
-    figures, ans_widths, flag_widths, flags_total_col = _write_headers(
-        ws_answers, ws_sources, ws_flags, columns, rows, num_cols
-    )
-
-    src_row = 2
-    last_q_letter = get_column_letter(num_cols + 1) if num_cols else "B"
-
-    for ri, row in enumerate(rows, start=2):
-        fname = row.get("name") or ""
-        a_file = ws_answers.cell(ri, 1)
-        _write_text_cell(a_file, fname)
-        a_file.font = _FONT_BOLD
-        a_file.border = _BORDER
-        a_file.alignment = Alignment(vertical="top", wrap_text=True)
-
-        src_row = _write_file_row(
-            ws_answers,
-            ws_sources,
-            ws_flags,
-            columns,
-            figures,
-            row,
-            ans_widths,
-            flag_widths,
-            src_row,
-            ri,
-            fname,
-        )
-
-        rc = ws_answers.cell(ri, flags_total_col)
-        rc.border = _BORDER
-        rc.alignment = Alignment(horizontal="right", vertical="top")
-        rc.font = _FONT_BOLD
-        rc.value = f'=COUNTIF(Flags!B{ri}:{last_q_letter}{ri},"<>")' if num_cols else 0
-        rc.number_format = "#,##0"
-
-    if num_cols:
-        ws_answers.auto_filter.ref = f"A1:{get_column_letter(flags_total_col)}{max(1, last_ans_row)}"
-        ws_flags.auto_filter.ref = f"A1:{last_q_letter}{max(1, last_ans_row)}"
-    ws_sources.auto_filter.ref = f"A1:I{max(1, src_row - 1)}"
-    _set_col_widths(ws_answers, ans_widths)
-    _set_col_widths(ws_flags, flag_widths)
-
-    _write_text_cell(ws_summary.cell(1, 1), title)
-    ws_summary.cell(1, 1).font = _FONT_TITLE
-    meta_line = f"Data room: {space_name}" if space_name else "Conclave review grid"
-    meta_line += f" · Exported {dt.datetime.now(dt.UTC).strftime('%d %b %Y %H:%M UTC')}"
-    _write_text_cell(ws_summary.cell(2, 1), meta_line)
-    ws_summary.cell(2, 1).font = _FONT_SUB
-
-    _write_summary(ws_summary, columns, num_cols, num_rows, last_ans_row, figures)
-
-    if num_cols:
-        tot_row = 7 + num_cols
-        _write_text_cell(ws_summary.cell(tot_row, 1), "Total across questions")
-        ws_summary.cell(tot_row, 3).value = f"=SUM(C7:C{tot_row - 1})"
-        ws_summary.cell(tot_row, 4).value = f"=SUM(D7:D{tot_row - 1})"
-        ws_summary.cell(tot_row, 5).value = f"=SUM(E7:E{tot_row - 1})"
-        for ci in range(1, 10):
-            tc = ws_summary.cell(tot_row, ci)
-            tc.font = _FONT_BOLD
-            tc.fill = _TOTAL_FILL
-            tc.border = _TOTAL_BORDER
-            if ci in (3, 4, 5):
-                tc.number_format = "#,##0"
-                tc.alignment = Alignment(horizontal="right", vertical="center")
-
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()

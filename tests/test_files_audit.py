@@ -823,7 +823,7 @@ def test_a44_files_with_one_name_get_their_folder():
 
 
 def test_a41_grid_figures_show_every_digit_that_was_read():
-    from edge_api.office.grid_excel import _number_format as fmt
+    from edge_api.office.grid_excel.values import _number_format as fmt
 
     assert fmt("%", [5.125, 4.5]) == '0.000"%"'
     assert fmt("$m", [12.25]) == '"$"#,##0.00"m"' and fmt("$m", [12]) == '"$"#,##0.0"m"'

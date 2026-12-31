@@ -12,14 +12,15 @@ from openpyxl import load_workbook
 
 def test_shared_excel_safety_protects_grids_and_scenarios():
     """Both review grid and scenario workbook exports use `excel_common` to block formula injection and XML controls."""
-    from edge_api.office import excel_common, grid_excel, scenario_workbook
+    from edge_api.office import excel_common, scenario_workbook
+    from edge_api.office.grid_excel import workbook
 
     evil_formula = '  =HYPERLINK("http://evil.invalid","click")\x07'
     assert excel_common.needs_formula_escape(evil_formula)
     assert excel_common.safe_excel_text(evil_formula).startswith("'")
     assert "\x07" not in excel_common.safe_excel_text(evil_formula)
 
-    grid_bytes = grid_excel.build_grid_workbook(
+    grid_bytes = workbook.build_grid_workbook(
         {
             "title": "=SUM(A1:A2)\x00",
             "space_name": "Credit",

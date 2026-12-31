@@ -481,7 +481,7 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
 
 def test_grid_excel_and_scenario_workbook_strip_illegal_xml_control_chars():
     """Grid Excel export and scenario workbook renderer must strip XML control chars from unit / number_format."""
-    from edge_api.office.grid_excel import build_grid_workbook
+    from edge_api.office.grid_excel.workbook import build_grid_workbook
     from edge_api.office.scenario_workbook import render
 
     payload = {
@@ -761,7 +761,7 @@ def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
 
 
 def test_grid_excel_summary_excludes_error_cells_from_answered():
-    from edge_api.office.grid_excel import build_grid_workbook
+    from edge_api.office.grid_excel.workbook import build_grid_workbook
 
     payload = {
         "title": "Error Count Grid",

@@ -220,7 +220,8 @@ def test_workbook_check_rejects_zip_bomb_and_xxe():
 
 def test_workbook_check_clean_on_conclave_exported_workbooks():
     """Every workbook Conclave builds (all 4 calculator templates, LBO sensitivity export, grid export, tool fixture) has zero findings."""
-    from edge_api.office import grid_excel, scenario_workbook
+    from edge_api.office import scenario_workbook
+    from edge_api.office.grid_excel import workbook as grid_excel_workbook
     from session_svc.calculators.model import normalising
     from session_svc.calculators.templates import catalog as scenario_templates
     from session_svc.calculators.workbook.layout import workbook
@@ -370,7 +371,7 @@ def test_workbook_check_clean_on_conclave_exported_workbooks():
     lbo_report = analyze_workbook(lbo_bytes)
     assert lbo_report.findings == [], f"LBO scenario export flagged: {lbo_report.findings}"
 
-    grid_bytes = grid_excel.build_grid_workbook(
+    grid_bytes = grid_excel_workbook.build_grid_workbook(
         {
             "grid": {"title": "Credit Grid", "description": "Portfolio check", "space_name": "Deal"},
             "columns": [

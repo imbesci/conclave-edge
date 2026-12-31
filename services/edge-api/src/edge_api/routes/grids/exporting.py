@@ -7,7 +7,7 @@ from fastapi.responses import Response
 
 from edge_api.auth.current import current_user
 from edge_api.deps import svc
-from edge_api.office.grid_excel import build_grid_workbook
+from edge_api.office.grid_excel.workbook import build_grid_workbook
 from edge_api.routes.grids.id_checks import _GRID_ID_RE
 from edge_api.routes.grids.router import router
 from edge_api.uploads.names import sanitize_filename

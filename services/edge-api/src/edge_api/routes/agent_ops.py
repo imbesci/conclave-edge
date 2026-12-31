@@ -22,7 +22,7 @@ from edge_api.deps import _ART_ID_RE, _space_for, svc
 from edge_api.document_worker.frames import DocWorkerError
 from edge_api.document_worker.operations import analyze_workbook_isolated
 from edge_api.file_sources import sources
-from edge_api.office.grid_excel import build_grid_workbook
+from edge_api.office.grid_excel.workbook import build_grid_workbook
 from edge_api.office.scenario_workbook import render as render_scenario_workbook
 from edge_api.routes.artifacts_files.access import _load_authorized_artifact_bytes
 from edge_api.routes.artifacts_files.uploading import store_room_file

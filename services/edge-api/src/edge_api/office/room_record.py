@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from edge_api.clients.artifact_storage import open_artifact
 from edge_api.deps import svc
-from edge_api.office.grid_excel import build_grid_workbook
+from edge_api.office.grid_excel.workbook import build_grid_workbook
 from edge_api.uploads.names import sanitize_filename
 
 log = logging.getLogger("conclave.edge.room_record")
